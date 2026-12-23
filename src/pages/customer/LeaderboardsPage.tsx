@@ -477,9 +477,9 @@ export function LeaderboardsPage() {
     : activeMetricConfig.unit;
 
   return (
-    <div className="w-full max-w-5xl mx-auto px-3.5 sm:px-6 py-3 sm:py-5 pb-24 space-y-4 sm:space-y-5">
+    <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-4 sm:space-y-5">
       {/* HERO BANNER */}
-      <section className="relative rounded-2xl overflow-hidden bg-[#0B1020] min-h-[175px] sm:min-h-[210px] flex items-center shadow-lg">
+      <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] min-h-[175px] sm:min-h-[210px] flex items-center shadow-lg">
         <img
           src={leaderboardsTrophyHero}
           alt={

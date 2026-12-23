@@ -40,11 +40,16 @@
         overflow: hidden;
         background: radial-gradient(circle at 50% 42%, #13223d 0%, #070d1a 72%);
         opacity: 1;
-        transition: opacity 360ms ease-out;
+        transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+        transition: opacity 390ms cubic-bezier(0.22, 1, 0.36, 1), transform 410ms cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: opacity, transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
         contain: strict;
       }
       #ml-boot-splash.ml-boot-splash--exit {
         opacity: 0;
+        transform: translate3d(0, 0, 0) scale3d(1.03, 1.03, 1);
         pointer-events: none;
       }
       .ml-boot-bg-ambient {
@@ -77,6 +82,8 @@
         width: 100%;
         height: 100%;
         max-width: 620px;
+        overflow: hidden;
+        transform: translateZ(0);
       }
       .ml-boot-hero-img {
         width: 100%;
@@ -85,8 +92,9 @@
         object-position: center 28%;
         display: block;
         opacity: 0;
-        transform: translate3d(0, 0, 0) scale3d(1.06, 1.06, 1);
-        transition: opacity 420ms ease-out, transform 760ms cubic-bezier(0.22, 1, 0.36, 1);
+        transform: translate3d(0, 0, 0) scale3d(1.055, 1.055, 1);
+        transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1), transform 780ms cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: opacity, transform;
         backface-visibility: hidden;
         -webkit-backface-visibility: hidden;
       }
@@ -95,7 +103,8 @@
         transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
       }
       @media (min-width: 701px) {
-        .ml-boot-hero-img {
+        /* Apply mask to static wrapper so scaling the image stays on a pure GPU compositor layer */
+        .ml-boot-hero-picture {
           -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
           mask-image: linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
         }
@@ -118,8 +127,10 @@
         z-index: 3;
         pointer-events: none;
         opacity: 0;
-        transition: opacity 420ms ease-out 120ms, transform 520ms cubic-bezier(0.22, 1, 0.36, 1) 120ms;
+        transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1) 90ms, transform 520ms cubic-bezier(0.22, 1, 0.36, 1) 90ms;
+        will-change: opacity, transform;
         backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
       }
       #ml-boot-splash.ml-splash-ready .ml-boot-brand {
         opacity: 1;
@@ -181,7 +192,10 @@
         color: rgba(255, 255, 255, 0.8);
         white-space: nowrap;
         opacity: 0;
-        transition: opacity 420ms ease-out 240ms, transform 480ms cubic-bezier(0.22, 1, 0.36, 1) 240ms;
+        transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1) 180ms, transform 480ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
+        will-change: opacity, transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
       }
       #ml-boot-splash.ml-splash-ready .ml-boot-tagline {
         opacity: 1;
@@ -291,7 +305,7 @@
             window.setTimeout(function () {
               stale.remove();
               document.documentElement.classList.remove("ml-booting");
-            }, 380);
+            }, 420);
           }
         }, Math.max(6500, configuredMs + 4500));
       })();

@@ -366,7 +366,7 @@ export function HomePage() {
   return (
     <div className="relative isolate space-y-5 md:space-y-6 pb-24 md:pb-8 pt-2.5 md:pt-3">
       {/* Featured Hero Carousel */}
-      <div className="w-full mx-auto px-3 sm:px-5 lg:px-8">
+      <div className="w-full mx-auto sm:px-5 lg:px-8">
         <HomeHeroCarousel
           loading={loading}
           heroBannerUrl={backdrops.heroBanner}

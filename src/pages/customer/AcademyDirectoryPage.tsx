@@ -371,9 +371,9 @@ export function AcademyDirectoryPage() {
     : "bg-white border-slate-200 text-slate-800 placeholder:text-slate-400";
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 py-3 sm:py-5 pb-24 space-y-4 sm:space-y-5">
+    <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-4 sm:space-y-5">
       {/* HERO BANNER */}
-      <section className="relative rounded-2xl overflow-hidden bg-[#0B1020] min-h-[215px] sm:min-h-[245px] flex items-center shadow-lg">
+      <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] min-h-[215px] sm:min-h-[245px] flex items-center shadow-lg">
         <img
           src={academiesBuildingHero}
           alt={

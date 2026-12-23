@@ -5,7 +5,7 @@ import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { computeSmartTabScrollLeft } from '../../utils/smartTabScroll.ts';
 import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
 
-const QUICK_NAV_PATHS = new Set([
+export const HOME_QUICK_NAV_PATHS = new Set([
   '/',
   '/live',
   '/tournaments',
@@ -15,12 +15,20 @@ const QUICK_NAV_PATHS = new Set([
   '/leaderboards',
 ]);
 
+export function isHomeQuickNavPath(pathname: string): boolean {
+  return HOME_QUICK_NAV_PATHS.has(pathname);
+}
+
 interface CustomerQuickNavBarProps {
   onPrefetchRoute?: (path: string) => void;
+  forceShow?: boolean;
+  activePathOverride?: string;
 }
 
 export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
   onPrefetchRoute,
+  forceShow = false,
+  activePathOverride,
 }: CustomerQuickNavBarProps) {
   const location = useLocation();
   const { t } = useLanguage();
@@ -28,7 +36,8 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
   const navRef = useRef<HTMLElement | null>(null);
   const itemRefs = useRef<Record<string, HTMLElement | null>>({});
 
-  const shouldShow = QUICK_NAV_PATHS.has(location.pathname);
+  const activePath = activePathOverride ?? (forceShow ? '/' : location.pathname);
+  const shouldShow = forceShow || HOME_QUICK_NAV_PATHS.has(location.pathname);
 
   const streamsQuery = useStreamsListQuery(undefined, shouldShow);
   const anyLiveMatchActive = useMemo(
@@ -78,10 +87,10 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
   useEffect(() => {
     if (!shouldShow) return;
     const rafId = window.requestAnimationFrame(() => {
-      scrollItemIntoContext(location.pathname, true);
+      scrollItemIntoContext(activePath, true);
     });
     return () => window.cancelAnimationFrame(rafId);
-  }, [location.pathname, shouldShow, scrollItemIntoContext]);
+  }, [activePath, shouldShow, scrollItemIntoContext]);
 
   // Recalculate when container dimensions change (resize / orientation change)
   useEffect(() => {
@@ -90,7 +99,7 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
     if (!container) return;
 
     const handleResize = () => {
-      scrollItemIntoContext(location.pathname, false);
+      scrollItemIntoContext(activePath, false);
     };
 
     if (typeof ResizeObserver !== 'undefined') {
@@ -101,7 +110,7 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
 
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [location.pathname, shouldShow, scrollItemIntoContext]);
+  }, [activePath, shouldShow, scrollItemIntoContext]);
 
   if (!shouldShow) return null;
 
@@ -122,9 +131,9 @@ export const CustomerQuickNavBar = memo(function CustomerQuickNavBar({
         className="relative flex items-center gap-2 overflow-x-auto no-scrollbar pb-1.5 scroll-smooth touch-pan-x"
       >
         {items.map((item) => {
-          const isActive = location.pathname === item.to;
+          const isActive = activePath === item.to;
 
-          if (item.isForYou && location.pathname === '/') {
+          if (item.isForYou && activePath === '/') {
             return (
               <button
                 key={item.to}

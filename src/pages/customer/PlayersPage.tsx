@@ -15,7 +15,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import playersDirectoryHero from "../../assets/images/players_directory_hero_1797835034781.jpg";
+import playersDirectoryHero from "../../assets/images/players_directory_hero_kits_1798035061729.jpg";
 import {
   extractApiError,
   resolveApiMediaUrl,
@@ -301,11 +301,18 @@ export function PlayersPage() {
       <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] text-white shadow-lg shadow-slate-950/15 min-h-[188px] sm:min-h-[214px] flex items-center">
         <img
           src={playersDirectoryHero}
-          alt="Indian athletes under stadium floodlights"
+          alt="Indian athletes wearing MaidanLive kits under stadium floodlights"
+          referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover object-right sm:object-[78%_28%]"
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#0B1020] via-[#0B1020]/90 to-[#0B1020]/15 sm:via-[#0B1020]/75 sm:to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-t from-[#0B1020]/80 via-transparent to-[#0B1020]/25" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(90deg, #0B1020 0%, rgba(11,16,32,0.92) 34%, rgba(11,16,32,0.55) 54%, rgba(11,16,32,0.04) 100%)",
+          }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0B1020]/70 via-transparent to-[#0B1020]/20" />
 
         <div className="relative w-full px-4 py-4 sm:px-6 sm:py-5 flex flex-col justify-between gap-3.5">
           <div className="max-w-[70%] sm:max-w-lg space-y-1">

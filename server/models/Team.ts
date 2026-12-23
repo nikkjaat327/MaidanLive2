@@ -12,6 +12,7 @@ export interface ITeamLineupSlot {
   playerId?: string;
   playerName: string;
   jerseyNumber?: number | null;
+  avatarUrl?: string;
   isCaptain?: boolean;
   isKeeper?: boolean;
 }

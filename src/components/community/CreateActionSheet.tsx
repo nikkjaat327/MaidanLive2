@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react';
+import { useEffect, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -34,6 +34,8 @@ interface CreateActionSheetProps {
   onSelect: (action: CreateSheetAction) => void;
 }
 
+const SHEET_EASE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+
 export function CreateActionSheet({
   open,
   isDarkArena,
@@ -42,6 +44,37 @@ export function CreateActionSheet({
 }: CreateActionSheetProps) {
   const { language } = useLanguage();
   const isHi = language === 'hi';
+  // Keep overlay hidden when idle and stage open via rAF so every tap animates cleanly at 120fps
+  const [rendered, setRendered] = useState(open);
+  const [entered, setEntered] = useState(open);
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      let innerRaf: number | null = null;
+      const outerRaf = window.requestAnimationFrame(() => {
+        innerRaf = window.requestAnimationFrame(() => {
+          setEntered(true);
+        });
+      });
+      return () => {
+        window.cancelAnimationFrame(outerRaf);
+        if (innerRaf !== null) window.cancelAnimationFrame(innerRaf);
+      };
+    }
+    setEntered(false);
+    const timer = window.setTimeout(() => setRendered(false), 240);
+    return () => window.clearTimeout(timer);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [open, onClose]);
 
   const mainCards: Array<{
     id: CreateSheetAction;
@@ -64,8 +97,8 @@ export function CreateActionSheet({
         ? 'bg-[#EA580C]/25 text-orange-300'
         : 'bg-orange-100 text-[#EA580C]',
       cardClass: isDarkArena
-        ? 'bg-gradient-to-r from-[#2D1A12]/95 via-[#22192A]/95 to-[#171B26]/95 border-orange-400/30 hover:border-orange-400/55'
-        : 'bg-gradient-to-r from-orange-50 via-amber-50/60 to-rose-50/70 border-orange-200 hover:border-orange-300',
+        ? 'bg-gradient-to-r from-[#2D1A12] via-[#22192A] to-[#171B26] border-orange-400/30 hover:border-orange-400/55'
+        : 'bg-gradient-to-r from-orange-50 via-amber-50/70 to-rose-50/80 border-orange-200 hover:border-orange-300',
       chevronClass: isDarkArena ? 'text-orange-300' : 'text-[#EA580C]',
       fullWidth: true,
     },
@@ -80,8 +113,8 @@ export function CreateActionSheet({
         ? 'bg-purple-500/20 text-purple-300'
         : 'bg-purple-100 text-purple-700',
       cardClass: isDarkArena
-        ? 'bg-gradient-to-br from-[#231B38]/95 to-[#161B28]/95 border-purple-400/20 hover:border-purple-400/45'
-        : 'bg-purple-50/75 border-purple-200/90 hover:border-purple-300 hover:bg-purple-50',
+        ? 'bg-gradient-to-br from-[#231B38] to-[#161B28] border-purple-400/20 hover:border-purple-400/45'
+        : 'bg-purple-50/85 border-purple-200/90 hover:border-purple-300 hover:bg-purple-50',
       chevronClass: isDarkArena ? 'text-purple-300/75' : 'text-purple-500',
     },
     {
@@ -95,8 +128,8 @@ export function CreateActionSheet({
         ? 'bg-sky-500/20 text-sky-300'
         : 'bg-sky-100 text-sky-700',
       cardClass: isDarkArena
-        ? 'bg-gradient-to-br from-[#16253A]/95 to-[#151B27]/95 border-sky-400/20 hover:border-sky-400/45'
-        : 'bg-sky-50/75 border-sky-200/90 hover:border-sky-300 hover:bg-sky-50',
+        ? 'bg-gradient-to-br from-[#16253A] to-[#151B27] border-sky-400/20 hover:border-sky-400/45'
+        : 'bg-sky-50/85 border-sky-200/90 hover:border-sky-300 hover:bg-sky-50',
       chevronClass: isDarkArena ? 'text-sky-300/75' : 'text-sky-600',
     },
     {
@@ -110,8 +143,8 @@ export function CreateActionSheet({
         ? 'bg-amber-500/20 text-amber-300'
         : 'bg-amber-100 text-amber-700',
       cardClass: isDarkArena
-        ? 'bg-gradient-to-br from-[#282117]/95 to-[#171B26]/95 border-amber-400/20 hover:border-amber-400/45'
-        : 'bg-amber-50/75 border-amber-200/90 hover:border-amber-300 hover:bg-amber-50',
+        ? 'bg-gradient-to-br from-[#282117] to-[#171B26] border-amber-400/20 hover:border-amber-400/45'
+        : 'bg-amber-50/85 border-amber-200/90 hover:border-amber-300 hover:bg-amber-50',
       chevronClass: isDarkArena ? 'text-amber-300/75' : 'text-amber-600',
     },
     {
@@ -125,8 +158,8 @@ export function CreateActionSheet({
         ? 'bg-emerald-500/20 text-emerald-300'
         : 'bg-emerald-100 text-emerald-700',
       cardClass: isDarkArena
-        ? 'bg-gradient-to-br from-[#162A24]/95 to-[#151B26]/95 border-emerald-400/20 hover:border-emerald-400/45'
-        : 'bg-emerald-50/75 border-emerald-200/90 hover:border-emerald-300 hover:bg-emerald-50',
+        ? 'bg-gradient-to-br from-[#162A24] to-[#151B26] border-emerald-400/20 hover:border-emerald-400/45'
+        : 'bg-emerald-50/85 border-emerald-200/90 hover:border-emerald-300 hover:bg-emerald-50',
       chevronClass: isDarkArena ? 'text-emerald-300/75' : 'text-emerald-600',
     },
     {
@@ -140,8 +173,8 @@ export function CreateActionSheet({
         ? 'bg-indigo-500/20 text-indigo-300'
         : 'bg-indigo-100 text-indigo-700',
       cardClass: isDarkArena
-        ? 'bg-gradient-to-br from-[#1E1D39]/95 to-[#161B27]/95 border-indigo-400/20 hover:border-indigo-400/45'
-        : 'bg-indigo-50/75 border-indigo-200/90 hover:border-indigo-300 hover:bg-indigo-50',
+        ? 'bg-gradient-to-br from-[#1E1D39] to-[#161B27] border-indigo-400/20 hover:border-indigo-400/45'
+        : 'bg-indigo-50/85 border-indigo-200/90 hover:border-indigo-300 hover:bg-indigo-50',
       chevronClass: isDarkArena ? 'text-indigo-300/75' : 'text-indigo-600',
     },
     {
@@ -155,8 +188,8 @@ export function CreateActionSheet({
         ? 'bg-orange-500/20 text-orange-300'
         : 'bg-orange-100 text-[#EA580C]',
       cardClass: isDarkArena
-        ? 'bg-gradient-to-br from-[#2B1D17]/95 to-[#171B26]/95 border-orange-400/20 hover:border-orange-400/45'
-        : 'bg-orange-50/75 border-orange-200/90 hover:border-orange-300 hover:bg-orange-50',
+        ? 'bg-gradient-to-br from-[#2B1D17] to-[#171B26] border-orange-400/20 hover:border-orange-400/45'
+        : 'bg-orange-50/85 border-orange-200/90 hover:border-orange-300 hover:bg-orange-50',
       chevronClass: isDarkArena ? 'text-orange-300/80' : 'text-[#EA580C]',
     },
   ];
@@ -193,43 +226,55 @@ export function CreateActionSheet({
     },
   ];
 
+  const isVisible = open || rendered;
+
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          key="create-action-sheet-backdrop"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.16 }}
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onClose();
-          }}
-          className="fixed inset-0 z-[70] bg-slate-950/70 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
-        >
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="create-sheet-title"
-            initial={{ y: 48, opacity: 0 }}
-            animate={{ y: 0, opacity: 1 }}
-            exit={{ y: 40, opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-            className={`w-full sm:max-w-[560px] rounded-t-[26px] sm:rounded-[24px] border shadow-2xl overflow-hidden max-h-[90dvh] flex flex-col ${
-              isDarkArena
-                ? 'bg-[#121722] border-white/12 text-white'
-                : 'bg-white border-slate-200 text-slate-900'
+    <div
+      aria-hidden={!open}
+      className={`fixed inset-0 z-[70] flex items-end sm:items-center justify-center p-0 sm:p-4 ${
+        open ? 'pointer-events-auto' : 'pointer-events-none'
+      } ${isVisible ? '' : 'invisible'}`}
+    >
+      {/* Pure opacity scrim — zero backdrop-filter blur recomputation for true 120fps */}
+      <div
+        onClick={onClose}
+        style={{
+          opacity: entered ? 1 : 0,
+          transition: `opacity ${entered ? 200 : 180}ms ${SHEET_EASE}`,
+          willChange: isVisible ? 'opacity' : 'auto',
+        }}
+        className="absolute inset-0 bg-slate-950/72"
+      />
+
+      {/* Sheet dialog — pure translate3d + opacity GPU compositor layer */}
+      <div
+        role="dialog"
+        aria-modal={open ? 'true' : undefined}
+        aria-labelledby="create-sheet-title"
+        style={{
+          transform: entered
+            ? 'translate3d(0, 0, 0)'
+            : 'translate3d(0, 100%, 0)',
+          opacity: entered ? 1 : 0.94,
+          transition: `transform ${entered ? 240 : 200}ms ${SHEET_EASE}, opacity ${entered ? 180 : 170}ms ease-out`,
+          willChange: isVisible ? 'transform, opacity' : 'auto',
+          contain: 'layout style paint',
+        }}
+        className={`relative z-10 w-full sm:max-w-[560px] rounded-t-[26px] sm:rounded-[24px] border overflow-hidden max-h-[90dvh] flex flex-col shadow-[0_-10px_32px_rgba(2,6,23,0.32)] sm:shadow-[0_20px_50px_rgba(2,6,23,0.4)] ${
+          isDarkArena
+            ? 'bg-[#121722] border-white/12 text-white'
+            : 'bg-white border-slate-200 text-slate-900'
+        }`}
+      >
+        {/* Top Drag Pill */}
+        <div className="pt-2.5 pb-1 flex justify-center sm:hidden shrink-0">
+          <span
+            aria-hidden="true"
+            className={`w-10 h-1 rounded-full ${
+              isDarkArena ? 'bg-white/25' : 'bg-slate-300'
             }`}
-          >
-            {/* Top Drag Pill */}
-            <div className="pt-2.5 pb-1 flex justify-center sm:hidden shrink-0">
-              <span
-                aria-hidden="true"
-                className={`w-10 h-1 rounded-full ${
-                  isDarkArena ? 'bg-white/25' : 'bg-slate-300'
-                }`}
-              />
-            </div>
+          />
+        </div>
 
             <div className="px-3.5 sm:px-5 pt-2 sm:pt-5 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:pb-5 overflow-y-auto space-y-3.5 sm:space-y-4">
               {/* Header */}
@@ -351,9 +396,7 @@ export function CreateActionSheet({
                 </div>
               </div>
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+      </div>
+    </div>
   );
 }

@@ -916,15 +916,77 @@ export const communityService = {
         playerId?: string;
         playerName: string;
         jerseyNumber?: number | null;
+        avatarUrl?: string;
         isCaptain?: boolean;
         isKeeper?: boolean;
       }>;
     }
-  ): Promise<{ ok: boolean; startingLineup: any }> {
-    const { data } = await customerApi.put<{ ok: boolean; startingLineup: any }>(
-      `/teams/${encodeURIComponent(teamId)}/lineup`,
+  ): Promise<{
+    ok: boolean;
+    startingLineup: any;
+    players?: PlayerData[];
+    squadLimits?: TeamSquadLimits;
+    syncedPlayersCount?: { created: number; updated: number };
+  }> {
+    const { data } = await customerApi.put<{
+      ok: boolean;
+      startingLineup: any;
+      players?: PlayerData[];
+      squadLimits?: TeamSquadLimits;
+      syncedPlayersCount?: { created: number; updated: number };
+    }>(`/teams/${encodeURIComponent(teamId)}/lineup`, payload);
+    return data;
+  },
+
+  async addTeamSquadPlayer(
+    teamId: string,
+    payload: {
+      name: string;
+      position?: string;
+      jerseyNumber?: number | null;
+      avatarUrl?: string;
+      avatarPublicId?: string;
+    }
+  ): Promise<{ player: PlayerData; squadLimits: TeamSquadLimits }> {
+    const { data } = await customerApi.post<{ player: PlayerData; squadLimits: TeamSquadLimits }>(
+      `/teams/${encodeURIComponent(teamId)}/squad-players`,
       payload
     );
+    return data;
+  },
+
+  async updateTeamSquadPlayer(
+    teamId: string,
+    playerId: string,
+    payload: {
+      name?: string;
+      position?: string;
+      jerseyNumber?: number | null;
+      avatarUrl?: string;
+      avatarPublicId?: string;
+    }
+  ): Promise<{
+    player: PlayerData;
+    startingLineup?: any;
+    squadLimits: TeamSquadLimits;
+  }> {
+    const { data } = await customerApi.patch<{
+      player: PlayerData;
+      startingLineup?: any;
+      squadLimits: TeamSquadLimits;
+    }>(`/teams/${encodeURIComponent(teamId)}/squad-players/${encodeURIComponent(playerId)}`, payload);
+    return data;
+  },
+
+  async deleteTeamSquadPlayer(
+    teamId: string,
+    playerId: string
+  ): Promise<{ ok: boolean; startingLineup?: any; squadLimits: TeamSquadLimits }> {
+    const { data } = await customerApi.delete<{
+      ok: boolean;
+      startingLineup?: any;
+      squadLimits: TeamSquadLimits;
+    }>(`/teams/${encodeURIComponent(teamId)}/squad-players/${encodeURIComponent(playerId)}`);
     return data;
   },
 
@@ -1757,6 +1819,11 @@ export interface MyTeamItem {
   slotsAvailable?: number;
   isFull?: boolean;
   squadLimits?: TeamSquadLimits;
+  hasStartingLineup?: boolean;
+  lineupCount?: number;
+  lineupLabel?: string;
+  recruitingOpen?: boolean;
+  followersCount?: number;
   membersPreview: Array<{
     userId: string;
     name: string;

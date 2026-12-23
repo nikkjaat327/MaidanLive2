@@ -40,6 +40,17 @@ export const HomeHeroCarousel = memo(function HomeHeroCarousel({
   );
   const [reducedMotion, setReducedMotion] = useState(false);
   const heroScrollRef = useRef<HTMLDivElement | null>(null);
+  const heroIndexRef = useRef(0);
+  const scrollRafRef = useRef<number | null>(null);
+  heroIndexRef.current = heroIndex;
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        window.cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setHeroImgFailed(false);
@@ -95,7 +106,7 @@ export const HomeHeroCarousel = memo(function HomeHeroCarousel({
   if (loading) {
     return (
       <div
-        className={`h-[220px] sm:h-[270px] rounded-2xl animate-pulse border ${
+        className={`h-[220px] sm:h-[270px] sm:rounded-2xl animate-pulse border-y sm:border ${
           isDarkArena ? 'bg-[#121927] border-white/10' : 'bg-slate-200/70 border-slate-200'
         }`}
       />
@@ -117,13 +128,22 @@ export const HomeHeroCarousel = memo(function HomeHeroCarousel({
         ref={heroScrollRef}
         onScroll={(e) => {
           const el = e.currentTarget;
-          const width = el.clientWidth || 1;
-          const nextIdx = Math.round(el.scrollLeft / width);
-          if (nextIdx !== heroIndex && nextIdx >= 0 && nextIdx < totalSlides) {
-            setHeroIndex(nextIdx);
-          }
+          if (scrollRafRef.current !== null) return;
+          scrollRafRef.current = window.requestAnimationFrame(() => {
+            scrollRafRef.current = null;
+            const width = el.clientWidth || 1;
+            const nextIdx = Math.round(el.scrollLeft / width);
+            if (
+              nextIdx !== heroIndexRef.current &&
+              nextIdx >= 0 &&
+              nextIdx < totalSlides
+            ) {
+              heroIndexRef.current = nextIdx;
+              setHeroIndex(nextIdx);
+            }
+          });
         }}
-        className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth rounded-2xl shadow-lg shadow-slate-950/10 ring-1 ring-black/5"
+        className="flex overflow-x-auto snap-x snap-mandatory overscroll-x-contain no-scrollbar sm:rounded-2xl sm:shadow-lg sm:shadow-slate-950/10 sm:ring-1 sm:ring-black/5"
       >
         {/* Slide 0: Grassroots Welcome Banner */}
         {(() => {
@@ -145,7 +165,7 @@ export const HomeHeroCarousel = memo(function HomeHeroCarousel({
             : '';
 
           return (
-            <div className="w-full shrink-0 snap-center relative min-h-[228px] sm:min-h-[268px] lg:min-h-[296px] bg-[#0B101B] text-white rounded-2xl overflow-hidden border border-white/10 flex items-center">
+            <div className="w-full shrink-0 snap-center relative min-h-[228px] sm:min-h-[268px] lg:min-h-[296px] bg-[#0B101B] text-white sm:rounded-2xl overflow-hidden border-y sm:border border-white/10 flex items-center">
               <img
                 src={!heroImgFailed ? heroBannerUrl : HERO_BANNER_IMAGE}
                 alt="Community sports ground under evening floodlights"
@@ -157,7 +177,7 @@ export const HomeHeroCarousel = memo(function HomeHeroCarousel({
                     setHeroImgFailed(true);
                   }
                 }}
-                className="absolute inset-y-0 right-0 w-[72%] sm:w-[68%] h-full object-cover object-center opacity-85"
+                className="absolute inset-0 w-full h-full object-cover object-center opacity-85"
               />
               <div className="absolute inset-0 bg-gradient-to-r from-[#090E19] via-[#090E19]/92 via-42% to-[#090E19]/20" />
               <div className="absolute inset-0 bg-gradient-to-t from-[#080C16]/85 via-transparent to-[#080C16]/35" />
@@ -259,7 +279,7 @@ export const HomeHeroCarousel = memo(function HomeHeroCarousel({
             <Link
               key={stream.id}
               to={targetUrl}
-              className="w-full shrink-0 snap-center relative min-h-[210px] sm:min-h-[258px] lg:min-h-[285px] bg-[#0B101B] text-white rounded-2xl overflow-hidden border border-white/10 flex flex-col justify-between p-4 sm:p-5 group"
+              className="w-full shrink-0 snap-center relative min-h-[210px] sm:min-h-[258px] lg:min-h-[285px] bg-[#0B101B] text-white sm:rounded-2xl overflow-hidden border-y sm:border border-white/10 flex flex-col justify-between p-4 sm:p-5 group"
             >
               <img
                 src={thumbUrl}
@@ -325,7 +345,7 @@ export const HomeHeroCarousel = memo(function HomeHeroCarousel({
               </div>
 
               {/* Bottom Scoreboard Strip */}
-              <div className="relative bg-[#0B111D]/85 backdrop-blur-md border border-white/10 rounded-xl px-3 py-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
+              <div className="relative bg-[#0B111D]/92 border border-white/10 rounded-xl px-3 py-2 grid grid-cols-[1fr_auto_1fr] items-center gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <TeamAvatar name={stream.teamAName || 'Team A'} logoUrl={stream.teamALogo} size="sm" />
                   <div className="min-w-0">

@@ -23,7 +23,12 @@ import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { usePullToRefreshRouteKey } from '../../context/PullToRefreshContext.tsx';
-import { useHorizontalSwipe } from '../../hooks/useHorizontalSwipe.ts';
+import {
+  BottomTabSwipePager,
+  getBottomNavSlotForPath,
+  isPrimaryPagerLocation,
+  type PrimaryPagerRoute,
+} from './BottomTabSwipePager.tsx';
 import { retainFeedRoom, getSocketClient } from '../../services/socket/socketClient.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
@@ -47,7 +52,7 @@ import {
   CreateActionSheet,
   type CreateSheetAction,
 } from '../community/CreateActionSheet.tsx';
-import { CustomerQuickNavBar } from './CustomerQuickNavBar.tsx';
+import { CustomerQuickNavBar, isHomeQuickNavPath } from './CustomerQuickNavBar.tsx';
 
 const LazyGlobalSearchModal = lazy(() =>
   import('../common/GlobalSearchModal.tsx').then((m) => ({ default: m.GlobalSearchModal }))
@@ -85,6 +90,27 @@ export function CustomerLayout() {
   const isMessagesRoute = location.pathname.startsWith('/messages');
   const isFullscreenCanvasRoute = isMessagesRoute || isReelsRoute;
   const isMessageThreadRoute = /^\/messages\/[^/]+/.test(location.pathname);
+  const isPrimaryPagerActive = isPrimaryPagerLocation(
+    location.pathname,
+    location.search,
+    Boolean(customerUser),
+  );
+  const isHomeTabActive = isHomeQuickNavPath(location.pathname);
+  const lastHomeRouteRef = useRef<{ pathname: string; search: string }>(
+    isHomeTabActive
+      ? { pathname: location.pathname, search: location.search }
+      : { pathname: '/', search: '' },
+  );
+  if (isHomeTabActive) {
+    lastHomeRouteRef.current = {
+      pathname: location.pathname,
+      search: location.search,
+    };
+  }
+  const activeHomeSubPath = lastHomeRouteRef.current.pathname;
+  const lastHomeHref = `${lastHomeRouteRef.current.pathname}${lastHomeRouteRef.current.search}`;
+  const activeBottomSlot = getBottomNavSlotForPath(location.pathname);
+  const bottomIndicatorRef = useRef<HTMLSpanElement | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const [composerChooserOpen, setComposerChooserOpen] = useState(false);
   const [globalCreatePostOpen, setGlobalCreatePostOpen] = useState(false);
@@ -127,12 +153,15 @@ export function CustomerLayout() {
 
   useEffect(() => {
     if (!composerChooserOpen) return;
-    void import('../community/CreatePostModal.tsx');
-    void import('../community/CreateHuddleModal.tsx');
-    void import('../community/CreateReelModal.tsx');
-    prefetchRoute('/tournaments');
-    prefetchRoute('/teams');
-    prefetchRoute('/academies/register');
+    const timer = window.setTimeout(() => {
+      void import('../community/CreatePostModal.tsx');
+      void import('../community/CreateHuddleModal.tsx');
+      void import('../community/CreateReelModal.tsx');
+      prefetchRoute('/tournaments');
+      prefetchRoute('/teams');
+      prefetchRoute('/academies/register');
+    }, 300);
+    return () => window.clearTimeout(timer);
   }, [composerChooserOpen, prefetchRoute]);
   const unreadDmQuery = useUnreadDmCountQuery(Boolean(customerUser));
   const unreadDmCount = customerUser ? unreadDmQuery.data ?? 0 : 0;
@@ -373,36 +402,27 @@ export function CustomerLayout() {
       searchOpen
   );
 
-  const isTopLevelSwipeRoute =
-    !anyLayoutOverlayOpen &&
-    (location.pathname === '/' ||
-      location.pathname === '/updates' ||
-      location.pathname === '/messages' ||
-      location.pathname === '/skills');
+  const handleNavigatePagerTab = useCallback(
+    (route: PrimaryPagerRoute) => {
+      markInitialDefaultTabHandled();
+      if (route === '/') {
+        const last = lastHomeRouteRef.current;
+        navigate(`${last.pathname}${last.search}`);
+        return;
+      }
+      navigate(route);
+    },
+    [navigate],
+  );
 
-  const primarySwipeHandlers = useHorizontalSwipe({
-    enabled: isTopLevelSwipeRoute,
-    onSwipeLeft: () => {
-      markInitialDefaultTabHandled();
-      if (location.pathname === '/') {
-        navigate('/updates');
-      } else if (location.pathname === '/updates') {
-        navigate(customerUser ? '/messages' : '/skills');
-      } else if (location.pathname === '/messages') {
-        navigate('/skills');
-      }
-    },
-    onSwipeRight: () => {
-      markInitialDefaultTabHandled();
-      if (location.pathname === '/updates') {
-        navigate('/');
-      } else if (location.pathname === '/messages') {
-        navigate('/updates');
-      } else if (location.pathname === '/skills') {
-        navigate(customerUser ? '/messages' : '/updates');
-      }
-    },
-  });
+  const scrollActivePagerPaneToTop = useCallback((paneId: 'home' | 'updates') => {
+    const el = document.querySelector<HTMLElement>(`[data-pager-pane="${paneId}"]`);
+    if (el) {
+      el.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, []);
 
   function handleSelectCreateAction(action: CreateSheetAction) {
     setComposerChooserOpen(false);
@@ -574,7 +594,7 @@ export function CustomerLayout() {
             : '0px',
       }}
       className={`${
-        isFullscreenCanvasRoute
+        isFullscreenCanvasRoute || isPrimaryPagerActive
           ? `h-[100dvh] max-h-[100dvh] overflow-hidden flex flex-col ${
               isMessageThreadRoute || showDesktopNav
                 ? 'pb-0'
@@ -612,7 +632,7 @@ export function CustomerLayout() {
       <header
         data-app-nav="true"
         className={`shrink-0 sticky top-0 z-40 backdrop-blur-md border-b safe-pt transition-colors ${
-          isReelsRoute
+          isReelsRoute && !isPrimaryPagerActive
             ? 'h-[calc(2.85rem+env(safe-area-inset-top,0px))] md:h-[calc(3.25rem+env(safe-area-inset-top,0px))]'
             : 'h-[calc(3rem+env(safe-area-inset-top,0px))] md:h-[calc(3.5rem+env(safe-area-inset-top,0px))]'
         } ${
@@ -895,22 +915,35 @@ export function CustomerLayout() {
 
       {/* Main Content */}
       <main
-        onTouchStart={primarySwipeHandlers.onTouchStart}
-        onTouchEnd={primarySwipeHandlers.onTouchEnd}
         className={
-          isFullscreenCanvasRoute
+          isFullscreenCanvasRoute || isPrimaryPagerActive
             ? 'flex-1 min-h-0 w-full flex flex-col overflow-hidden'
             : 'flex-1 w-full'
         }
       >
-        <CustomerQuickNavBar onPrefetchRoute={prefetchRoute} />
-        <Outlet key={routeRefreshKey} />
+        <BottomTabSwipePager
+          visible={isPrimaryPagerActive}
+          activePath={location.pathname}
+          activeHomeSubPath={activeHomeSubPath}
+          hasCustomerUser={Boolean(customerUser)}
+          swipeEnabled={!anyLayoutOverlayOpen && !showDesktopNav}
+          routeRefreshKey={routeRefreshKey}
+          bottomIndicatorRef={bottomIndicatorRef}
+          onNavigateTab={handleNavigatePagerTab}
+          onPrefetchRoute={prefetchRoute}
+        />
+        {!isPrimaryPagerActive && (
+          <>
+            <CustomerQuickNavBar onPrefetchRoute={prefetchRoute} />
+            <Outlet key={routeRefreshKey} />
+          </>
+        )}
       </main>
 
-      {/* Quiet Footer (Desktop & Tablet — hidden inside fullscreen chat & reels) */}
+      {/* Quiet Footer (Desktop & Tablet — hidden inside fullscreen chat, reels & swipe pager) */}
       <footer
         className={`${
-          isFullscreenCanvasRoute ? 'hidden' : 'hidden md:block'
+          isFullscreenCanvasRoute || isPrimaryPagerActive ? 'hidden' : 'hidden md:block'
         } border-t mt-12 ${
           isDarkArena
             ? 'border-white/10 bg-[#0B101B] text-slate-400'
@@ -970,19 +1003,31 @@ export function CustomerLayout() {
               : 'bg-white/95 border-slate-200'
           }`}
         >
+          {activeBottomSlot !== null && (
+            <span
+              ref={bottomIndicatorRef}
+              aria-hidden="true"
+              style={{
+                transform: `translate3d(${activeBottomSlot * 100}%, 0, 0)`,
+              }}
+              className="pointer-events-none absolute top-0 left-0 w-1/5 flex justify-center will-change-transform"
+            >
+              <span className="w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]" />
+            </span>
+          )}
+
           <NavLink
-            to="/"
-            end
+            to={lastHomeHref}
             onClick={(e) => {
               markInitialDefaultTabHandled();
-              if (location.pathname === '/') {
+              if (isHomeTabActive) {
                 e.preventDefault();
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                scrollActivePagerPaneToTop('home');
               }
             }}
-            className={({ isActive }) =>
+            className={() =>
               `relative flex flex-col items-center justify-center h-full px-1 pb-1 text-[10px] leading-none font-medium transition-colors ${
-                isActive
+                isHomeTabActive
                   ? 'text-[#FF6B00] font-semibold'
                   : isDarkArena
                     ? 'text-slate-200 hover:text-white'
@@ -990,16 +1035,10 @@ export function CustomerLayout() {
               }`
             }
           >
-            {({ isActive }) => (
+            {() => (
               <>
-                <Home className={`w-[18px] h-[18px] ${isActive ? 'fill-[#FF6B00]' : ''}`} />
+                <Home className={`w-[18px] h-[18px] ${isHomeTabActive ? 'fill-[#FF6B00]/20' : ''}`} />
                 <span className="mt-1 truncate max-w-full tracking-tight">{t('nav.home')}</span>
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]"
-                  />
-                )}
               </>
             )}
           </NavLink>
@@ -1012,7 +1051,7 @@ export function CustomerLayout() {
               markInitialDefaultTabHandled();
               if (location.pathname === '/updates') {
                 e.preventDefault();
-                window.scrollTo({ top: 0, behavior: 'smooth' });
+                scrollActivePagerPaneToTop('updates');
                 window.dispatchEvent(new CustomEvent('maidanlive:refresh-updates'));
               }
             }}
@@ -1042,12 +1081,6 @@ export function CustomerLayout() {
                 <span className="mt-1 truncate max-w-full tracking-tight">
                   {t('nav.explore', 'Explore')}
                 </span>
-                {isActive && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]"
-                  />
-                )}
               </>
             )}
           </NavLink>
@@ -1096,12 +1129,6 @@ export function CustomerLayout() {
                 <span className="mt-1 truncate max-w-full tracking-tight">
                   {t('nav.chat', 'Chat')}
                 </span>
-                {isMessagesRoute && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]"
-                  />
-                )}
               </>
             )}
           </NavLink>
@@ -1129,12 +1156,6 @@ export function CustomerLayout() {
                 <span className="mt-1 truncate max-w-full tracking-tight">
                   {t('nav.skills', 'Skills')}
                 </span>
-                {(isActive || isReelsRoute) && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]"
-                  />
-                )}
               </>
             )}
           </NavLink>

@@ -1,3 +1,5 @@
+import liveBroadcastsHeroBranded from '../assets/images/live_broadcasts_hero_branded_1798034995121.jpg';
+
 export const AUTH_HERO_WEBP_URL = '/auth-athletes.webp';
 export const AUTH_HERO_JPG_URL = '/auth-athletes.jpg';
 
@@ -49,8 +51,8 @@ export function preloadAuthHeroImage(): void {
   });
 }
 
-export const LIVE_HERO_WEBP_URL = '/live-broadcasts-hero.webp';
-export const LIVE_HERO_JPG_URL = '/live-broadcasts-hero.jpg';
+export const LIVE_HERO_WEBP_URL = liveBroadcastsHeroBranded;
+export const LIVE_HERO_JPG_URL = liveBroadcastsHeroBranded;
 
 let retainedLiveHeroImage: HTMLImageElement | null = null;
 let liveHeroPreloadStarted = false;
@@ -59,24 +61,21 @@ export function preloadLiveHeroImage(): void {
   if (typeof window === 'undefined' || liveHeroPreloadStarted) return;
   liveHeroPreloadStarted = true;
 
-  void checkWebpSupport().then((supportsWebp) => {
-    const src = supportsWebp ? LIVE_HERO_WEBP_URL : LIVE_HERO_JPG_URL;
-    const img = new Image();
-    img.decoding = 'async';
-    try {
-      (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'low';
-    } catch {
-      // ignore unsupported fetchPriority property
-    }
-    img.src = src;
-    retainedLiveHeroImage = img;
+  const img = new Image();
+  img.decoding = 'async';
+  try {
+    (img as HTMLImageElement & { fetchPriority?: string }).fetchPriority = 'low';
+  } catch {
+    // ignore unsupported fetchPriority property
+  }
+  img.src = liveBroadcastsHeroBranded;
+  retainedLiveHeroImage = img;
 
-    if (typeof img.decode === 'function') {
-      img.decode().catch(() => {
-        // Fallback silently if decode rejects
-      });
-    }
-  });
+  if (typeof img.decode === 'function') {
+    img.decode().catch(() => {
+      // Fallback silently if decode rejects
+    });
+  }
 }
 
 export function isAuthHeroPreloaded(): boolean {

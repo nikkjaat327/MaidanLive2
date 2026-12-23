@@ -22,10 +22,7 @@ import {
 } from "lucide-react";
 import { scrollTabIntoSmartView } from "../../utils/smartTabScroll.ts";
 import { SPORT_OPTIONS } from "../../constants/sports.ts";
-import {
-  LIVE_HERO_JPG_URL,
-  LIVE_HERO_WEBP_URL,
-} from "../../utils/authHeroPreload.ts";
+import liveBroadcastsHeroBranded from "../../assets/images/live_broadcasts_hero_branded_1798034995121.jpg";
 import { LiveStreamData } from "../../types/index.ts";
 import { extractApiError } from "../../services/api/httpClient.ts";
 import { useAuth } from "../../hooks/useAuth.ts";
@@ -383,22 +380,20 @@ export function LiveStreamsPage() {
     <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-3.5 sm:space-y-5">
       {/* Dark Broadcast Hero Banner */}
       <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] text-white shadow-lg shadow-slate-950/15 min-h-[180px] sm:min-h-[216px] flex items-center">
-        <picture>
-          <source srcSet={LIVE_HERO_WEBP_URL} type="image/webp" />
-          <img
-            src={LIVE_HERO_JPG_URL}
-            alt="Broadcast camera operator filming a stadium match under floodlights"
-            decoding="async"
-            fetchPriority="high"
-            className="absolute inset-0 w-full h-full object-cover object-right sm:object-[80%_center]"
-          />
-        </picture>
+        <img
+          src={liveBroadcastsHeroBranded}
+          alt="MaidanLive broadcast camera operator filming a stadium match under floodlights"
+          decoding="async"
+          fetchPriority="high"
+          referrerPolicy="no-referrer"
+          className="absolute inset-0 w-full h-full object-cover object-right sm:object-[80%_center]"
+        />
         {/* Smooth scrim blends the dark left side seamlessly with the cameraman image */}
         <div
           className="absolute inset-0"
           style={{
             background:
-              "linear-gradient(90deg, #0B1020 0%, #0B1020 42%, rgba(11,16,32,0.78) 62%, rgba(11,16,32,0.18) 100%)",
+              "linear-gradient(90deg, #0B1020 0%, #0B1020 38%, rgba(11,16,32,0.72) 58%, rgba(11,16,32,0.06) 100%)",
           }}
         />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0B1020]/75 via-transparent to-[#0B1020]/25" />

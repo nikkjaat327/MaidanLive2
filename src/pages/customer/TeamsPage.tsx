@@ -705,9 +705,9 @@ export function TeamsPage() {
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-5 pb-24 space-y-3.5 sm:space-y-5">
+    <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-3.5 sm:space-y-5">
       {/* HERO BANNER */}
-      <section className="relative rounded-2xl overflow-hidden bg-[#0B1020] min-h-[186px] sm:min-h-[228px] flex items-center shadow-lg">
+      <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] min-h-[186px] sm:min-h-[228px] flex items-center shadow-lg">
         <img
           src={teamsSquadHero}
           alt={
@@ -1195,113 +1195,283 @@ export function TeamsPage() {
             }
           />
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-            {myTeams.map((team) => (
-              <Link
-                key={team.id}
-                to={`/teams/${team.id}`}
-                className={`group rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all hover:-translate-y-0.5 ${surfaceCard} ${
-                  isDarkArena
-                    ? "hover:border-[#FF6B00]/50 shadow-lg shadow-black/25"
-                    : "hover:border-[#FF6B00]/45 shadow-sm hover:shadow-md"
-                }`}
-              >
-                <div className="flex items-start gap-3.5">
-                  <TeamAvatar
-                    name={team.name}
-                    logoUrl={team.logoUrl}
-                    size="lg"
-                    variant="team"
-                    fallbackMode="placeholder"
-                  />
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`text-[11px] font-semibold truncate ${
-                          isDarkArena ? "text-slate-400" : "text-slate-500"
-                        }`}
-                      >
-                        {team.sportType}
-                        {team.shortName ? ` · ${team.shortName}` : ""}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0 ${
-                          team.myRoleInTeam === "CAPTAIN"
-                            ? isDarkArena
-                              ? "bg-amber-500/20 text-amber-300"
-                              : "bg-amber-100 text-amber-800"
-                            : isDarkArena
-                            ? "bg-emerald-500/20 text-emerald-300"
-                            : "bg-emerald-100 text-emerald-800"
-                        }`}
-                      >
-                        {team.myRoleInTeam}
-                      </span>
-                    </div>
-                    <h3
-                      className={`font-display text-base sm:text-lg font-bold truncate group-hover:text-[#FF6B00] transition-colors ${
-                        isDarkArena ? "text-white" : "text-slate-900"
-                      }`}
-                    >
-                      {team.name}
-                    </h3>
-                    {team.city && (
-                      <p
-                        className={`text-xs truncate inline-flex items-center gap-1 ${
-                          isDarkArena ? "text-slate-400" : "text-slate-500"
-                        }`}
-                      >
-                        <MapPin className="w-3 h-3 shrink-0" />
-                        <span>{team.city}</span>
-                      </p>
-                    )}
-                    {team.tournamentName && (
-                      <p className="text-xs text-[#FF6B00] font-semibold truncate">
-                        {team.tournamentName}
-                      </p>
-                    )}
-                  </div>
+          <div className="space-y-4">
+            {/* Premium My Teams Summary Strip */}
+            <div
+              className={`rounded-2xl border p-4 sm:p-5 flex flex-wrap items-center justify-between gap-4 ${
+                isDarkArena
+                  ? "bg-gradient-to-r from-[#0F172A] via-[#111827] to-[#1E1B4B]/50 border-white/10"
+                  : "bg-gradient-to-r from-slate-950 via-[#0F172A] to-slate-900 border-slate-800 text-white"
+              }`}
+            >
+              <div className="space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-widest text-[#FF6B00]">
+                  {isHi ? "टीम कमांड सेंटर" : "Team Command Center"}
+                </p>
+                <h2 className="font-display text-lg sm:text-xl font-black text-white">
+                  {isHi ? "आपकी टीमें" : "My Teams"} ({myTeams.length})
+                </h2>
+                <p className="text-xs text-slate-300">
+                  {isHi
+                    ? "स्क्वाड, प्लेइंग इलेवन, जर्सी और शेयर कार्ड मैनेज करने के लिए टीम चुनें।"
+                    : "Manage squads, starting lineups, player photos, jerseys & share cards."}
+                </p>
+              </div>
+              <div className="flex items-center gap-3">
+                <div className="px-3.5 py-2 rounded-xl bg-white/8 border border-white/10 text-center min-w-[76px]">
+                  <p className="font-display text-lg font-black text-white tabular-nums">
+                    {myTeams.length}
+                  </p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">
+                    {isHi ? "टीमें" : "Teams"}
+                  </p>
                 </div>
+                <div className="px-3.5 py-2 rounded-xl bg-white/8 border border-white/10 text-center min-w-[76px]">
+                  <p className="font-display text-lg font-black text-emerald-300 tabular-nums">
+                    {myTeams.filter((t) => Boolean(t.hasStartingLineup)).length}
+                  </p>
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-300">
+                    {isHi ? "लाइनअप रेडी" : "Lineup Ready"}
+                  </p>
+                </div>
+              </div>
+            </div>
 
-                <div
-                  className={`flex items-center justify-between pt-3 border-t ${
-                    isDarkArena ? "border-white/10" : "border-slate-100"
-                  }`}
-                >
-                  <div className="flex -space-x-2 overflow-hidden">
-                    {team.membersPreview.slice(0, 4).map((m) => (
+            {/* Premium Team Cards Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              {myTeams.map((team) => {
+                const maxSquad =
+                  team.maxSquadSize ??
+                  getSportSquadLimits(team.sportType).maxSquadSize;
+                const currentSquad = Math.max(
+                  team.playerCount ?? 0,
+                  team.memberCount ?? 0,
+                );
+                const fillPct =
+                  maxSquad > 0
+                    ? Math.min(100, Math.round((currentSquad / maxSquad) * 100))
+                    : 0;
+                const isCaptain = team.myRoleInTeam === "CAPTAIN";
+                const isLeadRole = [
+                  "CAPTAIN",
+                  "VICE_CAPTAIN",
+                  "MANAGER",
+                  "COACH",
+                ].includes(String(team.myRoleInTeam || ""));
+
+                return (
+                  <Link
+                    key={team.id}
+                    to={`/teams/${team.id}`}
+                    className={`group relative overflow-hidden rounded-3xl border flex flex-col justify-between transition-all duration-200 hover:-translate-y-0.5 ${
+                      isDarkArena
+                        ? "bg-[#111827] border-white/10 hover:border-[#FF6B00]/55 shadow-xl shadow-black/35"
+                        : "bg-white border-slate-200/90 hover:border-[#FF6B00]/50 shadow-sm hover:shadow-xl"
+                    }`}
+                  >
+                    {/* Top Gradient Accent Banner */}
+                    <div className="relative h-20 bg-gradient-to-br from-slate-950 via-[#0F172A] to-slate-900 px-4 pt-3.5 overflow-hidden">
+                      <div className="pointer-events-none absolute -top-8 -right-8 w-28 h-28 rounded-full bg-[#FF6B00]/25 blur-2xl" />
+                      <div className="pointer-events-none absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-[#FF6B00]/60 via-amber-400/30 to-transparent" />
+                      <div className="relative flex items-start justify-between gap-2">
+                        <span className="px-2.5 py-0.5 rounded-full bg-white/12 border border-white/15 text-[10px] font-bold uppercase tracking-wider text-orange-200">
+                          {team.sportType}
+                          {team.shortName ? ` · ${team.shortName}` : ""}
+                        </span>
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider shrink-0 border ${
+                            isCaptain
+                              ? "bg-amber-400/20 border-amber-300/45 text-amber-200"
+                              : isLeadRole
+                                ? "bg-sky-400/20 border-sky-300/40 text-sky-200"
+                                : "bg-emerald-400/20 border-emerald-300/40 text-emerald-200"
+                          }`}
+                        >
+                          {String(team.myRoleInTeam || "PLAYER").replace(/_/g, " ")}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Body */}
+                    <div className="px-4 pb-4 -mt-8 relative flex flex-col gap-3.5 flex-1">
+                      <div className="flex items-end gap-3.5">
+                        <div
+                          className={`shrink-0 rounded-2xl p-0.5 ring-2 shadow-md ${
+                            isDarkArena
+                              ? "bg-[#111827] ring-[#FF6B00]/50"
+                              : "bg-white ring-white"
+                          }`}
+                        >
+                          <TeamAvatar
+                            name={team.name}
+                            logoUrl={team.logoUrl}
+                            size="lg"
+                            variant="team"
+                            fallbackMode="placeholder"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1 pb-0.5">
+                          <h3
+                            className={`font-display text-lg font-black truncate group-hover:text-[#FF6B00] transition-colors ${
+                              isDarkArena ? "text-white" : "text-slate-900"
+                            }`}
+                          >
+                            {team.name}
+                          </h3>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs mt-0.5">
+                            {team.city && (
+                              <span
+                                className={`inline-flex items-center gap-1 truncate ${
+                                  isDarkArena ? "text-slate-400" : "text-slate-500"
+                                }`}
+                              >
+                                <MapPin className="w-3 h-3 shrink-0" />
+                                <span>{team.city}</span>
+                              </span>
+                            )}
+                            {team.tournamentName && (
+                              <span className="inline-flex items-center gap-1 text-[#FF6B00] font-semibold truncate">
+                                <Trophy className="w-3 h-3 shrink-0" />
+                                <span>{team.tournamentName}</span>
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Status Chips Row */}
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold inline-flex items-center gap-1 ${
+                            team.hasStartingLineup
+                              ? isDarkArena
+                                ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/25"
+                                : "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                              : isDarkArena
+                                ? "bg-white/6 text-slate-300 border border-white/10"
+                                : "bg-slate-100 text-slate-600 border border-slate-200"
+                          }`}
+                        >
+                          <ShieldCheck className="w-3 h-3" />
+                          <span>
+                            {team.hasStartingLineup
+                              ? `${team.lineupLabel || "Lineup"} · ${team.lineupCount || 0}`
+                              : isHi
+                                ? "लाइनअप पेंडिंग"
+                                : "Lineup pending"}
+                          </span>
+                        </span>
+                        {team.recruitingOpen && (
+                          <span
+                            className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold ${
+                              isDarkArena
+                                ? "bg-[#FF6B00]/15 text-orange-300 border border-[#FF6B00]/30"
+                                : "bg-orange-50 text-[#EA580C] border border-orange-200"
+                            }`}
+                          >
+                            {isHi ? "ट्रायल ओपन" : "Trials Open"}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Squad Capacity Bar */}
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px] font-semibold">
+                          <span
+                            className={
+                              isDarkArena ? "text-slate-400" : "text-slate-500"
+                            }
+                          >
+                            {isHi ? "स्क्वाड क्षमता" : "Squad Capacity"}
+                          </span>
+                          <span
+                            className={`tabular-nums font-bold ${
+                              currentSquad >= maxSquad
+                                ? "text-red-500"
+                                : isDarkArena
+                                  ? "text-white"
+                                  : "text-slate-900"
+                            }`}
+                          >
+                            {currentSquad}/{maxSquad}
+                          </span>
+                        </div>
+                        <div
+                          className={`h-1.5 w-full rounded-full overflow-hidden ${
+                            isDarkArena ? "bg-white/10" : "bg-slate-100"
+                          }`}
+                        >
+                          <div
+                            className={`h-full rounded-full transition-all duration-300 ${
+                              currentSquad >= maxSquad
+                                ? "bg-red-500"
+                                : fillPct >= 80
+                                  ? "bg-amber-500"
+                                  : "bg-gradient-to-r from-[#FF6B00] to-emerald-500"
+                            }`}
+                            style={{ width: `${fillPct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      {/* Footer Row */}
                       <div
-                        key={m.userId}
-                        title={m.name}
-                        className={`relative w-7 h-7 rounded-full ring-2 overflow-hidden shrink-0 ${
-                          isDarkArena ? "ring-[#111827]" : "ring-white"
+                        className={`flex items-center justify-between pt-3 mt-auto border-t ${
+                          isDarkArena ? "border-white/10" : "border-slate-100"
                         }`}
                       >
-                        <AppImage
-                          src={m.avatarUrl}
-                          name={m.name || "P"}
-                          alt={m.name}
-                          variant="avatar"
-                          maxWidth={64}
-                          showSkeleton={false}
-                          className="w-full h-full rounded-full text-[10px] font-bold"
-                          fallbackClassName="bg-[#111827] text-white"
-                        />
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="flex -space-x-2 overflow-hidden">
+                            {team.membersPreview.slice(0, 4).map((m) => (
+                              <div
+                                key={m.userId}
+                                title={m.name}
+                                className={`relative w-7 h-7 rounded-full ring-2 overflow-hidden shrink-0 ${
+                                  isDarkArena ? "ring-[#111827]" : "ring-white"
+                                }`}
+                              >
+                                <AppImage
+                                  src={m.avatarUrl}
+                                  name={m.name || "P"}
+                                  alt={m.name}
+                                  variant="avatar"
+                                  maxWidth={64}
+                                  showSkeleton={false}
+                                  className="w-full h-full rounded-full text-[10px] font-bold"
+                                  fallbackClassName="bg-[#111827] text-white"
+                                />
+                              </div>
+                            ))}
+                          </div>
+                          {typeof team.followersCount === "number" && (
+                            <span
+                              className={`text-[11px] font-semibold tabular-nums truncate ${
+                                isDarkArena ? "text-slate-400" : "text-slate-500"
+                              }`}
+                            >
+                              {formatCompactCount(team.followersCount)}{" "}
+                              {isHi ? "फ़ॉलोअर" : "fans"}
+                            </span>
+                          )}
+                        </div>
+                        <span className="px-3 py-1.5 rounded-full bg-[#FF6B00] group-hover:bg-[#EA580C] text-white text-[11px] font-bold inline-flex items-center gap-1 transition-colors shrink-0">
+                          <span>
+                            {isLeadRole
+                              ? isHi
+                                ? "मैनेज करें"
+                                : "Manage"
+                              : isHi
+                                ? "देखें"
+                                : "Open"}
+                          </span>
+                          <ArrowRight className="w-3 h-3" />
+                        </span>
                       </div>
-                    ))}
-                  </div>
-                  <span className="text-xs font-bold text-[#FF6B00] tabular-nums inline-flex items-center gap-1">
-                    <span>
-                      {team.memberCount}/
-                      {team.maxSquadSize ??
-                        getSportSquadLimits(team.sportType).maxSquadSize}{" "}
-                      · {isHi ? "देखें" : "Open"}
-                    </span>
-                    <ArrowRight className="w-3 h-3" />
-                  </span>
-                </div>
-              </Link>
-            ))}
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
           </div>
         )
       ) : activeTab === "following" && !customerUser ? (

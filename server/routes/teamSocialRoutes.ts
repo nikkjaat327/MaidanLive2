@@ -472,6 +472,15 @@ router.get('/teams/my', authenticate, async (req: AuthenticatedRequest, res: Res
         slotsAvailable: squadLimits.slotsAvailable,
         isFull: squadLimits.isFull,
         squadLimits,
+        hasStartingLineup: Array.isArray(t.startingLineup?.slots)
+          ? t.startingLineup.slots.some((s: any) => Boolean(String(s?.playerName || '').trim()))
+          : false,
+        lineupCount: Array.isArray(t.startingLineup?.slots)
+          ? t.startingLineup.slots.filter((s: any) => Boolean(String(s?.playerName || '').trim())).length
+          : 0,
+        lineupLabel: t.startingLineup?.formationLabel || '',
+        recruitingOpen: Boolean(t.recruitingOpen),
+        followersCount: Number(t.followersCount || 0),
         membersPreview: membersPreviewByTeam.get(String(t._id)) || [],
       };
     };
@@ -3317,12 +3326,13 @@ router.put(
 
       const formationLabel = sanitizeText(req.body?.formationLabel || 'Starting Lineup', 60) || 'Starting Lineup';
       const rawSlots = Array.isArray(req.body?.slots) ? req.body.slots : [];
-      const slots = rawSlots
+      const sanitizedSlots = rawSlots
         .slice(0, 15)
         .map((s: any, idx: number) => {
           const slotKey = sanitizeText(s?.slotKey || `slot_${idx + 1}`, 40) || `slot_${idx + 1}`;
           const positionLabel = sanitizeText(s?.positionLabel || '', 60);
           const playerName = sanitizeText(s?.playerName || '', 100);
+          const avatarUrl = sanitizeImageUrl(s?.avatarUrl);
           const jerseyRaw =
             s?.jerseyNumber !== undefined && s?.jerseyNumber !== null && String(s.jerseyNumber) !== ''
               ? Number(s.jerseyNumber)
@@ -3340,21 +3350,99 @@ router.put(
             ...(s?.playerId ? { playerId: sanitizeText(s.playerId, 48) } : {}),
             playerName,
             jerseyNumber,
+            ...(avatarUrl ? { avatarUrl } : {}),
             isCaptain: Boolean(s?.isCaptain),
             isKeeper: Boolean(s?.isKeeper),
           };
         })
         .filter((s: any) => Boolean(s.slotKey));
 
+      // Auto-sync every named lineup player into the team's Player squad collection
+      const existingPlayers: any[] = await Player.find({ teamId: team._id }).exec();
+      const playerById = new Map<string, any>();
+      const playerByLowerName = new Map<string, any>();
+      for (const ep of existingPlayers) {
+        playerById.set(String(ep._id), ep);
+        const key = String(ep.name || '').trim().toLowerCase();
+        if (key && !playerByLowerName.has(key)) playerByLowerName.set(key, ep);
+      }
+
+      const initialLimits = await getTeamSquadLimits(team);
+      let projectedCount = existingPlayers.length;
+      const syncedPlayersCount = { created: 0, updated: 0 };
+
+      for (const slot of sanitizedSlots) {
+        const cleanName = String(slot.playerName || '').trim();
+        if (!cleanName) continue;
+        const lowerName = cleanName.toLowerCase();
+
+        let matched: any = null;
+        if (slot.playerId && playerById.has(slot.playerId)) {
+          matched = playerById.get(slot.playerId);
+        } else if (playerByLowerName.has(lowerName)) {
+          matched = playerByLowerName.get(lowerName);
+        }
+
+        if (matched) {
+          let dirty = false;
+          if (slot.jerseyNumber !== null && matched.jerseyNumber !== slot.jerseyNumber) {
+            matched.jerseyNumber = slot.jerseyNumber;
+            dirty = true;
+          }
+          if (slot.avatarUrl && matched.avatarUrl !== slot.avatarUrl) {
+            matched.avatarUrl = slot.avatarUrl;
+            dirty = true;
+          } else if (!slot.avatarUrl && matched.avatarUrl) {
+            slot.avatarUrl = matched.avatarUrl;
+          }
+          if (slot.positionLabel && !matched.position) {
+            matched.position = slot.positionLabel;
+            dirty = true;
+          }
+          if (slot.positionLabel && !matched.role) {
+            matched.role = slot.positionLabel;
+            dirty = true;
+          }
+          if (dirty) {
+            matched.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+            await matched.save();
+            syncedPlayersCount.updated += 1;
+          }
+          slot.playerId = String(matched._id);
+        } else if (projectedCount < initialLimits.maxSquadSize) {
+          const created: any = await Player.create({
+            name: cleanName,
+            teamId: team._id,
+            sportType: team.sportType || 'Cricket',
+            role: slot.positionLabel || '',
+            position: slot.positionLabel || '',
+            jerseyNumber: slot.jerseyNumber,
+            avatarUrl: slot.avatarUrl || '',
+            createdBy: req.user!._id as mongoose.Types.ObjectId,
+            updatedBy: req.user!._id as mongoose.Types.ObjectId,
+          });
+          playerById.set(String(created._id), created);
+          playerByLowerName.set(lowerName, created);
+          projectedCount += 1;
+          syncedPlayersCount.created += 1;
+          slot.playerId = String(created._id);
+        }
+      }
+
       team.startingLineup = {
         formationLabel,
         updatedAt: new Date(),
         updatedBy: req.user!._id as mongoose.Types.ObjectId,
         updatedByName: req.user!.name || 'Captain',
-        slots,
+        slots: sanitizedSlots,
       };
       team.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       await team.save();
+
+      const updatedPlayers = await Player.find({ teamId: team._id })
+        .sort({ jerseyNumber: 1, name: 1 })
+        .lean();
+      const squadLimits = await getTeamSquadLimits(team);
 
       await logTeamActivity({
         teamId: team._id,
@@ -3364,17 +3452,341 @@ router.put(
         metadata: {
           startingLineupUpdated: true,
           formationLabel,
-          assignedCount: slots.filter((s: any) => Boolean(s.playerName)).length,
+          assignedCount: sanitizedSlots.filter((s: any) => Boolean(s.playerName)).length,
+          syncedPlayersCreated: syncedPlayersCount.created,
+          syncedPlayersUpdated: syncedPlayersCount.updated,
         },
       });
 
       res.json({
         ok: true,
         startingLineup: team.startingLineup,
+        players: updatedPlayers.map((p: any) => ({
+          id: String(p._id),
+          _id: String(p._id),
+          name: p.name,
+          teamId: p.teamId ? String(p.teamId) : String(team._id),
+          sportType: p.sportType || team.sportType,
+          role: p.role || '',
+          position: p.position || '',
+          jerseyNumber: p.jerseyNumber ?? null,
+          avatarUrl: p.avatarUrl || '',
+          isVerified: Boolean(p.isVerified),
+        })),
+        squadLimits,
+        syncedPlayersCount,
       });
     } catch (err) {
       console.error('[TeamSocial] PUT /teams/:teamId/lineup error:', err);
       res.status(500).json({ message: 'Failed to save starting lineup.' });
+    }
+  }
+);
+
+// 23. Manually Add Player to Team Squad (Captain / Manager / Authorized Leader)
+router.post(
+  '/teams/:teamId/squad-players',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(teamId)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId);
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (team.status === 'DELETED') {
+        res.status(400).json({ message: 'Restore this team before adding players.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'editTeam'))) {
+        res.status(403).json({ message: 'Only captains or managers can add squad players.' });
+        return;
+      }
+
+      const name = sanitizeText(req.body?.name, 120);
+      if (!name || name.length < 2) {
+        res.status(400).json({ message: 'Please enter a valid player name (at least 2 characters).' });
+        return;
+      }
+
+      const position = sanitizeText(req.body?.position ?? req.body?.role ?? '', 80);
+      const role = sanitizeText(req.body?.role ?? req.body?.position ?? '', 80);
+      const jerseyRaw =
+        req.body?.jerseyNumber !== undefined &&
+        req.body?.jerseyNumber !== null &&
+        String(req.body.jerseyNumber).trim() !== ''
+          ? Number(req.body.jerseyNumber)
+          : null;
+      if (jerseyRaw !== null && (!Number.isFinite(jerseyRaw) || jerseyRaw < 0 || jerseyRaw > 999)) {
+        res.status(400).json({ message: 'Jersey number must be between 0 and 999.' });
+        return;
+      }
+      const jerseyNumber = jerseyRaw !== null ? Math.floor(jerseyRaw) : null;
+      const avatarUrl = sanitizeImageUrl(req.body?.avatarUrl);
+      const avatarPublicId = sanitizeText(req.body?.avatarPublicId || '', 200);
+
+      const limits = await getTeamSquadLimits(team);
+      if (limits.currentCount >= limits.maxSquadSize) {
+        res.status(400).json({
+          message: `Squad is full (${limits.currentCount}/${limits.maxSquadSize}). Remove a member before adding another player.`,
+        });
+        return;
+      }
+
+      const created: any = await Player.create({
+        name,
+        teamId: team._id,
+        sportType: team.sportType || 'Cricket',
+        role: role || position,
+        position: position || role,
+        jerseyNumber,
+        avatarUrl,
+        ...(avatarPublicId ? { avatarPublicId } : {}),
+        createdBy: req.user!._id as mongoose.Types.ObjectId,
+        updatedBy: req.user!._id as mongoose.Types.ObjectId,
+      });
+
+      const squadLimits = await getTeamSquadLimits(team);
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_EDITED',
+        targetName: name,
+        metadata: { squadPlayerAdded: true, jerseyNumber, position: position || role },
+      });
+
+      res.status(201).json({
+        player: {
+          id: String(created._id),
+          _id: String(created._id),
+          name: created.name,
+          teamId: String(team._id),
+          sportType: created.sportType || team.sportType,
+          role: created.role || '',
+          position: created.position || '',
+          jerseyNumber: created.jerseyNumber ?? null,
+          avatarUrl: created.avatarUrl || '',
+          isVerified: Boolean(created.isVerified),
+        },
+        squadLimits,
+      });
+    } catch (err) {
+      console.error('[TeamSocial] POST /teams/:teamId/squad-players error:', err);
+      res.status(500).json({ message: 'Failed to add player to squad.' });
+    }
+  }
+);
+
+// 24. Edit Squad Player (Captain / Manager / Authorized Leader)
+router.patch(
+  '/teams/:teamId/squad-players/:playerId',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId, playerId } = req.params;
+      if (
+        !mongoose.Types.ObjectId.isValid(teamId) ||
+        !mongoose.Types.ObjectId.isValid(playerId)
+      ) {
+        res.status(400).json({ message: 'Invalid team or player ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId);
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      if (team.status === 'DELETED') {
+        res.status(400).json({ message: 'Restore this team before editing squad players.' });
+        return;
+      }
+      if (!(await hasTeamPermission(req.user, team, 'editTeam'))) {
+        res.status(403).json({ message: 'Only captains or managers can edit squad players.' });
+        return;
+      }
+
+      const player: any = await Player.findOne({ _id: playerId, teamId: team._id });
+      if (!player) {
+        res.status(404).json({ message: 'Squad player not found on this team.' });
+        return;
+      }
+
+      const oldNameLower = String(player.name || '').trim().toLowerCase();
+      if (req.body?.name !== undefined) {
+        const nextName = sanitizeText(req.body.name, 120);
+        if (!nextName || nextName.length < 2) {
+          res.status(400).json({ message: 'Player name must be at least 2 characters.' });
+          return;
+        }
+        player.name = nextName;
+      }
+      if (req.body?.position !== undefined || req.body?.role !== undefined) {
+        const nextPos = sanitizeText(req.body?.position ?? req.body?.role ?? '', 80);
+        player.position = nextPos;
+        player.role = nextPos;
+      }
+      if (req.body?.jerseyNumber !== undefined) {
+        if (req.body.jerseyNumber === null || String(req.body.jerseyNumber).trim() === '') {
+          player.jerseyNumber = null;
+        } else {
+          const jr = Number(req.body.jerseyNumber);
+          if (!Number.isFinite(jr) || jr < 0 || jr > 999) {
+            res.status(400).json({ message: 'Jersey number must be between 0 and 999.' });
+            return;
+          }
+          player.jerseyNumber = Math.floor(jr);
+        }
+      }
+      if (req.body?.avatarUrl !== undefined) {
+        player.avatarUrl = sanitizeImageUrl(req.body.avatarUrl);
+        if (req.body?.avatarPublicId !== undefined) {
+          player.avatarPublicId = sanitizeText(req.body.avatarPublicId || '', 200);
+        }
+      }
+      player.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+      await player.save();
+
+      // Keep startingLineup slots in sync with updated player details
+      if (team.startingLineup && Array.isArray(team.startingLineup.slots)) {
+        let lineupChanged = false;
+        const nextSlots = team.startingLineup.slots.map((s: any) => {
+          const matchesId = s.playerId && String(s.playerId) === String(player._id);
+          const matchesName =
+            !s.playerId && String(s.playerName || '').trim().toLowerCase() === oldNameLower;
+          if (!matchesId && !matchesName) return s;
+          lineupChanged = true;
+          return {
+            ...s,
+            playerId: String(player._id),
+            playerName: player.name,
+            jerseyNumber: player.jerseyNumber ?? null,
+            avatarUrl: player.avatarUrl || '',
+          };
+        });
+        if (lineupChanged) {
+          team.startingLineup = {
+            ...team.startingLineup,
+            slots: nextSlots,
+          };
+          team.markModified?.('startingLineup');
+          await team.save();
+        }
+      }
+
+      const squadLimits = await getTeamSquadLimits(team);
+      res.json({
+        player: {
+          id: String(player._id),
+          _id: String(player._id),
+          name: player.name,
+          teamId: String(team._id),
+          sportType: player.sportType || team.sportType,
+          role: player.role || '',
+          position: player.position || '',
+          jerseyNumber: player.jerseyNumber ?? null,
+          avatarUrl: player.avatarUrl || '',
+          isVerified: Boolean(player.isVerified),
+        },
+        startingLineup: team.startingLineup || null,
+        squadLimits,
+      });
+    } catch (err) {
+      console.error('[TeamSocial] PATCH /teams/:teamId/squad-players/:playerId error:', err);
+      res.status(500).json({ message: 'Failed to update squad player.' });
+    }
+  }
+);
+
+// 25. Delete Squad Player (Captain / Manager / Authorized Leader)
+router.delete(
+  '/teams/:teamId/squad-players/:playerId',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { teamId, playerId } = req.params;
+      if (
+        !mongoose.Types.ObjectId.isValid(teamId) ||
+        !mongoose.Types.ObjectId.isValid(playerId)
+      ) {
+        res.status(400).json({ message: 'Invalid team or player ID.' });
+        return;
+      }
+      const team: any = await Team.findById(teamId);
+      if (!team) {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      const canEdit = await hasTeamPermission(req.user, team, 'editTeam');
+      const canRemove = await hasTeamPermission(req.user, team, 'removePlayers');
+      if (!canEdit && !canRemove) {
+        res.status(403).json({ message: 'Only captains or managers can remove squad players.' });
+        return;
+      }
+
+      const player: any = await Player.findOne({ _id: playerId, teamId: team._id });
+      if (!player) {
+        res.status(404).json({ message: 'Squad player not found on this team.' });
+        return;
+      }
+
+      const removedName = player.name;
+      await Player.deleteOne({ _id: player._id, teamId: team._id });
+
+      if (team.startingLineup && Array.isArray(team.startingLineup.slots)) {
+        let lineupChanged = false;
+        const nextSlots = team.startingLineup.slots.map((s: any) => {
+          const matchesId = s.playerId && String(s.playerId) === String(player._id);
+          const matchesName =
+            !s.playerId &&
+            String(s.playerName || '').trim().toLowerCase() ===
+              String(removedName || '').trim().toLowerCase();
+          if (!matchesId && !matchesName) return s;
+          lineupChanged = true;
+          return {
+            ...s,
+            playerId: '',
+            membershipId: '',
+            playerName: '',
+            jerseyNumber: null,
+            avatarUrl: '',
+            isCaptain: false,
+            isKeeper: false,
+          };
+        });
+        if (lineupChanged) {
+          team.startingLineup = {
+            ...team.startingLineup,
+            slots: nextSlots,
+          };
+          team.markModified?.('startingLineup');
+          await team.save();
+        }
+      }
+
+      const squadLimits = await getTeamSquadLimits(team);
+      await logTeamActivity({
+        teamId: team._id,
+        actorUserId: req.user!._id,
+        actorName: req.user!.name,
+        actionType: 'TEAM_EDITED',
+        targetName: removedName,
+        metadata: { squadPlayerRemoved: true },
+      });
+
+      res.json({
+        ok: true,
+        startingLineup: team.startingLineup || null,
+        squadLimits,
+      });
+    } catch (err) {
+      console.error('[TeamSocial] DELETE /teams/:teamId/squad-players/:playerId error:', err);
+      res.status(500).json({ message: 'Failed to remove squad player.' });
     }
   }
 );

@@ -1,11 +1,26 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Check, Crown, Edit3, Loader2, Share2, Shield, Users, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Camera,
+  Check,
+  Crown,
+  Edit3,
+  Loader2,
+  Share2,
+  Shield,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import { getLineupBlueprintForSport, mergeLineupWithBlueprint } from '../../constants/skillsDrills.ts';
 import { communityService } from '../../services/community/communityService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
-import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
-import { buildTeamUrl } from '../../utils/shareUrl.ts';
-import type { TeamLineupSlot, TeamStartingLineup } from '../../types/index.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { AppImage } from '../common/AppImage.tsx';
+import type {
+  PlayerData,
+  TeamLineupSlot,
+  TeamSquadLimits,
+  TeamStartingLineup,
+} from '../../types/index.ts';
 
 export interface LineupRosterOption {
   id: string;
@@ -14,6 +29,7 @@ export interface LineupRosterOption {
   name: string;
   jerseyNumber?: number | null;
   roleLabel?: string;
+  avatarUrl?: string;
 }
 
 interface TeamLineupBoardProps {
@@ -23,16 +39,23 @@ interface TeamLineupBoardProps {
   startingLineup?: TeamStartingLineup | null;
   rosterOptions: LineupRosterOption[];
   canEdit: boolean;
-  onSaved: (lineup: TeamStartingLineup) => void;
+  onShareLineupCard?: () => void;
+  onSaved: (payload: {
+    startingLineup: TeamStartingLineup;
+    players?: PlayerData[];
+    squadLimits?: TeamSquadLimits;
+    syncedPlayersCount?: { created: number; updated: number };
+  }) => void;
 }
 
 export function TeamLineupBoard({
   teamId,
-  teamName,
+  teamName: _teamName,
   sportType,
   startingLineup,
   rosterOptions,
   canEdit,
+  onShareLineupCard,
   onSaved,
 }: TeamLineupBoardProps) {
   const blueprint = useMemo(() => getLineupBlueprintForSport(sportType), [sportType]);
@@ -44,10 +67,17 @@ export function TeamLineupBoard({
     () => mergeLineupWithBlueprint(sportType, startingLineup?.slots).slots
   );
   const [activeSlotKey, setActiveSlotKey] = useState<string | null>(null);
+
+  // Manual / edit slot draft state (supports Name, Jersey No., Position Label, optional Photo)
   const [customPlayerName, setCustomPlayerName] = useState('');
+  const [customJersey, setCustomJersey] = useState('');
+  const [customPositionLabel, setCustomPositionLabel] = useState('');
+  const [customAvatarUrl, setCustomAvatarUrl] = useState('');
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [sharedFeedback, setSharedFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     if (editing) return;
@@ -75,6 +105,29 @@ export function TeamLineupBoard({
 
   const activeSlot = slots.find((s) => s.slotKey === activeSlotKey) || null;
 
+  function openSlotEditor(slot: TeamLineupSlot) {
+    if (!editing) return;
+    if (activeSlotKey === slot.slotKey) {
+      setActiveSlotKey(null);
+      return;
+    }
+    setActiveSlotKey(slot.slotKey);
+    setCustomPlayerName(slot.playerName || '');
+    setCustomJersey(
+      slot.jerseyNumber !== null && slot.jerseyNumber !== undefined ? String(slot.jerseyNumber) : ''
+    );
+    setCustomPositionLabel(slot.positionLabel || '');
+    setCustomAvatarUrl(slot.avatarUrl || '');
+    setErrorMsg(null);
+  }
+
+  function clearDraft() {
+    setCustomPlayerName('');
+    setCustomJersey('');
+    setCustomPositionLabel('');
+    setCustomAvatarUrl('');
+  }
+
   function assignPlayerToSlot(slotKey: string, option: LineupRosterOption | null) {
     setSlots((prev) =>
       prev.map((s) => {
@@ -86,6 +139,7 @@ export function TeamLineupBoard({
             playerId: '',
             playerName: '',
             jerseyNumber: null,
+            avatarUrl: '',
             isCaptain: false,
             isKeeper: false,
           };
@@ -96,11 +150,70 @@ export function TeamLineupBoard({
           playerId: option.playerId || '',
           playerName: option.name,
           jerseyNumber: option.jerseyNumber ?? null,
+          avatarUrl: option.avatarUrl || '',
         };
       })
     );
     setActiveSlotKey(null);
-    setCustomPlayerName('');
+    clearDraft();
+  }
+
+  function applyCustomDraftToSlot() {
+    if (!activeSlot) return;
+    const trimmedName = customPlayerName.trim();
+    if (!trimmedName) return;
+
+    const jerseyRaw = customJersey.trim() !== '' ? Number(customJersey.trim()) : null;
+    if (jerseyRaw !== null && (!Number.isFinite(jerseyRaw) || jerseyRaw < 0 || jerseyRaw > 999)) {
+      setErrorMsg('Jersey number must be between 0 and 999.');
+      return;
+    }
+    const parsedJersey = jerseyRaw !== null ? Math.floor(jerseyRaw) : null;
+    setErrorMsg(null);
+
+    setSlots((prev) =>
+      prev.map((s) => {
+        if (s.slotKey !== activeSlot.slotKey) return s;
+        const nameUnchanged =
+          s.playerName.trim().toLowerCase() === trimmedName.toLowerCase();
+        return {
+          ...s,
+          positionLabel: customPositionLabel.trim() || s.positionLabel,
+          playerName: trimmedName,
+          jerseyNumber: parsedJersey,
+          avatarUrl: customAvatarUrl.trim(),
+          // Preserve linked playerId/membershipId only when editing the same person
+          playerId: nameUnchanged ? s.playerId : '',
+          membershipId: nameUnchanged ? s.membershipId : '',
+        };
+      })
+    );
+    setActiveSlotKey(null);
+    clearDraft();
+  }
+
+  async function handleAvatarUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setErrorMsg('Please select an image file (JPG, PNG, WebP).');
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      setErrorMsg('Player image must be under 6 MB.');
+      return;
+    }
+    try {
+      setUploadingAvatar(true);
+      setErrorMsg(null);
+      const uploaded = await communityService.uploadMedia(file, 'avatar');
+      setCustomAvatarUrl(uploaded.url);
+    } catch (err) {
+      setErrorMsg(extractApiError(err, 'Failed to upload player photo.'));
+    } finally {
+      setUploadingAvatar(false);
+    }
   }
 
   function toggleSlotBadge(slotKey: string, field: 'isCaptain' | 'isKeeper') {
@@ -126,6 +239,7 @@ export function TeamLineupBoard({
           playerId: candidate.playerId || '',
           playerName: candidate.name,
           jerseyNumber: candidate.jerseyNumber ?? null,
+          avatarUrl: candidate.avatarUrl || '',
         };
       })
     );
@@ -141,7 +255,13 @@ export function TeamLineupBoard({
       });
       setEditing(false);
       setActiveSlotKey(null);
-      onSaved(res.startingLineup);
+      clearDraft();
+      onSaved({
+        startingLineup: res.startingLineup,
+        players: res.players,
+        squadLimits: res.squadLimits,
+        syncedPlayersCount: res.syncedPlayersCount,
+      });
     } catch (err) {
       setErrorMsg(extractApiError(err, 'Unable to save starting lineup.'));
     } finally {
@@ -149,64 +269,42 @@ export function TeamLineupBoard({
     }
   }
 
-  async function handleShareLineup() {
-    const filled = slots.filter((s) => s.playerName?.trim());
-    const lines = filled.map((s, idx) => {
-      const badge = s.isCaptain ? ' (C)' : s.isKeeper ? ' (WK/GK)' : '';
-      const jersey = s.jerseyNumber != null ? ` #${s.jerseyNumber}` : '';
-      return `${idx + 1}. ${s.playerName}${jersey}${badge} — ${s.positionLabel}`;
-    });
-    const text = [
-      `${teamName} — ${formationLabel}`,
-      lines.length > 0 ? lines.join('\n') : 'Starting lineup coming soon.',
-      '',
-      buildTeamUrl(teamId),
-    ].join('\n');
-
-    await shareNativeOrWeb({
-      title: `${teamName} Starting Lineup`,
-      text,
-      url: buildTeamUrl(teamId),
-    });
-    setSharedFeedback('Lineup shared');
-    setTimeout(() => setSharedFeedback(null), 2000);
-  }
-
   const fieldBackdrop =
     blueprint.pitchVariant === 'kabaddi'
-      ? 'from-amber-900 via-amber-800 to-orange-900 border-amber-700/60'
+      ? 'from-amber-950 via-amber-900 to-orange-950 border-amber-700/50'
       : blueprint.pitchVariant === 'volleyball'
-        ? 'from-sky-900 via-indigo-900 to-slate-900 border-sky-700/60'
-        : 'from-emerald-900 via-emerald-800 to-teal-950 border-emerald-700/60';
+        ? 'from-sky-950 via-indigo-950 to-slate-950 border-sky-700/50'
+        : 'from-emerald-950 via-emerald-900 to-teal-950 border-emerald-700/50';
 
   return (
-    <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4">
+    <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-sm">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-display text-lg font-bold text-slate-900">
+          <h2 className="font-display text-lg font-extrabold text-slate-900">
             Starting Lineup &amp; Formation
           </h2>
           <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
             {formationLabel} · {filledCount}/{slots.length} positions assigned
+            {canEdit && ' · Saving auto-syncs players to Squad'}
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          {filledCount > 0 && !editing && (
+          {filledCount > 0 && !editing && onShareLineupCard && (
             <button
               type="button"
-              onClick={handleShareLineup}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
+              onClick={onShareLineupCard}
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 shadow-xs transition active:scale-95"
             >
-              {sharedFeedback ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
-              <span>{sharedFeedback || 'Share Lineup'}</span>
+              <Share2 className="w-3.5 h-3.5 text-[#EA580C]" />
+              <span>Share Lineup Card</span>
             </button>
           )}
           {canEdit && !editing && (
             <button
               type="button"
               onClick={() => setEditing(true)}
-              className="min-h-[44px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold"
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold shadow-xs transition active:scale-95"
             >
               <Edit3 className="w-3.5 h-3.5" />
               <span>{filledCount > 0 ? 'Edit Lineup' : 'Build Starting Lineup'}</span>
@@ -216,7 +314,7 @@ export function TeamLineupBoard({
       </div>
 
       {errorMsg && (
-        <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
+        <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-700">
           {errorMsg}
         </div>
       )}
@@ -228,7 +326,7 @@ export function TeamLineupBoard({
               type="text"
               value={formationLabel}
               onChange={(e) => setFormationLabel(e.target.value)}
-              placeholder="Formation name..."
+              placeholder="Formation name (e.g. Playing XI)..."
               maxLength={60}
               className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900 flex-1 min-w-[160px]"
             />
@@ -249,6 +347,7 @@ export function TeamLineupBoard({
               onClick={() => {
                 setEditing(false);
                 setActiveSlotKey(null);
+                clearDraft();
                 const merged = mergeLineupWithBlueprint(sportType, startingLineup?.slots);
                 setSlots(merged.slots);
                 setFormationLabel(startingLineup?.formationLabel || merged.formationLabel);
@@ -259,12 +358,12 @@ export function TeamLineupBoard({
             </button>
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || uploadingAvatar}
               onClick={handleSave}
               className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-lg bg-[#EA580C] hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-bold"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-              <span>{saving ? 'Saving…' : 'Save Lineup'}</span>
+              <span>{saving ? 'Saving…' : 'Save & Sync Squad'}</span>
             </button>
           </div>
         </div>
@@ -274,7 +373,10 @@ export function TeamLineupBoard({
       <div
         className={`relative rounded-2xl bg-gradient-to-b ${fieldBackdrop} border p-3 sm:p-5 overflow-hidden`}
       >
+        {/* Subtle pitch lines */}
         <div className="pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 border-t border-white/15" />
+        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full border border-white/10" />
+
         <div className="relative space-y-3 sm:space-y-4">
           {rowsGrouped.map((rowSlots, rowIdx) => (
             <div
@@ -289,14 +391,10 @@ export function TeamLineupBoard({
                     key={slot.slotKey}
                     type="button"
                     disabled={!editing}
-                    onClick={() => {
-                      if (!editing) return;
-                      setActiveSlotKey((prev) => (prev === slot.slotKey ? null : slot.slotKey));
-                      setCustomPlayerName('');
-                    }}
-                    className={`min-h-[58px] min-w-[104px] sm:min-w-[126px] max-w-[155px] flex-1 px-2.5 py-2 rounded-xl border text-center transition-all ${
+                    onClick={() => openSlotEditor(slot)}
+                    className={`min-h-[82px] min-w-[104px] sm:min-w-[128px] max-w-[158px] flex-1 px-2.5 py-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
                       isSelected
-                        ? 'border-amber-300 bg-slate-950/90 ring-2 ring-amber-400/60'
+                        ? 'border-amber-300 bg-slate-950/92 ring-2 ring-amber-400/70'
                         : filled
                           ? 'border-white/25 bg-slate-950/65 hover:bg-slate-950/80'
                           : editing
@@ -304,27 +402,43 @@ export function TeamLineupBoard({
                             : 'border-white/15 bg-black/25'
                     } ${editing ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
                   >
-                    <p className="text-[10px] font-semibold uppercase tracking-wider text-white/70 truncate">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-white/65 truncate max-w-full">
                       {slot.positionLabel}
                     </p>
                     {filled ? (
-                      <div className="mt-0.5 flex items-center justify-center gap-1">
-                        {slot.isCaptain && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
-                        {slot.isKeeper && !slot.isCaptain && (
-                          <Shield className="w-3 h-3 text-sky-300 shrink-0" />
-                        )}
-                        <span className="text-xs font-bold text-white truncate">
-                          {slot.playerName}
-                        </span>
-                        {slot.jerseyNumber != null && (
-                          <span className="text-[10px] font-mono text-white/75 tabular-nums shrink-0">
-                            #{slot.jerseyNumber}
+                      <>
+                        <div className="relative">
+                          <div className="w-9 h-9 rounded-full overflow-hidden ring-2 ring-white/30 bg-slate-900">
+                            <AppImage
+                              src={slot.avatarUrl}
+                              name={slot.playerName}
+                              alt={slot.playerName}
+                              variant="avatar"
+                              maxWidth={96}
+                              showSkeleton={false}
+                              className="w-full h-full object-cover rounded-full text-xs font-extrabold"
+                              fallbackClassName="bg-[#EA580C] text-white"
+                            />
+                          </div>
+                          {slot.jerseyNumber !== null && slot.jerseyNumber !== undefined && (
+                            <span className="absolute -bottom-1 -right-2 px-1.5 py-0.2 rounded-full bg-slate-950 border border-white/30 text-[9px] font-mono font-bold text-amber-300 tabular-nums leading-tight">
+                              #{slot.jerseyNumber}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center justify-center gap-1 max-w-full mt-0.5">
+                          {slot.isCaptain && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
+                          {slot.isKeeper && !slot.isCaptain && (
+                            <Shield className="w-3 h-3 text-sky-300 shrink-0" />
+                          )}
+                          <span className="text-[11px] font-bold text-white truncate max-w-[110px]">
+                            {slot.playerName}
                           </span>
-                        )}
-                      </div>
+                        </div>
+                      </>
                     ) : (
                       <p className="mt-1 text-[11px] font-medium text-white/60">
-                        {editing ? '+ Assign' : 'Open slot'}
+                        {editing ? '+ Add Player' : 'Open slot'}
                       </p>
                     )}
                   </button>
@@ -335,21 +449,24 @@ export function TeamLineupBoard({
         </div>
       </div>
 
-      {/* Slot Assignment Picker Panel */}
+      {/* Slot Assignment / Edit Panel */}
       {editing && activeSlot && (
-        <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-3.5 space-y-3">
+        <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-xs font-bold text-slate-900">
-                Assign {activeSlot.positionLabel}
+              <p className="text-sm font-extrabold text-slate-900">
+                {activeSlot.playerName ? `Edit ${activeSlot.positionLabel}` : `Assign ${activeSlot.positionLabel}`}
               </p>
-              <p className="text-[11px] text-slate-500">
-                Pick a squad member or enter a player name for this position.
+              <p className="text-[11px] text-slate-600">
+                Select from squad or add/edit name, jersey no. &amp; photo below.
               </p>
             </div>
             <button
               type="button"
-              onClick={() => setActiveSlotKey(null)}
+              onClick={() => {
+                setActiveSlotKey(null);
+                clearDraft();
+              }}
               className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-white text-slate-500"
               aria-label="Close slot editor"
             >
@@ -362,10 +479,10 @@ export function TeamLineupBoard({
               <button
                 type="button"
                 onClick={() => toggleSlotBadge(activeSlot.slotKey, 'isCaptain')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold border ${
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold border transition ${
                   activeSlot.isCaptain
                     ? 'bg-amber-500 text-white border-amber-500'
-                    : 'bg-white text-slate-700 border-slate-200'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                 }`}
               >
                 {activeSlot.isCaptain ? 'Captain (C)' : 'Mark Captain'}
@@ -373,10 +490,10 @@ export function TeamLineupBoard({
               <button
                 type="button"
                 onClick={() => toggleSlotBadge(activeSlot.slotKey, 'isKeeper')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold border ${
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold border transition ${
                   activeSlot.isKeeper
                     ? 'bg-sky-600 text-white border-sky-600'
-                    : 'bg-white text-slate-700 border-slate-200'
+                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
                 }`}
               >
                 {activeSlot.isKeeper ? 'WK / GK Selected' : 'Mark WK / GK'}
@@ -384,53 +501,163 @@ export function TeamLineupBoard({
               <button
                 type="button"
                 onClick={() => assignPlayerToSlot(activeSlot.slotKey, null)}
-                className="min-h-[36px] px-3 rounded-lg text-xs font-semibold border border-red-200 bg-white text-red-600 hover:bg-red-50"
+                className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg text-xs font-bold border border-red-200 bg-white text-red-600 hover:bg-red-50"
               >
-                Clear Slot
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear Slot</span>
               </button>
             </div>
           )}
 
+          {/* Quick Pick from Existing Squad */}
           {rosterOptions.length > 0 && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-44 overflow-y-auto">
-              {rosterOptions.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => assignPlayerToSlot(activeSlot.slotKey, opt)}
-                  className="min-h-[42px] px-3 py-1.5 rounded-lg border border-slate-200 bg-white hover:border-[#EA580C] text-left flex items-center justify-between gap-2"
-                >
-                  <span className="text-xs font-semibold text-slate-900 truncate">{opt.name}</span>
-                  <span className="text-[11px] text-slate-500 tabular-nums shrink-0">
-                    {opt.jerseyNumber != null ? `#${opt.jerseyNumber}` : opt.roleLabel || ''}
-                  </span>
-                </button>
-              ))}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                Pick from Squad
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-40 overflow-y-auto">
+                {rosterOptions.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => assignPlayerToSlot(activeSlot.slotKey, opt)}
+                    className="min-h-[44px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-[#EA580C] text-left flex items-center gap-2.5 transition"
+                  >
+                    <div className="w-7 h-7 rounded-full overflow-hidden shrink-0 bg-slate-900">
+                      <AppImage
+                        src={opt.avatarUrl}
+                        name={opt.name}
+                        alt={opt.name}
+                        variant="avatar"
+                        maxWidth={64}
+                        showSkeleton={false}
+                        className="w-full h-full object-cover rounded-full text-[10px] font-bold"
+                        fallbackClassName="bg-[#111827] text-white"
+                      />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-slate-900 truncate">{opt.name}</p>
+                      <p className="text-[10px] text-slate-500 truncate tabular-nums">
+                        {opt.jerseyNumber != null ? `#${opt.jerseyNumber}` : opt.roleLabel || 'Player'}
+                      </p>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
-          <div className="flex items-center gap-2">
-            <input
-              type="text"
-              value={customPlayerName}
-              onChange={(e) => setCustomPlayerName(e.target.value)}
-              placeholder="Or type player name..."
-              maxLength={80}
-              className="flex-1 min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs text-slate-900"
-            />
-            <button
-              type="button"
-              disabled={!customPlayerName.trim()}
-              onClick={() =>
-                assignPlayerToSlot(activeSlot.slotKey, {
-                  id: `custom_${Date.now()}`,
-                  name: customPlayerName.trim(),
-                })
-              }
-              className="min-h-[40px] px-4 rounded-lg bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-semibold"
-            >
-              Assign
-            </button>
+          {/* Manual Add / Edit Player Details (Name, Jersey No., Position, Photo) */}
+          <div className="pt-2 border-t border-orange-200/70 space-y-3">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+              Manual Add / Edit Details
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3">
+              {/* Photo Uploader */}
+              <div className="flex items-center gap-3 sm:flex-col sm:items-center shrink-0">
+                <div className="relative w-14 h-14 rounded-2xl overflow-hidden border border-slate-300 bg-white shadow-xs">
+                  {customAvatarUrl ? (
+                    <img
+                      src={resolveApiMediaUrl(customAvatarUrl) || customAvatarUrl}
+                      alt="Player preview"
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-slate-900 text-white flex items-center justify-center font-display text-xl font-extrabold">
+                      {(customPlayerName.trim().charAt(0) || '?').toUpperCase()}
+                    </div>
+                  )}
+                  {uploadingAvatar && (
+                    <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center">
+                      <Loader2 className="w-4 h-4 text-white animate-spin" />
+                    </div>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={handleAvatarUpload}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingAvatar}
+                    onClick={() => fileInputRef.current?.click()}
+                    className="min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-700"
+                  >
+                    <Camera className="w-3 h-3 text-[#EA580C]" />
+                    <span>{customAvatarUrl ? 'Change' : 'Photo'}</span>
+                  </button>
+                  {customAvatarUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setCustomAvatarUrl('')}
+                      className="min-h-[30px] px-2 rounded-lg text-[11px] font-bold text-red-600 hover:bg-red-50"
+                      aria-label="Remove photo"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Fields */}
+              <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="sm:col-span-2">
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Player Name *
+                  </label>
+                  <input
+                    type="text"
+                    value={customPlayerName}
+                    onChange={(e) => setCustomPlayerName(e.target.value)}
+                    placeholder="Enter player name"
+                    maxLength={80}
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Jersey No. (Optional)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={999}
+                    value={customJersey}
+                    onChange={(e) => setCustomJersey(e.target.value)}
+                    placeholder="e.g. 18"
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Position Label (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={customPositionLabel}
+                    onChange={(e) => setCustomPositionLabel(e.target.value)}
+                    placeholder="e.g. Opener / Raider"
+                    maxLength={50}
+                    className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900"
+                  />
+                </div>
+              </div>
+            </div>
+
+            <div className="flex justify-end">
+              <button
+                type="button"
+                disabled={!customPlayerName.trim() || uploadingAvatar}
+                onClick={applyCustomDraftToSlot}
+                className="min-h-[40px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold transition"
+              >
+                {activeSlot.playerName ? 'Update Slot' : 'Assign Player'}
+              </button>
+            </div>
           </div>
         </div>
       )}

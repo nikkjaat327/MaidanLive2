@@ -67,7 +67,11 @@ interface FromPostVideoState {
   skillId?: string;
 }
 
-export function ReelsPage() {
+interface ReelsPageProps {
+  isTabActive?: boolean;
+}
+
+export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
   const { reelId: routeReelId } = useParams<{ reelId?: string }>();
   const [searchParams] = useSearchParams();
   const location = useLocation();
@@ -425,8 +429,23 @@ export function ReelsPage() {
     };
   }, [handleToggleDataSaver]);
 
+  // Pause any active video immediately when swiping away from Skills tab
+  useEffect(() => {
+    if (isTabActive) return;
+    const container = feedContainerRef.current;
+    if (!container) return;
+    container.querySelectorAll('video').forEach((video) => {
+      try {
+        video.pause();
+      } catch {
+        // ignore pause errors
+      }
+    });
+  }, [isTabActive]);
+
   // Keyboard navigation on desktop
   useEffect(() => {
+    if (!isTabActive) return;
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
@@ -446,7 +465,7 @@ export function ReelsPage() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeIndex, scrollToIndex, commentsReel, commentsPostTarget, sharePayload, cssFullscreen]);
+  }, [isTabActive, activeIndex, scrollToIndex, commentsReel, commentsPostTarget, sharePayload, cssFullscreen]);
 
   function patchReelInCaches(reelId: string, updater: (r: ReelItem) => ReelItem) {
     queryClient.setQueryData<InfiniteData<ReelsFeedPage>>(feedQueryKey, (prev) => {
@@ -1027,8 +1046,9 @@ export function ReelsPage() {
           >
             {reels.map((reel, idx) => {
               const isPostProxy = reel.id.startsWith('post-video:');
-              const lifecycle: ReelLifecycleState =
-                idx === activeIndex
+              const lifecycle: ReelLifecycleState = !isTabActive
+                ? 'idle'
+                : idx === activeIndex
                   ? 'active'
                   : idx === activeIndex + 1
                     ? 'preload'

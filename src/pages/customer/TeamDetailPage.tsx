@@ -9,6 +9,7 @@ import {
   Ban,
   BellPlus,
   Calendar,
+  Camera,
   Check,
   Copy,
   Crown,
@@ -16,9 +17,11 @@ import {
   Edit3,
   History,
   Link2,
+  Loader2,
   Lock,
   LogOut,
   Megaphone,
+  Plus,
   QrCode,
   RefreshCw,
   Search,
@@ -29,6 +32,7 @@ import {
   Trophy,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { FixtureData, LiveStreamData, PlayerData, TeamData } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
@@ -44,7 +48,7 @@ import {
   type TeamRoleInTeam,
   type TeamRosterManagementPayload,
 } from '../../services/community/communityService.ts';
-import { extractApiError } from '../../services/api/httpClient.ts';
+import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
@@ -57,6 +61,11 @@ import { DetailPageSkeleton } from '../../components/common/LoadingSkeleton.tsx'
 import { Modal } from '../../components/common/Modal.tsx';
 import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 import { TeamLineupBoard, type LineupRosterOption } from '../../components/teams/TeamLineupBoard.tsx';
+import {
+  TeamShareCardModal,
+  type ShareCardMode,
+  type ShareCardPlayer,
+} from '../../components/teams/TeamShareCardModal.tsx';
 import { StreamCard } from '../../components/streaming/StreamCard.tsx';
 import {
   saveBase64OrDataUrl,
@@ -158,6 +167,26 @@ export function TeamDetailPage() {
 
   const [activityItems, setActivityItems] = useState<TeamActivityItem[]>([]);
   const [blockedUsers, setBlockedUsers] = useState<TeamBlockedUserItem[]>([]);
+
+  // Share Card Modal (Full Squad / Starting Lineup PNG)
+  const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [shareCardMode, setShareCardMode] = useState<ShareCardMode>('squad');
+
+  // Manual Squad Player Add / Edit / Remove states
+  const [playerModalOpen, setPlayerModalOpen] = useState(false);
+  const [editingPlayer, setEditingPlayer] = useState<PlayerData | null>(null);
+  const [playerDraft, setPlayerDraft] = useState({
+    name: '',
+    position: '',
+    jerseyNumber: '',
+    avatarUrl: '',
+    avatarPublicId: '',
+  });
+  const [uploadingPlayerPhoto, setUploadingPlayerPhoto] = useState(false);
+  const [savingPlayer, setSavingPlayer] = useState(false);
+  const [playerModalError, setPlayerModalError] = useState<string | null>(null);
+  const [deletePlayerTarget, setDeletePlayerTarget] = useState<PlayerData | null>(null);
+  const [deletingPlayer, setDeletingPlayer] = useState(false);
   const [showActivityPanel, setShowActivityPanel] = useState(false);
   const [showBlocksPanel, setShowBlocksPanel] = useState(false);
   const [resendBusyId, setResendBusyId] = useState<string | null>(null);
@@ -863,6 +892,133 @@ export function TeamDetailPage() {
     }
   }
 
+  function openAddSquadPlayerModal() {
+    setEditingPlayer(null);
+    setPlayerDraft({ name: '', position: '', jerseyNumber: '', avatarUrl: '', avatarPublicId: '' });
+    setPlayerModalError(null);
+    setPlayerModalOpen(true);
+  }
+
+  function openEditSquadPlayerModal(p: PlayerData) {
+    setEditingPlayer(p);
+    setPlayerDraft({
+      name: p.name || '',
+      position: p.position || p.role || '',
+      jerseyNumber:
+        p.jerseyNumber !== null && p.jerseyNumber !== undefined ? String(p.jerseyNumber) : '',
+      avatarUrl: p.avatarUrl || '',
+      avatarPublicId: p.avatarPublicId || '',
+    });
+    setPlayerModalError(null);
+    setPlayerModalOpen(true);
+  }
+
+  async function handleSquadPlayerPhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setPlayerModalError('Please choose an image file (JPG, PNG, WebP).');
+      return;
+    }
+    if (file.size > 6 * 1024 * 1024) {
+      setPlayerModalError('Image must be smaller than 6 MB.');
+      return;
+    }
+    try {
+      setUploadingPlayerPhoto(true);
+      setPlayerModalError(null);
+      const uploaded = await communityService.uploadMedia(file, 'avatar');
+      setPlayerDraft((prev) => ({
+        ...prev,
+        avatarUrl: uploaded.url,
+        avatarPublicId: uploaded.publicId || '',
+      }));
+    } catch (err) {
+      setPlayerModalError(extractApiError(err, 'Failed to upload player photo.'));
+    } finally {
+      setUploadingPlayerPhoto(false);
+    }
+  }
+
+  async function handleSaveSquadPlayer(e: React.FormEvent) {
+    e.preventDefault();
+    if (!id) return;
+    const trimmedName = playerDraft.name.trim();
+    if (trimmedName.length < 2) {
+      setPlayerModalError('Please enter a valid player name (at least 2 characters).');
+      return;
+    }
+    const jrRaw =
+      playerDraft.jerseyNumber.trim() !== '' ? Number(playerDraft.jerseyNumber.trim()) : null;
+    if (jrRaw !== null && (!Number.isFinite(jrRaw) || jrRaw < 0 || jrRaw > 999)) {
+      setPlayerModalError('Jersey number must be between 0 and 999.');
+      return;
+    }
+    const parsedJersey = jrRaw !== null ? Math.floor(jrRaw) : null;
+
+    try {
+      setSavingPlayer(true);
+      setPlayerModalError(null);
+      if (editingPlayer) {
+        const res = await communityService.updateTeamSquadPlayer(id, editingPlayer.id, {
+          name: trimmedName,
+          position: playerDraft.position.trim(),
+          jerseyNumber: parsedJersey,
+          avatarUrl: playerDraft.avatarUrl,
+          avatarPublicId: playerDraft.avatarPublicId,
+        });
+        setPlayers((prev) => prev.map((pl) => (pl.id === res.player.id ? res.player : pl)));
+        if (res.startingLineup) {
+          setTeam((prev) => (prev ? { ...prev, startingLineup: res.startingLineup } : prev));
+        }
+        setRosterMgmt((prev) => (prev ? { ...prev, squadLimits: res.squadLimits } : prev));
+        setNotice(`${res.player.name} updated in Squad Roster.`);
+      } else {
+        const res = await communityService.addTeamSquadPlayer(id, {
+          name: trimmedName,
+          position: playerDraft.position.trim(),
+          jerseyNumber: parsedJersey,
+          avatarUrl: playerDraft.avatarUrl,
+          avatarPublicId: playerDraft.avatarPublicId,
+        });
+        setPlayers((prev) => [...prev, res.player]);
+        setRosterMgmt((prev) => (prev ? { ...prev, squadLimits: res.squadLimits } : prev));
+        setNotice(`${res.player.name} added to Squad Roster.`);
+      }
+      setPlayerModalOpen(false);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.teamDetail(id, scope) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: ['teams', 'list'] });
+    } catch (err) {
+      setPlayerModalError(extractApiError(err, 'Could not save squad player.'));
+    } finally {
+      setSavingPlayer(false);
+    }
+  }
+
+  async function handleConfirmDeleteSquadPlayer() {
+    if (!id || !deletePlayerTarget) return;
+    try {
+      setDeletingPlayer(true);
+      const res = await communityService.deleteTeamSquadPlayer(id, deletePlayerTarget.id);
+      setPlayers((prev) => prev.filter((pl) => pl.id !== deletePlayerTarget.id));
+      if (res.startingLineup) {
+        setTeam((prev) => (prev ? { ...prev, startingLineup: res.startingLineup } : prev));
+      }
+      setRosterMgmt((prev) => (prev ? { ...prev, squadLimits: res.squadLimits } : prev));
+      setNotice(`${deletePlayerTarget.name} removed from squad.`);
+      setDeletePlayerTarget(null);
+      void queryClient.invalidateQueries({ queryKey: queryKeys.teamDetail(id, scope) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
+      void queryClient.invalidateQueries({ queryKey: ['teams', 'list'] });
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to remove squad player.'));
+    } finally {
+      setDeletingPlayer(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-8">
@@ -915,6 +1071,96 @@ export function TeamDetailPage() {
     fallbackLimits.playingOnField;
   const slotsAvailable = Math.max(0, maxSquadSize - currentSquadCount);
   const isSquadFull = slotsAvailable === 0;
+  const squadFillPercent =
+    maxSquadSize > 0 ? Math.min(100, Math.round((currentSquadCount / maxSquadSize) * 100)) : 0;
+
+  const canManageSquad = Boolean(
+    (rosterMgmt?.myPermissions?.editTeam ||
+      rosterMgmt?.myPermissions?.transferCaptain ||
+      rosterMgmt?.isCaptainOrManager) &&
+      rosterMgmt?.teamStatus !== 'DELETED' &&
+      team.status !== 'DELETED'
+  );
+  const canRemoveSquad = Boolean(
+    (rosterMgmt?.myPermissions?.removePlayers ||
+      rosterMgmt?.myPermissions?.editTeam ||
+      rosterMgmt?.isCaptainOrManager) &&
+      rosterMgmt?.teamStatus !== 'DELETED' &&
+      team.status !== 'DELETED'
+  );
+
+  // Badges lookup from starting lineup for C / WK indicators on squad cards
+  const lineupBadgeByPlayerId = new Map<string, { isCaptain?: boolean; isKeeper?: boolean }>();
+  const lineupBadgeByName = new Map<string, { isCaptain?: boolean; isKeeper?: boolean }>();
+  for (const sl of team.startingLineup?.slots || []) {
+    if (!sl.playerName?.trim()) continue;
+    const info = { isCaptain: Boolean(sl.isCaptain), isKeeper: Boolean(sl.isKeeper) };
+    if (sl.playerId) lineupBadgeByPlayerId.set(String(sl.playerId), info);
+    lineupBadgeByName.set(sl.playerName.trim().toLowerCase(), info);
+  }
+
+  // Build deduplicated Full Squad player list & Lineup-only list for Share Card Modal
+  const shareSquadPlayers: ShareCardPlayer[] = (() => {
+    const seen = new Set<string>();
+    const out: ShareCardPlayer[] = [];
+    for (const p of players) {
+      const key = p.name.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const badge = lineupBadgeByPlayerId.get(p.id) || lineupBadgeByName.get(key);
+      out.push({
+        id: p.id,
+        name: p.name,
+        position: p.position || p.role || '',
+        jerseyNumber: p.jerseyNumber ?? null,
+        avatarUrl: p.avatarUrl || '',
+        isCaptain: badge?.isCaptain,
+        isKeeper: badge?.isKeeper,
+      });
+    }
+    for (const m of connectedMembers) {
+      const key = m.name.trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const badge = lineupBadgeByName.get(key);
+      out.push({
+        id: `mem_${m.id}`,
+        name: m.name,
+        position: m.roleInTeam.replace(/_/g, ' '),
+        jerseyNumber: null,
+        avatarUrl: m.avatarUrl || '',
+        isCaptain: badge?.isCaptain || m.roleInTeam === 'CAPTAIN',
+        isKeeper: badge?.isKeeper,
+      });
+    }
+    for (const sl of team.startingLineup?.slots || []) {
+      const key = (sl.playerName || '').trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push({
+        id: `slot_${sl.slotKey}`,
+        name: sl.playerName.trim(),
+        position: sl.positionLabel || '',
+        jerseyNumber: sl.jerseyNumber ?? null,
+        avatarUrl: sl.avatarUrl || '',
+        isCaptain: Boolean(sl.isCaptain),
+        isKeeper: Boolean(sl.isKeeper),
+      });
+    }
+    return out;
+  })();
+
+  const shareLineupPlayers: ShareCardPlayer[] = (team.startingLineup?.slots || [])
+    .filter((sl) => Boolean(sl.playerName?.trim()))
+    .map((sl) => ({
+      id: sl.playerId || `slot_${sl.slotKey}`,
+      name: sl.playerName.trim(),
+      position: sl.positionLabel || '',
+      jerseyNumber: sl.jerseyNumber ?? null,
+      avatarUrl: sl.avatarUrl || '',
+      isCaptain: Boolean(sl.isCaptain),
+      isKeeper: Boolean(sl.isKeeper),
+    }));
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-8">
@@ -922,9 +1168,9 @@ export function TeamDetailPage() {
         <div className="flex items-center justify-end gap-3">
           <Link
             to="/teams?tab=my-teams"
-            className="text-xs font-semibold text-[#EA580C] hover:underline"
+            className="text-xs font-bold text-[#EA580C] hover:underline"
           >
-            My Team
+            ← My Teams
           </Link>
         </div>
       )}
@@ -932,85 +1178,131 @@ export function TeamDetailPage() {
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={notice} onDismiss={() => setNotice(null)} />
 
-      {/* Team Hero Card */}
-      <div className="bg-white border border-slate-200 rounded-xl p-6 flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div className="flex items-start gap-4 min-w-0">
-          <TeamAvatar
-            name={team.name}
-            logoUrl={team.logoUrl}
-            size="lg"
-            variant="team"
-            fallbackMode="placeholder"
-          />
-          <div className="space-y-1.5 min-w-0">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-semibold text-slate-900">{team.sportType}</span>
-              {team.shortName && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span className="font-mono">{team.shortName}</span>
-                </>
-              )}
-              {team.city && (
-                <>
-                  <span aria-hidden="true">·</span>
-                  <span>{team.city}</span>
-                </>
-              )}
-              {isApprovedMember && (
-                <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold text-[11px]">
-                  {rosterMgmt?.myMembership?.roleInTeam || 'MEMBER'}
+      {/* Premium Team Hero Banner Card */}
+      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-slate-950 via-[#0F172A] to-slate-900 border border-slate-800/80 p-5 sm:p-7 text-white shadow-xl">
+        <div className="pointer-events-none absolute -top-20 -right-16 w-72 h-72 rounded-full bg-[#FF6B00]/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 -left-12 w-64 h-64 rounded-full bg-emerald-500/15 blur-3xl" />
+
+        <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="flex items-start gap-4 sm:gap-5 min-w-0">
+            <div className="shrink-0 ring-2 ring-[#FF6B00]/60 rounded-2xl p-0.5 bg-slate-900/70">
+              <TeamAvatar
+                name={team.name}
+                logoUrl={team.logoUrl}
+                size="lg"
+                variant="team"
+                fallbackMode="placeholder"
+              />
+            </div>
+            <div className="space-y-2 min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#FF6B00]/20 border border-[#FF6B00]/40 text-orange-300 font-bold uppercase tracking-wider">
+                  {team.sportType}
                 </span>
+                {team.shortName && (
+                  <span className="px-2 py-0.5 rounded-full bg-white/10 text-slate-200 font-mono font-bold">
+                    {team.shortName}
+                  </span>
+                )}
+                {team.city && (
+                  <span className="text-slate-300 font-medium">{team.city}</span>
+                )}
+                {isApprovedMember && (
+                  <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/35 text-emerald-300 font-bold uppercase tracking-wide">
+                    {rosterMgmt?.myMembership?.roleInTeam || 'MEMBER'}
+                  </span>
+                )}
+              </div>
+
+              <h1 className="font-display text-2xl sm:text-3xl font-black tracking-tight text-white">
+                {team.name}
+              </h1>
+
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300">
+                {team.captainName && (
+                  <span className="inline-flex items-center gap-1">
+                    <Crown className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{team.captainName}</span>
+                  </span>
+                )}
+                {tourObj && (
+                  <Link
+                    to={`/tournaments/${tourObj._id}`}
+                    className="text-emerald-300 font-semibold hover:underline"
+                  >
+                    {tourObj.name}
+                  </Link>
+                )}
+                <span className="font-mono tabular-nums">
+                  {team.followersCount || 0} follower{(team.followersCount || 0) === 1 ? '' : 's'}
+                </span>
+              </div>
+
+              {/* Squad Fill Progress Bar */}
+              <div className="pt-1 max-w-sm space-y-1">
+                <div className="flex items-center justify-between text-[11px] font-semibold">
+                  <span className="text-slate-300">
+                    Squad Capacity · {playingOnField} Playing
+                  </span>
+                  <span
+                    className={`tabular-nums font-bold ${
+                      isSquadFull ? 'text-red-300' : 'text-emerald-300'
+                    }`}
+                  >
+                    {currentSquadCount}/{maxSquadSize}{' '}
+                    {isSquadFull
+                      ? '(Full)'
+                      : `(${slotsAvailable} open)`}
+                  </span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all duration-300 ${
+                      isSquadFull
+                        ? 'bg-red-400'
+                        : squadFillPercent >= 80
+                          ? 'bg-amber-400'
+                          : 'bg-gradient-to-r from-[#FF6B00] to-emerald-400'
+                    }`}
+                    style={{ width: `${squadFillPercent}%` }}
+                  />
+                </div>
+              </div>
+
+              {team.bio && (
+                <p className="text-xs sm:text-sm text-slate-300/90 pt-1 max-w-2xl leading-relaxed">
+                  {team.bio}
+                </p>
               )}
             </div>
-            <h1 className="font-display text-2xl sm:text-3xl font-bold text-slate-900">
-              {team.name}
-            </h1>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-              {team.captainName && <span>Captain: {team.captainName}</span>}
-              {tourObj && (
-                <Link
-                  to={`/tournaments/${tourObj._id}`}
-                  className="text-emerald-700 font-semibold hover:underline"
-                >
-                  {tourObj.name}
-                </Link>
-              )}
-              <span className="font-mono tabular-nums">
-                {team.followersCount || 0} follower{(team.followersCount || 0) === 1 ? '' : 's'}
-              </span>
-              <span
-                className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
-                  isSquadFull
-                    ? 'bg-red-50 text-red-700 border border-red-200'
-                    : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                }`}
-              >
-                {currentSquadCount}/{maxSquadSize} Squad ({playingOnField} playing) ·{' '}
-                {isSquadFull
-                  ? 'Squad Full'
-                  : `${slotsAvailable} slot${slotsAvailable === 1 ? '' : 's'} open`}
-              </span>
-            </div>
-            {team.bio && <p className="text-sm text-slate-600 pt-1 max-w-2xl">{team.bio}</p>}
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto md:justify-end">
+          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto lg:justify-end">
+            <button
+              type="button"
+              onClick={() => {
+                setShareCardMode('squad');
+                setShareCardOpen(true);
+              }}
+              className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-bold shadow-lg shadow-orange-950/30 transition active:scale-95"
+            >
+              <Share2 className="w-3.5 h-3.5" />
+              <span>Share Squad Card</span>
+            </button>
 
-          <button
-            type="button"
-            disabled={followBusy}
-            onClick={handleToggleFollow}
-            className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
-              isFollowing
-                ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                : 'bg-slate-900 text-white hover:bg-slate-800'
-            }`}
-          >
-            {isFollowing ? <Check className="w-3.5 h-3.5" /> : <BellPlus className="w-3.5 h-3.5" />}
-            <span>{isFollowing ? 'Following Team' : 'Follow Team'}</span>
-          </button>
+            <button
+              type="button"
+              disabled={followBusy}
+              onClick={handleToggleFollow}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-semibold transition-colors ${
+                isFollowing
+                  ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                  : 'bg-white/12 hover:bg-white/20 text-white border border-white/15'
+              }`}
+            >
+              {isFollowing ? <Check className="w-3.5 h-3.5" /> : <BellPlus className="w-3.5 h-3.5" />}
+              <span>{isFollowing ? 'Following' : 'Follow'}</span>
+            </button>
           {(() => {
             const isLeader = Boolean(
               rosterMgmt?.myPermissions?.editTeam ||
@@ -1152,10 +1444,10 @@ export function TeamDetailPage() {
                   ? 'Roster is locked in an active tournament'
                   : 'Leave this team'
               }
-              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+              className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl border border-white/20 bg-white/10 text-slate-100 hover:bg-white/20 text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {rosterMgmt?.isMyRosterLocked ? (
-                <Lock className="w-3.5 h-3.5 text-amber-600" />
+                <Lock className="w-3.5 h-3.5 text-amber-400" />
               ) : (
                 <LogOut className="w-3.5 h-3.5" />
               )}
@@ -1179,15 +1471,16 @@ export function TeamDetailPage() {
               tournamentName: tourObj?.name,
               teamLogoUrl: team.logoUrl,
               record,
-              players: players.map((p) => ({
+              players: shareSquadPlayers.map((p) => ({
                 name: p.name,
-                role: p.role || p.position,
+                role: p.position || '',
                 jerseyNumber: p.jerseyNumber,
                 avatarUrl: p.avatarUrl,
               })),
               shareUrl: buildTeamUrl(team.id),
             }}
           />
+          </div>
         </div>
       </div>
 
@@ -1883,17 +2176,6 @@ export function TeamDetailPage() {
         rosterOptions={(() => {
           const seen = new Set<string>();
           const list: LineupRosterOption[] = [];
-          for (const m of connectedMembers) {
-            const key = m.name.trim().toLowerCase();
-            if (!key || seen.has(key)) continue;
-            seen.add(key);
-            list.push({
-              id: `member_${m.id}`,
-              membershipId: m.id,
-              name: m.name,
-              roleLabel: m.roleInTeam.replace(/_/g, ' '),
-            });
-          }
           for (const p of players) {
             const key = p.name.trim().toLowerCase();
             if (!key || seen.has(key)) continue;
@@ -1903,7 +2185,20 @@ export function TeamDetailPage() {
               playerId: p.id,
               name: p.name,
               jerseyNumber: p.jerseyNumber,
-              roleLabel: p.role || p.position,
+              roleLabel: p.position || p.role,
+              avatarUrl: p.avatarUrl || '',
+            });
+          }
+          for (const m of connectedMembers) {
+            const key = m.name.trim().toLowerCase();
+            if (!key || seen.has(key)) continue;
+            seen.add(key);
+            list.push({
+              id: `member_${m.id}`,
+              membershipId: m.id,
+              name: m.name,
+              roleLabel: m.roleInTeam.replace(/_/g, ' '),
+              avatarUrl: m.avatarUrl || '',
             });
           }
           return list;
@@ -1913,10 +2208,28 @@ export function TeamDetailPage() {
             rosterMgmt?.myPermissions?.editTeam ||
             rosterMgmt?.myPermissions?.transferCaptain
         )}
-        onSaved={(lineup) => {
-          setTeam((prev) => (prev ? { ...prev, startingLineup: lineup, hasStartingLineup: true } : prev));
-          setNotice('Starting lineup published.');
+        onShareLineupCard={() => {
+          setShareCardMode('lineup');
+          setShareCardOpen(true);
+        }}
+        onSaved={(res) => {
+          setTeam((prev) =>
+            prev ? { ...prev, startingLineup: res.startingLineup, hasStartingLineup: true } : prev
+          );
+          if (Array.isArray(res.players)) {
+            setPlayers(res.players);
+          }
+          if (res.squadLimits) {
+            setRosterMgmt((prev) => (prev ? { ...prev, squadLimits: res.squadLimits } : prev));
+          }
+          const added = res.syncedPlayersCount?.created || 0;
+          setNotice(
+            added > 0
+              ? `Starting lineup saved & ${added} player${added === 1 ? '' : 's'} auto-added to Squad!`
+              : 'Starting lineup saved & synced with Squad.'
+          );
           void queryClient.invalidateQueries({ queryKey: queryKeys.teamDetail(team.id, scope) });
+          void queryClient.invalidateQueries({ queryKey: queryKeys.myTeams(customerScope) });
           void queryClient.invalidateQueries({ queryKey: ['teams', 'list'] });
         }}
       />
@@ -2028,47 +2341,156 @@ export function TeamDetailPage() {
         </section>
       )}
 
-      {/* Official Match Roster */}
-      <section className="space-y-4">
-        <div className="flex items-center gap-2">
-          <Users className="w-5 h-5 text-emerald-600" />
-          <h2 className="font-display text-xl font-bold text-slate-900">
-            Squad Roster ({players.length})
-          </h2>
+      {/* Official Squad Roster (Supports Manual Add/Edit/Remove + Auto-sync from Lineup) */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-4 sm:p-5 space-y-4 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+              <Users className="w-4.5 h-4.5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg sm:text-xl font-extrabold text-slate-900">
+                Squad Roster ({players.length})
+              </h2>
+              <p className="text-[11px] text-slate-500 tabular-nums">
+                {currentSquadCount}/{maxSquadSize} filled · Add extra members or full squad manually
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {shareSquadPlayers.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setShareCardMode('squad');
+                  setShareCardOpen(true);
+                }}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 transition"
+              >
+                <Share2 className="w-3.5 h-3.5 text-[#EA580C]" />
+                <span>Share Card</span>
+              </button>
+            )}
+            {canManageSquad && (
+              <button
+                type="button"
+                disabled={isSquadFull}
+                onClick={openAddSquadPlayerModal}
+                className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 rounded-xl bg-[#EA580C] hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-bold shadow-xs transition active:scale-95"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{isSquadFull ? 'Squad Full' : 'Add Player'}</span>
+              </button>
+            )}
+          </div>
         </div>
+
         {players.length === 0 ? (
-          <div className="p-6 bg-white border border-slate-200 rounded-xl text-sm text-slate-500">
-            No players registered under this team yet.
+          <div className="p-8 rounded-2xl border border-dashed border-slate-300 bg-slate-50/70 text-center space-y-3">
+            <div className="w-11 h-11 rounded-2xl bg-white border border-slate-200 text-slate-400 flex items-center justify-center mx-auto">
+              <Users className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-slate-900">No squad players yet</p>
+              <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                Add players manually with name, optional position, jersey number &amp; photo — or save your Starting Lineup above to populate automatically.
+              </p>
+            </div>
+            {canManageSquad && (
+              <button
+                type="button"
+                onClick={openAddSquadPlayerModal}
+                className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add First Player</span>
+              </button>
+            )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-            {players.map((p) => (
-              <Link
-                key={p.id}
-                to={`/players/${p.id}`}
-                className="bg-white border border-slate-200 rounded-xl p-4 flex items-center gap-3 hover:border-emerald-400 transition-colors"
-              >
-                <TeamAvatar name={p.name} logoUrl={p.avatarUrl} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <p className="font-semibold text-slate-900 truncate">{p.name}</p>
-                    {p.isVerified && (
-                      <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0" />
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 truncate">
-                    {[
-                      p.role || p.position,
-                      p.jerseyNumber !== null && p.jerseyNumber !== undefined
-                        ? `#${p.jerseyNumber}`
-                        : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ') || p.sportType}
-                  </p>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {players.map((p) => {
+              const badge =
+                lineupBadgeByPlayerId.get(p.id) ||
+                lineupBadgeByName.get(p.name.trim().toLowerCase());
+              return (
+                <div
+                  key={p.id}
+                  className="group relative bg-slate-50/70 hover:bg-white border border-slate-200 hover:border-[#EA580C]/40 rounded-2xl p-3.5 flex items-center gap-3 transition-all shadow-2xs hover:shadow-sm"
+                >
+                  <Link
+                    to={`/players/${p.id}`}
+                    className="flex items-center gap-3 min-w-0 flex-1"
+                  >
+                    <div className="relative shrink-0">
+                      <TeamAvatar name={p.name} logoUrl={p.avatarUrl} />
+                      {p.jerseyNumber !== null && p.jerseyNumber !== undefined && (
+                        <span className="absolute -bottom-1 -right-1.5 px-1.5 py-0.2 rounded-full bg-slate-900 text-orange-300 border border-white text-[9px] font-mono font-bold tabular-nums leading-tight">
+                          #{p.jerseyNumber}
+                        </span>
+                      )}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5">
+                        <p className="font-bold text-sm text-slate-900 truncate group-hover:text-[#EA580C] transition-colors">
+                          {p.name}
+                        </p>
+                        {p.isVerified && (
+                          <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        )}
+                        {badge?.isCaptain && (
+                          <span className="px-1.5 py-0.2 rounded bg-amber-500 text-white text-[9px] font-black shrink-0">
+                            C
+                          </span>
+                        )}
+                        {badge?.isKeeper && !badge?.isCaptain && (
+                          <span className="px-1.5 py-0.2 rounded bg-sky-600 text-white text-[9px] font-black shrink-0">
+                            WK
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 truncate mt-0.5">
+                        {[
+                          p.position || p.role,
+                          p.jerseyNumber !== null && p.jerseyNumber !== undefined
+                            ? `Jersey #${p.jerseyNumber}`
+                            : '',
+                        ]
+                          .filter(Boolean)
+                          .join(' · ') || p.sportType}
+                      </p>
+                    </div>
+                  </Link>
+                  {(canManageSquad || canRemoveSquad) && (
+                    <div className="flex items-center gap-1 shrink-0">
+                      {canManageSquad && (
+                        <button
+                          type="button"
+                          onClick={() => openEditSquadPlayerModal(p)}
+                          aria-label={`Edit ${p.name}`}
+                          title="Edit player"
+                          className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition"
+                        >
+                          <Edit3 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                      {canRemoveSquad && (
+                        <button
+                          type="button"
+                          onClick={() => setDeletePlayerTarget(p)}
+                          aria-label={`Remove ${p.name}`}
+                          title="Remove from squad"
+                          className="w-8 h-8 rounded-lg inline-flex items-center justify-center text-slate-400 hover:text-red-600 hover:bg-red-50 transition"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
-              </Link>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>
@@ -2571,6 +2993,201 @@ export function TeamDetailPage() {
           </div>
         </form>
       </Modal>
+
+      {/* Add / Edit Manual Squad Player Modal */}
+      <Modal
+        open={playerModalOpen}
+        onClose={() => {
+          if (!savingPlayer && !uploadingPlayerPhoto) setPlayerModalOpen(false);
+        }}
+        title={editingPlayer ? 'Edit Squad Player' : 'Add Squad Player'}
+        subtitle="Only player name is required. Position, jersey number, and photo are optional."
+        maxWidthClass="max-w-lg"
+      >
+        <form onSubmit={handleSaveSquadPlayer} className="space-y-4">
+          {playerModalError && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs font-medium text-red-700">
+              {playerModalError}
+            </div>
+          )}
+
+          {/* Optional Photo Upload */}
+          <div className="flex items-center gap-4 p-3 rounded-2xl bg-slate-50 border border-slate-200">
+            <div className="relative w-16 h-16 rounded-2xl overflow-hidden border border-slate-300 bg-slate-900 shrink-0">
+              {playerDraft.avatarUrl ? (
+                <img
+                  src={resolveApiMediaUrl(playerDraft.avatarUrl) || playerDraft.avatarUrl}
+                  alt="Player preview"
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center font-display text-2xl font-black text-white">
+                  {(playerDraft.name.trim().charAt(0) || '?').toUpperCase()}
+                </div>
+              )}
+              {uploadingPlayerPhoto && (
+                <div className="absolute inset-0 bg-slate-950/65 flex items-center justify-center">
+                  <Loader2 className="w-5 h-5 text-white animate-spin" />
+                </div>
+              )}
+            </div>
+            <div className="space-y-1.5 min-w-0 flex-1">
+              <p className="text-xs font-bold text-slate-900">Player Photo (Optional)</p>
+              <p className="text-[11px] text-slate-500">
+                Without a photo, the player&apos;s first letter shows cleanly on cards &amp; share exports.
+              </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">
+                  <Camera className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>{playerDraft.avatarUrl ? 'Change Photo' : 'Upload Photo'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    disabled={uploadingPlayerPhoto}
+                    onChange={handleSquadPlayerPhotoUpload}
+                    className="sr-only"
+                  />
+                </label>
+                {playerDraft.avatarUrl && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPlayerDraft((prev) => ({ ...prev, avatarUrl: '', avatarPublicId: '' }))
+                    }
+                    className="min-h-[34px] inline-flex items-center gap-1 px-2.5 rounded-lg text-xs font-semibold text-red-600 hover:bg-red-50"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    <span>Remove</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-slate-700 mb-1">
+              Player Name *
+            </label>
+            <input
+              type="text"
+              required
+              maxLength={120}
+              value={playerDraft.name}
+              onChange={(e) => setPlayerDraft((prev) => ({ ...prev, name: e.target.value }))}
+              placeholder="e.g. Rohit Sharma"
+              className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#EA580C]/30"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Position / Role (Optional)
+              </label>
+              <input
+                type="text"
+                maxLength={80}
+                value={playerDraft.position}
+                onChange={(e) => setPlayerDraft((prev) => ({ ...prev, position: e.target.value }))}
+                placeholder="e.g. All-Rounder, Raider"
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#EA580C]/30"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-700 mb-1">
+                Jersey No. (Optional)
+              </label>
+              <input
+                type="number"
+                min={0}
+                max={999}
+                value={playerDraft.jerseyNumber}
+                onChange={(e) =>
+                  setPlayerDraft((prev) => ({ ...prev, jerseyNumber: e.target.value }))
+                }
+                placeholder="e.g. 45"
+                className="w-full min-h-[42px] px-3.5 rounded-xl border border-slate-300 text-sm font-medium text-slate-900 focus:outline-none focus:ring-2 focus:ring-[#EA580C]/30"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              disabled={savingPlayer || uploadingPlayerPhoto}
+              onClick={() => setPlayerModalOpen(false)}
+              className="min-h-[42px] px-4 rounded-xl border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={savingPlayer || uploadingPlayerPhoto}
+              className="min-h-[42px] inline-flex items-center gap-1.5 px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 disabled:opacity-60 text-white text-xs font-bold"
+            >
+              {savingPlayer ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Check className="w-3.5 h-3.5" />
+              )}
+              <span>{savingPlayer ? 'Saving…' : editingPlayer ? 'Save Changes' : 'Add to Squad'}</span>
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Confirm Delete Squad Player Modal */}
+      <Modal
+        open={Boolean(deletePlayerTarget)}
+        onClose={() => {
+          if (!deletingPlayer) setDeletePlayerTarget(null);
+        }}
+        title="Remove Squad Player?"
+        maxWidthClass="max-w-md"
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-slate-600">
+            Remove <span className="font-bold text-slate-900">{deletePlayerTarget?.name}</span> from{' '}
+            <span className="font-semibold text-slate-900">{team.name}</span>? If assigned in the starting lineup, that slot will also be cleared.
+          </p>
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={deletingPlayer}
+              onClick={() => setDeletePlayerTarget(null)}
+              className="min-h-[40px] px-4 rounded-xl border border-slate-300 text-xs font-bold text-slate-700"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deletingPlayer}
+              onClick={handleConfirmDeleteSquadPlayer}
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-60 text-white text-xs font-bold"
+            >
+              {deletingPlayer && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              <span>{deletingPlayer ? 'Removing…' : 'Remove Player'}</span>
+            </button>
+          </div>
+        </div>
+      </Modal>
+
+      {/* Visual Share Card Modal (Full Squad / Lineup Only PNG) */}
+      <TeamShareCardModal
+        open={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+        initialMode={shareCardMode}
+        teamId={team.id}
+        teamName={team.name}
+        shortName={team.shortName}
+        sportType={team.sportType}
+        city={team.city}
+        captainName={team.captainName}
+        teamLogoUrl={team.logoUrl}
+        formationLabel={team.startingLineup?.formationLabel || 'Starting Lineup'}
+        squadPlayers={shareSquadPlayers}
+        lineupPlayers={shareLineupPlayers}
+      />
     </div>
   );
 }

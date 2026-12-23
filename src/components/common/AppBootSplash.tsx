@@ -7,7 +7,7 @@ const DEFAULT_DISPLAY_MS = 4000;
 const MIN_ALLOWED_MS = 500;
 const MAX_ALLOWED_MS = 15000;
 const FALLBACK_SPLASH_IMAGE = "/splash-players-opt.jpg";
-const FADE_OUT_MS = 380;
+const FADE_OUT_MS = 420;
 
 export interface BootSplashConfig {
   imageUrl?: string;
@@ -43,7 +43,9 @@ function finishBootSplash() {
     return;
   }
 
-  splashEl.classList.add("ml-boot-splash--exit");
+  window.requestAnimationFrame(() => {
+    splashEl.classList.add("ml-boot-splash--exit");
+  });
 
   window.setTimeout(() => {
     splashEl.remove();
