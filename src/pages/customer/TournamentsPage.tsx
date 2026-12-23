@@ -174,12 +174,17 @@ export function TournamentsPage() {
   const queryError =
     error ||
     (tournamentsQuery.isError
-      ? extractApiError(tournamentsQuery.error, "Unable to load tournaments.")
+      ? extractApiError(
+          tournamentsQuery.error,
+          isHi ? "टूर्नामेंट लोड नहीं हो पाए।" : "Unable to load tournaments.",
+        )
       : null) ||
     (myApplicationsQuery.isError
       ? extractApiError(
           myApplicationsQuery.error,
-          "Unable to load your tournament applications.",
+          isHi
+            ? "आपके टूर्नामेंट आवेदन लोड नहीं हो पाए।"
+            : "Unable to load your tournament applications.",
         )
       : null);
 
@@ -663,11 +668,29 @@ export function TournamentsPage() {
       t.prizes?.first?.label?.trim() ||
       t.prizeMoney?.trim() ||
       "";
+    const startCountdownLabel = (() => {
+      if (options?.isCompleted || t.status === "COMPLETED" || t.status === "ONGOING") {
+        return "";
+      }
+      if (!t.startDate) return "";
+      const sd = new Date(t.startDate);
+      if (Number.isNaN(sd.getTime())) return "";
+      const now = new Date();
+      const startDay = new Date(sd.getFullYear(), sd.getMonth(), sd.getDate()).getTime();
+      const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const diffDays = Math.round((startDay - today) / 86400000);
+      if (diffDays === 0) return isHi ? "आज" : "Today";
+      if (diffDays === 1) return isHi ? "कल" : "Tomorrow";
+      if (diffDays > 1 && diffDays <= 14) {
+        return isHi ? `${diffDays} दिन में` : `In ${diffDays}d`;
+      }
+      return "";
+    })();
 
     return (
       <div
         key={t.id}
-        className={`group rounded-2xl border p-3 sm:p-3.5 flex items-center gap-3 sm:gap-3.5 transition-all duration-200 hover:-translate-y-0.5 ${
+        className={`group rounded-2xl border p-2.5 sm:p-3.5 flex items-center gap-2.5 sm:gap-3.5 transition-all duration-200 hover:-translate-y-0.5 ${
           isDarkArena
             ? "bg-[#111827] border-white/10 hover:border-[#FF6B00]/50 shadow-lg shadow-black/25"
             : "bg-white border-slate-200/90 hover:border-[#FF6B00]/45 shadow-sm hover:shadow-md"
@@ -675,10 +698,10 @@ export function TournamentsPage() {
       >
         <Link
           to={`/tournaments/${t.id}`}
-          className="flex items-center gap-3 sm:gap-3.5 min-w-0 flex-1"
+          className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1"
         >
           <div
-            className={`w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-xl overflow-hidden border bg-[#0B1020] shrink-0 ${
+            className={`w-14 h-14 sm:w-[70px] sm:h-[70px] rounded-xl overflow-hidden border bg-[#0B1020] shrink-0 ${
               isDarkArena ? "border-white/10" : "border-slate-200/60"
             }`}
           >
@@ -710,6 +733,17 @@ export function TournamentsPage() {
                     · {isHi ? "पंजीकरण खुला" : "Open"}
                   </span>
                 )}
+              {startCountdownLabel && (
+                <span
+                  className={`inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-bold shrink-0 tabular-nums ${
+                    isDarkArena
+                      ? "bg-[#FF6B00]/20 text-[#FF9B52]"
+                      : "bg-orange-50 text-[#EA580C]"
+                  }`}
+                >
+                  {startCountdownLabel}
+                </span>
+              )}
             </div>
 
             <div
@@ -813,53 +847,78 @@ export function TournamentsPage() {
               </Link>
             </>
           ) : (
-            <button
-              type="button"
-              aria-pressed={reminded}
-              aria-label={
-                reminded
-                  ? isHi
-                    ? "रिमाइंडर चालू है"
-                    : "Reminder enabled"
-                  : isHi
-                  ? "रिमाइंडर सेट करें"
-                  : "Remind me"
-              }
-              title={
-                reminded
-                  ? isHi
-                    ? "अलर्ट चालू"
-                    : "Alert On"
-                  : isHi
-                  ? "शुरू होने पर याद दिलाएं"
-                  : "Notify me before start"
-              }
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                void toggleTournamentReminder({
-                  id: t.id,
-                  name: t.name,
-                  sportType: t.sportType,
-                  startDate: t.startDate,
-                });
-              }}
-              className={`w-11 h-11 rounded-xl flex items-center justify-center border transition-all active:scale-95 ${
-                reminded
-                  ? isDarkArena
-                    ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-300"
-                    : "bg-emerald-50 border-emerald-300 text-emerald-700"
-                  : isDarkArena
-                  ? "bg-[#FF6B00]/15 border-[#FF6B00]/30 text-[#FF8A33] hover:bg-[#FF6B00]/25"
-                  : "bg-orange-50 border-orange-200/80 text-[#FF6B00] hover:bg-orange-100"
-              }`}
-            >
-              {reminded ? (
-                <BellRing className="w-4 h-4" />
-              ) : (
-                <Bell className="w-4 h-4" />
-              )}
-            </button>
+            <>
+              <ShareButton
+                variant="card-icon"
+                iconLabel={isHi ? "शेयर" : "Share"}
+                title={t.name}
+                text={`${t.sportType} Tournament on MaidanLive`}
+                url={shareUrl}
+                onSendInChat={() => setChatShareTarget(t)}
+                shareCard={{
+                  type: "TOURNAMENT",
+                  title: t.name,
+                  sport: t.sportType,
+                  format: t.format,
+                  status: t.status,
+                  season: t.season,
+                  location: t.location,
+                  datesText: datesLabel,
+                  prizeMoney: t.prizeMoney,
+                  prizes: t.prizes,
+                  teamCount,
+                  logoUrl: t.logoUrl,
+                  shareUrl,
+                }}
+              />
+              <button
+                type="button"
+                aria-pressed={reminded}
+                aria-label={
+                  reminded
+                    ? isHi
+                      ? "रिमाइंडर चालू है"
+                      : "Reminder enabled"
+                    : isHi
+                    ? "रिमाइंडर सेट करें"
+                    : "Remind me"
+                }
+                title={
+                  reminded
+                    ? isHi
+                      ? "अलर्ट चालू"
+                      : "Alert On"
+                    : isHi
+                    ? "शुरू होने पर याद दिलाएं"
+                    : "Notify me before start"
+                }
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  void toggleTournamentReminder({
+                    id: t.id,
+                    name: t.name,
+                    sportType: t.sportType,
+                    startDate: t.startDate,
+                  });
+                }}
+                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center border transition-all active:scale-95 ${
+                  reminded
+                    ? isDarkArena
+                      ? "bg-emerald-500/20 border-emerald-400/40 text-emerald-300"
+                      : "bg-emerald-50 border-emerald-300 text-emerald-700"
+                    : isDarkArena
+                    ? "bg-[#FF6B00]/15 border-[#FF6B00]/30 text-[#FF8A33] hover:bg-[#FF6B00]/25"
+                    : "bg-orange-50 border-orange-200/80 text-[#FF6B00] hover:bg-orange-100"
+                }`}
+              >
+                {reminded ? (
+                  <BellRing className="w-4 h-4" />
+                ) : (
+                  <Bell className="w-4 h-4" />
+                )}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -867,9 +926,9 @@ export function TournamentsPage() {
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 py-3 sm:py-5 pb-24 space-y-5">
+    <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-5 pb-24 space-y-3.5 sm:space-y-5">
       {/* HERO BANNER */}
-      <section className="relative rounded-2xl overflow-hidden bg-[#0B1020] min-h-[210px] sm:min-h-[235px] flex items-center shadow-lg">
+      <section className="relative rounded-2xl overflow-hidden bg-[#0B1020] min-h-[188px] sm:min-h-[228px] flex items-center shadow-lg">
         <img
           src={tournamentsTrophyHero}
           alt={isHi ? "टूर्नामेंट ट्रॉफी बैनर" : "Championship trophy banner"}
@@ -1008,6 +1067,43 @@ export function TournamentsPage() {
         message={queryError}
         onDismiss={() => setError(null)}
       />
+      {(tournamentsQuery.isError || myApplicationsQuery.isError) &&
+        (tournaments.length > 0 || myApplications.length > 0) && (
+          <div
+            role="alert"
+            className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+              isDarkArena
+                ? "bg-red-500/10 border-red-400/30 text-red-200"
+                : "bg-red-50 border-red-200 text-red-800"
+            }`}
+          >
+            <span className="min-w-0 truncate">
+              {tournamentsQuery.isError
+                ? isHi
+                  ? "ताज़ा टूर्नामेंट डेटा लोड नहीं हुआ — पुराना डेटा दिख रहा है।"
+                  : "Could not refresh tournaments — showing cached list."
+                : isHi
+                ? "ताज़ा आवेदन डेटा लोड नहीं हुआ।"
+                : "Could not refresh your applications."}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setError(null);
+                if (tournamentsQuery.isError) void tournamentsQuery.refetch();
+                if (myApplicationsQuery.isError) void myApplicationsQuery.refetch();
+              }}
+              className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold transition active:scale-95 ${
+                isDarkArena
+                  ? "bg-red-500/20 text-red-100 hover:bg-red-500/30"
+                  : "bg-white border border-red-200 text-red-700 hover:bg-red-100"
+              }`}
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>{isHi ? "पुनः प्रयास" : "Retry"}</span>
+            </button>
+          </div>
+        )}
       <FeedbackBanner
         type="success"
         message={success}
@@ -1144,7 +1240,13 @@ export function TournamentsPage() {
                           : "Auto Dates"}
                       </span>
                       {status === "APPROVED" && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-bold ${
+                            isDarkArena
+                              ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-300"
+                              : "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          }`}
+                        >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           <span>
                             {isHi ? "स्वीकृत और लाइव" : "Approved & Live"}
@@ -1152,7 +1254,13 @@ export function TournamentsPage() {
                         </span>
                       )}
                       {status === "PENDING_VERIFICATION" && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-bold ${
+                            isDarkArena
+                              ? "bg-amber-500/15 border-amber-400/30 text-amber-300"
+                              : "bg-amber-50 border-amber-200 text-amber-900"
+                          }`}
+                        >
                           <Clock className="w-3.5 h-3.5" />
                           <span>
                             {isHi ? "सत्यापन लंबित" : "Pending Verification"}
@@ -1160,13 +1268,25 @@ export function TournamentsPage() {
                         </span>
                       )}
                       {status === "UNDER_REVIEW" && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-indigo-50 border border-indigo-200 text-indigo-800 text-xs font-bold">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-bold ${
+                            isDarkArena
+                              ? "bg-indigo-500/15 border-indigo-400/30 text-indigo-300"
+                              : "bg-indigo-50 border-indigo-200 text-indigo-800"
+                          }`}
+                        >
                           <Eye className="w-3.5 h-3.5" />
                           <span>{isHi ? "समीक्षाधीन" : "Under Review"}</span>
                         </span>
                       )}
                       {status === "REJECTED" && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-xs font-bold">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md border text-xs font-bold ${
+                            isDarkArena
+                              ? "bg-red-500/15 border-red-400/30 text-red-300"
+                              : "bg-red-50 border-red-200 text-red-800"
+                          }`}
+                        >
                           <XCircle className="w-3.5 h-3.5" />
                           <span>{isHi ? "अस्वीकृत" : "Rejected"}</span>
                         </span>
@@ -1175,7 +1295,13 @@ export function TournamentsPage() {
                   </div>
 
                   {app.reviewNotes && status !== "REJECTED" && (
-                    <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-900">
+                    <div
+                      className={`p-3 rounded-xl border text-xs ${
+                        isDarkArena
+                          ? "bg-indigo-500/10 border-indigo-400/30 text-indigo-200"
+                          : "bg-indigo-50 border-indigo-200 text-indigo-900"
+                      }`}
+                    >
                       <p className="font-bold">
                         {isHi ? "एडमिन समीक्षा नोट्स:" : "Admin Review Notes:"}
                       </p>
@@ -1185,7 +1311,13 @@ export function TournamentsPage() {
 
                   {app.statusOverrideMode === "MANUAL" &&
                     app.statusOverrideReason && (
-                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                      <div
+                        className={`p-3 rounded-xl border text-xs ${
+                          isDarkArena
+                            ? "bg-amber-500/10 border-amber-400/30 text-amber-200"
+                            : "bg-amber-50 border-amber-200 text-amber-900"
+                        }`}
+                      >
                         <span className="font-bold">
                           {isHi
                             ? "मैन्युअल स्थिति कारण:"
@@ -1196,7 +1328,13 @@ export function TournamentsPage() {
                     )}
 
                   {status === "REJECTED" && app.rejectionReason && (
-                    <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800">
+                    <div
+                      className={`p-3 rounded-xl border text-xs ${
+                        isDarkArena
+                          ? "bg-red-500/10 border-red-400/30 text-red-200"
+                          : "bg-red-50 border-red-200 text-red-800"
+                      }`}
+                    >
                       <p className="font-bold">
                         {isHi
                           ? "एडमिन अस्वीकृति कारण:"
@@ -1394,7 +1532,11 @@ export function TournamentsPage() {
                       <button
                         type="button"
                         onClick={() => openOrganizerStatusModal(app)}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 transition-all active:scale-[.97]"
+                        className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border transition-all active:scale-[.97] ${
+                          isDarkArena
+                            ? "border-indigo-400/35 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25"
+                            : "border-indigo-200 bg-indigo-50 text-indigo-800 hover:bg-indigo-100"
+                        }`}
                       >
                         <SlidersHorizontal className="w-3.5 h-3.5" />
                         <span>{isHi ? "स्थिति बदलें" : "Change Status"}</span>
@@ -1408,7 +1550,11 @@ export function TournamentsPage() {
                           setEditingApplication(app);
                           setApplyModalOpen(true);
                         }}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border border-slate-300 bg-white text-slate-800 hover:bg-slate-50 transition-all active:scale-[.97]"
+                        className={`min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold rounded-xl border transition-all active:scale-[.97] ${
+                          isDarkArena
+                            ? "border-white/15 bg-white/5 text-slate-100 hover:bg-white/10"
+                            : "border-slate-300 bg-white text-slate-800 hover:bg-slate-50"
+                        }`}
                       >
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>
@@ -1426,7 +1572,11 @@ export function TournamentsPage() {
                     {status === "APPROVED" && (
                       <Link
                         to={`/tournaments/${app.id}`}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl bg-slate-900 text-white hover:bg-slate-800 transition-all active:scale-[.97] shadow-md shadow-slate-950/20"
+                        className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold rounded-xl transition-all active:scale-[.97] shadow-md ${
+                          isDarkArena
+                            ? "bg-[#FF6B00] text-white hover:bg-[#EA580C] shadow-orange-600/20"
+                            : "bg-slate-900 text-white hover:bg-slate-800 shadow-slate-950/20"
+                        }`}
                       >
                         <span>
                           {isHi ? "पब्लिक पेज खोलें" : "Open Public Page"}
@@ -2126,7 +2276,11 @@ export function TournamentsPage() {
       >
         <div className="space-y-4">
           <div className="space-y-2.5">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <p
+              className={`text-[11px] font-bold uppercase tracking-wider ${
+                isDarkArena ? "text-slate-400" : "text-slate-500"
+              }`}
+            >
               {isHi ? "टीम पंजीकरण स्थिति" : "Registration State"}
             </p>
             <div className="grid grid-cols-1 gap-2">
@@ -2154,7 +2308,11 @@ export function TournamentsPage() {
                     onClick={() => setRegFilter(opt.value)}
                     className={`min-h-[46px] px-4 py-2.5 rounded-xl border text-sm font-semibold flex items-center justify-between transition-all active:scale-[0.99] ${
                       selected
-                        ? "bg-orange-50 border-[#FF6B00] text-[#EA580C] font-bold shadow-xs"
+                        ? isDarkArena
+                          ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF9B52] font-bold shadow-xs"
+                          : "bg-orange-50 border-[#FF6B00] text-[#EA580C] font-bold shadow-xs"
+                        : isDarkArena
+                        ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10 hover:border-white/20"
                         : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300"
                     }`}
                   >
@@ -2168,11 +2326,19 @@ export function TournamentsPage() {
             </div>
           </div>
 
-          <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-slate-200">
+          <div
+            className={`flex items-center justify-between gap-2.5 pt-3 border-t ${
+              isDarkArena ? "border-white/10" : "border-slate-200"
+            }`}
+          >
             <button
               type="button"
               onClick={resetAllFilters}
-              className="min-h-[42px] px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition-all active:scale-[.97]"
+              className={`min-h-[42px] px-4 py-2 text-xs font-bold border rounded-xl transition-all active:scale-[.97] ${
+                isDarkArena
+                  ? "text-slate-200 bg-white/10 hover:bg-white/15 border-white/10"
+                  : "text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200"
+              }`}
             >
               {isHi ? "रीसेट करें" : "Reset"}
             </button>
@@ -2206,7 +2372,13 @@ export function TournamentsPage() {
       >
         {statusModalTarget && (
           <form onSubmit={handleSaveOrganizerStatus} className="space-y-4">
-            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1.5">
+            <div
+              className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                isDarkArena
+                  ? "bg-white/5 border-white/10 text-slate-300"
+                  : "bg-slate-50 border-slate-200 text-slate-700"
+              }`}
+            >
               <p>
                 <span className="font-bold">
                   {isHi ? "निर्धारित तिथियां:" : "Schedule Dates:"}
@@ -2226,7 +2398,11 @@ export function TournamentsPage() {
                 <span className="font-bold">
                   {isHi ? "तिथि-आधारित स्थिति:" : "Date-Computed Status:"}
                 </span>{" "}
-                <span className="font-bold text-slate-900">
+                <span
+                  className={`font-bold ${
+                    isDarkArena ? "text-white" : "text-slate-900"
+                  }`}
+                >
                   {computeDateDrivenTournamentStatus(
                     statusModalTarget.startDate,
                     statusModalTarget.endDate,
@@ -2244,7 +2420,11 @@ export function TournamentsPage() {
                 onClick={() => setStatusMode("AUTO")}
                 className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all active:scale-[.97] ${
                   statusMode === "AUTO"
-                    ? "bg-slate-900 text-white border-slate-900 shadow-md shadow-slate-950/20"
+                    ? isDarkArena
+                      ? "bg-white text-slate-950 border-white shadow-md"
+                      : "bg-slate-900 text-white border-slate-900 shadow-md shadow-slate-950/20"
+                    : isDarkArena
+                    ? "bg-white/5 text-slate-200 border-white/10 hover:bg-white/10"
                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
               >
@@ -2257,6 +2437,8 @@ export function TournamentsPage() {
                 className={`min-h-[44px] px-3 py-2 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition-all active:scale-[.97] ${
                   statusMode === "MANUAL"
                     ? "bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white border-transparent shadow-lg shadow-orange-600/20"
+                    : isDarkArena
+                    ? "bg-white/5 text-slate-200 border-white/10 hover:bg-white/10"
                     : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"
                 }`}
               >
@@ -2267,7 +2449,11 @@ export function TournamentsPage() {
 
             {statusMode === "MANUAL" && (
               <div>
-                <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                <label
+                  className={`block text-xs font-bold uppercase tracking-wider mb-1.5 ${
+                    isDarkArena ? "text-slate-300" : "text-slate-600"
+                  }`}
+                >
                   {isHi ? "नई स्थिति *" : "New Status *"}
                 </label>
                 <select
@@ -2277,7 +2463,11 @@ export function TournamentsPage() {
                       e.target.value as "UPCOMING" | "ONGOING" | "COMPLETED",
                     )
                   }
-                  className="w-full min-h-[44px] px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
+                  className={`w-full min-h-[44px] px-3 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 ${
+                    isDarkArena
+                      ? "border-white/15 bg-[#0B111D] text-white"
+                      : "border-slate-200 bg-slate-50 text-slate-900"
+                  }`}
                 >
                   <option value="UPCOMING">
                     {isHi ? "आगामी (UPCOMING)" : "UPCOMING"}
@@ -2293,7 +2483,11 @@ export function TournamentsPage() {
             )}
 
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+              <label
+                className={`block text-xs font-bold uppercase tracking-wider mb-1.5 ${
+                  isDarkArena ? "text-slate-300" : "text-slate-600"
+                }`}
+              >
                 {statusMode === "MANUAL"
                   ? isHi
                     ? "बदलाव का कारण *"
@@ -2316,14 +2510,26 @@ export function TournamentsPage() {
                     ? "उदा. स्वचालित तिथि-आधारित शेड्यूल फिर से शुरू"
                     : "e.g. Resuming automatic date-based schedule"
                 }
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-slate-50 focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
+                className={`w-full px-3 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 ${
+                  isDarkArena
+                    ? "border-white/15 bg-[#0B111D] text-white placeholder:text-slate-500"
+                    : "border-slate-200 bg-slate-50 text-slate-900 placeholder:text-slate-400"
+                }`}
               />
             </div>
 
             {statusModalTarget.statusHistory &&
               statusModalTarget.statusHistory.length > 0 && (
-                <div className="space-y-1.5 max-h-32 overflow-y-auto border-t border-slate-200 pt-3">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                <div
+                  className={`space-y-1.5 max-h-32 overflow-y-auto border-t pt-3 ${
+                    isDarkArena ? "border-white/10" : "border-slate-200"
+                  }`}
+                >
+                  <p
+                    className={`text-[11px] font-bold uppercase tracking-wider ${
+                      isDarkArena ? "text-slate-400" : "text-slate-500"
+                    }`}
+                  >
                     {isHi ? "हालिया स्थिति इतिहास" : "Recent Status History"}
                   </p>
                   {statusModalTarget.statusHistory
@@ -2333,7 +2539,11 @@ export function TournamentsPage() {
                     .map((h, i) => (
                       <div
                         key={`${h.changedAt}-${i}`}
-                        className="text-[11px] bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2"
+                        className={`text-[11px] border rounded-lg px-2.5 py-1.5 flex items-center justify-between gap-2 ${
+                          isDarkArena
+                            ? "bg-white/5 border-white/10 text-slate-200"
+                            : "bg-slate-50 border-slate-200 text-slate-700"
+                        }`}
                       >
                         <span className="min-w-0 truncate">
                           <strong>{h.status}</strong> ({h.mode}) · {h.reason}
@@ -2350,7 +2560,11 @@ export function TournamentsPage() {
               <button
                 type="button"
                 onClick={() => setStatusModalTarget(null)}
-                className="min-h-[42px] px-4 py-2 text-xs font-bold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 transition-all active:scale-[.97]"
+                className={`min-h-[42px] px-4 py-2 text-xs font-bold border rounded-xl transition-all active:scale-[.97] ${
+                  isDarkArena
+                    ? "text-slate-200 bg-white/5 border-white/15 hover:bg-white/10"
+                    : "text-slate-700 bg-white border-slate-300 hover:bg-slate-50"
+                }`}
               >
                 {isHi ? "रद्द करें" : "Cancel"}
               </button>

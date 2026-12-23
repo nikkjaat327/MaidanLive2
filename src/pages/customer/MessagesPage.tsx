@@ -2585,12 +2585,12 @@ export function MessagesPage() {
                       setFilterPill(pill.id);
                       scrollTabIntoSmartView(e.currentTarget);
                     }}
-                    className={`min-h-[38px] px-4 rounded-full text-[13px] whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all duration-200 cursor-pointer ${
+                    className={`min-h-[38px] px-4 rounded-full border text-[13px] font-semibold whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer ${
                       isActive
-                        ? 'bg-[#FF6B00] text-white font-bold shadow-[0_6px_16px_rgba(255,107,0,0.28)]'
+                        ? 'bg-[#FF6B00] border-[#FF6B00] text-white shadow-[0_6px_16px_rgba(255,107,0,0.28)]'
                         : isDarkArena
-                          ? 'bg-[#141A27] text-slate-200 font-semibold border border-white/10 hover:bg-[#1C2435]'
-                          : 'bg-white text-slate-800 font-semibold border border-slate-200/80 shadow-[0_2px_8px_rgba(15,23,42,0.06)] hover:bg-slate-50'
+                          ? 'bg-[#141A27] border-white/10 text-slate-200 hover:bg-[#1C2435]'
+                          : 'bg-white border-slate-200/80 text-slate-800 shadow-[0_2px_8px_rgba(15,23,42,0.06)] hover:bg-slate-50'
                     }`}
                   >
                     <PillIcon className="w-[15px] h-[15px] shrink-0" />

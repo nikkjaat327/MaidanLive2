@@ -5,13 +5,16 @@ import {
   ArrowRight,
   BadgeCheck,
   Bookmark,
+  Check,
   CheckCircle2,
   LayoutGrid,
   Lock,
   MapPin,
   MoreHorizontal,
   PlayCircle,
+  RefreshCw,
   Search,
+  Share2,
   Shield,
   ShieldCheck,
   SlidersHorizontal,
@@ -110,6 +113,7 @@ export function TeamsPage() {
   const [moreSportsExpanded, setMoreSportsExpanded] = useState(false);
 
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [copiedTeamId, setCopiedTeamId] = useState<string | null>(null);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [creatingTeam, setCreatingTeam] = useState(false);
@@ -329,7 +333,12 @@ export function TeamsPage() {
         return;
       }
       setMutationError(
-        extractApiError(err, "Unable to create team right now."),
+        extractApiError(
+          err,
+          isHi
+            ? "अभी टीम नहीं बन सकी। कृपया पुनः प्रयास करें।"
+            : "Unable to create team right now.",
+        ),
       );
     } finally {
       setCreatingTeam(false);
@@ -343,10 +352,38 @@ export function TeamsPage() {
       navigate("/login?next=%2Fteams");
       return;
     }
+    if (busyId === team.id) return;
+
+    const prevFollowedIds = customerUser.followedTeamIds || [];
     const isFollowing = followedIds.has(team.id);
+    const nextFollowedIds = isFollowing
+      ? prevFollowedIds.filter((id) => id !== team.id)
+      : prevFollowedIds.includes(team.id)
+      ? prevFollowedIds
+      : [...prevFollowedIds, team.id];
+    const previousCache = qc.getQueriesData<TeamData[]>({
+      queryKey: ["teams", "list"],
+    });
+    const delta = isFollowing ? -1 : 1;
+
+    setMutationError(null);
+    // Optimistically reflect follow state and count immediately
+    updateCustomerUser({
+      ...customerUser,
+      followedTeamIds: nextFollowedIds,
+    });
+    qc.setQueriesData<TeamData[]>({ queryKey: ["teams", "list"] }, (old) =>
+      Array.isArray(old)
+        ? old.map((tm) =>
+            tm.id === team.id
+              ? { ...tm, followersCount: Math.max(0, (tm.followersCount || 0) + delta) }
+              : tm,
+          )
+        : old,
+    );
+
     try {
       setBusyId(team.id);
-      setMutationError(null);
       const res = isFollowing
         ? await engagementService.unfollowTeam(team.id)
         : await engagementService.followTeam(team.id);
@@ -365,11 +402,54 @@ export function TeamsPage() {
       );
       void qc.invalidateQueries({ queryKey: ["following"] });
     } catch (err) {
+      // Roll back optimistic state on failure and surface the error
+      updateCustomerUser({
+        ...customerUser,
+        followedTeamIds: prevFollowedIds,
+      });
+      for (const [key, data] of previousCache) {
+        qc.setQueryData(key, data);
+      }
       setMutationError(
-        extractApiError(err, "Unable to update follow status."),
+        extractApiError(
+          err,
+          isHi
+            ? "फ़ॉलो स्थिति अपडेट नहीं हो सकी। कृपया पुनः प्रयास करें।"
+            : "Unable to update follow status.",
+        ),
       );
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function handleQuickShareTeam(e: React.MouseEvent, team: TeamData) {
+    e.preventDefault();
+    e.stopPropagation();
+    const url = `${window.location.origin}/teams/${team.id}`;
+    const shareTitle = `${team.name} · MaidanLive`;
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({
+          title: shareTitle,
+          text: `${team.name} (${team.sportType})`,
+          url,
+        });
+        return;
+      }
+    } catch {
+      // User dismissed native share sheet or unsupported — fall through to clipboard if needed
+    }
+    try {
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        setCopiedTeamId(team.id);
+        window.setTimeout(() => {
+          setCopiedTeamId((prev) => (prev === team.id ? null : prev));
+        }, 2000);
+      }
+    } catch {
+      // Silently ignore clipboard denial
     }
   }
 
@@ -416,7 +496,7 @@ export function TeamsPage() {
     return (
       <div
         key={team.id}
-        className={`group rounded-2xl border p-3 sm:p-3.5 transition-all duration-200 hover:-translate-y-0.5 ${
+        className={`group rounded-2xl border p-2.5 sm:p-3.5 transition-all duration-200 hover:-translate-y-0.5 ${
           isFeatured
             ? isDarkArena
               ? "bg-[#111827] border-[#FF6B00]/80 shadow-lg shadow-orange-600/15"
@@ -426,11 +506,11 @@ export function TeamsPage() {
             : "bg-white border-slate-200/90 hover:border-[#FF6B00]/45 shadow-sm hover:shadow-md"
         }`}
       >
-        <div className="flex items-start gap-3 sm:gap-3.5">
+        <div className="flex items-start gap-2.5 sm:gap-3.5">
           {/* Team Emblem */}
           <Link
             to={`/teams/${team.id}`}
-            className={`w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] rounded-xl overflow-hidden border bg-[#0B1020] shrink-0 ${
+            className={`w-14 h-14 sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden border bg-[#0B1020] shrink-0 ${
               isDarkArena ? "border-white/10" : "border-slate-200/70"
             }`}
           >
@@ -486,45 +566,83 @@ export function TeamsPage() {
                 </p>
               </div>
 
-              <button
-                type="button"
-                disabled={busyId === team.id}
-                aria-pressed={isFollowed}
-                aria-label={
-                  isFollowed
-                    ? isHi
-                      ? "अनफ़ॉलो करें"
-                      : "Unfollow team"
-                    : isHi
-                    ? "टीम फ़ॉलो करें"
-                    : "Follow team"
-                }
-                title={
-                  isFollowed
-                    ? isHi
-                      ? "फ़ॉलोइंग"
-                      : "Following"
-                    : isHi
-                    ? "फ़ॉलो करें"
-                    : "Follow"
-                }
-                onClick={(e) => void handleFollowToggle(e, team)}
-                className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 transition-all active:scale-95 disabled:opacity-60 ${
-                  isFollowed
-                    ? isDarkArena
-                      ? "bg-[#FF6B00]/20 text-[#FF8A33]"
-                      : "bg-orange-50 text-[#FF6B00]"
-                    : isDarkArena
-                    ? "text-slate-400 hover:text-white hover:bg-white/10"
-                    : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
-                }`}
-              >
-                <Bookmark
-                  className={`w-[18px] h-[18px] ${
-                    isFollowed ? "fill-current" : ""
+              <div className="flex items-center gap-0.5 shrink-0">
+                <button
+                  type="button"
+                  aria-label={
+                    copiedTeamId === team.id
+                      ? isHi
+                        ? "लिंक कॉपी हुआ"
+                        : "Link copied"
+                      : isHi
+                      ? "टीम शेयर करें"
+                      : "Share team"
+                  }
+                  title={
+                    copiedTeamId === team.id
+                      ? isHi
+                        ? "कॉपी हो गया!"
+                        : "Copied!"
+                      : isHi
+                      ? "शेयर करें"
+                      : "Share"
+                  }
+                  onClick={(e) => void handleQuickShareTeam(e, team)}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-all active:scale-95 ${
+                    copiedTeamId === team.id
+                      ? isDarkArena
+                        ? "bg-emerald-500/20 text-emerald-300"
+                        : "bg-emerald-50 text-emerald-700"
+                      : isDarkArena
+                      ? "text-slate-400 hover:text-white hover:bg-white/10"
+                      : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
                   }`}
-                />
-              </button>
+                >
+                  {copiedTeamId === team.id ? (
+                    <Check className="w-4 h-4" />
+                  ) : (
+                    <Share2 className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={isFollowed}
+                  aria-label={
+                    isFollowed
+                      ? isHi
+                        ? "अनफ़ॉलो करें"
+                        : "Unfollow team"
+                      : isHi
+                      ? "टीम फ़ॉलो करें"
+                      : "Follow team"
+                  }
+                  title={
+                    isFollowed
+                      ? isHi
+                        ? "फ़ॉलोइंग"
+                        : "Following"
+                      : isHi
+                      ? "फ़ॉलो करें"
+                      : "Follow"
+                  }
+                  onClick={(e) => void handleFollowToggle(e, team)}
+                  className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 transition-all active:scale-95 ${
+                    isFollowed
+                      ? isDarkArena
+                        ? "bg-[#FF6B00]/20 text-[#FF8A33]"
+                        : "bg-orange-50 text-[#FF6B00]"
+                      : isDarkArena
+                      ? "text-slate-400 hover:text-white hover:bg-white/10"
+                      : "text-slate-500 hover:text-slate-900 hover:bg-slate-100"
+                  }`}
+                >
+                  <Bookmark
+                    className={`w-[17px] h-[17px] ${
+                      isFollowed ? "fill-current" : ""
+                    }`}
+                  />
+                </button>
+              </div>
             </div>
 
             {/* Bottom Metadata + View Team CTA */}
@@ -587,9 +705,9 @@ export function TeamsPage() {
   };
 
   return (
-    <div className="w-full max-w-6xl mx-auto px-3.5 sm:px-6 py-3 sm:py-5 pb-24 space-y-4 sm:space-y-5">
+    <div className="w-full max-w-6xl mx-auto px-3 sm:px-6 py-2.5 sm:py-5 pb-24 space-y-3.5 sm:space-y-5">
       {/* HERO BANNER */}
-      <section className="relative rounded-2xl overflow-hidden bg-[#0B1020] min-h-[205px] sm:min-h-[235px] flex items-center shadow-lg">
+      <section className="relative rounded-2xl overflow-hidden bg-[#0B1020] min-h-[186px] sm:min-h-[228px] flex items-center shadow-lg">
         <img
           src={teamsSquadHero}
           alt={
@@ -987,6 +1105,39 @@ export function TeamsPage() {
         message={error}
         onDismiss={() => setMutationError(null)}
       />
+      {(allTeamsQuery.isError || myTeamsQuery.isError) &&
+        (allTeams.length > 0 || myTeams.length > 0) && (
+          <div
+            role="alert"
+            className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+              isDarkArena
+                ? "bg-red-500/10 border-red-400/30 text-red-200"
+                : "bg-red-50 border-red-200 text-red-800"
+            }`}
+          >
+            <span className="min-w-0 truncate">
+              {isHi
+                ? "ताज़ा टीम डेटा लोड नहीं हुआ — पुराना डेटा दिख रहा है।"
+                : "Could not refresh teams — showing cached list."}
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setMutationError(null);
+                if (allTeamsQuery.isError) void allTeamsQuery.refetch();
+                if (myTeamsQuery.isError) void myTeamsQuery.refetch();
+              }}
+              className={`shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg font-bold transition active:scale-95 ${
+                isDarkArena
+                  ? "bg-red-500/20 text-red-100 hover:bg-red-500/30"
+                  : "bg-white border border-red-200 text-red-700 hover:bg-red-100"
+              }`}
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>{isHi ? "पुनः प्रयास" : "Retry"}</span>
+            </button>
+          </div>
+        )}
 
       {/* MY TEAMS TAB */}
       {activeTab === "my-teams" ? (
@@ -1076,7 +1227,11 @@ export function TeamsPage() {
                       <span
                         className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide shrink-0 ${
                           team.myRoleInTeam === "CAPTAIN"
-                            ? "bg-amber-100 text-amber-800"
+                            ? isDarkArena
+                              ? "bg-amber-500/20 text-amber-300"
+                              : "bg-amber-100 text-amber-800"
+                            : isDarkArena
+                            ? "bg-emerald-500/20 text-emerald-300"
                             : "bg-emerald-100 text-emerald-800"
                         }`}
                       >
@@ -1233,7 +1388,9 @@ export function TeamsPage() {
           <div className="space-y-1.5">
             <label
               htmlFor="teams-city-filter"
-              className="block text-[11px] font-bold uppercase tracking-wider text-slate-500"
+              className={`block text-[11px] font-bold uppercase tracking-wider ${
+                isDarkArena ? "text-slate-400" : "text-slate-500"
+              }`}
             >
               {isHi ? "शहर" : "City"}
             </label>
@@ -1241,7 +1398,11 @@ export function TeamsPage() {
               id="teams-city-filter"
               value={cityFilter}
               onChange={(e) => setCityFilter(e.target.value)}
-              className="w-full min-h-[44px] px-3.5 py-2 text-sm font-medium bg-white border border-slate-200 text-slate-800 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00]"
+              className={`w-full min-h-[44px] px-3.5 py-2 text-sm font-medium border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] ${
+                isDarkArena
+                  ? "bg-[#0B111D] border-white/15 text-white"
+                  : "bg-white border-slate-200 text-slate-800"
+              }`}
             >
               <option value="">{isHi ? "सभी शहर" : "All Cities"}</option>
               {cityOptions.map((city) => (
@@ -1254,7 +1415,11 @@ export function TeamsPage() {
 
           {/* Squad Availability */}
           <div className="space-y-2">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+            <p
+              className={`text-[11px] font-bold uppercase tracking-wider ${
+                isDarkArena ? "text-slate-400" : "text-slate-500"
+              }`}
+            >
               {isHi ? "स्क्वाड उपलब्धता" : "Squad Availability"}
             </p>
             <div className="grid grid-cols-1 gap-2">
@@ -1280,7 +1445,11 @@ export function TeamsPage() {
                     onClick={() => setAvailabilityFilter(opt.value)}
                     className={`min-h-[44px] px-4 py-2 rounded-xl border text-sm font-semibold flex items-center justify-between transition-all active:scale-[0.99] ${
                       selected
-                        ? "bg-orange-50 border-[#FF6B00] text-[#EA580C] font-bold shadow-xs"
+                        ? isDarkArena
+                          ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF9B52] font-bold shadow-xs"
+                          : "bg-orange-50 border-[#FF6B00] text-[#EA580C] font-bold shadow-xs"
+                        : isDarkArena
+                        ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10 hover:border-white/20"
                         : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 hover:border-slate-300"
                     }`}
                   >
@@ -1301,7 +1470,11 @@ export function TeamsPage() {
             onClick={() => setLineupOnly((v) => !v)}
             className={`w-full min-h-[44px] px-4 py-2 rounded-xl border text-sm font-semibold flex items-center justify-between transition-all active:scale-[0.99] ${
               lineupOnly
-                ? "bg-orange-50 border-[#FF6B00] text-[#EA580C] font-bold shadow-xs"
+                ? isDarkArena
+                  ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF9B52] font-bold shadow-xs"
+                  : "bg-orange-50 border-[#FF6B00] text-[#EA580C] font-bold shadow-xs"
+                : isDarkArena
+                ? "bg-white/5 border-white/10 text-slate-200 hover:bg-white/10"
                 : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
             }`}
           >
@@ -1313,11 +1486,19 @@ export function TeamsPage() {
             )}
           </button>
 
-          <div className="flex items-center justify-between gap-2.5 pt-3 border-t border-slate-200">
+          <div
+            className={`flex items-center justify-between gap-2.5 pt-3 border-t ${
+              isDarkArena ? "border-white/10" : "border-slate-200"
+            }`}
+          >
             <button
               type="button"
               onClick={resetModalFilters}
-              className="min-h-[42px] px-4 py-2 text-xs font-bold text-slate-700 bg-slate-100 hover:bg-slate-200 border border-slate-200 rounded-xl transition-all active:scale-[.97]"
+              className={`min-h-[42px] px-4 py-2 text-xs font-bold border rounded-xl transition-all active:scale-[.97] ${
+                isDarkArena
+                  ? "text-slate-200 bg-white/10 hover:bg-white/15 border-white/10"
+                  : "text-slate-700 bg-slate-100 hover:bg-slate-200 border-slate-200"
+              }`}
             >
               {isHi ? "रीसेट करें" : "Reset"}
             </button>
@@ -1338,15 +1519,23 @@ export function TeamsPage() {
       <Modal
         open={createModalOpen}
         onClose={() => setCreateModalOpen(false)}
-        title="Create New Team"
-        subtitle="Build your squad, invite verified players, and register for tournaments."
+        title={isHi ? "नई टीम बनाएं" : "Create New Team"}
+        subtitle={
+          isHi
+            ? "अपना स्क्वाड बनाएं, सत्यापित खिलाड़ियों को जोड़ें और टूर्नामेंट में पंजीकरण करें।"
+            : "Build your squad, invite verified players, and register for tournaments."
+        }
         maxWidthClass="max-w-lg"
       >
         <form onSubmit={handleCreateTeamSubmit} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Team Name *
+              <label
+                className={`block text-xs font-bold uppercase tracking-wider mb-1.5 ${
+                  isDarkArena ? "text-slate-300" : "text-slate-600"
+                }`}
+              >
+                {isHi ? "टीम का नाम *" : "Team Name *"}
               </label>
               <input
                 type="text"
@@ -1357,20 +1546,34 @@ export function TeamsPage() {
                 onChange={(e) =>
                   setCreateDraft((d) => ({ ...d, name: e.target.value }))
                 }
-                placeholder="e.g. Rampur Strikers"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+                placeholder={
+                  isHi ? "उदा. रामपुर स्ट्राइकर्स" : "e.g. Rampur Strikers"
+                }
+                className={`w-full min-h-[44px] px-3.5 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition ${
+                  isDarkArena
+                    ? "bg-[#0B111D] border-white/15 text-white placeholder:text-slate-500"
+                    : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                }`}
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Sport *
+              <label
+                className={`block text-xs font-bold uppercase tracking-wider mb-1.5 ${
+                  isDarkArena ? "text-slate-300" : "text-slate-600"
+                }`}
+              >
+                {isHi ? "खेल *" : "Sport *"}
               </label>
               <select
                 value={createDraft.sportType}
                 onChange={(e) =>
                   setCreateDraft((d) => ({ ...d, sportType: e.target.value }))
                 }
-                className="w-full min-h-[44px] px-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30"
+                className={`w-full min-h-[44px] px-3 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 ${
+                  isDarkArena
+                    ? "bg-[#0B111D] border-white/15 text-white"
+                    : "bg-slate-50 border-slate-200 text-slate-900"
+                }`}
               >
                 {SPORT_OPTIONS.map((sp) => (
                   <option key={sp} value={sp}>
@@ -1380,8 +1583,12 @@ export function TeamsPage() {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Short Code (Optional)
+              <label
+                className={`block text-xs font-bold uppercase tracking-wider mb-1.5 ${
+                  isDarkArena ? "text-slate-300" : "text-slate-600"
+                }`}
+              >
+                {isHi ? "शॉर्ट कोड (वैकल्पिक)" : "Short Code (Optional)"}
               </label>
               <input
                 type="text"
@@ -1393,13 +1600,21 @@ export function TeamsPage() {
                     shortName: e.target.value.toUpperCase(),
                   }))
                 }
-                placeholder="e.g. RPS"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+                placeholder={isHi ? "उदा. RPS" : "e.g. RPS"}
+                className={`w-full min-h-[44px] px-3.5 py-2 text-sm font-mono uppercase border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition ${
+                  isDarkArena
+                    ? "bg-[#0B111D] border-white/15 text-white placeholder:text-slate-500"
+                    : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                }`}
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                City / Village
+              <label
+                className={`block text-xs font-bold uppercase tracking-wider mb-1.5 ${
+                  isDarkArena ? "text-slate-300" : "text-slate-600"
+                }`}
+              >
+                {isHi ? "शहर / गांव" : "City / Village"}
               </label>
               <input
                 type="text"
@@ -1408,13 +1623,21 @@ export function TeamsPage() {
                 onChange={(e) =>
                   setCreateDraft((d) => ({ ...d, city: e.target.value }))
                 }
-                placeholder="e.g. Meerut"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+                placeholder={isHi ? "उदा. मेरठ" : "e.g. Meerut"}
+                className={`w-full min-h-[44px] px-3.5 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition ${
+                  isDarkArena
+                    ? "bg-[#0B111D] border-white/15 text-white placeholder:text-slate-500"
+                    : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                }`}
               />
             </div>
             <div>
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Captain Name
+              <label
+                className={`block text-xs font-bold uppercase tracking-wider mb-1.5 ${
+                  isDarkArena ? "text-slate-300" : "text-slate-600"
+                }`}
+              >
+                {isHi ? "कप्तान का नाम" : "Captain Name"}
               </label>
               <input
                 type="text"
@@ -1423,13 +1646,21 @@ export function TeamsPage() {
                 onChange={(e) =>
                   setCreateDraft((d) => ({ ...d, captainName: e.target.value }))
                 }
-                placeholder="Captain full name"
-                className="w-full min-h-[44px] px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+                placeholder={isHi ? "कप्तान का पूरा नाम" : "Captain full name"}
+                className={`w-full min-h-[44px] px-3.5 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition ${
+                  isDarkArena
+                    ? "bg-[#0B111D] border-white/15 text-white placeholder:text-slate-500"
+                    : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                }`}
               />
             </div>
             <div className="sm:col-span-2">
-              <label className="block text-xs font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Team Bio (Optional)
+              <label
+                className={`block text-xs font-bold uppercase tracking-wider mb-1.5 ${
+                  isDarkArena ? "text-slate-300" : "text-slate-600"
+                }`}
+              >
+                {isHi ? "टीम परिचय (वैकल्पिक)" : "Team Bio (Optional)"}
               </label>
               <textarea
                 rows={3}
@@ -1438,8 +1669,16 @@ export function TeamsPage() {
                 onChange={(e) =>
                   setCreateDraft((d) => ({ ...d, bio: e.target.value }))
                 }
-                placeholder="Tell players about your squad, home ground, or playing style..."
-                className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition"
+                placeholder={
+                  isHi
+                    ? "अपनी टीम, होम ग्राउंड या खेलने की शैली के बारे में बताएं..."
+                    : "Tell players about your squad, home ground, or playing style..."
+                }
+                className={`w-full px-3.5 py-2 text-sm border rounded-xl focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 focus:border-[#FF6B00] transition ${
+                  isDarkArena
+                    ? "bg-[#0B111D] border-white/15 text-white placeholder:text-slate-500"
+                    : "bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400"
+                }`}
               />
             </div>
           </div>
@@ -1447,16 +1686,26 @@ export function TeamsPage() {
             <button
               type="button"
               onClick={() => setCreateModalOpen(false)}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-50 transition-all active:scale-[.97]"
+              className={`min-h-[42px] px-4 py-2 rounded-xl border text-xs font-bold transition-all active:scale-[.97] ${
+                isDarkArena
+                  ? "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
+                  : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+              }`}
             >
-              Cancel
+              {isHi ? "रद्द करें" : "Cancel"}
             </button>
             <button
               type="submit"
               disabled={creatingTeam || createDraft.name.trim().length < 2}
               className="min-h-[42px] px-5 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] hover:opacity-95 text-white text-xs sm:text-sm font-bold shadow-lg shadow-orange-600/20 disabled:opacity-60 transition-all active:scale-[.97]"
             >
-              {creatingTeam ? "Creating..." : "Create Team"}
+              {creatingTeam
+                ? isHi
+                  ? "बन रही है..."
+                  : "Creating..."
+                : isHi
+                ? "टीम बनाएं"
+                : "Create Team"}
             </button>
           </div>
         </form>
