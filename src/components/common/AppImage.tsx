@@ -34,6 +34,7 @@ export interface AppImageProps {
   name?: string;
   variant?: AppImageVariant;
   fallbackMode?: 'auto' | 'initials' | 'placeholder' | 'icon';
+  singleInitial?: boolean;
   className?: string;
   imgClassName?: string;
   fallbackClassName?: string;
@@ -91,7 +92,8 @@ function computeInitials(raw?: string, singleLetter = false): string {
   const clean = String(raw || '').trim();
   if (!clean) return '';
   if (singleLetter) {
-    const chars = Array.from(clean);
+    const cleaned = clean.replace(/^[^\p{L}\p{N}]+/gu, '');
+    const chars = Array.from(cleaned || clean);
     return (chars[0] || '').toUpperCase();
   }
   const letterParts = clean
@@ -117,6 +119,7 @@ export function AppImage({
   name,
   variant = 'generic',
   fallbackMode = 'auto',
+  singleInitial = false,
   className = '',
   imgClassName = 'w-full h-full object-cover',
   fallbackClassName = '',
@@ -228,7 +231,10 @@ export function AppImage({
     return 'icon';
   }, [fallbackMode, variant, placeholderKey]);
 
-  const initials = computeInitials(name || alt, variant === 'player' || variant === 'avatar');
+  const initials = computeInitials(
+    name || alt,
+    singleInitial || variant === 'player' || variant === 'avatar'
+  );
 
   function handleImgLoad(e: React.SyntheticEvent<HTMLImageElement>) {
     const img = e.currentTarget;
@@ -329,9 +335,11 @@ export function AppImage({
 
     if (effectiveFallbackMode === 'initials') {
       const isAvatarStyle = variant === 'avatar';
-      const defaultTone = isAvatarStyle
-        ? 'bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white'
-        : 'bg-[#111827] text-white';
+      const defaultTone = fallbackClassName
+        ? ''
+        : isAvatarStyle
+          ? 'bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white'
+          : 'bg-[#111827] text-white';
       return (
         <div
           aria-label={alt}

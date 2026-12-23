@@ -57,7 +57,7 @@ export function PlayersPage() {
   const { customerUser } = useAuth();
   const { t } = useLanguage();
   const { isDarkArena } = useCustomerTheme();
-  const [activeTab, setActiveTab] = useState<"verified" | "rosters">("verified");
+  const [activeTab, setActiveTab] = useState<"all" | "verified" | "rosters">("all");
 
   const [verifiedSearch, setVerifiedSearch] = useState("");
   const [verifiedSport, setVerifiedSport] = useState("");
@@ -105,12 +105,17 @@ export function PlayersPage() {
     .join(", ");
   const myStatus = myProfile?.approvalStatus || mySummary?.approvalStatus || null;
   const myIsApproved = myStatus === "APPROVED" || Boolean(mySummary?.isApproved);
+  const myHasVerificationBadge = Boolean(
+    myProfile?.hasVerificationBadge ?? mySummary?.hasVerificationBadge
+  );
+  const myIsIdActive = Boolean(myDisplayId && myStatus !== "REJECTED");
 
-  const verifiedQuery = useVerifiedPlayersListQuery({
+  const directoryQuery = useVerifiedPlayersListQuery({
     ...(verifiedSearch.trim() ? { search: verifiedSearch.trim() } : {}),
     ...(verifiedSport ? { sport: verifiedSport } : {}),
     ...(verifiedCity.trim() ? { city: verifiedCity.trim() } : {}),
     ...(verifiedAvailability ? { availability: verifiedAvailability } : {}),
+    ...(activeTab === "verified" ? { verifiedOnly: true } : {}),
     limit: isNearMeActive ? 48 : 36,
   });
 
@@ -119,15 +124,15 @@ export function PlayersPage() {
     ...(search.trim() ? { search: search.trim() } : {}),
   });
 
-  const rawVerifiedPlayers = verifiedQuery.data?.players || [];
+  const rawDirectoryPlayers = directoryQuery.data?.players || [];
 
   // Preserve discovered cities so selecting one doesn't collapse the dropdown options
   useEffect(() => {
-    if (!rawVerifiedPlayers.length) return;
+    if (!rawDirectoryPlayers.length) return;
     setKnownCities((prev) => {
       const next = new Set(prev);
       let changed = false;
-      for (const vp of rawVerifiedPlayers) {
+      for (const vp of rawDirectoryPlayers) {
         const city = (vp.city || "").trim();
         if (city && !next.has(city)) {
           next.add(city);
@@ -136,9 +141,9 @@ export function PlayersPage() {
       }
       return changed ? Array.from(next).sort((a, b) => a.localeCompare(b)) : prev;
     });
-  }, [rawVerifiedPlayers]);
+  }, [rawDirectoryPlayers]);
 
-  const verifiedPlayers = rawVerifiedPlayers.filter((vp) => {
+  const directoryPlayers = rawDirectoryPlayers.filter((vp) => {
     if (customerUser?.id && vp.userId && vp.userId === customerUser.id) {
       return false;
     }
@@ -149,13 +154,22 @@ export function PlayersPage() {
     ) {
       return false;
     }
+    if (activeTab === "verified" && !vp.hasVerificationBadge) {
+      return false;
+    }
     return true;
   });
-  const removedSelfCount = rawVerifiedPlayers.length - verifiedPlayers.length;
-  const isSelfInRawVerified = removedSelfCount > 0;
+  const isSelfInRawList = rawDirectoryPlayers.length > directoryPlayers.length &&
+    rawDirectoryPlayers.some(
+      (vp) =>
+        (customerUser?.id && vp.userId && vp.userId === customerUser.id) ||
+        (mySummary?.uniquePlayerId &&
+          vp.uniquePlayerId &&
+          vp.uniquePlayerId.toUpperCase() === mySummary.uniquePlayerId.toUpperCase())
+    );
 
-  const rankedVerifiedEntries = useNearMeRanked(
-    verifiedPlayers,
+  const rankedDirectoryEntries = useNearMeRanked(
+    directoryPlayers,
     nearMePref,
     (vp) => ({
       locationText: [vp.city, vp.state].filter(Boolean).join(", "),
@@ -163,14 +177,6 @@ export function PlayersPage() {
   ).ranked;
 
   const hasMyProfile = Boolean(customerUser && mySummary?.hasProfile);
-  const rawVerifiedTotal = verifiedQuery.data?.total || 0;
-  const hasVerifiedFilters = Boolean(
-    verifiedSearch.trim() ||
-      verifiedSport ||
-      verifiedCity.trim() ||
-      verifiedAvailability,
-  );
-
   const myCardMatchesFilters = useMemo(() => {
     if (!hasMyProfile) return false;
     const q = verifiedSearch.trim().toLowerCase();
@@ -221,35 +227,38 @@ export function PlayersPage() {
     myProfile?.availabilityStatus,
   ]);
 
-  const allVerifiedLoaded =
-    Boolean(verifiedQuery.data) && rawVerifiedTotal <= rawVerifiedPlayers.length;
-  const selfPrivateOrMissingFromVerified =
-    myIsApproved &&
-    !isSelfInRawVerified &&
-    (allVerifiedLoaded ||
-      (!hasVerifiedFilters &&
-        myProfile?.privacySettings?.allowPublicSearch === false));
+  const showMyCardInActiveTab =
+    activeTab === "all"
+      ? myCardMatchesFilters
+      : activeTab === "verified"
+      ? myCardMatchesFilters && myHasVerificationBadge
+      : false;
 
-  const verifiedTotal =
-    rawVerifiedTotal +
-    (selfPrivateOrMissingFromVerified && (!hasVerifiedFilters || myCardMatchesFilters)
-      ? 1
-      : 0);
+  const serverAllProfilesTotal =
+    directoryQuery.data?.allProfilesTotal ?? directoryQuery.data?.total ?? 0;
+  const serverVerifiedTotal = directoryQuery.data?.verifiedTotal ?? 0;
+  const selfAccountedInAll =
+    Boolean(directoryQuery.data?.selfInAllProfilesTotal) || isSelfInRawList;
+  const selfAccountedInVerified =
+    Boolean(directoryQuery.data?.selfInVerifiedTotal) ||
+    (isSelfInRawList && myHasVerificationBadge);
 
-  const verifiedLoading = verifiedQuery.isPending && !verifiedQuery.data;
+  const allProfilesCount =
+    serverAllProfilesTotal +
+    (hasMyProfile && !selfAccountedInAll ? 1 : 0);
+  const verifiedBadgeCount =
+    serverVerifiedTotal +
+    (hasMyProfile && myHasVerificationBadge && !selfAccountedInVerified ? 1 : 0);
+
+  const verifiedLoading = directoryQuery.isPending && !directoryQuery.data;
   const players = rosterQuery.data || [];
   const loading = rosterQuery.isPending && !rosterQuery.data;
 
-  // Include logged-in user in total Players count if they created an ID (even pending) or are verified
-  const selfUnverifiedBonus =
-    hasMyProfile && !myIsApproved && (!hasVerifiedFilters || myCardMatchesFilters)
-      ? 1
-      : 0;
-  const totalAthletesCount = verifiedTotal + players.length + selfUnverifiedBonus;
+  const totalAthletesCount = allProfilesCount + players.length;
 
   const sportsCount = useMemo(() => {
     const unique = new Set<string>(SPORT_OPTIONS);
-    for (const vp of rawVerifiedPlayers) {
+    for (const vp of rawDirectoryPlayers) {
       for (const sp of vp.sports || []) {
         if (sp.sportName) unique.add(sp.sportName);
       }
@@ -258,24 +267,24 @@ export function PlayersPage() {
       if (pl.sportType) unique.add(pl.sportType);
     }
     return unique.size;
-  }, [rawVerifiedPlayers, players]);
+  }, [rawDirectoryPlayers, players]);
 
   const error = dismissedError
     ? null
-    : verifiedQuery.isError
-    ? extractApiError(verifiedQuery.error, "Unable to load verified players.")
+    : directoryQuery.isError
+    ? extractApiError(directoryQuery.error, "Unable to load players.")
     : rosterQuery.isError
     ? extractApiError(rosterQuery.error, "Unable to load players.")
     : null;
   const setError = (val: string | null) => setDismissedError(val === null);
 
   useScrollRestoration(`players:${activeTab}:${verifiedSport}:${sportFilter}`, {
-    ready: activeTab === "verified" ? !verifiedLoading : !loading,
+    ready: activeTab !== "rosters" ? !verifiedLoading : !loading,
   });
 
-  const activeSearchValue = activeTab === "verified" ? verifiedSearch : search;
+  const activeSearchValue = activeTab !== "rosters" ? verifiedSearch : search;
   const handleSearchChange = (value: string) => {
-    if (activeTab === "verified") {
+    if (activeTab !== "rosters") {
       setVerifiedSearch(value);
     } else {
       setSearch(value);
@@ -357,7 +366,7 @@ export function PlayersPage() {
               <ShieldCheck className="w-4 h-4 text-[#FF6B00] shrink-0" />
               <div className="leading-tight">
                 <p className="font-display text-xs sm:text-sm font-extrabold text-white tabular-nums">
-                  {formatStatCount(verifiedTotal)}
+                  {formatStatCount(verifiedBadgeCount)}
                 </p>
                 <p className="text-[9.5px] sm:text-[10px] text-slate-300 font-medium">
                   Verified
@@ -384,7 +393,7 @@ export function PlayersPage() {
       <div
         role="tablist"
         aria-label="Players Directory views"
-        className={`grid grid-cols-2 p-1 rounded-full border shadow-sm w-full ${
+        className={`grid grid-cols-3 p-1 rounded-full border shadow-sm w-full ${
           isDarkArena
             ? "bg-[#121927] border-white/10"
             : "bg-white border-slate-200/90"
@@ -393,9 +402,37 @@ export function PlayersPage() {
         <button
           type="button"
           role="tab"
+          aria-selected={activeTab === "all"}
+          onClick={() => setActiveTab("all")}
+          className={`min-h-[40px] w-full px-2 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[.98] cursor-pointer min-w-0 ${
+            activeTab === "all"
+              ? "bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm shadow-orange-600/20"
+              : isDarkArena
+              ? "text-slate-200 hover:text-white"
+              : "text-slate-800 hover:text-slate-950"
+          }`}
+        >
+          <Users className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">All Players</span>
+          <span
+            className={`px-1.5 sm:px-2 py-0.5 rounded-full font-mono text-[10px] sm:text-[11px] font-bold leading-none tabular-nums shrink-0 ${
+              activeTab === "all"
+                ? "bg-white text-[#EA580C]"
+                : isDarkArena
+                ? "bg-white/10 text-slate-200"
+                : "bg-slate-100 text-slate-600"
+            }`}
+          >
+            {allProfilesCount.toLocaleString()}
+          </span>
+        </button>
+
+        <button
+          type="button"
+          role="tab"
           aria-selected={activeTab === "verified"}
           onClick={() => setActiveTab("verified")}
-          className={`min-h-[40px] w-full px-2.5 sm:px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[.98] cursor-pointer ${
+          className={`min-h-[40px] w-full px-2 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[.98] cursor-pointer min-w-0 ${
             activeTab === "verified"
               ? "bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm shadow-orange-600/20"
               : isDarkArena
@@ -403,10 +440,10 @@ export function PlayersPage() {
               : "text-slate-800 hover:text-slate-950"
           }`}
         >
-          <ShieldCheck className="w-4 h-4 shrink-0" />
-          <span className="truncate">Verified Players</span>
+          <ShieldCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">Verified</span>
           <span
-            className={`px-2 py-0.5 rounded-full font-mono text-[10px] sm:text-[11px] font-bold leading-none tabular-nums shrink-0 ${
+            className={`px-1.5 sm:px-2 py-0.5 rounded-full font-mono text-[10px] sm:text-[11px] font-bold leading-none tabular-nums shrink-0 ${
               activeTab === "verified"
                 ? "bg-white text-[#EA580C]"
                 : isDarkArena
@@ -414,7 +451,7 @@ export function PlayersPage() {
                 : "bg-slate-100 text-slate-600"
             }`}
           >
-            {verifiedTotal.toLocaleString()}
+            {verifiedBadgeCount.toLocaleString()}
           </span>
         </button>
 
@@ -423,7 +460,7 @@ export function PlayersPage() {
           role="tab"
           aria-selected={activeTab === "rosters"}
           onClick={() => setActiveTab("rosters")}
-          className={`min-h-[40px] w-full px-2.5 sm:px-4 py-1.5 rounded-full text-xs sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[.98] cursor-pointer ${
+          className={`min-h-[40px] w-full px-2 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-[13px] font-bold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[.98] cursor-pointer min-w-0 ${
             activeTab === "rosters"
               ? "bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm shadow-orange-600/20"
               : isDarkArena
@@ -431,10 +468,10 @@ export function PlayersPage() {
               : "text-slate-800 hover:text-slate-950"
           }`}
         >
-          <Users className="w-4 h-4 shrink-0" />
-          <span className="truncate">Team Rosters</span>
+          <UserCheck className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
+          <span className="truncate">Rosters</span>
           <span
-            className={`px-2 py-0.5 rounded-full font-mono text-[10px] sm:text-[11px] font-bold leading-none tabular-nums shrink-0 ${
+            className={`px-1.5 sm:px-2 py-0.5 rounded-full font-mono text-[10px] sm:text-[11px] font-bold leading-none tabular-nums shrink-0 ${
               activeTab === "rosters"
                 ? "bg-white text-[#EA580C]"
                 : isDarkArena
@@ -464,7 +501,7 @@ export function PlayersPage() {
       </div>
 
       {/* 3-Column Filter Dropdowns Row */}
-      {activeTab === "verified" ? (
+      {activeTab !== "rosters" ? (
         <div className="grid grid-cols-3 gap-2">
           <div className="relative min-w-0">
             <Globe className="w-3.5 h-3.5 text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -547,22 +584,30 @@ export function PlayersPage() {
       />
 
       {/* Athlete Cards List */}
-      {activeTab === "verified" ? (
+      {activeTab !== "rosters" ? (
         verifiedLoading ? (
           <CardGridSkeleton count={6} />
-        ) : !isOnline && rankedVerifiedEntries.length === 0 && !myCardMatchesFilters ? (
+        ) : !isOnline && rankedDirectoryEntries.length === 0 && !showMyCardInActiveTab ? (
           <OfflineState onRetry={() => setVerifiedSearch((s) => s)} />
-        ) : error && rankedVerifiedEntries.length === 0 && !myCardMatchesFilters ? (
+        ) : error && rankedDirectoryEntries.length === 0 && !showMyCardInActiveTab ? (
           <ErrorState
             message={error}
             onRetry={() => setVerifiedSearch((s) => s)}
           />
-        ) : rankedVerifiedEntries.length === 0 && !myCardMatchesFilters ? (
+        ) : rankedDirectoryEntries.length === 0 && !showMyCardInActiveTab ? (
           <EmptyState
             variant="teams"
             icon={<ShieldCheck className="w-6 h-6" />}
-            title="No verified players matched"
-            description="Adjust your search or city filters — or register to earn an official MaidanLive Player ID."
+            title={
+              activeTab === "verified"
+                ? "No verified badge players yet"
+                : "No players matched"
+            }
+            description={
+              activeTab === "verified"
+                ? "Players receive the verification badge after both their ID document and achievement certificate are approved by Admin."
+                : "Adjust your search or city filters — or register to get your instant MaidanLive Player ID."
+            }
             action={
               <Link
                 to="/players/register"
@@ -575,18 +620,20 @@ export function PlayersPage() {
           />
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {myCardMatchesFilters && (
+            {showMyCardInActiveTab && (
               <Link
                 to="/my-player-id"
-                className={`group rounded-2xl border p-3 flex items-center gap-3 transition-all duration-200 shadow-[0_2px_10px_rgba(15,23,42,0.06)] ${
+                className={`group w-full min-w-0 overflow-hidden rounded-2xl border p-3 flex items-center gap-3 transition-all duration-200 shadow-[0_2px_10px_rgba(15,23,42,0.06)] ${
                   isDarkArena
                     ? "bg-gradient-to-r from-[#132033] via-[#121927] to-[#1A1A26] border-[#FF6B00]/50 hover:border-[#FF6B00]/80"
                     : "bg-gradient-to-r from-orange-50/90 via-white to-emerald-50/40 border-[#FF6B00]/45 hover:border-[#FF6B00]/80 hover:shadow-md"
                 }`}
               >
                 <div
-                  className={`w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden shrink-0 ring-2 ${
-                    myIsApproved ? "ring-emerald-500/50" : "ring-[#FF6B00]/40"
+                  className={`w-[64px] h-[64px] sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden shrink-0 ring-2 ${
+                    myHasVerificationBadge
+                      ? "ring-emerald-500/60"
+                      : "ring-[#FF6B00]/40"
                   } ${isDarkArena ? "bg-slate-800" : "bg-slate-100"}`}
                 >
                   <AppImage
@@ -606,7 +653,7 @@ export function PlayersPage() {
                     <span className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#FF6B00]">
                       {t("players.myPlayerId", "You")}
                     </span>
-                    {myIsApproved ? (
+                    {myHasVerificationBadge ? (
                       <span
                         className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
                           isDarkArena
@@ -616,6 +663,16 @@ export function PlayersPage() {
                       >
                         <ShieldCheck className="w-2.5 h-2.5" />
                         <span>{t("players.statusApproved", "Verified")}</span>
+                      </span>
+                    ) : myIsIdActive ? (
+                      <span
+                        className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9.5px] font-bold ${
+                          isDarkArena
+                            ? "bg-white/10 text-slate-300"
+                            : "bg-slate-100 text-slate-600"
+                        }`}
+                      >
+                        <span>Active ID</span>
                       </span>
                     ) : myStatus ? (
                       <span
@@ -643,7 +700,7 @@ export function PlayersPage() {
                     >
                       {myDisplayName}
                     </h2>
-                    {mySummary?.hasVerificationBadge && (
+                    {myHasVerificationBadge && (
                       <BadgeCheck
                         className="w-4 h-4 text-white fill-[#FF6B00] shrink-0"
                         aria-label="Verified Player"
@@ -667,7 +724,7 @@ export function PlayersPage() {
                     >
                       {myStatus === "REJECTED"
                         ? "Tap to review & resubmit"
-                        : "ID pending approval"}
+                        : "ID active"}
                     </p>
                   )}
 
@@ -704,12 +761,12 @@ export function PlayersPage() {
                 </div>
 
                 <span className="min-h-[34px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-[11px] sm:text-xs font-bold whitespace-nowrap shrink-0 inline-flex items-center gap-1 shadow-sm shadow-orange-600/20 group-hover:brightness-110 transition">
-                  <span>{myIsApproved ? "View ID" : "Open"}</span>
+                  <span>{myIsApproved || myIsIdActive ? "View ID" : "Open"}</span>
                   <ArrowRight className="w-3.5 h-3.5 shrink-0" />
                 </span>
               </Link>
             )}
-            {rankedVerifiedEntries.map(({ item: vp, distanceKm }) => {
+            {rankedDirectoryEntries.map(({ item: vp, distanceKm }) => {
               const playerTargetId = vp.uniquePlayerId || vp.id;
               const locLabel = [vp.city, vp.state].filter(Boolean).join(", ");
               const primarySport = vp.sports[0]?.sportName || "";
@@ -719,14 +776,14 @@ export function PlayersPage() {
                 <Link
                   key={vp.id}
                   to={profileUrl}
-                  className={`group rounded-2xl border p-3 flex items-center gap-3 transition-all duration-200 shadow-[0_2px_10px_rgba(15,23,42,0.04)] ${
+                  className={`group w-full min-w-0 overflow-hidden rounded-2xl border p-3 flex items-center gap-3 transition-all duration-200 shadow-[0_2px_10px_rgba(15,23,42,0.04)] ${
                     isDarkArena
                       ? "bg-[#121927] border-white/10 hover:border-[#FF6B00]/50"
                       : "bg-white border-orange-100/90 hover:border-orange-300 hover:shadow-md"
                   }`}
                 >
                   {/* Square Athlete Portrait */}
-                  <div className="w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden shrink-0 bg-slate-100 ring-1 ring-black/5">
+                  <div className="w-[64px] h-[64px] sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden shrink-0 bg-slate-100 ring-1 ring-black/5">
                     <AppImage
                       src={resolveApiMediaUrl(vp.profilePhotoUrl)}
                       name={vp.fullName}
@@ -844,13 +901,13 @@ export function PlayersPage() {
               <Link
                 key={player.id}
                 to={`/players/${player.id}`}
-                className={`group rounded-2xl border p-3 flex items-center gap-3 transition-all duration-200 shadow-[0_2px_10px_rgba(15,23,42,0.04)] ${
+                className={`group w-full min-w-0 overflow-hidden rounded-2xl border p-3 flex items-center gap-3 transition-all duration-200 shadow-[0_2px_10px_rgba(15,23,42,0.04)] ${
                   isDarkArena
                     ? "bg-[#121927] border-white/10 hover:border-[#FF6B00]/50"
                     : "bg-white border-orange-100/90 hover:border-orange-300 hover:shadow-md"
                 }`}
               >
-                <div className="w-[68px] h-[68px] sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden shrink-0 bg-slate-100 ring-1 ring-black/5">
+                <div className="w-[64px] h-[64px] sm:w-[74px] sm:h-[74px] rounded-xl overflow-hidden shrink-0 bg-slate-100 ring-1 ring-black/5">
                   <AppImage
                     src={player.avatarUrl}
                     name={player.name}

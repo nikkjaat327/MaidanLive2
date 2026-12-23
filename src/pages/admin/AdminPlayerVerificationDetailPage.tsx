@@ -204,7 +204,15 @@ export function AdminPlayerVerificationDetailPage() {
   const verifiedAchCount = achievements.filter(
     (a) => a.verificationStatus === 'VERIFIED' && Boolean(a.proofFileId)
   ).length;
-  const badgeActive = idVerified && hasAchCert;
+  const badgeActive = idVerified && verifiedAchCount > 0;
+
+  const docsUploadedCount = (hasIdDoc ? 1 : 0) + (hasAchCert ? 1 : 0);
+  const idStatus = profile.identityVerification?.status || 'NOT_SUBMITTED';
+  const idRefText =
+    profile.identityVerification.aadhaarMasked ||
+    `${profile.identityVerification.alternativeIdType || ''} ${
+      profile.identityVerification.alternativeIdMasked || ''
+    }`.trim();
 
   return (
     <div className="space-y-5">
@@ -228,89 +236,11 @@ export function AdminPlayerVerificationDetailPage() {
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
-      {/* 2-Document Verification Badge Checklist */}
-      <div
-        className={`rounded-2xl border p-4 space-y-3 ${
-          badgeActive
-            ? 'bg-emerald-50/80 border-emerald-200'
-            : 'bg-amber-50/75 border-amber-200'
-        }`}
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <ShieldCheck
-              className={`w-5 h-5 shrink-0 ${
-                badgeActive ? 'text-emerald-700' : 'text-amber-600'
-              }`}
-            />
-            <div>
-              <h2 className="text-sm font-extrabold text-slate-900">
-                Verification Badge Eligibility Checklist
-              </h2>
-              <p className="text-xs text-slate-600">
-                Both documents (Aadhaar / Govt ID and at least 1 Achievement Certificate) are required for the public Verified Badge.
-              </p>
-            </div>
-          </div>
-          <span
-            className={`px-3 py-1 rounded-full text-xs font-extrabold whitespace-nowrap ${
-              badgeActive
-                ? 'bg-emerald-600 text-white'
-                : 'bg-white border border-amber-300 text-amber-900'
-            }`}
-          >
-            {badgeActive ? 'Badge Active ✓' : 'Badge Locked'}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
-          <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
-            <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
-              <FileText className="w-3.5 h-3.5 text-slate-500" />
-              1. Aadhaar / Govt ID
-            </span>
-            {idVerified ? (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                Verified ✓
-              </span>
-            ) : hasIdDoc ? (
-              <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-bold">
-                Uploaded ({profile.identityVerification?.status || 'PENDING'})
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
-                Missing
-              </span>
-            )}
-          </div>
-
-          <div className="bg-white border border-slate-200/80 rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-2">
-            <span className="font-bold text-slate-800 inline-flex items-center gap-1.5">
-              <Award className="w-3.5 h-3.5 text-amber-600" />
-              2. Achievement Certificate
-            </span>
-            {verifiedAchCount > 0 ? (
-              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                {verifiedAchCount} Verified ✓
-              </span>
-            ) : hasAchCert ? (
-              <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 font-bold">
-                Uploaded (Pending)
-              </span>
-            ) : (
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
-                Missing
-              </span>
-            )}
-          </div>
-        </div>
-      </div>
-
-      {profile.lastUpdatedFields && profile.lastUpdatedFields.length > 0 && (
+      {profile.hasUnverifiedUpdates && profile.lastUpdatedFields && profile.lastUpdatedFields.length > 0 && (
         <UpdatedFieldsDiffPanel
           diffs={profile.lastUpdatedFields}
-          title="Updated Player Profile Fields to Verify"
-          subtitle="These fields were modified by the player and need admin verification."
+          title="Updated Documents & Fields Pending Approval"
+          subtitle="These changes include verification document updates requiring admin approval."
           updatedAt={profile.lastUpdatedAt}
           accent="amber"
         />
@@ -376,50 +306,6 @@ export function AdminPlayerVerificationDetailPage() {
               </div>
             </div>
           )}
-
-          {/* Identity Verification Box */}
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="space-y-1 text-xs">
-              <div className="font-bold text-slate-900 flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5 text-emerald-700" />
-                Identity Verification ({profile.identityVerification.verificationMethod})
-                <span
-                  className={`ml-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                    profile.identityVerification.status === 'VERIFIED'
-                      ? 'bg-emerald-100 text-emerald-800'
-                      : profile.identityVerification.status === 'REJECTED'
-                        ? 'bg-red-100 text-red-800'
-                        : 'bg-amber-100 text-amber-800'
-                  }`}
-                >
-                  {profile.identityVerification.status || 'NOT_SUBMITTED'}
-                </span>
-              </div>
-              <div className="text-slate-600">
-                Reference:{' '}
-                <strong className="font-mono text-slate-900">
-                  {profile.identityVerification.aadhaarMasked ||
-                    `${profile.identityVerification.alternativeIdType || ''} ${
-                      profile.identityVerification.alternativeIdMasked || ''
-                    }`}
-                </strong>
-              </div>
-              <div className="text-slate-500">
-                Document: {profile.identityVerification.identityDocName || 'Not uploaded'} · Access is audit-logged
-              </div>
-            </div>
-
-            {profile.identityVerification.hasIdentityDoc && (
-              <button
-                type="button"
-                onClick={handleOpenIdentityDoc}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
-              >
-                <Eye className="w-3.5 h-3.5" />
-                View Restricted ID Doc
-              </button>
-            )}
-          </div>
 
           {/* Sports */}
           <div>
@@ -500,113 +386,329 @@ export function AdminPlayerVerificationDetailPage() {
         </div>
       </div>
 
-      {/* Independent Achievement Verification Section */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
-        <div className="flex items-center gap-2">
-          <Award className="w-5 h-5 text-amber-600" />
-          <h2 className="font-display text-lg font-bold text-slate-900">
-            Achievements Independent Verification ({achievements.length})
-          </h2>
+      {/* Unified Verification Documents Container (Aadhaar / Govt ID + Achievement Certificates) */}
+      <section
+        className={`bg-white rounded-2xl border p-5 sm:p-6 space-y-5 ${
+          badgeActive ? 'border-emerald-200' : 'border-slate-200'
+        }`}
+      >
+        <div className="flex flex-wrap items-start justify-between gap-3 pb-4 border-b border-slate-100">
+          <div className="flex items-start gap-2.5">
+            <div
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                badgeActive ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'
+              }`}
+            >
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="font-display text-lg font-bold text-slate-900">
+                Verification Documents ({docsUploadedCount}/2 Uploaded)
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Both Aadhaar / Govt ID and at least 1 Achievement Certificate must be uploaded and approved to activate the Verified Badge.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <span
+              className={`px-2.5 py-1 rounded-full text-xs font-bold whitespace-nowrap ${
+                docsUploadedCount === 2
+                  ? 'bg-sky-100 text-sky-900'
+                  : 'bg-amber-50 border border-amber-200 text-amber-900'
+              }`}
+            >
+              {docsUploadedCount === 2
+                ? 'Both Docs Uploaded'
+                : docsUploadedCount === 1
+                  ? '1 Document Missing'
+                  : 'Both Docs Missing'}
+            </span>
+            <span
+              className={`px-3 py-1 rounded-full text-xs font-extrabold whitespace-nowrap ${
+                badgeActive
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-slate-100 border border-slate-200 text-slate-700'
+              }`}
+            >
+              {badgeActive ? 'Badge Active ✓' : 'Badge Locked'}
+            </span>
+          </div>
         </div>
 
-        {achievements.length === 0 ? (
-          <p className="text-sm text-slate-500">No achievements submitted by this player.</p>
+        {/* Document 1: Aadhaar / Government ID */}
+        <div
+          className={`rounded-xl border p-4 space-y-3 ${
+            !hasIdDoc
+              ? 'bg-amber-50/60 border-dashed border-amber-300'
+              : idVerified
+                ? 'bg-emerald-50/50 border-emerald-200'
+                : 'bg-slate-50/80 border-slate-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Lock
+                className={`w-4 h-4 shrink-0 ${
+                  !hasIdDoc ? 'text-amber-600' : idVerified ? 'text-emerald-700' : 'text-slate-600'
+                }`}
+              />
+              <h3 className="text-sm font-extrabold text-slate-900">
+                1. Aadhaar / Government ID
+                {profile.identityVerification.verificationMethod &&
+                profile.identityVerification.verificationMethod !== 'NONE'
+                  ? ` (${profile.identityVerification.verificationMethod})`
+                  : ''}
+              </h3>
+              {idVerified ? (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                  Verified ✓
+                </span>
+              ) : hasIdDoc ? (
+                <span
+                  className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
+                    idStatus === 'REJECTED'
+                      ? 'bg-red-100 text-red-800'
+                      : idStatus === 'INFO_REQUIRED'
+                        ? 'bg-amber-100 text-amber-900'
+                        : 'bg-sky-100 text-sky-900'
+                  }`}
+                >
+                  {idStatus === 'PENDING' ? 'Pending Review' : idStatus.replace(/_/g, ' ')}
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
+                  Missing
+                </span>
+              )}
+            </div>
+
+            {hasIdDoc && (
+              <button
+                type="button"
+                onClick={handleOpenIdentityDoc}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold cursor-pointer"
+              >
+                <Eye className="w-3.5 h-3.5" />
+                View Restricted ID Doc
+              </button>
+            )}
+          </div>
+
+          {hasIdDoc ? (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-slate-600">
+              <div>
+                Reference:{' '}
+                <strong className="font-mono text-slate-900">{idRefText || '—'}</strong>
+              </div>
+              <div className="truncate">
+                Document:{' '}
+                <strong className="text-slate-800">
+                  {profile.identityVerification.identityDocName || 'Uploaded'}
+                </strong>{' '}
+                · Access is audit-logged
+              </div>
+            </div>
+          ) : (
+            <p className="text-xs text-amber-900 font-medium">
+              Missing — Player has not uploaded an Aadhaar or Government ID document yet.
+            </p>
+          )}
+        </div>
+
+        {/* Document 2: Achievement Certificates */}
+        <div
+          className={`rounded-xl border p-4 space-y-3 ${
+            !hasAchCert
+              ? 'bg-amber-50/60 border-dashed border-amber-300'
+              : verifiedAchCount > 0
+                ? 'bg-emerald-50/50 border-emerald-200'
+                : 'bg-slate-50/80 border-slate-200'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Award
+                className={`w-4 h-4 shrink-0 ${
+                  !hasAchCert ? 'text-amber-600' : verifiedAchCount > 0 ? 'text-emerald-700' : 'text-amber-600'
+                }`}
+              />
+              <h3 className="text-sm font-extrabold text-slate-900">
+                2. Achievement Certificate ({achievements.length})
+              </h3>
+              {verifiedAchCount > 0 ? (
+                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
+                  {verifiedAchCount} Verified ✓
+                </span>
+              ) : hasAchCert ? (
+                <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[11px] font-bold">
+                  Pending Review
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
+                  Missing
+                </span>
+              )}
+            </div>
+          </div>
+
+          {achievements.length === 0 ? (
+            <p className="text-xs text-amber-900 font-medium">
+              Missing — No achievement certificate uploaded yet. Both documents are required for the Verified Badge and before appearing in the Pending Docs queue.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {achievements.map((ach) => {
+                const achId = ach.id || ach._id || '';
+                const hasProof = Boolean(ach.proofFileId);
+                return (
+                  <div
+                    key={achId}
+                    className="bg-white border border-slate-200 rounded-xl p-3.5 flex flex-col lg:flex-row lg:items-center justify-between gap-3"
+                  >
+                    <div className="space-y-1 flex-1 min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-[11px] font-bold">
+                          {ach.level}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded text-[11px] font-bold ${
+                            ach.verificationStatus === 'VERIFIED'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : ach.verificationStatus === 'REJECTED'
+                                ? 'bg-red-100 text-red-800'
+                                : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          {(ach.verificationStatus || 'PENDING').replace(/_/g, ' ')}
+                        </span>
+                        {!hasProof && (
+                          <span className="px-2 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[11px] font-bold">
+                            Proof Missing
+                          </span>
+                        )}
+                      </div>
+                      <div className="font-bold text-sm text-slate-900">{ach.title}</div>
+                      <div className="text-xs text-slate-600 truncate">
+                        {ach.sportName} · {ach.year} · {ach.organizationOrTournament || 'Tournament'} · Proof: {ach.proofFileName || 'Not attached'}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      {hasProof && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenAchievementProof(ach)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          Preview Proof
+                        </button>
+                      )}
+                      <input
+                        type="text"
+                        value={achRemarks[achId] || ''}
+                        onChange={(e) => setAchRemarks((prev) => ({ ...prev, [achId]: e.target.value }))}
+                        placeholder="Remarks..."
+                        className="min-h-[34px] px-2.5 py-1 text-xs border border-slate-300 rounded-lg w-36 sm:w-40"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyAchievement(ach, 'VERIFIED')}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Verify
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyAchievement(ach, 'ADDITIONAL_INFO_REQUIRED')}
+                        className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold cursor-pointer"
+                      >
+                        Ask Info
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleVerifyAchievement(ach, 'REJECTED')}
+                        className="px-3 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 text-xs font-semibold cursor-pointer"
+                      >
+                        Reject
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Profile Change & Verification Audit History */}
+      <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
+            <History className="w-5 h-5 text-slate-500" />
+            Profile Change &amp; Verification History ({auditLogs.length})
+          </h2>
+          <span className="text-[11px] font-medium text-slate-500">
+            Non-document edits require no approval and are logged with timestamps.
+          </span>
+        </div>
+
+        {auditLogs.length === 0 ? (
+          <p className="text-xs text-slate-500">No changes or review events recorded yet.</p>
         ) : (
           <div className="space-y-3">
-            {achievements.map((ach) => {
-              const achId = ach.id || ach._id || '';
+            {auditLogs.map((log) => {
+              const meta = (log.metadata || {}) as Record<string, any>;
+              const changedFields = Array.isArray(meta.changedFields) ? meta.changedFields : [];
+              const changeType = String(meta.changeType || '');
+              const isDetailEdit =
+                changeType === 'DETAIL_EDIT' || log.action === 'PLAYER_DETAILS_UPDATED';
+              const isDocChange =
+                changeType === 'DOCUMENT_UPDATE' ||
+                log.action === 'PLAYER_DOCUMENTS_UPDATED' ||
+                log.action === 'IDENTITY_DATA_PURGED_BY_USER';
               return (
                 <div
-                  key={achId}
-                  className="border border-slate-200 rounded-xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  key={log.id}
+                  className="rounded-xl border border-slate-200/90 bg-slate-50/60 p-3.5 space-y-2.5 text-xs"
                 >
-                  <div className="space-y-1 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 text-xs font-bold">
-                        {ach.level}
-                      </span>
-                      <span
-                        className={`px-2 py-0.5 rounded text-xs font-bold ${
-                          ach.verificationStatus === 'VERIFIED'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : ach.verificationStatus === 'REJECTED'
-                            ? 'bg-red-100 text-red-800'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}
-                      >
-                        {(ach.verificationStatus || 'PENDING').replace(/_/g, ' ')}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
+                      <strong className="text-slate-900">{log.action.replace(/_/g, ' ')}</strong>
+                      {isDetailEdit && (
+                        <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-900 text-[10px] font-bold">
+                          Detail Edit · No Approval
+                        </span>
+                      )}
+                      {isDocChange && (
+                        <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-bold">
+                          Document Change · Approval Required
+                        </span>
+                      )}
+                      <span className="text-slate-500">
+                        by <strong className="text-slate-700">{log.actorName}</strong> ({log.actorRole})
                       </span>
                     </div>
-                    <div className="font-bold text-slate-900">{ach.title}</div>
-                    <div className="text-xs text-slate-600">
-                      {ach.sportName} · {ach.year} · {ach.organizationOrTournament || 'Tournament'} · Proof: {ach.proofFileName}
-                    </div>
+                    <span className="text-slate-500 tabular-nums shrink-0 font-medium">
+                      {new Date(log.createdAt).toLocaleString()}
+                    </span>
                   </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleOpenAchievementProof(ach)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
-                    >
-                      <FileText className="w-3.5 h-3.5" />
-                      Preview Proof
-                    </button>
-                    <input
-                      type="text"
-                      value={achRemarks[achId] || ''}
-                      onChange={(e) => setAchRemarks((prev) => ({ ...prev, [achId]: e.target.value }))}
-                      placeholder="Remarks..."
-                      className="min-h-[34px] px-2.5 py-1 text-xs border border-slate-300 rounded-lg w-40"
+                  {log.remarks && <p className="text-slate-700 leading-relaxed">{log.remarks}</p>}
+                  {changedFields.length > 0 && (
+                    <UpdatedFieldsDiffPanel
+                      diffs={changedFields}
+                      title={`${changedFields.length} Field${changedFields.length === 1 ? '' : 's'} Changed`}
+                      accent={isDocChange ? 'amber' : 'sky'}
+                      maxVisibleDefault={6}
                     />
-                    <button
-                      type="button"
-                      onClick={() => handleVerifyAchievement(ach, 'VERIFIED')}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold"
-                    >
-                      Verify
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleVerifyAchievement(ach, 'ADDITIONAL_INFO_REQUIRED')}
-                      className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold"
-                    >
-                      Ask Info
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleVerifyAchievement(ach, 'REJECTED')}
-                      className="px-3 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 text-xs font-semibold"
-                    >
-                      Reject
-                    </button>
-                  </div>
+                  )}
                 </div>
               );
             })}
           </div>
         )}
-      </section>
-
-      {/* Audit History */}
-      <section className="bg-white border border-slate-200 rounded-2xl p-6 space-y-3">
-        <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-          <History className="w-5 h-5 text-slate-500" />
-          Verification Audit History ({auditLogs.length})
-        </h2>
-        <div className="divide-y divide-slate-100 text-xs">
-          {auditLogs.map((log) => (
-            <div key={log.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <strong className="text-slate-900">{log.action}</strong> by {log.actorName} ({log.actorRole})
-                {log.remarks ? ` — "${log.remarks}"` : ''}
-              </div>
-              <span className="text-slate-400 tabular-nums">
-                {new Date(log.createdAt).toLocaleString()}
-              </span>
-            </div>
-          ))}
-        </div>
       </section>
 
       {/* Restricted Document Preview Modal */}

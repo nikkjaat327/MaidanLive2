@@ -2,9 +2,11 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import QRCode from "qrcode";
+import { scrollTabIntoSmartView } from "../../utils/smartTabScroll.ts";
 import {
   ArrowLeft,
   Award,
+  BadgeCheck,
   BarChart3,
   Briefcase,
   Building2,
@@ -627,8 +629,14 @@ export function VerifiedPlayerProfilePage() {
                   </div>
 
                   {/* Player Full Name */}
-                  <h1 className="font-display text-xl sm:text-3xl font-extrabold tracking-tight text-white break-words leading-tight drop-shadow-sm">
-                    {player.fullName}
+                  <h1 className="font-display text-xl sm:text-3xl font-extrabold tracking-tight text-white break-words leading-tight drop-shadow-sm inline-flex flex-wrap items-center gap-1.5">
+                    <span>{player.fullName}</span>
+                    {player.hasVerificationBadge && (
+                      <BadgeCheck
+                        className="w-5 h-5 sm:w-6 sm:h-6 text-white fill-[#FF6B00] shrink-0"
+                        aria-label="Verified Player"
+                      />
+                    )}
                   </h1>
 
                   {/* Sport Chip(s) + Jersey # + Open to Join Pill */}
@@ -748,7 +756,7 @@ export function VerifiedPlayerProfilePage() {
           )}
 
           {/* Horizontal Scrollable Pill Tabs */}
-          <div className="bg-white border border-slate-200 rounded-2xl p-1 shadow-sm overflow-x-auto no-scrollbar">
+          <div className="bg-white border border-slate-200 rounded-2xl p-1 shadow-sm overflow-x-auto no-scrollbar scroll-smooth touch-pan-x">
             <div className="flex items-center gap-1 min-w-max">
               {tabs.map((tab) => {
                 const Icon = tab.icon;
@@ -759,7 +767,10 @@ export function VerifiedPlayerProfilePage() {
                     type="button"
                     role="tab"
                     aria-selected={active}
-                    onClick={() => setActiveTab(tab.id)}
+                    onClick={(e) => {
+                      setActiveTab(tab.id);
+                      scrollTabIntoSmartView(e.currentTarget);
+                    }}
                     className={`inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition-all active:scale-[.97] ${
                       active
                         ? "bg-[#4F46E5] text-white shadow-md shadow-indigo-600/20"

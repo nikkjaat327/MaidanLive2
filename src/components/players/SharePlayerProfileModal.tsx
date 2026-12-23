@@ -497,7 +497,14 @@ function drawScaleWeightIcon(ctx: CanvasRenderingContext2D, x: number, y: number
   ctx.restore();
 }
 
-function drawGreenShieldIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number, s: number, color: string) {
+function drawGreenShieldIcon(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  s: number,
+  color: string,
+  showCheck = true
+) {
   ctx.save();
   ctx.strokeStyle = color;
   ctx.lineWidth = 4;
@@ -513,11 +520,20 @@ function drawGreenShieldIcon(ctx: CanvasRenderingContext2D, cx: number, cy: numb
   ctx.closePath();
   ctx.stroke();
 
-  ctx.beginPath();
-  ctx.moveTo(cx - s * 0.18, cy + s * 0.02);
-  ctx.lineTo(cx - s * 0.03, cy + s * 0.17);
-  ctx.lineTo(cx + s * 0.22, cy - s * 0.12);
-  ctx.stroke();
+  if (showCheck) {
+    ctx.beginPath();
+    ctx.moveTo(cx - s * 0.18, cy + s * 0.02);
+    ctx.lineTo(cx - s * 0.03, cy + s * 0.17);
+    ctx.lineTo(cx + s * 0.22, cy - s * 0.12);
+    ctx.stroke();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(cx - s * 0.16, cy - s * 0.02);
+    ctx.lineTo(cx + s * 0.16, cy - s * 0.02);
+    ctx.moveTo(cx - s * 0.11, cy + s * 0.12);
+    ctx.lineTo(cx + s * 0.11, cy + s * 0.12);
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -862,11 +878,12 @@ export function SharePlayerProfileModal({
             ? { label: 'Achievements', value: `${player.verifiedAchievements.length} Verified`, icon: 'weight' as const }
             : { label: 'Sports', value: `${Math.max(1, player.sports.length)} Active`, icon: 'weight' as const };
 
+      const isVerifiedBadge = Boolean(player.hasVerificationBadge);
       const attr3 = rawPlayingSince
         ? { label: 'Playing Since', value: String(rawPlayingSince), icon: 'calendar' as const }
         : issuedYear
           ? { label: 'Member Since', value: issuedYear, icon: 'calendar' as const }
-          : { label: 'Status', value: player.isVerifiedPlayer ? 'Active' : 'Registered', icon: 'calendar' as const };
+          : { label: 'Status', value: isVerifiedBadge ? 'Verified' : 'Active ID', icon: 'calendar' as const };
 
       // Clear and clip whole card inside rounded corners
       ctx.clearRect(0, 0, CARD_W, CARD_H);
@@ -1048,13 +1065,13 @@ export function SharePlayerProfileModal({
 
       // Player Name + Verified Badge (Center)
       const infoX = photoX + photoW + 36;
-      const nameMaxW = qrBoxX - infoX - (player.hasVerificationBadge || player.isVerifiedPlayer ? 64 : 20);
+      const nameMaxW = qrBoxX - infoX - (isVerifiedBadge ? 64 : 20);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
       const nameFit = fitFontText(ctx, player.fullName || 'Player', Math.max(220, nameMaxW), '800', 50, 32);
       ctx.fillStyle = NAVY_DARK;
       ctx.fillText(nameFit.text, infoX, 258);
-      if (player.hasVerificationBadge || player.isVerifiedPlayer) {
+      if (isVerifiedBadge) {
         const nw = ctx.measureText(nameFit.text).width;
         drawVerifiedOrangeBadge(ctx, infoX + nw + 32, 241, 22);
       }
@@ -1274,17 +1291,16 @@ export function SharePlayerProfileModal({
       });
 
       // FOOTER: Verified Player Shield + Issued On Date
-      const isVerified = player.hasVerificationBadge || player.isVerifiedPlayer;
-      drawGreenShieldIcon(ctx, 74, 948, 56, isVerified ? GREEN : '#64748B');
+      drawGreenShieldIcon(ctx, 74, 948, 56, isVerifiedBadge ? GREEN : '#64748B', isVerifiedBadge);
       ctx.textAlign = 'left';
       ctx.textBaseline = 'alphabetic';
       ctx.fillStyle = NAVY_DARK;
       ctx.font = '800 30px Inter, system-ui, sans-serif';
-      ctx.fillText(isVerified ? 'Verified Player' : 'Official Player ID', 124, 944);
+      ctx.fillText(isVerifiedBadge ? 'Verified Player' : 'Active Player ID', 124, 944);
       ctx.fillStyle = SLATE;
       ctx.font = '600 22px Inter, system-ui, sans-serif';
       ctx.fillText(
-        isVerified
+        isVerifiedBadge
           ? 'This player is registered and verified on MaidanLive.'
           : 'This player is registered on MaidanLive.',
         124,
@@ -1388,7 +1404,9 @@ export function SharePlayerProfileModal({
     }
     const outcome = await shareNativeOrWeb({
       title: `${player.fullName} — MaidanLive Player ID`,
-      text: `Verified Player Profile (${player.uniquePlayerId || ''})`,
+      text: player.hasVerificationBadge
+        ? `Verified Player Profile (${player.uniquePlayerId || ''})`
+        : `MaidanLive Player ID (${player.uniquePlayerId || ''})`,
       url: shareUrl,
       files,
     });

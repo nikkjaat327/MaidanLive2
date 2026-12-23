@@ -197,7 +197,6 @@ const AdminTeamsPage = lazyNamed(() => import("./pages/admin/AdminTeamsPage.tsx"
 const AdminPlayersPage = lazyNamed(() => import("./pages/admin/AdminPlayersPage.tsx"), "AdminPlayersPage");
 const AdminPlayerRegistrationsPage = lazyNamed(() => import("./pages/admin/AdminPlayerRegistrationsPage.tsx"), "AdminPlayerRegistrationsPage");
 const AdminPlayerVerificationDetailPage = lazyNamed(() => import("./pages/admin/AdminPlayerVerificationDetailPage.tsx"), "AdminPlayerVerificationDetailPage");
-const AdminAchievementVerificationPage = lazyNamed(() => import("./pages/admin/AdminAchievementVerificationPage.tsx"), "AdminAchievementVerificationPage");
 const AdminAcademyManagementPage = lazyNamed(() => import("./pages/admin/AdminAcademyManagementPage.tsx"), "AdminAcademyManagementPage");
 const AdminAcademyVerificationDetailPage = lazyNamed(() => import("./pages/admin/AdminAcademyVerificationDetailPage.tsx"), "AdminAcademyVerificationDetailPage");
 const AdminVerificationAuditLogsPage = lazyNamed(() => import("./pages/admin/AdminVerificationAuditLogsPage.tsx"), "AdminVerificationAuditLogsPage");
@@ -771,7 +770,7 @@ export default function App() {
                       />
                       <Route
                         path="achievement-verification"
-                        element={<AdminAchievementVerificationPage />}
+                        element={<Navigate to="/admin/player-registrations" replace />}
                       />
                       <Route
                         path="academies"

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft, Check, Loader2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Loader2, RefreshCw } from 'lucide-react';
 import {
   communityService,
   type SocialPostData,
@@ -23,6 +23,7 @@ import { usePostDetailQuery } from '../../hooks/queries/useCommunityQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useUndoToast } from '../../context/UndoToastContext.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 
 export function PostDetailPage() {
   const { postId = '' } = useParams<{ postId: string }>();
@@ -31,7 +32,9 @@ export function PostDetailPage() {
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
   const { showUndoToast } = useUndoToast();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isHi = language === 'hi';
+  const { isDarkArena } = useCustomerTheme();
 
   const postQuery = usePostDetailQuery(postId);
   const post = postQuery.data ?? null;
@@ -40,7 +43,10 @@ export function PostDetailPage() {
   const error =
     deletedError ||
     (postQuery.isError
-      ? extractApiError(postQuery.error, 'Post not found or unavailable.')
+      ? extractApiError(
+          postQuery.error,
+          isHi ? 'पोस्ट नहीं मिली या उपलब्ध नहीं है।' : 'Post not found or unavailable.'
+        )
       : null);
 
   const setPost = (
@@ -122,7 +128,7 @@ export function PostDetailPage() {
     };
     const onPostDeleted = (payload: { postId?: string }) => {
       if (payload?.postId === postId) {
-        setDeletedError('This update was deleted.');
+        setDeletedError(isHi ? 'यह अपडेट हटा दिया गया है।' : 'This update was deleted.');
         queryClient.removeQueries({ queryKey: postKey, exact: true });
       }
     };
@@ -143,7 +149,7 @@ export function PostDetailPage() {
 
   async function handleToggleLike(id: string) {
     if (!customerUser || !post) {
-      showToast('Please sign in to like updates.');
+      showToast(isHi ? 'अपडेट पसंद करने के लिए साइन इन करें।' : 'Please sign in to like updates.');
       return;
     }
     const res = await communityService.toggleLike(id).catch(() => null);
@@ -155,7 +161,7 @@ export function PostDetailPage() {
 
   async function handleToggleBookmark(id: string) {
     if (!customerUser || !post) {
-      showToast('Please sign in to save updates.');
+      showToast(isHi ? 'अपडेट सेव करने के लिए साइन इन करें।' : 'Please sign in to save updates.');
       return;
     }
     const res = await communityService.toggleBookmark(id).catch(() => null);
@@ -166,10 +172,10 @@ export function PostDetailPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       void queryClient.invalidateQueries({ queryKey: ['savedHub'] });
       if (res.bookmarked) {
-        showToast('Saved to bookmarks.');
+        showToast(isHi ? 'बुकमार्क में सेव हो गया।' : 'Saved to bookmarks.');
       } else {
         showUndoToast({
-          message: 'Removed from bookmarks.',
+          message: isHi ? 'बुकमार्क से हटा दिया गया।' : 'Removed from bookmarks.',
           onUndo: async () => {
             await handleToggleBookmark(id);
           },
@@ -184,7 +190,7 @@ export function PostDetailPage() {
 
   async function handleFollowAuthor(authorUserId: string) {
     if (!customerUser || !post) {
-      showToast('Please sign in to follow users.');
+      showToast(isHi ? 'खिलाड़ी को फ़ॉलो करने के लिए साइन इन करें।' : 'Please sign in to follow users.');
       return;
     }
     try {
@@ -198,13 +204,24 @@ export function PostDetailPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       showToast(
         res.followStatus === 'ACCEPTED'
-          ? 'Following athlete.'
+          ? isHi
+            ? 'खिलाड़ी को फ़ॉलो कर लिया।'
+            : 'Following athlete.'
           : res.followStatus === 'PENDING'
-            ? 'Follow request sent.'
-            : 'Unfollowed.'
+            ? isHi
+              ? 'फ़ॉलो अनुरोध भेजा गया।'
+              : 'Follow request sent.'
+            : isHi
+              ? 'अनफ़ॉलो कर दिया गया।'
+              : 'Unfollowed.'
       );
     } catch (err) {
-      showToast(extractApiError(err, 'Unable to update follow status.'));
+      showToast(
+        extractApiError(
+          err,
+          isHi ? 'फ़ॉलो स्थिति अपडेट नहीं हो सकी।' : 'Unable to update follow status.'
+        )
+      );
     }
   }
 
@@ -214,35 +231,68 @@ export function PostDetailPage() {
       void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
       navigate('/updates', { replace: true });
     } catch (err) {
-      showToast(extractApiError(err, 'Unable to delete post.'));
+      showToast(
+        extractApiError(err, isHi ? 'पोस्ट हटाई नहीं जा सकी।' : 'Unable to delete post.')
+      );
     }
   }
 
   return (
-    <div className="max-w-2xl mx-auto px-3 sm:px-4 py-4 sm:py-6 space-y-4">
-      <div className="flex items-center justify-between">
+    <div className="max-w-2xl mx-auto px-0 sm:px-4 py-2.5 sm:py-5 space-y-2.5 sm:space-y-3">
+      <div className="px-3 sm:px-0 flex items-center justify-between">
         <Link
           to="/updates"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-slate-900"
+          className={`inline-flex items-center gap-1.5 text-sm font-semibold min-h-[36px] ${
+            isDarkArena ? 'text-slate-200 hover:text-white' : 'text-slate-700 hover:text-slate-900'
+          }`}
         >
           <ArrowLeft className="w-4 h-4" />
-          <span>{t('post.backToUpdates', 'Back to Updates')}</span>
+          <span>{t('post.backToUpdates', isHi ? 'अपडेट पर वापस जाएं' : 'Back to Updates')}</span>
         </Link>
       </div>
 
       {loading ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-12 flex justify-center">
-          <Loader2 className="w-6 h-6 animate-spin text-[#EA580C]" />
+        <div
+          className={`mx-3 sm:mx-0 border rounded-2xl p-10 flex justify-center ${
+            isDarkArena ? 'bg-[#121927] border-white/10' : 'bg-white border-slate-200'
+          }`}
+        >
+          <Loader2 className="w-6 h-6 animate-spin text-[#F97316]" />
         </div>
       ) : error || !post ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3">
-          <p className="text-sm font-semibold text-slate-800">{error || 'Update not found.'}</p>
-          <Link
-            to="/updates"
-            className="inline-flex items-center px-4 py-2 rounded-xl bg-[#EA580C] text-white text-xs font-bold"
-          >
-            Go to Updates Feed
-          </Link>
+        <div
+          className={`mx-3 sm:mx-0 border rounded-2xl p-6 sm:p-8 text-center space-y-3.5 ${
+            isDarkArena
+              ? 'bg-[#121927] border-white/10 text-white'
+              : 'bg-white border-slate-200 text-slate-900'
+          }`}
+        >
+          <AlertTriangle className="w-9 h-9 text-[#F97316] mx-auto" />
+          <p className={`text-sm font-semibold ${isDarkArena ? 'text-slate-200' : 'text-slate-800'}`}>
+            {error || (isHi ? 'अपडेट नहीं मिला।' : 'Update not found.')}
+          </p>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            {!deletedError && (
+              <button
+                type="button"
+                onClick={() => void postQuery.refetch()}
+                className={`min-h-[38px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                  isDarkArena
+                    ? 'border-white/15 bg-white/[0.06] text-white hover:bg-white/[0.12]'
+                    : 'border-slate-300 bg-slate-50 text-slate-800 hover:bg-slate-100'
+                }`}
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>{isHi ? 'पुनः प्रयास करें' : 'Retry'}</span>
+              </button>
+            )}
+            <Link
+              to="/updates"
+              className="min-h-[38px] inline-flex items-center px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-xs font-bold"
+            >
+              {isHi ? 'अपडेट फ़ीड पर जाएं' : 'Go to Updates Feed'}
+            </Link>
+          </div>
         </div>
       ) : (
         <>
@@ -259,7 +309,7 @@ export function PostDetailPage() {
               setReportTarget({
                 targetType: 'post',
                 targetId: p.id,
-                label: 'Update',
+                label: isHi ? 'अपडेट' : 'Update',
               })
             }
           />
@@ -301,7 +351,12 @@ export function PostDetailPage() {
       )}
 
       {toastMsg && (
-        <div className="fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-semibold shadow-xl flex items-center gap-2">
+        <div
+          role="status"
+          className={`fixed bottom-20 md:bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-white text-xs font-semibold shadow-xl flex items-center gap-2 border ${
+            isDarkArena ? 'bg-[#172133] border-white/15' : 'bg-slate-900 border-transparent'
+          }`}
+        >
           <Check className="w-4 h-4 text-emerald-400" />
           <span>{toastMsg}</span>
         </div>

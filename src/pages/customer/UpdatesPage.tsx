@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
 import { type InfiniteData, useQueryClient } from "@tanstack/react-query";
+import { scrollTabIntoSmartView } from "../../utils/smartTabScroll.ts";
 import {
   ArrowUp,
   Check,
@@ -1033,7 +1034,7 @@ export function UpdatesPage() {
 
       {/* Saved Collections Organizer Strip (visible when viewing Saved tab) */}
       {tab === "saved" && (
-        <div className="flex items-center gap-1.5 px-3.5 sm:px-0 py-2 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 px-3.5 sm:px-0 py-2 overflow-x-auto no-scrollbar scroll-smooth touch-pan-x">
           {(["All Saved", ...SAVED_COLLECTION_CATEGORIES] as SavedCollectionName[]).map((col) => {
             const active = savedCollection === col;
             const count =
@@ -1045,7 +1046,10 @@ export function UpdatesPage() {
                 key={col}
                 type="button"
                 aria-pressed={active}
-                onClick={() => setSavedCollection(col)}
+                onClick={(e) => {
+                  setSavedCollection(col);
+                  scrollTabIntoSmartView(e.currentTarget);
+                }}
                 className={`min-h-[34px] px-3 py-1 rounded-full text-xs font-semibold whitespace-nowrap shrink-0 border transition-colors cursor-pointer ${
                   active
                     ? isDarkArena

@@ -521,8 +521,11 @@ export function MyPlayerIdPage() {
         profile.identityVerification?.identityDocName)
   );
   const hasAchievementCertUploaded = achievements.some((ach) => Boolean(ach.proofFileId));
+  const hasAchievementCertVerified = achievements.some(
+    (ach) => ach.verificationStatus === 'VERIFIED' && Boolean(ach.proofFileId)
+  );
   const hasVerificationBadge = Boolean(
-    identityStatus === 'VERIFIED' && hasIdentityDocUploaded && hasAchievementCertUploaded
+    identityStatus === 'VERIFIED' && hasIdentityDocUploaded && hasAchievementCertVerified
   );
 
   const genderLabel =
@@ -713,6 +716,10 @@ export function MyPlayerIdPage() {
                         <span>
                           {isHi ? 'ID सक्रिय · प्रमाणपत्र अपलोड करें' : 'ID Active · Upload Certificate'}
                         </span>
+                      ) : !hasAchievementCertVerified ? (
+                        <span>
+                          {isHi ? 'ID सक्रिय · प्रमाणपत्र सत्यापन लंबित' : 'ID Active · Certificate Pending'}
+                        </span>
                       ) : isApproved && identityStatus === 'PENDING' ? (
                         <span>
                           {isHi ? 'ID सक्रिय · सत्यापन लंबित' : 'ID Active · Verification Pending'}
@@ -732,8 +739,14 @@ export function MyPlayerIdPage() {
                   </div>
 
                   {/* Player Full Name */}
-                  <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-tight break-words pt-0.5 drop-shadow-sm">
-                    {profile.fullName}
+                  <h2 className="font-display text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-tight break-words pt-0.5 drop-shadow-sm inline-flex flex-wrap items-center gap-1.5">
+                    <span>{profile.fullName}</span>
+                    {hasVerificationBadge && (
+                      <BadgeCheck
+                        className="w-5 h-5 sm:w-6 sm:h-6 text-white fill-[#FF6B00] shrink-0"
+                        aria-label={isHi ? 'सत्यापित खिलाड़ी' : 'Verified Player'}
+                      />
+                    )}
                   </h2>
 
                   {/* Location | Gender */}
@@ -1733,7 +1746,15 @@ export function MyPlayerIdPage() {
       <SharePlayerProfileModal
         open={shareOpen}
         onClose={() => setShareOpen(false)}
-        player={publicView}
+        player={
+          publicView
+            ? {
+                ...publicView,
+                hasVerificationBadge,
+                isVerifiedPlayer: hasVerificationBadge,
+              }
+            : null
+        }
         ownerDateOfBirth={profile.dateOfBirth}
       />
 

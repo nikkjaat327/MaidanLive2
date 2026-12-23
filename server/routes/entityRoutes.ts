@@ -375,8 +375,7 @@ router.get(
         academiesPending,
         academiesUnderReview,
         academyReportsOpen,
-        playerRegsPending,
-        achievementsPending,
+        candidatePlayerProfiles,
         contentReportsOpen,
         flaggedChatsOpen,
         issueReportsOpenCount,
@@ -397,22 +396,58 @@ router.get(
         }),
         Academy.countDocuments({ approvalStatus: 'UNDER_REVIEW' }),
         AcademyReport.countDocuments({ status: 'OPEN' }),
-        PlayerProfile.countDocuments({
+        PlayerProfile.find({
           $or: [
-            {
-              approvalStatus: {
-                $in: ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW', 'ADDITIONAL_INFO_REQUIRED'],
-              },
-            },
+            { approvalStatus: { $in: ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW'] } },
+            { 'identityVerification.status': 'PENDING' },
             { hasUnverifiedUpdates: true },
+            { 'identityVerification.identityDocFileId': { $ne: null } },
           ],
-        }),
-        PlayerAchievement.countDocuments({ verificationStatus: 'PENDING' }),
+        })
+          .select('approvalStatus hasUnverifiedUpdates identityVerification.verificationMethod identityVerification.status identityVerification.identityDocFileId identityVerification.identityDocName')
+          .lean(),
         ContentReport.countDocuments({ status: 'OPEN' }),
         ChatMessage.countDocuments({ reportedCount: { $gt: 0 }, isDeleted: { $ne: true } }),
         MatchReport.countDocuments({ status: 'OPEN' }),
         MatchReport.countDocuments({ status: 'IN_REVIEW' }),
       ]);
+
+      // Only count a player as Pending when BOTH documents (Identity ID + Achievement Certificate)
+      // are uploaded and at least one document still awaits admin verification.
+      let playerRegsPending = 0;
+      const profilesWithIdDoc = (candidatePlayerProfiles as any[]).filter((p) => {
+        const idv = p?.identityVerification;
+        return Boolean(idv && idv.verificationMethod !== 'NONE' && (idv.identityDocFileId || idv.identityDocName));
+      });
+      if (profilesWithIdDoc.length > 0) {
+        const candidateIds = profilesWithIdDoc.map((p) => p._id);
+        const proofAchievements = await PlayerAchievement.find({
+          playerProfileId: { $in: candidateIds },
+          proofFileId: { $ne: null },
+        })
+          .select('playerProfileId verificationStatus')
+          .lean();
+        const achByProfile = new Map<string, any[]>();
+        for (const a of proofAchievements as any[]) {
+          const k = String(a.playerProfileId);
+          const list = achByProfile.get(k) || [];
+          list.push(a);
+          achByProfile.set(k, list);
+        }
+        for (const p of profilesWithIdDoc) {
+          const achs = achByProfile.get(String(p._id)) || [];
+          if (achs.length === 0) continue;
+          const needsReview =
+            ['PENDING_APPROVAL', 'VERIFICATION_PENDING', 'UNDER_REVIEW'].includes(p.approvalStatus) ||
+            p.identityVerification?.status === 'PENDING' ||
+            achs.some((a) => a.verificationStatus === 'PENDING') ||
+            Boolean(p.hasUnverifiedUpdates);
+          if (needsReview) {
+            playerRegsPending += 1;
+          }
+        }
+      }
+      const achievementsPending = 0;
 
       const tournamentsPending = tournamentsNewPending + tournamentsUnderReview + tournamentsPostEdits;
       const registrationsPending = registrationsPendingOnly + registrationsReapproval;
@@ -461,7 +496,7 @@ router.get(
           groups: {
             tournaments: counts.tournaments + counts.registrations + counts.payments,
             academies: counts.academiesAll,
-            rosters: counts.playerRegistrations + counts.achievementVerification,
+            rosters: counts.playerRegistrations,
             community: counts.moderation + counts.reports,
           },
           total:
@@ -470,7 +505,6 @@ router.get(
             counts.payments +
             counts.academiesAll +
             counts.playerRegistrations +
-            counts.achievementVerification +
             counts.moderation +
             counts.reports,
         },

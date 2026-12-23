@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
+import { scrollTabIntoSmartView } from '../../utils/smartTabScroll.ts';
 import {
   Archive,
   ArchiveRestore,
@@ -2572,7 +2573,7 @@ export function MessagesPage() {
             )}
 
             {/* Filter Pills Row: All | Direct | Teams | Tournaments with icons */}
-            <div className="px-4 pt-3 pb-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+            <div className="px-4 pt-3 pb-2 flex items-center gap-2 overflow-x-auto no-scrollbar scroll-smooth touch-pan-x">
               {filterPillDefs.map((pill) => {
                 const isActive = filterPill === pill.id;
                 const PillIcon = pill.icon;
@@ -2580,7 +2581,10 @@ export function MessagesPage() {
                   <button
                     key={pill.id}
                     type="button"
-                    onClick={() => setFilterPill(pill.id)}
+                    onClick={(e) => {
+                      setFilterPill(pill.id);
+                      scrollTabIntoSmartView(e.currentTarget);
+                    }}
                     className={`min-h-[38px] px-4 rounded-full text-[13px] whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 transition-all duration-200 cursor-pointer ${
                       isActive
                         ? 'bg-[#FF6B00] text-white font-bold shadow-[0_6px_16px_rgba(255,107,0,0.28)]'
@@ -2857,23 +2861,19 @@ export function MessagesPage() {
                                 : 'bg-slate-900 text-white border border-white'
                             }`}
                           >
-                            {isGroup && !avatarSrc ? (
-                              isTournamentGroup ? (
-                                <Trophy className="w-6 h-6 text-amber-400" />
-                              ) : (
-                                <Users className="w-6 h-6 text-orange-300" />
-                              )
-                            ) : (
-                              <AppImage
-                                src={avatarSrc}
-                                alt={displayName}
-                                name={displayName}
-                                variant={isGroup ? 'team' : 'avatar'}
-                                maxWidth={128}
-                                loading="eager"
-                                className="w-full h-full rounded-full"
-                              />
-                            )}
+                            <AppImage
+                              src={avatarSrc}
+                              alt={displayName}
+                              name={displayName}
+                              variant={isGroup ? 'team' : 'avatar'}
+                              fallbackMode="initials"
+                              singleInitial
+                              maxWidth={128}
+                              loading="eager"
+                              showSkeleton={false}
+                              className="w-full h-full rounded-full text-base font-extrabold"
+                              fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
+                            />
                           </div>
                         </div>
                         {!isGroup && conv.peer?.isOnline && (
@@ -3114,20 +3114,18 @@ export function MessagesPage() {
                       className="flex items-center gap-3 min-w-0 text-left cursor-pointer"
                     >
                       <div className="w-11 h-11 rounded-full bg-[#0F172A] text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0 shadow-xs">
-                        {activeConv.group.avatarUrl ? (
-                          <AppImage
-                            src={activeConv.group.avatarUrl}
-                            alt={activeConv.group.name}
-                            name={activeConv.group.name}
-                            variant="team"
-                            maxWidth={120}
-                            className="w-full h-full rounded-full"
-                          />
-                        ) : isTournamentConversation(activeConv) ? (
-                          <Trophy className="w-5 h-5 text-amber-400" />
-                        ) : (
-                          <Users className="w-5 h-5 text-[#FF8A3D]" />
-                        )}
+                        <AppImage
+                          src={activeConv.group.avatarUrl}
+                          alt={activeConv.group.name}
+                          name={activeConv.group.name}
+                          variant="team"
+                          fallbackMode="initials"
+                          singleInitial
+                          maxWidth={120}
+                          showSkeleton={false}
+                          className="w-full h-full rounded-full text-base font-extrabold"
+                          fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
+                        />
                       </div>
                       <div className="min-w-0">
                         <p
@@ -5266,22 +5264,22 @@ export function MessagesPage() {
           <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden text-sm font-semibold safe-pb">
             <div className="px-4 py-3.5 border-b border-slate-100 flex items-center gap-3">
               <div className="w-10 h-10 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center overflow-hidden shrink-0">
-                {convActionTarget.conversationType === 'group' && !convActionTarget.group?.avatarUrl ? (
-                  <Users className="w-5 h-5 text-orange-300" />
-                ) : (
-                  <AppImage
-                    src={
-                      convActionTarget.conversationType === 'group'
-                        ? convActionTarget.group?.avatarUrl
-                        : convActionTarget.peer?.avatarUrl
-                    }
-                    alt={convActionTarget.group?.name || convActionTarget.peer?.name || 'Chat'}
-                    name={convActionTarget.group?.name || convActionTarget.peer?.name || 'U'}
-                    variant={convActionTarget.conversationType === 'group' ? 'team' : 'avatar'}
-                    maxWidth={120}
-                    className="w-full h-full rounded-full"
-                  />
-                )}
+                <AppImage
+                  src={
+                    convActionTarget.conversationType === 'group'
+                      ? convActionTarget.group?.avatarUrl
+                      : convActionTarget.peer?.avatarUrl
+                  }
+                  alt={convActionTarget.group?.name || convActionTarget.peer?.name || 'Chat'}
+                  name={convActionTarget.group?.name || convActionTarget.peer?.name || 'U'}
+                  variant={convActionTarget.conversationType === 'group' ? 'team' : 'avatar'}
+                  fallbackMode="initials"
+                  singleInitial
+                  maxWidth={120}
+                  showSkeleton={false}
+                  className="w-full h-full rounded-full text-sm font-extrabold"
+                  fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
+                />
               </div>
               <div className="min-w-0">
                 <p className="font-bold text-slate-900 truncate">

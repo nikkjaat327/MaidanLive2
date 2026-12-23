@@ -195,15 +195,23 @@ export const playerProfileService = {
     city?: string;
     state?: string;
     availability?: string;
+    verifiedOnly?: boolean;
     page?: number;
     limit?: number;
   }): Promise<{
     players: PublicPlayerProfileData[];
     total: number;
+    allProfilesTotal?: number;
+    verifiedTotal?: number;
+    selfInAllProfilesTotal?: boolean;
+    selfInVerifiedTotal?: boolean;
     page: number;
     totalPages: number;
   }> {
-    const { data } = await publicApi.get('/player-profiles/public', { params });
+    const hasCustomerToken =
+      typeof window !== 'undefined' && Boolean(window.localStorage.getItem(CUSTOMER_TOKEN_KEY));
+    const client = hasCustomerToken ? customerApi : publicApi;
+    const { data } = await client.get('/player-profiles/public', { params });
     return data;
   },
 
@@ -238,6 +246,10 @@ export const playerProfileService = {
         country: string;
         approvalStatus: string;
         identityVerificationStatus?: string;
+        hasIdentityDoc?: boolean;
+        hasAchievementCertificate?: boolean;
+        hasVerifiedAchievementCert?: boolean;
+        hasVerificationBadge?: boolean;
         submittedAt: string;
         approvedAt: string | null;
         aadhaarMasked: string;
@@ -247,7 +259,14 @@ export const playerProfileService = {
         hasUnverifiedUpdates?: boolean;
         lastUpdatedFieldsCount?: number;
       }>;
-      counts: { all: number; pending: number; approved: number; rejected: number; infoRequired: number };
+      counts: {
+        all: number;
+        pending: number;
+        approved: number;
+        verifiedBadge?: number;
+        rejected: number;
+        infoRequired: number;
+      };
     };
   },
 

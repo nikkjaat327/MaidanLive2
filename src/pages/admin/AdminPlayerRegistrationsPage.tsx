@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, Eye, Search, Shield, ShieldCheck } from 'lucide-react';
+import { Eye, Search, Shield, ShieldCheck } from 'lucide-react';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useAdminPlayerProfilesQuery } from '../../hooks/queries/useAdminQueries.ts';
@@ -12,7 +12,7 @@ import { TeamAvatar } from '../../components/common/TeamAvatar.tsx';
 
 export function AdminPlayerRegistrationsPage() {
   const { adminId } = useViewerScope();
-  const [statusTab, setStatusTab] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED' | 'INFO_REQUIRED'>('PENDING');
+  const [statusTab, setStatusTab] = useState<'ALL' | 'PENDING' | 'VERIFIED_BADGE' | 'APPROVED' | 'REJECTED' | 'INFO_REQUIRED'>('PENDING');
   const [search, setSearch] = useState('');
   const profilesQuery = useAdminPlayerProfilesQuery(adminId, statusTab, search);
   const profiles = profilesQuery.data?.profiles ?? [];
@@ -20,6 +20,7 @@ export function AdminPlayerRegistrationsPage() {
     all: 0,
     pending: 0,
     approved: 0,
+    verifiedBadge: 0,
     rejected: 0,
     infoRequired: 0,
   };
@@ -44,25 +45,18 @@ export function AdminPlayerRegistrationsPage() {
             Player Registrations &amp; Player ID Verification
           </h1>
           <p className="text-sm text-slate-500 mt-1">
-            Review athlete profiles, inspect encrypted identity proofs, and issue official `MLP-XXXXXXX` Player IDs.
+            Review athlete profiles, inspect Aadhaar / Govt ID and achievement certificates together, and manage Verified Badges.
           </p>
         </div>
-
-        <Link
-          to="/admin/achievement-verification"
-          className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold whitespace-nowrap hover:bg-amber-100"
-        >
-          <Award className="w-4 h-4" />
-          Achievement Verification Queue
-        </Link>
       </div>
 
       {/* Filter Tabs + Search */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1">
           {[
-            { id: 'PENDING' as const, label: 'Pending', count: counts.pending, showDot: counts.pending > 0 },
-            { id: 'APPROVED' as const, label: 'Approved', count: counts.approved, showDot: false },
+            { id: 'PENDING' as const, label: 'Pending Docs', count: counts.pending, showDot: counts.pending > 0 },
+            { id: 'VERIFIED_BADGE' as const, label: 'Verified Badge', count: counts.verifiedBadge ?? 0, showDot: false },
+            { id: 'APPROVED' as const, label: 'Active IDs', count: counts.approved, showDot: false },
             { id: 'INFO_REQUIRED' as const, label: 'Info Required', count: counts.infoRequired, showDot: counts.infoRequired > 0 },
             { id: 'REJECTED' as const, label: 'Rejected', count: counts.rejected, showDot: false },
             { id: 'ALL' as const, label: 'All', count: counts.all, showDot: false },
@@ -169,22 +163,26 @@ export function AdminPlayerRegistrationsPage() {
                       ID Verified ✓
                     </span>
                   )}
-                  {p.identityVerificationStatus === 'VERIFIED' && p.achievementsSummary.total > 0 ? (
+                  {p.hasVerificationBadge ? (
                     <span className="px-2 py-0.5 rounded-md bg-emerald-600 text-white font-bold">
-                      Badge Eligible ✓
+                      Badge Active ✓
                     </span>
                   ) : (
                     <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 font-bold">
                       {p.identityVerificationStatus === 'VERIFIED'
-                        ? 'Needs Certificate'
-                        : p.achievementsSummary.total > 0
+                        ? p.achievementsSummary.pending > 0
+                          ? 'Cert Pending'
+                          : 'Needs Certificate'
+                        : p.achievementsSummary.verified > 0
                           ? 'Needs ID Verify'
-                          : 'Docs Missing'}
+                          : p.achievementsSummary.total > 0 || p.hasIdentityDoc
+                            ? 'Pending Review'
+                            : '0/2 Docs'}
                     </span>
                   )}
-                  {(p.lastUpdatedFieldsCount || 0) > 0 && (
+                  {p.hasUnverifiedUpdates && (p.lastUpdatedFieldsCount || 0) > 0 && (
                     <span className="px-2 py-0.5 rounded-md bg-amber-100 text-amber-900 font-bold">
-                      Updated ({p.lastUpdatedFieldsCount} fields)
+                      Doc Updated ({p.lastUpdatedFieldsCount})
                     </span>
                   )}
                   <span className="text-slate-600">{p.sports.join(', ') || 'No sports'}</span>
@@ -230,9 +228,9 @@ export function AdminPlayerRegistrationsPage() {
                         <div className="min-w-0">
                           <div className="font-bold text-slate-900 flex flex-wrap items-center gap-1.5">
                             <span className="truncate">{p.fullName}</span>
-                            {(p.lastUpdatedFieldsCount || 0) > 0 && (
+                            {p.hasUnverifiedUpdates && (p.lastUpdatedFieldsCount || 0) > 0 && (
                               <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-bold">
-                                Updated ({p.lastUpdatedFieldsCount})
+                                Doc Updated ({p.lastUpdatedFieldsCount})
                               </span>
                             )}
                             {p.isMinor && (
@@ -291,17 +289,21 @@ export function AdminPlayerRegistrationsPage() {
                             ID ✓
                           </span>
                         )}
-                        {p.identityVerificationStatus === 'VERIFIED' && p.achievementsSummary.total > 0 ? (
+                        {p.hasVerificationBadge ? (
                           <span className="inline-block px-2 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-bold">
                             Badge ✓
                           </span>
                         ) : (
                           <span className="inline-block px-2 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-bold">
                             {p.identityVerificationStatus === 'VERIFIED'
-                              ? 'Cert Missing'
-                              : p.achievementsSummary.total > 0
+                              ? p.achievementsSummary.pending > 0
+                                ? 'Cert Pending'
+                                : 'Cert Missing'
+                              : p.achievementsSummary.verified > 0
                                 ? 'ID Pending'
-                                : '0/2 Docs'}
+                                : p.achievementsSummary.total > 0 || p.hasIdentityDoc
+                                  ? 'Pending'
+                                  : '0/2 Docs'}
                           </span>
                         )}
                       </div>

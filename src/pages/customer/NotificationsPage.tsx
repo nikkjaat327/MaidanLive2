@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
+import { scrollTabIntoSmartView } from '../../utils/smartTabScroll.ts';
 import {
   ArrowRight,
   Bell,
@@ -688,11 +689,7 @@ export function NotificationsPage() {
               onClick={(e) => {
                 setCategory(tab.id);
                 setOpenMenuId(null);
-                e.currentTarget.scrollIntoView({
-                  behavior: 'smooth',
-                  block: 'nearest',
-                  inline: 'center',
-                });
+                scrollTabIntoSmartView(e.currentTarget);
               }}
               className={`flex-1 shrink-0 min-w-[88px] sm:min-w-[96px] rounded-[16px] px-3 py-2.5 border flex flex-col items-center justify-center gap-1 transition-all duration-150 active:scale-[.97] cursor-pointer whitespace-nowrap ${
                 isActive

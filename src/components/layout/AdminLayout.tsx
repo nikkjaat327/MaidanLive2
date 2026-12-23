@@ -17,7 +17,6 @@ import {
   ClipboardCheck,
   ClipboardList,
   CreditCard,
-  FileCheck2,
   Flag,
   HeartPulse,
   KeyRound,
@@ -937,18 +936,6 @@ export function AdminLayout() {
               Boolean(perms?.manageTeams) ||
               Boolean(adminUser?.granularPermissions?.includes('players:verify'))),
         },
-        {
-          id: 'achievement_verification',
-          to: '/admin/achievement-verification',
-          label: 'Achievement Verification',
-          icon: FileCheck2,
-          show:
-            !isBroadcaster &&
-            (isSuperOrAdmin ||
-              isModerator ||
-              Boolean(perms?.manageTeams) ||
-              Boolean(adminUser?.granularPermissions?.includes('players:verify'))),
-        },
       ],
     },
     {
@@ -1024,8 +1011,6 @@ export function AdminLayout() {
               pendingCount = pendingCounts.academiesAll;
             } else if (item.id === 'player_registrations') {
               pendingCount = pendingCounts.playerRegistrations;
-            } else if (item.id === 'achievement_verification') {
-              pendingCount = pendingCounts.achievementVerification;
             } else if (item.id === 'moderation') {
               pendingCount = pendingCounts.moderation;
             } else if (item.id === 'reports') {

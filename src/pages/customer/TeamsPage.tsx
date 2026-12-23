@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { scrollTabIntoSmartView } from "../../utils/smartTabScroll.ts";
 import {
   ArrowRight,
   BadgeCheck,
@@ -728,22 +729,15 @@ export function TeamsPage() {
         </button>
       </div>
 
-      {/* SPORT ICON TILE ROW (fits all 6 on mobile; More expands all extra sports in SAME row) */}
-      <div
-        className={
-          moreSportsExpanded
-            ? "flex items-center gap-1.5 sm:gap-2.5 overflow-x-auto no-scrollbar pb-0.5"
-            : "grid grid-cols-6 gap-1.5 sm:gap-2.5"
-        }
-      >
+      {/* SPORT ICON TILE ROW: always full readable width with smooth horizontal scroll & auto-scroll on click */}
+      <div className="flex items-center gap-2 sm:gap-2.5 overflow-x-auto no-scrollbar pb-0.5 scroll-smooth touch-pan-x">
         <button
           type="button"
-          onClick={() => setSportFilter("")}
-          className={`${
-            moreSportsExpanded
-              ? "min-w-[74px] sm:min-w-[92px] shrink-0"
-              : "min-w-0"
-          } min-h-[58px] sm:min-h-[66px] px-1 sm:px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+          onClick={(e) => {
+            setSportFilter("");
+            scrollTabIntoSmartView(e.currentTarget);
+          }}
+          className={`min-w-[82px] sm:min-w-[96px] flex-1 max-w-[144px] shrink-0 min-h-[58px] sm:min-h-[66px] px-2.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
             sportFilter === ""
               ? isDarkArena
                 ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF8A33]"
@@ -754,7 +748,7 @@ export function TeamsPage() {
           }`}
         >
           <LayoutGrid className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0" />
-          <span className="text-[10px] sm:text-[11px] font-bold leading-none truncate max-w-full">
+          <span className="text-[11px] font-bold leading-none whitespace-nowrap">
             {isHi ? "सभी" : "All Sports"}
           </span>
         </button>
@@ -765,12 +759,11 @@ export function TeamsPage() {
             <button
               key={sport}
               type="button"
-              onClick={() => setSportFilter(active ? "" : sport)}
-              className={`${
-                moreSportsExpanded
-                  ? "min-w-[74px] sm:min-w-[92px] shrink-0"
-                  : "min-w-0"
-              } min-h-[58px] sm:min-h-[66px] px-1 sm:px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+              onClick={(e) => {
+                setSportFilter(active ? "" : sport);
+                scrollTabIntoSmartView(e.currentTarget);
+              }}
+              className={`min-w-[78px] sm:min-w-[92px] flex-1 max-w-[144px] shrink-0 min-h-[58px] sm:min-h-[66px] px-2.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
                 active
                   ? isDarkArena
                     ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF8A33]"
@@ -784,7 +777,7 @@ export function TeamsPage() {
                 sport={sport}
                 className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0"
               />
-              <span className="text-[10px] sm:text-[11px] font-bold leading-none truncate max-w-full">
+              <span className="text-[11px] font-bold leading-none whitespace-nowrap">
                 {sport}
               </span>
             </button>
@@ -798,8 +791,11 @@ export function TeamsPage() {
               <button
                 key={sport}
                 type="button"
-                onClick={() => setSportFilter(active ? "" : sport)}
-                className={`min-w-[74px] sm:min-w-[92px] shrink-0 min-h-[58px] sm:min-h-[66px] px-1.5 sm:px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+                onClick={(e) => {
+                  setSportFilter(active ? "" : sport);
+                  scrollTabIntoSmartView(e.currentTarget);
+                }}
+                className={`min-w-[78px] sm:min-w-[92px] flex-1 max-w-[144px] shrink-0 min-h-[58px] sm:min-h-[66px] px-2.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
                   active
                     ? isDarkArena
                       ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF8A33]"
@@ -810,7 +806,7 @@ export function TeamsPage() {
                 }`}
               >
                 <Trophy className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0 text-[#FF6B00]" />
-                <span className="text-[10px] sm:text-[11px] font-bold leading-none truncate max-w-full">
+                <span className="text-[11px] font-bold leading-none whitespace-nowrap">
                   {sport === "Other" ? (isHi ? "अन्य" : "Other") : sport}
                 </span>
               </button>
@@ -820,12 +816,11 @@ export function TeamsPage() {
         <button
           type="button"
           aria-expanded={moreSportsExpanded}
-          onClick={() => setMoreSportsExpanded((v) => !v)}
-          className={`${
-            moreSportsExpanded
-              ? "min-w-[74px] sm:min-w-[92px] shrink-0"
-              : "min-w-0"
-          } min-h-[58px] sm:min-h-[66px] px-1 sm:px-2 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
+          onClick={(e) => {
+            setMoreSportsExpanded((v) => !v);
+            scrollTabIntoSmartView(e.currentTarget);
+          }}
+          className={`min-w-[78px] sm:min-w-[92px] flex-1 max-w-[144px] shrink-0 min-h-[58px] sm:min-h-[66px] px-2.5 py-2 rounded-xl border flex flex-col items-center justify-center gap-1 transition-all active:scale-95 ${
             !moreSportsExpanded && extraSports.includes(sportFilter)
               ? isDarkArena
                 ? "bg-[#FF6B00]/18 border-[#FF6B00] text-[#FF8A33]"
@@ -840,7 +835,7 @@ export function TeamsPage() {
           ) : (
             <MoreHorizontal className="w-[18px] h-[18px] sm:w-5 sm:h-5 shrink-0" />
           )}
-          <span className="text-[10px] sm:text-[11px] font-bold leading-none truncate max-w-full">
+          <span className="text-[11px] font-bold leading-none whitespace-nowrap">
             {moreSportsExpanded
               ? isHi
                 ? "कम"
@@ -861,7 +856,7 @@ export function TeamsPage() {
       {/* 4-TAB UNDERLINE SWITCHER */}
       <nav
         aria-label={isHi ? "टीम श्रेणियां" : "Team views"}
-        className={`flex items-center justify-between border-b overflow-x-auto no-scrollbar ${
+        className={`flex items-center justify-between border-b overflow-x-auto no-scrollbar scroll-smooth touch-pan-x ${
           isDarkArena ? "border-white/10" : "border-slate-200"
         }`}
       >
@@ -899,7 +894,10 @@ export function TeamsPage() {
             <button
               key={tab.id}
               type="button"
-              onClick={() => switchTab(tab.id)}
+              onClick={(e) => {
+                switchTab(tab.id);
+                scrollTabIntoSmartView(e.currentTarget);
+              }}
               className={`relative flex-1 min-w-fit min-h-[44px] px-2.5 sm:px-4 text-xs sm:text-sm font-bold whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5 transition-colors ${
                 isActive
                   ? isDarkArena

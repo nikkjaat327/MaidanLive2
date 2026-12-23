@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { scrollTabIntoSmartView } from '../../utils/smartTabScroll.ts';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -2859,7 +2860,7 @@ export function TournamentDetailPage() {
       )}
 
       {/* Navigation Tabs (Compact, mobile-friendly) */}
-      <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
+      <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 scroll-smooth touch-pan-x">
         {[
           { key: 'matches' as const, label: `${isHi ? 'मैच' : 'Matches'} (${streams.length})`, icon: Trophy },
           { key: 'bracket' as const, label: `${isHi ? 'ब्रैकेट और फ़िक्सचर' : 'Bracket & Fixtures'} (${fixtures.length})`, icon: GitBranch },
@@ -2883,7 +2884,10 @@ export function TournamentDetailPage() {
             <button
               key={tab.key}
               type="button"
-              onClick={() => handleSelectTab(tab.key)}
+              onClick={(e) => {
+                handleSelectTab(tab.key);
+                scrollTabIntoSmartView(e.currentTarget);
+              }}
               className={`min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap border transition-colors ${
                 activeTab === tab.key
                   ? 'bg-slate-900 text-white border-slate-900'

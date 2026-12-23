@@ -1280,6 +1280,7 @@ export interface PlayerProfileSummary {
   profilePhotoUrl?: string;
   hasIdentityDoc?: boolean;
   hasAchievementCertificate?: boolean;
+  hasVerifiedAchievementCertificate?: boolean;
   hasVerificationBadge?: boolean;
 }
 
@@ -1335,6 +1336,8 @@ export interface PlayerProfileData {
   availabilityStatus?: 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
   availabilityNote?: string;
   approvalStatus: PlayerApprovalStatus;
+  hasVerificationBadge?: boolean;
+  hasVerifiedAchievementCertificate?: boolean;
   adminRemarks?: string;
   rejectionReason?: string;
   infoRequestReason?: string;

@@ -1,4 +1,4 @@
-import { Plus, Trophy, Users } from 'lucide-react';
+import { Plus, Users } from 'lucide-react';
 import type {
   DirectConversationItem,
   HuddleGroup,
@@ -84,16 +84,12 @@ export function ChatQuickStrip({
   for (const conv of groupConvs) {
     const key = `group:${conv.id}`;
     if (peersMap.has(key)) continue;
-    const isTournament = /tournament|cup|league|championship|trophy/i.test(
-      `${conv.group?.name || ''} ${conv.group?.description || ''}`
-    );
     peersMap.set(key, {
       userId: key,
       name: conv.group!.name,
       avatarUrl: conv.group?.avatarUrl || '',
       isOnline: false,
       isGroup: true,
-      isTournament,
       conversationId: conv.id,
     });
   }
@@ -146,11 +142,13 @@ export function ChatQuickStrip({
                 name={currentUser.name || 'You'}
                 alt={currentUser.name || 'My Story'}
                 variant="avatar"
+                fallbackMode="initials"
+                singleInitial
                 maxWidth={128}
                 loading="eager"
                 showSkeleton={false}
                 className="w-full h-full rounded-full text-sm font-extrabold"
-                fallbackClassName="bg-[#FF6B00] text-white"
+                fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
               />
             </div>
           </button>
@@ -214,33 +212,19 @@ export function ChatQuickStrip({
                     isDarkArena ? 'bg-[#0B1018]' : 'bg-white'
                   }`}
                 >
-                  {isGroupQuick && !item.avatarUrl ? (
-                    <div
-                      className={`w-full h-full rounded-full flex items-center justify-center ${
-                        isDarkArena ? 'bg-[#141923] text-white' : 'bg-slate-900 text-white'
-                      }`}
-                    >
-                      {item.isTournament ? (
-                        <Trophy className="w-5 h-5 text-amber-400" />
-                      ) : (
-                        <Users className="w-5 h-5 text-orange-300" />
-                      )}
-                    </div>
-                  ) : (
-                    <AppImage
-                      src={item.avatarUrl}
-                      name={item.name}
-                      alt={item.name}
-                      variant={isGroupQuick ? 'team' : 'avatar'}
-                      maxWidth={128}
-                      loading="eager"
-                      showSkeleton={false}
-                      className="w-full h-full rounded-full text-xs font-bold"
-                      fallbackClassName={
-                        isDarkArena ? 'bg-[#18202F] text-white' : 'bg-slate-900 text-white'
-                      }
-                    />
-                  )}
+                  <AppImage
+                    src={item.avatarUrl}
+                    name={item.name}
+                    alt={item.name}
+                    variant={isGroupQuick ? 'team' : 'avatar'}
+                    fallbackMode="initials"
+                    singleInitial
+                    maxWidth={128}
+                    loading="eager"
+                    showSkeleton={false}
+                    className="w-full h-full rounded-full text-base font-extrabold"
+                    fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
+                  />
                 </div>
               </div>
               {item.isOnline && (

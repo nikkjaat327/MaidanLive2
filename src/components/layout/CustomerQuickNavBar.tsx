@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
+import { computeSmartTabScrollLeft } from '../../utils/smartTabScroll.ts';
 import { useStreamsListQuery } from '../../hooks/queries/useMatchesQueries.ts';
 
 const QUICK_NAV_PATHS = new Set([
@@ -13,88 +14,6 @@ const QUICK_NAV_PATHS = new Set([
   '/academies',
   '/leaderboards',
 ]);
-
-const SCROLL_EPS = 1;
-
-function computeSmartTabScrollLeft(
-  container: HTMLElement,
-  elements: HTMLElement[],
-  activeIndex: number
-): number | null {
-  if (activeIndex < 0 || activeIndex >= elements.length) return null;
-
-  const maxScroll = Math.max(0, container.scrollWidth - container.clientWidth);
-  if (maxScroll <= SCROLL_EPS) return null;
-
-  const currentScroll = container.scrollLeft;
-  const containerRect = container.getBoundingClientRect();
-  const containerWidth = containerRect.width;
-  if (containerWidth <= 0) return null;
-
-  const activeRect = elements[activeIndex].getBoundingClientRect();
-  const prevRect = activeIndex > 0 ? elements[activeIndex - 1].getBoundingClientRect() : null;
-  const nextRect =
-    activeIndex < elements.length - 1
-      ? elements[activeIndex + 1].getBoundingClientRect()
-      : null;
-
-  const activeCenter = (activeRect.left + activeRect.right) / 2;
-  const containerCenter = (containerRect.left + containerRect.right) / 2;
-  const centerDelta = activeCenter - containerCenter;
-
-  // Determine whether the active tab + immediate available neighbours fit together
-  const spanLeft = prevRect ? prevRect.left : activeRect.left;
-  const spanRight = nextRect ? nextRect.right : activeRect.right;
-  const fullSpanFits = spanRight - spanLeft <= containerWidth;
-
-  let chosenDelta: number | null = null;
-
-  if (fullSpanFits) {
-    const reqAlreadyVisible =
-      spanLeft >= containerRect.left - SCROLL_EPS &&
-      spanRight <= containerRect.right + SCROLL_EPS;
-
-    // Rule 5: active button and its neighbouring buttons are already visible — do not scroll
-    if (reqAlreadyVisible) return null;
-
-    // Valid scroll delta range that keeps [spanLeft, spanRight] completely inside the container
-    const validDeltaMin = spanRight - containerRect.right;
-    const validDeltaMax = spanLeft - containerRect.left;
-
-    // Rules 3, 4 & 6: keep neighbours visible while preferring near-center positioning
-    chosenDelta = Math.max(validDeltaMin, Math.min(centerDelta, validDeltaMax));
-  } else if (activeRect.width <= containerWidth) {
-    // Narrow viewport where prev + active + next exceed width:
-    // Keep active 100% visible and prefer centering so neighbours peek on both sides
-    const activeValidMin = activeRect.right - containerRect.right;
-    const activeValidMax = activeRect.left - containerRect.left;
-    const activeVisible =
-      activeRect.left >= containerRect.left - SCROLL_EPS &&
-      activeRect.right <= containerRect.right + SCROLL_EPS;
-    const prevHidden = Boolean(prevRect && prevRect.left < containerRect.left - SCROLL_EPS);
-    const nextHidden = Boolean(nextRect && nextRect.right > containerRect.right + SCROLL_EPS);
-
-    if (activeVisible && !prevHidden && !nextHidden) return null;
-
-    chosenDelta = Math.max(activeValidMin, Math.min(centerDelta, activeValidMax));
-  } else {
-    // Active tab itself is wider than container: align its start edge cleanly
-    if (
-      activeRect.left >= containerRect.left - SCROLL_EPS &&
-      activeRect.left <= containerRect.left + SCROLL_EPS
-    ) {
-      return null;
-    }
-    chosenDelta = activeRect.left - containerRect.left;
-  }
-
-  if (chosenDelta === null) return null;
-
-  const targetScroll = Math.max(0, Math.min(currentScroll + chosenDelta, maxScroll));
-  if (Math.abs(targetScroll - currentScroll) <= SCROLL_EPS) return null;
-
-  return targetScroll;
-}
 
 interface CustomerQuickNavBarProps {
   onPrefetchRoute?: (path: string) => void;
