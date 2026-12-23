@@ -3,6 +3,7 @@ import { Award, Check, Copy, Download, Send, Share2 } from 'lucide-react';
 import { TournamentPrizesConfig } from '../../types/index.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import {
   saveBase64OrDataUrl,
   shareNativeOrWeb,
@@ -122,11 +123,75 @@ export type ShareCardPayload =
       shareUrl?: string;
     };
 
+type CardFormat = 'standard' | 'status_9_16';
+type CardThemeId = 'dark_arena' | 'stadium_fire' | 'emerald_turf';
+
+interface CardThemePalette {
+  id: CardThemeId;
+  labelEn: string;
+  labelHi: string;
+  swatch: string;
+  bg0: string;
+  bg1: string;
+  bg2: string;
+  topGlow: string;
+  bottomGlow: string;
+  accent: string;
+  accentSoft: string;
+  frameStroke: string;
+}
+
+const CARD_THEMES: Record<CardThemeId, CardThemePalette> = {
+  dark_arena: {
+    id: 'dark_arena',
+    labelEn: 'Dark Arena',
+    labelHi: 'डार्क एरीना',
+    swatch: '#FF6B00',
+    bg0: '#090D16',
+    bg1: '#0F172A',
+    bg2: '#1E1B2E',
+    topGlow: 'rgba(234, 88, 12, 0.32)',
+    bottomGlow: 'rgba(16, 185, 129, 0.16)',
+    accent: '#EA580C',
+    accentSoft: '#F97316',
+    frameStroke: 'rgba(255, 255, 255, 0.14)',
+  },
+  stadium_fire: {
+    id: 'stadium_fire',
+    labelEn: 'Stadium Fire',
+    labelHi: 'स्टेडियम फायर',
+    swatch: '#F59E0B',
+    bg0: '#160906',
+    bg1: '#2A120A',
+    bg2: '#111827',
+    topGlow: 'rgba(249, 115, 22, 0.38)',
+    bottomGlow: 'rgba(245, 158, 11, 0.22)',
+    accent: '#F59E0B',
+    accentSoft: '#FBBF24',
+    frameStroke: 'rgba(251, 191, 36, 0.22)',
+  },
+  emerald_turf: {
+    id: 'emerald_turf',
+    labelEn: 'Emerald Turf',
+    labelHi: 'एमरल्ड टर्फ़',
+    swatch: '#10B981',
+    bg0: '#04120D',
+    bg1: '#0B241A',
+    bg2: '#0F172A',
+    topGlow: 'rgba(16, 185, 129, 0.32)',
+    bottomGlow: 'rgba(234, 88, 12, 0.18)',
+    accent: '#10B981',
+    accentSoft: '#34D399',
+    frameStroke: 'rgba(52, 211, 153, 0.22)',
+  },
+};
+
 interface ShareCardModalProps {
   open: boolean;
   onClose: () => void;
   card: ShareCardPayload;
   onSendInChat?: () => void;
+  initialFormat?: CardFormat;
 }
 
 function drawRoundedRect(
@@ -362,14 +427,28 @@ function getShareSummaryText(card: ShareCardPayload): string {
   }
 }
 
-export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardModalProps) {
+export function ShareCardModal({
+  open,
+  onClose,
+  card,
+  onSendInChat,
+  initialFormat = 'standard',
+}: ShareCardModalProps) {
   const { language } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
   const isHi = language === 'hi';
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const [cardFormat, setCardFormat] = useState<'standard' | 'status_9_16'>('standard');
+  const [cardFormat, setCardFormat] = useState<CardFormat>(initialFormat);
+  const [cardTheme, setCardTheme] = useState<CardThemeId>('dark_arena');
   const [previewUrl, setPreviewUrl] = useState<string>('');
   const [rendering, setRendering] = useState(false);
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (open) {
+      setCardFormat(initialFormat);
+    }
+  }, [open, initialFormat]);
 
   const shareUrl =
     card.shareUrl ||
@@ -441,47 +520,48 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
       if (!active) return;
 
       const isVerticalStatus = cardFormat === 'status_9_16';
+      const theme = CARD_THEMES[cardTheme];
       const W = 1080;
       const H = isVerticalStatus ? 1920 : 1350;
       const topShift = isVerticalStatus ? 92 : 0;
       canvas.width = W;
       canvas.height = H;
 
-      // Background gradient
+      // Background gradient driven by selected Status Card theme
       const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-      bgGrad.addColorStop(0, '#090D16');
-      bgGrad.addColorStop(0.55, '#0F172A');
-      bgGrad.addColorStop(1, '#1E1B2E');
+      bgGrad.addColorStop(0, theme.bg0);
+      bgGrad.addColorStop(0.55, theme.bg1);
+      bgGrad.addColorStop(1, theme.bg2);
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, W, H);
 
       // Subtle stadium accent glow
       const glow = ctx.createRadialGradient(W * 0.85, 160 + topShift, 20, W * 0.85, 160 + topShift, 520);
-      glow.addColorStop(0, 'rgba(234, 88, 12, 0.28)');
-      glow.addColorStop(1, 'rgba(234, 88, 12, 0)');
+      glow.addColorStop(0, theme.topGlow);
+      glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, W, H);
 
       if (isVerticalStatus) {
-        const bottomGlow = ctx.createRadialGradient(W * 0.2, H - 360, 20, W * 0.2, H - 360, 480);
-        bottomGlow.addColorStop(0, 'rgba(16, 185, 129, 0.16)');
-        bottomGlow.addColorStop(1, 'rgba(16, 185, 129, 0)');
+        const bottomGlow = ctx.createRadialGradient(W * 0.2, H - 360, 20, W * 0.2, H - 360, 500);
+        bottomGlow.addColorStop(0, theme.bottomGlow);
+        bottomGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = bottomGlow;
         ctx.fillRect(0, 0, W, H);
 
         // Top stadium accent bar for 9:16 WhatsApp Status framing
-        ctx.fillStyle = '#EA580C';
-        ctx.fillRect(0, 0, W, 12);
+        ctx.fillStyle = theme.accent;
+        ctx.fillRect(0, 0, W, 14);
       }
 
       // Outer border card frame
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+      ctx.strokeStyle = theme.frameStroke;
       ctx.lineWidth = 3;
       drawRoundedRect(ctx, 48, 48, W - 96, H - 96, 36);
       ctx.stroke();
 
       // Top Brand Header
-      ctx.fillStyle = '#EA580C';
+      ctx.fillStyle = theme.accent;
       ctx.beginPath();
       ctx.arc(108, 124 + topShift * 0.45, 14, 0, Math.PI * 2);
       ctx.fill();
@@ -493,9 +573,9 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
       ctx.fillText('MaidanLive', 138, 138 + topShift * 0.45);
 
       if (isVerticalStatus) {
-        ctx.fillStyle = '#94A3B8';
+        ctx.fillStyle = '#CBD5E1';
         ctx.font = '700 20px system-ui, -apple-system, sans-serif';
-        ctx.fillText('OFFICIAL STORY POSTER · WHATSAPP & SKILLS', 138, 174 + topShift * 0.45);
+        ctx.fillText('WHATSAPP STATUS · LIVE MATCH POSTER', 138, 174 + topShift * 0.45);
       }
 
       // Card Type Badge
@@ -1022,7 +1102,7 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = '#EA580C';
+      ctx.fillStyle = theme.accent;
       drawRoundedRect(ctx, 130, footerY + 28, 14, 112, 7);
       ctx.fill();
 
@@ -1038,7 +1118,7 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
       ctx.font = '500 20px system-ui, -apple-system, sans-serif';
       ctx.fillText('Ball-by-ball updates, official scorecards & grassroots broadcasts', 168, footerY + 86);
 
-      ctx.fillStyle = '#F97316';
+      ctx.fillStyle = theme.accentSoft;
       ctx.font = '600 18px ui-monospace, SFMono-Regular, monospace';
       wrapChars(ctx, shareUrl, 168, footerY + 120, W - 192 - 92, 24, 2);
 
@@ -1059,7 +1139,7 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
     return () => {
       active = false;
     };
-  }, [open, card, shareUrl, cardFormat]);
+  }, [open, card, shareUrl, cardFormat, cardTheme]);
 
   async function handleDownloadPng() {
     if (!previewUrl) return;
@@ -1139,47 +1219,90 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
         <canvas ref={canvasRef} className="hidden" />
 
         {/* Format Switcher: Standard vs 9:16 WhatsApp Status Poster */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-slate-100 border border-slate-200">
+        <div
+          className={`grid grid-cols-2 gap-1.5 p-1 rounded-xl border ${
+            isDarkArena
+              ? 'bg-[#0B1220] border-white/10'
+              : 'bg-slate-100 border-slate-200'
+          }`}
+        >
           <button
             type="button"
             onClick={() => setCardFormat('standard')}
             aria-pressed={cardFormat === 'standard'}
-            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+            className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
               cardFormat === 'standard'
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? isDarkArena
+                  ? 'bg-white text-slate-950 shadow-xs'
+                  : 'bg-slate-900 text-white shadow-xs'
+                : isDarkArena
+                  ? 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            {isHi ? 'स्टैंडर्ड कार्ड (4:5)' : 'Standard Card (4:5)'}
+            {isHi ? 'फीड पोस्ट (4:5)' : 'Feed Post (4:5)'}
           </button>
           <button
             type="button"
             onClick={() => setCardFormat('status_9_16')}
             aria-pressed={cardFormat === 'status_9_16'}
-            className={`min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors ${
+            className={`min-h-[40px] px-3 py-1.5 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
               cardFormat === 'status_9_16'
-                ? 'bg-[#EA580C] text-white shadow-xs'
-                : 'text-slate-600 hover:text-slate-900'
+                ? 'bg-[#FF6B00] text-white shadow-xs'
+                : isDarkArena
+                  ? 'text-slate-300 hover:text-white'
+                  : 'text-slate-600 hover:text-slate-900'
             }`}
           >
             {isHi ? 'व्हाट्सएप स्टेटस (9:16)' : 'WhatsApp Status (9:16)'}
           </button>
         </div>
 
+        {/* Theme Picker: Dark Arena / Stadium Fire / Emerald Turf */}
+        <div className="grid grid-cols-3 gap-2">
+          {(Object.values(CARD_THEMES) as CardThemePalette[]).map((th) => {
+            const active = cardTheme === th.id;
+            return (
+              <button
+                key={th.id}
+                type="button"
+                onClick={() => setCardTheme(th.id)}
+                aria-pressed={active}
+                className={`min-h-[38px] px-2.5 py-1.5 rounded-xl border text-[11px] font-bold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer whitespace-nowrap ${
+                  active
+                    ? isDarkArena
+                      ? 'bg-[#FF6B00]/15 border-[#FF6B00] text-white'
+                      : 'bg-slate-900 border-slate-900 text-white'
+                    : isDarkArena
+                      ? 'bg-[#121927] border-white/10 text-slate-300 hover:border-white/25'
+                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: th.swatch }}
+                />
+                <span>{isHi ? th.labelHi : th.labelEn}</span>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="bg-slate-950 rounded-xl overflow-hidden border border-slate-800 flex items-center justify-center min-h-[280px] p-2">
           {rendering || !previewUrl ? (
             <div className="py-16 text-xs text-slate-400 inline-flex items-center gap-2">
-              <Award className="w-4 h-4 animate-pulse text-orange-400" />
+              <Award className="w-4 h-4 text-orange-400" />
               <span>{isHi ? 'HD स्पोर्ट्स कार्ड बन रहा है...' : 'Generating HD sports card...'}</span>
             </div>
           ) : (
             <img
               src={previewUrl}
               alt="MaidanLive Share Card"
-              className={`object-contain mx-auto ${
+              className={`object-contain mx-auto transition-opacity duration-200 ${
                 cardFormat === 'status_9_16'
-                  ? 'aspect-[9/16] max-h-[56vh] w-auto rounded-lg'
-                  : 'w-full max-h-[460px]'
+                  ? 'aspect-[9/16] max-h-[52vh] w-auto rounded-lg'
+                  : 'w-full max-h-[440px] rounded-md'
               }`}
             />
           )}
@@ -1190,26 +1313,38 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
             type="button"
             disabled={!previewUrl}
             onClick={handleDownloadPng}
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-900 text-white text-xs font-bold hover:bg-slate-800 disabled:opacity-50"
+            className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl text-xs font-bold disabled:opacity-50 cursor-pointer transition-colors ${
+              isDarkArena
+                ? 'bg-white text-slate-950 hover:bg-slate-100'
+                : 'bg-slate-900 text-white hover:bg-slate-800'
+            }`}
           >
             <Download className="w-4 h-4" />
-            <span>{isHi ? 'PNG डाउनलोड करें' : 'Download PNG'}</span>
+            <span>{isHi ? 'PNG डाउनलोड' : 'Download PNG'}</span>
           </button>
 
           <button
             type="button"
             onClick={handleShareCard}
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-[#EA580C] text-white text-xs font-bold hover:bg-orange-700"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#FF6B00] text-white text-xs font-bold hover:bg-[#EA580C] cursor-pointer transition-colors"
           >
             <Share2 className="w-4 h-4" />
-            <span>{isHi ? 'इमेज / लिंक शेयर करें' : 'Share Image / Link'}</span>
+            <span>
+              {cardFormat === 'status_9_16'
+                ? isHi
+                  ? 'स्टेटस शेयर करें'
+                  : 'Share Status'
+                : isHi
+                  ? 'इमेज शेयर करें'
+                  : 'Share Image'}
+            </span>
           </button>
 
           <a
             href={whatsappUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700"
+            className="min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 transition-colors"
           >
             <span>{isHi ? 'व्हाट्सएप लिंक' : 'WhatsApp Link'}</span>
           </a>
@@ -1217,9 +1352,13 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
           <button
             type="button"
             onClick={handleCopy}
-            className="min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-slate-100 border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-200"
+            className={`min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+              isDarkArena
+                ? 'bg-[#121927] border-white/15 text-slate-200 hover:bg-white/10'
+                : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+            }`}
           >
-            {copied ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
+            {copied ? <Check className="w-4 h-4 text-emerald-500" /> : <Copy className="w-4 h-4" />}
             <span>
               {copied
                 ? isHi
@@ -1227,7 +1366,7 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
                   : 'Link Copied'
                 : isHi
                   ? 'लिंक कॉपी करें'
-                  : 'Copy Share Link'}
+                  : 'Copy Link'}
             </span>
           </button>
 
@@ -1238,7 +1377,11 @@ export function ShareCardModal({ open, onClose, card, onSendInChat }: ShareCardM
                 onClose();
                 onSendInChat();
               }}
-              className="col-span-2 min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-orange-50 border border-orange-200 text-[#EA580C] text-xs font-bold hover:bg-orange-100"
+              className={`col-span-2 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                isDarkArena
+                  ? 'bg-[#FF6B00]/15 border-[#FF6B00]/35 text-[#FDBA74] hover:bg-[#FF6B00]/25'
+                  : 'bg-orange-50 border-orange-200 text-[#EA580C] hover:bg-orange-100'
+              }`}
             >
               <Send className="w-4 h-4" />
               <span>{isHi ? 'सीधे चैट / ग्रुप में भेजें' : 'Forward Directly in Chat'}</span>

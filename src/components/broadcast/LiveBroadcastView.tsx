@@ -26,6 +26,7 @@ import {
   Play,
   Radio,
   Rewind,
+  Share2,
   Sparkles,
   Sun,
   Trophy,
@@ -50,6 +51,12 @@ import {
 } from '../../types/index.ts';
 import { normalizeBroadcast } from '../../utils/normalizeBroadcast.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
+import { scrollTabIntoSmartView } from '../../utils/smartTabScroll.ts';
+import {
+  ShareCardModal,
+  type ShareCardPayload,
+} from '../common/ShareCardModal.tsx';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
@@ -209,6 +216,7 @@ export function LiveBroadcastView({
   onOpenReport,
 }: LiveBroadcastViewProps) {
   const { t, language } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
   const isHi = language === 'hi';
   const location = useLocation();
   const navigate = useNavigate();
@@ -539,6 +547,8 @@ export function LiveBroadcastView({
   const [desktopChatOpen, setDesktopChatOpen] = useState(true);
   const [switcherOpen, setSwitcherOpen] = useState(false);
   const [chatShareOpen, setChatShareOpen] = useState(false);
+  const [statusCardOpen, setStatusCardOpen] = useState(false);
+  const handleCloseStatusCard = useCallback(() => setStatusCardOpen(false), []);
   const [revealedSpoiler, setRevealedSpoiler] = useState(false);
   const { spoilerFree } = useSpoilerFreeMode();
   const { isReminded, toggleReminder } = useMatchReminders();
@@ -2494,274 +2504,318 @@ export function LiveBroadcastView({
           </>
         )}
 
-        {/* Match Header & Quick Actions */}
-        <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-3">
-            <div className="min-w-0 space-y-1">
-              <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                <MatchStatusBadge stream={stream} score={score} />
-                <span className="font-bold text-[#EA580C] uppercase tracking-wide">
-                  {broadcast.sport}
-                </span>
-                {broadcast.tournamentName && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <Link
-                      to={broadcast.tournamentId ? `/tournaments/${broadcast.tournamentId}` : '/tournaments'}
-                      className="inline-flex items-center gap-1 font-medium text-slate-700 hover:text-[#EA580C]"
-                    >
-                      <Trophy className="w-3.5 h-3.5 text-amber-500" />
-                      <span>{broadcast.tournamentName}</span>
-                    </Link>
-                  </>
-                )}
-                {broadcast.roundName && (
-                  <>
-                    <span aria-hidden="true">·</span>
-                    <span>{broadcast.roundName}</span>
-                  </>
-                )}
-              </div>
-              <h1 className="font-display text-lg sm:text-2xl font-bold text-slate-900">
-                {broadcast.title}
-              </h1>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {canPlayVideo && playerAdminVisibilityDecision.viewerVisible && !videoDisabled && (
-                <button
-                  type="button"
-                  onClick={() => toggleScoreboard()}
-                  aria-pressed={scoreboardVisible}
-                  className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors cursor-pointer"
-                >
-                  {scoreboardVisible ? (
-                    <EyeOff className="w-3.5 h-3.5 text-slate-500" />
-                  ) : (
-                    <Eye className="w-3.5 h-3.5 text-[#EA580C]" />
-                  )}
-                  <span>{scoreboardVisible ? t('broadcast.hideScore') : t('broadcast.score')}</span>
-                </button>
-              )}
-              {canPlayVideo && (
-                <button
-                  type="button"
-                  data-low-data-toggle="true"
-                  onClick={() => toggleScoreOnlyMode()}
-                  aria-pressed={videoDisabled}
-                  className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
-                    videoDisabled
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  {videoDisabled ? (
-                    <Video className="w-3.5 h-3.5 text-emerald-700" />
-                  ) : (
-                    <VideoOff className="w-3.5 h-3.5 text-[#EA580C]" />
-                  )}
-                  <span>
-                    {videoDisabled
-                      ? isHi
-                        ? 'वीडियो चालू करें'
-                        : 'Resume Video'
-                      : isHi
-                        ? 'कम डेटा / केवल स्कोर'
-                        : 'Low-Data / Score Only'}
-                  </span>
-                </button>
-              )}
-              {broadcast.status === 'UPCOMING' && (
-                <button
-                  type="button"
-                  onClick={() => void toggleReminder(stream)}
-                  aria-pressed={matchReminded}
-                  className={`min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold transition-colors ${
-                    matchReminded
-                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                  }`}
-                >
-                  {matchReminded ? (
-                    <BellRing className="w-3.5 h-3.5 text-emerald-600" />
-                  ) : (
-                    <Bell className="w-3.5 h-3.5 text-[#EA580C]" />
-                  )}
-                  <span>
-                    {matchReminded
-                      ? isHi
-                        ? 'अलर्ट चालू'
-                        : 'Alert On'
-                      : isHi
-                        ? 'याद दिलाएं'
-                        : 'Remind Me'}
-                  </span>
-                </button>
-              )}
-              {canPlayVideo && !videoDisabled && floatingPayload && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    openFloatingPlayer(floatingPayload);
-                    navigate('/');
-                  }}
-                  className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
-                >
-                  <PictureInPicture2 className="w-3.5 h-3.5 text-[#EA580C]" />
-                  <span>{isHi ? 'मिनी-प्लेयर' : 'Mini-Player'}</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setSwitcherOpen(true)}
-                className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-800 hover:bg-slate-50"
-              >
-                <ArrowRightLeft className="w-3.5 h-3.5 text-[#EA580C]" />
-                <span>{isHi ? 'लाइव बदलें' : 'Switch Live'}</span>
-              </button>
-              <ShareButton
-                title={broadcast.title}
-                text={`Watch ${broadcast.sport} ${wantsReplay && broadcast.replayPublished ? 'replay' : 'live'} on MaidanLive`}
-                url={buildMatchUrl(broadcast.id, Boolean(wantsReplay && broadcast.replayPublished))}
-                compact
-                onSendInChat={() => setChatShareOpen(true)}
-                shareCard={
-                  wantsReplay && broadcast.replayPublished
-                    ? {
-                        type: 'REPLAY',
-                        title: broadcast.title,
-                        sport: broadcast.sport,
-                        tournamentName: broadcast.tournamentName,
-                        resultText: broadcast.resultDeclared
-                          ? broadcast.resultBannerText || 'Match Completed'
-                          : undefined,
-                        winnerName: broadcast.winnerName,
-                        teamAName: broadcast.teamA.name,
-                        teamBName: broadcast.teamB.name,
-                        teamAScore: broadcast.teamA.primaryText,
-                        teamBScore: broadcast.teamB.primaryText,
-                        teamASecondary: broadcast.teamA.secondaryText,
-                        teamBSecondary: broadcast.teamB.secondaryText,
-                        teamALogo: broadcast.teamA.logoUrl,
-                        teamBLogo: broadcast.teamB.logoUrl,
-                        shareUrl: buildMatchUrl(broadcast.id, true),
-                      }
-                    : broadcast.resultDeclared
-                      ? {
-                          type: 'MATCH_RESULT',
-                          title: broadcast.title,
-                          sport: broadcast.sport,
-                          tournamentName: broadcast.tournamentName,
-                          resultText: broadcast.resultBannerText || 'Match Completed',
-                          winnerName: broadcast.winnerName,
-                          mvpName: broadcast.mvpName,
-                          teamAName: broadcast.teamA.name,
-                          teamBName: broadcast.teamB.name,
-                          teamAScore: broadcast.teamA.primaryText,
-                          teamBScore: broadcast.teamB.primaryText,
-                          teamASecondary: broadcast.teamA.secondaryText,
-                          teamBSecondary: broadcast.teamB.secondaryText,
-                          teamALogo: broadcast.teamA.logoUrl,
-                          teamBLogo: broadcast.teamB.logoUrl,
-                          shareUrl: buildMatchUrl(broadcast.id),
-                        }
-                      : broadcast.status === 'UPCOMING' &&
-                          (!score || (score.teamAScore === 0 && score.teamBScore === 0))
-                        ? {
-                            type: 'UPCOMING_MATCH',
-                            title: broadcast.title,
-                            sport: broadcast.sport,
-                            tournamentName: broadcast.tournamentName,
-                            scheduledText: broadcast.matchDate
-                              ? new Date(broadcast.matchDate).toLocaleString()
-                              : 'Upcoming Match',
-                            venueName: broadcast.venueName,
-                            teamAName: broadcast.teamA.name,
-                            teamBName: broadcast.teamB.name,
-                            teamALogo: broadcast.teamA.logoUrl,
-                            teamBLogo: broadcast.teamB.logoUrl,
-                            shareUrl: buildMatchUrl(broadcast.id),
-                          }
-                        : {
-                            type: 'LIVE_SCORE',
-                            title: broadcast.title,
-                            sport: broadcast.sport,
-                            tournamentName: broadcast.tournamentName,
-                            statusLabel: broadcast.centerMeta.statusLabel,
-                            teamAName: broadcast.teamA.name,
-                            teamBName: broadcast.teamB.name,
-                            teamAScore: broadcast.teamA.primaryText,
-                            teamBScore: broadcast.teamB.primaryText,
-                            teamASecondary: broadcast.teamA.secondaryText,
-                            teamBSecondary: broadcast.teamB.secondaryText,
-                            teamALogo: broadcast.teamA.logoUrl,
-                            teamBLogo: broadcast.teamB.logoUrl,
-                            venueName: broadcast.venueName,
-                            shareUrl: buildMatchUrl(broadcast.id),
-                          }
+        {/* Match Header & One-Hand Quick Action Rail */}
+        {(() => {
+          const matchShareCard: ShareCardPayload =
+            wantsReplay && broadcast.replayPublished
+              ? {
+                  type: 'REPLAY',
+                  title: broadcast.title,
+                  sport: broadcast.sport,
+                  tournamentName: broadcast.tournamentName,
+                  resultText: broadcast.resultDeclared
+                    ? broadcast.resultBannerText || 'Match Completed'
+                    : undefined,
+                  winnerName: broadcast.winnerName,
+                  teamAName: broadcast.teamA.name,
+                  teamBName: broadcast.teamB.name,
+                  teamAScore: broadcast.teamA.primaryText,
+                  teamBScore: broadcast.teamB.primaryText,
+                  teamASecondary: broadcast.teamA.secondaryText,
+                  teamBSecondary: broadcast.teamB.secondaryText,
+                  teamALogo: broadcast.teamA.logoUrl,
+                  teamBLogo: broadcast.teamB.logoUrl,
+                  shareUrl: buildMatchUrl(broadcast.id, true),
                 }
-              />
-              <button
-                type="button"
-                onClick={onOpenReport}
-                className="min-h-[44px] sm:min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                <Flag className="w-3.5 h-3.5 text-red-600" />
-                <span>{isHi ? 'रिपोर्ट' : 'Report'}</span>
-              </button>
-            </div>
-          </div>
+              : broadcast.resultDeclared
+                ? {
+                    type: 'MATCH_RESULT',
+                    title: broadcast.title,
+                    sport: broadcast.sport,
+                    tournamentName: broadcast.tournamentName,
+                    resultText: broadcast.resultBannerText || 'Match Completed',
+                    winnerName: broadcast.winnerName,
+                    mvpName: broadcast.mvpName,
+                    teamAName: broadcast.teamA.name,
+                    teamBName: broadcast.teamB.name,
+                    teamAScore: broadcast.teamA.primaryText,
+                    teamBScore: broadcast.teamB.primaryText,
+                    teamASecondary: broadcast.teamA.secondaryText,
+                    teamBSecondary: broadcast.teamB.secondaryText,
+                    teamALogo: broadcast.teamA.logoUrl,
+                    teamBLogo: broadcast.teamB.logoUrl,
+                    shareUrl: buildMatchUrl(broadcast.id),
+                  }
+                : broadcast.status === 'UPCOMING' &&
+                    (!score || (score.teamAScore === 0 && score.teamBScore === 0))
+                  ? {
+                      type: 'UPCOMING_MATCH',
+                      title: broadcast.title,
+                      sport: broadcast.sport,
+                      tournamentName: broadcast.tournamentName,
+                      scheduledText: broadcast.matchDate
+                        ? new Date(broadcast.matchDate).toLocaleString()
+                        : isHi
+                          ? 'आगामी मैच'
+                          : 'Upcoming Match',
+                      venueName: broadcast.venueName,
+                      teamAName: broadcast.teamA.name,
+                      teamBName: broadcast.teamB.name,
+                      teamALogo: broadcast.teamA.logoUrl,
+                      teamBLogo: broadcast.teamB.logoUrl,
+                      shareUrl: buildMatchUrl(broadcast.id),
+                    }
+                  : {
+                      type: 'LIVE_SCORE',
+                      title: broadcast.title,
+                      sport: broadcast.sport,
+                      tournamentName: broadcast.tournamentName,
+                      statusLabel: broadcast.centerMeta.statusLabel,
+                      teamAName: broadcast.teamA.name,
+                      teamBName: broadcast.teamB.name,
+                      teamAScore: broadcast.teamA.primaryText,
+                      teamBScore: broadcast.teamB.primaryText,
+                      teamASecondary: broadcast.teamA.secondaryText,
+                      teamBSecondary: broadcast.teamB.secondaryText,
+                      teamALogo: broadcast.teamA.logoUrl,
+                      teamBLogo: broadcast.teamB.logoUrl,
+                      venueName: broadcast.venueName,
+                      shareUrl: buildMatchUrl(broadcast.id),
+                    };
 
-          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs text-slate-500">
-            {broadcast.venueName && (
-              <span className="inline-flex items-center gap-1">
-                <MapPin className="w-3.5 h-3.5" />
-                <span>{broadcast.venueName}</span>
-                {mapsUrl && (
-                  <a
-                    href={mapsUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-0.5 text-[#EA580C] font-semibold hover:underline ml-1"
-                  >
-                    Map <ExternalLink className="w-3 h-3" />
-                  </a>
-                )}
-              </span>
-            )}
-            {broadcast.matchDate && (
-              <span className="inline-flex items-center gap-1">
-                <Calendar className="w-3.5 h-3.5" />
-                <span>{new Date(broadcast.matchDate).toLocaleString()}</span>
-              </span>
-            )}
-            <button
-              type="button"
-              onClick={() => toggleScoreOnlyMode()}
-              aria-pressed={videoDisabled}
-              className={`ml-auto min-h-[30px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold transition-colors ${
-                videoDisabled
-                  ? 'bg-emerald-600 border-emerald-600 text-white'
-                  : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+          const railBtnBase =
+            'min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer';
+          const railBtnIdle = isDarkArena
+            ? 'bg-white/5 border-white/10 text-slate-200 hover:bg-white/10'
+            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100';
+
+          return (
+            <div
+              className={`border rounded-2xl p-3.5 sm:p-4 space-y-3 ${
+                isDarkArena
+                  ? 'bg-[#121927] border-white/10'
+                  : 'bg-white border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
               }`}
             >
-              {videoDisabled ? (
-                <VideoOff className="w-3.5 h-3.5" />
-              ) : (
-                <Video className="w-3.5 h-3.5 text-[#EA580C]" />
+              <div className="min-w-0 space-y-1.5">
+                <div
+                  className={`flex flex-wrap items-center gap-x-2 gap-y-1 text-xs ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  <MatchStatusBadge stream={stream} score={score} />
+                  <span className="font-bold text-[#FF6B00] uppercase tracking-wide">
+                    {broadcast.sport}
+                  </span>
+                  {broadcast.tournamentName && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <Link
+                        to={
+                          broadcast.tournamentId
+                            ? `/tournaments/${broadcast.tournamentId}`
+                            : '/tournaments'
+                        }
+                        className={`inline-flex items-center gap-1 font-medium transition-colors hover:text-[#FF6B00] ${
+                          isDarkArena ? 'text-slate-200' : 'text-slate-700'
+                        }`}
+                      >
+                        <Trophy className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                        <span className="truncate max-w-[200px] sm:max-w-none">
+                          {broadcast.tournamentName}
+                        </span>
+                      </Link>
+                    </>
+                  )}
+                  {broadcast.roundName && (
+                    <>
+                      <span aria-hidden="true">·</span>
+                      <span>{broadcast.roundName}</span>
+                    </>
+                  )}
+                </div>
+                <h1
+                  className={`font-display text-lg sm:text-2xl font-extrabold leading-snug tracking-tight ${
+                    isDarkArena ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {broadcast.title}
+                </h1>
+              </div>
+
+              {/* Single-line Swipeable Quick Action Rail (44px thumb targets) */}
+              <div className="flex items-center gap-2 overflow-x-auto no-scrollbar touch-pan-x -mx-3.5 px-3.5 sm:mx-0 sm:px-0 pb-0.5">
+                <button
+                  type="button"
+                  data-status-card-cta="true"
+                  onClick={() => setStatusCardOpen(true)}
+                  className="min-h-[44px] sm:min-h-[38px] inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                >
+                  <Share2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHi ? 'स्टेटस कार्ड' : 'Status Card'}</span>
+                </button>
+
+                {canPlayVideo &&
+                  playerAdminVisibilityDecision.viewerVisible &&
+                  !videoDisabled && (
+                    <button
+                      type="button"
+                      onClick={() => toggleScoreboard()}
+                      aria-pressed={scoreboardVisible}
+                      className={`${railBtnBase} ${railBtnIdle}`}
+                    >
+                      {scoreboardVisible ? (
+                        <EyeOff className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                      )}
+                      <span>
+                        {scoreboardVisible
+                          ? t('broadcast.hideScore')
+                          : t('broadcast.score')}
+                      </span>
+                    </button>
+                  )}
+
+                {canPlayVideo && (
+                  <button
+                    type="button"
+                    data-low-data-toggle="true"
+                    onClick={() => toggleScoreOnlyMode()}
+                    aria-pressed={videoDisabled}
+                    className={`${railBtnBase} ${
+                      videoDisabled
+                        ? isDarkArena
+                          ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                          : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : railBtnIdle
+                    }`}
+                  >
+                    {videoDisabled ? (
+                      <Video className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    ) : (
+                      <VideoOff className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                    )}
+                    <span>
+                      {videoDisabled
+                        ? isHi
+                          ? 'वीडियो चलाएं'
+                          : 'Resume Video'
+                        : isHi
+                          ? 'डेटा सेवर'
+                          : 'Low-Data'}
+                    </span>
+                  </button>
+                )}
+
+                {broadcast.status === 'UPCOMING' && (
+                  <button
+                    type="button"
+                    onClick={() => void toggleReminder(stream)}
+                    aria-pressed={matchReminded}
+                    className={`${railBtnBase} ${
+                      matchReminded
+                        ? isDarkArena
+                          ? 'bg-emerald-500/20 border-emerald-400/40 text-emerald-200'
+                          : 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                        : railBtnIdle
+                    }`}
+                  >
+                    {matchReminded ? (
+                      <BellRing className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    ) : (
+                      <Bell className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                    )}
+                    <span>
+                      {matchReminded
+                        ? isHi
+                          ? 'अलर्ट चालू'
+                          : 'Alert On'
+                        : isHi
+                          ? 'याद दिलाएं'
+                          : 'Remind Me'}
+                    </span>
+                  </button>
+                )}
+
+                {canPlayVideo && !videoDisabled && floatingPayload && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      openFloatingPlayer(floatingPayload);
+                      navigate('/');
+                    }}
+                    className={`${railBtnBase} ${railBtnIdle}`}
+                  >
+                    <PictureInPicture2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                    <span>{isHi ? 'मिनी-प्लेयर' : 'Mini-Player'}</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => setSwitcherOpen(true)}
+                  className={`${railBtnBase} ${railBtnIdle}`}
+                >
+                  <ArrowRightLeft className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                  <span>{isHi ? 'लाइव बदलें' : 'Switch Live'}</span>
+                </button>
+
+                <ShareButton
+                  title={broadcast.title}
+                  text={`Watch ${broadcast.sport} ${wantsReplay && broadcast.replayPublished ? 'replay' : 'live'} on MaidanLive`}
+                  url={buildMatchUrl(
+                    broadcast.id,
+                    Boolean(wantsReplay && broadcast.replayPublished)
+                  )}
+                  compact
+                  onSendInChat={() => setChatShareOpen(true)}
+                  shareCard={matchShareCard}
+                />
+
+                <button
+                  type="button"
+                  onClick={onOpenReport}
+                  className={`${railBtnBase} ${railBtnIdle}`}
+                >
+                  <Flag className="w-3.5 h-3.5 text-red-500 shrink-0" />
+                  <span>{isHi ? 'रिपोर्ट' : 'Report'}</span>
+                </button>
+              </div>
+
+              {(broadcast.venueName || broadcast.matchDate) && (
+                <div
+                  className={`flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs pt-0.5 ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  {broadcast.venueName && (
+                    <span className="inline-flex items-center gap-1">
+                      <MapPin className="w-3.5 h-3.5 shrink-0" />
+                      <span>{broadcast.venueName}</span>
+                      {mapsUrl && (
+                        <a
+                          href={mapsUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-0.5 text-[#FF6B00] font-semibold hover:underline ml-1"
+                        >
+                          {isHi ? 'मैप' : 'Map'} <ExternalLink className="w-3 h-3" />
+                        </a>
+                      )}
+                    </span>
+                  )}
+                  {broadcast.matchDate && (
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Calendar className="w-3.5 h-3.5 shrink-0" />
+                      <span>{new Date(broadcast.matchDate).toLocaleString()}</span>
+                    </span>
+                  )}
+                </div>
               )}
-              <span>
-                {videoDisabled
-                  ? isHi
-                    ? 'वीडियो चलाएं'
-                    : 'Resume Video'
-                  : isHi
-                    ? 'सिर्फ़ स्कोरबोर्ड (डेटा सेवर)'
-                    : 'Scoreboard Only'}
-              </span>
-            </button>
-          </div>
-        </div>
+            </div>
+          );
+        })()}
 
         {/* Fan Prediction Poll Card */}
         {stream.status !== 'ENDED' && stream.teamAName && stream.teamBName && (
@@ -2801,8 +2855,14 @@ export function LiveBroadcastView({
           />
         </div>
 
-        {/* 3. MATCH CENTER TABS (Sleek underline tab bar on mobile & desktop) */}
-        <div className="sticky top-14 lg:static z-20 -mx-3 px-3 bg-white/95 lg:bg-transparent backdrop-blur-sm lg:backdrop-blur-none sm:mx-0 sm:px-0 flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar border-b border-slate-200">
+        {/* 3. MATCH CENTER TABS (Auto-scrolling underline tab bar on mobile & desktop) */}
+        <div
+          className={`sticky top-14 lg:static z-20 -mx-3 px-3 backdrop-blur-sm lg:backdrop-blur-none sm:mx-0 sm:px-0 flex flex-nowrap items-center gap-1 overflow-x-auto no-scrollbar scroll-smooth touch-pan-x border-b ${
+            isDarkArena
+              ? 'bg-[#0B1220]/95 lg:bg-transparent border-white/10'
+              : 'bg-white/95 lg:bg-transparent border-slate-200'
+          }`}
+        >
           {[
             ...(broadcast.sport === 'Cricket'
               ? [{ id: 'scorecard' as const, label: isHi ? 'स्कोरकार्ड' : 'Scorecard' }]
@@ -2854,27 +2914,39 @@ export function LiveBroadcastView({
               <button
                 key={tab.id}
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
                   userPickedTabRef.current = true;
                   setActiveTab(tab.id);
+                  scrollTabIntoSmartView(e.currentTarget);
                 }}
                 aria-selected={isActive}
-                className={`relative min-h-[44px] px-3.5 py-2 text-xs font-bold whitespace-nowrap transition-colors ${
+                className={`relative min-h-[44px] px-3.5 py-2 text-xs font-bold whitespace-nowrap tabular-nums transition-colors cursor-pointer shrink-0 ${
                   isActive
-                    ? 'text-[#EA580C]'
-                    : 'text-slate-600 hover:text-slate-900'
+                    ? 'text-[#FF6B00]'
+                    : isDarkArena
+                      ? 'text-slate-400 hover:text-white'
+                      : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
                 <span>{tab.label}</span>
                 {isActive && (
-                  <span className="ml-tab-underline absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-[#EA580C]" />
+                  <span className="ml-tab-underline absolute inset-x-2 bottom-0 h-[2.5px] rounded-full bg-[#FF6B00]" />
                 )}
               </button>
             );
           })}
         </div>
 
-        {activeTab === 'commentary' && <LiveCommentaryFeed history={history} />}
+        {activeTab === 'commentary' && (
+          <LiveCommentaryFeed
+            history={history}
+            onOpenChat={() => {
+              userPickedTabRef.current = true;
+              setActiveTab('chat');
+            }}
+            onOpenStatusCard={() => setStatusCardOpen(true)}
+          />
+        )}
 
         {activeTab === 'scorecard' && broadcast.sport === 'Cricket' && (
           <div className="-mx-3 sm:mx-0">
@@ -2888,23 +2960,70 @@ export function LiveBroadcastView({
         )}
 
         {activeTab === 'raids' && broadcast.sport === 'Kabaddi' && kabaddiDetails && (
-          <div className="-mx-3 sm:mx-0 bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl p-3.5 sm:p-4 space-y-3">
+          <div
+            className={`-mx-3 sm:mx-0 border-y sm:border rounded-none sm:rounded-xl p-3.5 sm:p-4 space-y-3 ${
+              isDarkArena
+                ? 'bg-[#121927] border-white/10'
+                : 'bg-white border-slate-200'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-sm font-bold text-slate-900">
+              <h2
+                className={`font-display text-sm font-bold ${
+                  isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
+              >
                 {isHi ? 'कबड्डी रेड और एक्शन टाइमलाइन' : 'Kabaddi Raid & Action Timeline'}
               </h2>
-              <span className="font-mono text-xs text-slate-500">
+              <span
+                className={`font-mono tabular-nums text-xs ${
+                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
                 {kabaddiActiveRaids.length} {isHi ? 'इवेंट' : 'events'}
               </span>
             </div>
             {kabaddiActiveRaids.length === 0 ? (
-              <p className="text-sm text-slate-500 py-4 text-center">
-                {isHi
-                  ? 'अभी तक कोई रेड या मैच इवेंट दर्ज नहीं हुआ है।'
-                  : 'No raids or match events logged yet.'}
-              </p>
+              <div className="py-6 text-center space-y-3">
+                <p
+                  className={`text-sm font-medium ${
+                    isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                  }`}
+                >
+                  {isHi
+                    ? 'अभी तक कोई रेड या मैच इवेंट दर्ज नहीं हुआ है।'
+                    : 'No raids or match events logged yet.'}
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      userPickedTabRef.current = true;
+                      setActiveTab('chat');
+                    }}
+                    className="min-h-[40px] px-4 py-2 rounded-xl bg-[#FF6B00] text-white text-xs font-bold hover:bg-[#EA580C] cursor-pointer"
+                  >
+                    {isHi ? 'लाइव चैट खोलें' : 'Join Live Chat'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setStatusCardOpen(true)}
+                    className={`min-h-[40px] px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                      isDarkArena
+                        ? 'bg-white/5 border-white/15 text-slate-200 hover:bg-white/10'
+                        : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                    }`}
+                  >
+                    {isHi ? 'स्टेटस कार्ड बनाएं' : 'Create Status Card'}
+                  </button>
+                </div>
+              </div>
             ) : (
-              <div className="divide-y divide-slate-100">
+              <div
+                className={`divide-y ${
+                  isDarkArena ? 'divide-white/10' : 'divide-slate-100'
+                }`}
+              >
                 {kabaddiActiveRaids.map((raid) => {
                   const sideName =
                     raid.team === 'A'
@@ -2917,48 +3036,70 @@ export function LiveBroadcastView({
                     >
                       <div className="space-y-1 min-w-0">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono font-bold text-slate-500">
+                          <span
+                            className={`font-mono tabular-nums font-bold ${
+                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
                             {raid.half}
                             {raid.clockText ? ` · ${raid.clockText}` : ''}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded bg-slate-100 text-slate-800 font-semibold">
+                          <span
+                            className={`px-1.5 py-0.5 rounded font-semibold ${
+                              isDarkArena
+                                ? 'bg-white/10 text-slate-100'
+                                : 'bg-slate-100 text-slate-800'
+                            }`}
+                          >
                             {sideName}
                           </span>
-                          <span className="font-bold text-slate-900">
+                          <span
+                            className={`font-bold ${
+                              isDarkArena ? 'text-white' : 'text-slate-900'
+                            }`}
+                          >
                             {raid.eventType.replace(/_/g, ' ')}
                           </span>
                           {raid.isDoOrDie && (
-                            <span className="px-1.5 py-0.5 rounded bg-red-100 text-red-700 font-bold text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-red-500/20 text-red-500 font-bold text-[10px]">
                               DO OR DIE
                             </span>
                           )}
                           {raid.isSuperRaid && (
-                            <span className="px-1.5 py-0.5 rounded bg-orange-100 text-orange-700 font-bold text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-orange-500/20 text-[#FF6B00] font-bold text-[10px]">
                               SUPER RAID
                             </span>
                           )}
                           {raid.isSuperTackle && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 font-bold text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-500 font-bold text-[10px]">
                               SUPER TACKLE
                             </span>
                           )}
                           {raid.isAllOut && (
-                            <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 font-bold text-[10px]">
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-500 font-bold text-[10px]">
                               ALL OUT
                             </span>
                           )}
                         </div>
                         {raid.description && (
-                          <p className="text-slate-600">{raid.description}</p>
+                          <p className={isDarkArena ? 'text-slate-300' : 'text-slate-600'}>
+                            {raid.description}
+                          </p>
                         )}
                       </div>
                       <div className="flex items-center gap-3 shrink-0 font-mono tabular-nums">
                         {raid.points !== 0 && (
-                          <span className="px-2 py-0.5 rounded bg-orange-50 text-[#EA580C] font-bold">
+                          <span className="px-2 py-0.5 rounded bg-[#FF6B00]/15 text-[#FF6B00] font-bold">
                             +{raid.points}
                           </span>
                         )}
-                        <span className="text-slate-700 font-bold">{raid.scoreSnapshot}</span>
+                        <span
+                          className={`font-bold ${
+                            isDarkArena ? 'text-slate-100' : 'text-slate-700'
+                          }`}
+                        >
+                          {raid.scoreSnapshot}
+                        </span>
                       </div>
                     </div>
                   );
@@ -2969,23 +3110,47 @@ export function LiveBroadcastView({
         )}
 
         {activeTab === 'stats' && (
-          <div className="-mx-3 sm:mx-0 bg-white border-y sm:border border-slate-200 rounded-none sm:rounded-xl p-3.5 sm:p-4 space-y-3">
+          <div
+            className={`-mx-3 sm:mx-0 border-y sm:border rounded-none sm:rounded-xl p-3.5 sm:p-4 space-y-3 ${
+              isDarkArena
+                ? 'bg-[#121927] border-white/10'
+                : 'bg-white border-slate-200'
+            }`}
+          >
             <div className="flex items-center justify-between gap-2">
-              <h2 className="font-display text-sm font-bold text-slate-900">
+              <h2
+                className={`font-display text-sm font-bold ${
+                  isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
+              >
                 {isHi ? 'मैच खिलाड़ी आँकड़े' : 'Match Player Statistics'}
               </h2>
             </div>
             {postMatchTopPerformer.name && (
-              <div className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200">
+              <div
+                className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border ${
+                  isDarkArena
+                    ? 'bg-amber-500/10 border-amber-400/30'
+                    : 'bg-gradient-to-r from-amber-50 to-orange-50 border-amber-200'
+                }`}
+              >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <span className="w-8 h-8 rounded-full bg-amber-500/20 border border-amber-400/50 flex items-center justify-center shrink-0">
-                    <Trophy className="w-4 h-4 text-amber-600" />
+                    <Trophy className="w-4 h-4 text-amber-500" />
                   </span>
                   <div className="min-w-0">
-                    <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-700">
+                    <p
+                      className={`text-[10px] font-extrabold uppercase tracking-wider ${
+                        isDarkArena ? 'text-amber-300' : 'text-amber-700'
+                      }`}
+                    >
                       {isHi ? 'सर्वश्रेष्ठ खिलाड़ी' : 'Top Performer'}
                     </p>
-                    <p className="text-sm font-bold text-slate-900 truncate">
+                    <p
+                      className={`text-sm font-bold truncate ${
+                        isDarkArena ? 'text-white' : 'text-slate-900'
+                      }`}
+                    >
                       {postMatchTopPerformer.name}
                     </p>
                   </div>
@@ -2997,13 +3162,21 @@ export function LiveBroadcastView({
             )}
             {broadcast.sport === 'Kabaddi' && kabaddiDetails ? (
               !kabaddiDetails.viewerDisplaySettings.showPlayerStats ? (
-                <p className="text-sm text-slate-500 py-4 text-center">
+                <p
+                  className={`text-sm py-4 text-center ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
                   {isHi
                     ? 'आयोजक द्वारा खिलाड़ी आँकड़े बंद किए गए हैं।'
                     : 'Player statistics are disabled by the match organizer.'}
                 </p>
               ) : kabaddiStatRows.length === 0 ? (
-                <p className="text-sm text-slate-500 py-4 text-center">
+                <p
+                  className={`text-sm py-4 text-center ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
                   {isHi
                     ? 'इस कबड्डी मैच के लिए अभी कोई खिलाड़ी आँकड़े दर्ज नहीं हैं।'
                     : 'No player statistics recorded for this Kabaddi match yet.'}
@@ -3015,98 +3188,214 @@ export function LiveBroadcastView({
                     {kabaddiStatRows.map((row) => (
                       <div
                         key={`mob-${row.id}`}
-                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3"
+                        className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
+                          isDarkArena
+                            ? 'border-white/10 bg-white/5'
+                            : 'border-slate-200 bg-slate-50/70'
+                        }`}
                       >
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 truncate">
+                          <p
+                            className={`text-xs font-bold truncate ${
+                              isDarkArena ? 'text-white' : 'text-slate-900'
+                            }`}
+                          >
                             {row.jersey != null ? `#${row.jersey} ` : ''}
                             {row.name}
                             {row.isMvp && (
-                              <span className="ml-1.5 text-[10px] font-extrabold text-amber-700">
+                              <span
+                                className={`ml-1.5 text-[10px] font-extrabold ${
+                                  isDarkArena ? 'text-amber-400' : 'text-amber-700'
+                                }`}
+                              >
                                 POTM
                               </span>
                             )}
                           </p>
-                          <p className="text-[11px] text-slate-500 truncate">{row.teamName}</p>
+                          <p
+                            className={`text-[11px] truncate ${
+                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {row.teamName}
+                          </p>
                         </div>
                         <div className="flex items-center gap-2.5 font-mono tabular-nums text-[11px] shrink-0">
                           <div className="text-center">
-                            <span className="block font-extrabold text-slate-900">{row.raidPoints}</span>
-                            <span className="text-[9px] text-slate-500">R</span>
+                            <span
+                              className={`block font-extrabold ${
+                                isDarkArena ? 'text-white' : 'text-slate-900'
+                              }`}
+                            >
+                              {row.raidPoints}
+                            </span>
+                            <span
+                              className={`text-[9px] ${
+                                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              R
+                            </span>
                           </div>
                           <div className="text-center">
-                            <span className="block font-bold text-slate-800">{row.tacklePoints}</span>
-                            <span className="text-[9px] text-slate-500">T</span>
+                            <span
+                              className={`block font-bold ${
+                                isDarkArena ? 'text-slate-200' : 'text-slate-800'
+                              }`}
+                            >
+                              {row.tacklePoints}
+                            </span>
+                            <span
+                              className={`text-[9px] ${
+                                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              T
+                            </span>
                           </div>
                           <div className="text-center">
-                            <span className="block font-bold text-slate-700">{row.bonusPoints}</span>
-                            <span className="text-[9px] text-slate-500">B</span>
+                            <span
+                              className={`block font-bold ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                              }`}
+                            >
+                              {row.bonusPoints}
+                            </span>
+                            <span
+                              className={`text-[9px] ${
+                                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              B
+                            </span>
                           </div>
                         </div>
                       </div>
                     ))}
                   </div>
                   <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                        <th className="py-2.5 px-3">Player</th>
-                        <th className="py-2.5 px-3">Team</th>
-                        <th className="py-2.5 px-3 font-mono">Raid</th>
-                        <th className="py-2.5 px-3 font-mono">Tackle</th>
-                        <th className="py-2.5 px-3 font-mono">Bonus</th>
-                        <th className="py-2.5 px-3 font-mono">SR/ST</th>
-                        <th className="py-2.5 px-3 font-mono">Out/Rev</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {kabaddiStatRows.map((row) => (
-                        <tr key={row.id} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-3 font-semibold text-slate-900">
-                            {row.playerId && /^[a-f\d]{24}$/i.test(row.playerId) ? (
-                              <Link to={`/players/${row.playerId}`} className="hover:text-[#EA580C]">
-                                {row.jersey != null ? `#${row.jersey} ` : ''}
-                                {row.name}
-                              </Link>
-                            ) : (
-                              <span>
-                                {row.jersey != null ? `#${row.jersey} ` : ''}
-                                {row.name}
-                              </span>
-                            )}
-                            {row.position && (
-                              <span className="ml-1.5 text-[11px] font-normal text-slate-500">
-                                ({row.position})
-                              </span>
-                            )}
-                            {row.isMvp && (
-                              <span className="ml-1.5 text-[10px] font-bold text-amber-700">
-                                POTM
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600">{row.teamName}</td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums font-bold">
-                            {row.raidPoints}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums">{row.tacklePoints}</td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums">{row.bonusPoints}</td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums">
-                            {row.superRaids}/{row.superTackles}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums">
-                            {row.outCount}/{row.revivals}
-                          </td>
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr
+                          className={`border-b ${
+                            isDarkArena
+                              ? 'border-white/10 bg-white/5 text-slate-300'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <th className="py-2.5 px-3">{isHi ? 'खिलाड़ी' : 'Player'}</th>
+                          <th className="py-2.5 px-3">{isHi ? 'टीम' : 'Team'}</th>
+                          <th className="py-2.5 px-3 font-mono">{isHi ? 'रेड' : 'Raid'}</th>
+                          <th className="py-2.5 px-3 font-mono">{isHi ? 'टैकल' : 'Tackle'}</th>
+                          <th className="py-2.5 px-3 font-mono">{isHi ? 'बोनस' : 'Bonus'}</th>
+                          <th className="py-2.5 px-3 font-mono">SR/ST</th>
+                          <th className="py-2.5 px-3 font-mono">Out/Rev</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody
+                        className={`divide-y ${
+                          isDarkArena ? 'divide-white/10' : 'divide-slate-100'
+                        }`}
+                      >
+                        {kabaddiStatRows.map((row) => (
+                          <tr
+                            key={row.id}
+                            className={isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'}
+                          >
+                            <td
+                              className={`py-2.5 px-3 font-semibold ${
+                                isDarkArena ? 'text-white' : 'text-slate-900'
+                              }`}
+                            >
+                              {row.playerId && /^[a-f\d]{24}$/i.test(row.playerId) ? (
+                                <Link
+                                  to={`/players/${row.playerId}`}
+                                  className="hover:text-[#FF6B00]"
+                                >
+                                  {row.jersey != null ? `#${row.jersey} ` : ''}
+                                  {row.name}
+                                </Link>
+                              ) : (
+                                <span>
+                                  {row.jersey != null ? `#${row.jersey} ` : ''}
+                                  {row.name}
+                                </span>
+                              )}
+                              {row.position && (
+                                <span
+                                  className={`ml-1.5 text-[11px] font-normal ${
+                                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                                  }`}
+                                >
+                                  ({row.position})
+                                </span>
+                              )}
+                              {row.isMvp && (
+                                <span
+                                  className={`ml-1.5 text-[10px] font-bold ${
+                                    isDarkArena ? 'text-amber-400' : 'text-amber-700'
+                                  }`}
+                                >
+                                  POTM
+                                </span>
+                              )}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                              }`}
+                            >
+                              {row.teamName}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums font-bold ${
+                                isDarkArena ? 'text-white' : 'text-slate-900'
+                              }`}
+                            >
+                              {row.raidPoints}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums ${
+                                isDarkArena ? 'text-slate-200' : 'text-slate-800'
+                              }`}
+                            >
+                              {row.tacklePoints}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums ${
+                                isDarkArena ? 'text-slate-200' : 'text-slate-800'
+                              }`}
+                            >
+                              {row.bonusPoints}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                              }`}
+                            >
+                              {row.superRaids}/{row.superTackles}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                              }`}
+                            >
+                              {row.outCount}/{row.revivals}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </>
               )
             ) : broadcast.sport === 'Cricket' ? (
               cricketPlayerStatRows.length === 0 ? (
-                <p className="text-sm text-slate-500 py-4 text-center">
+                <p
+                  className={`text-sm py-4 text-center ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
                   {isHi
                     ? 'इस क्रिकेट मैच के लिए अभी कोई खिलाड़ी आँकड़े दर्ज नहीं हैं।'
                     : 'No player statistics recorded for this Cricket match yet.'}
@@ -3118,28 +3407,59 @@ export function LiveBroadcastView({
                     {cricketPlayerStatRows.map((row) => (
                       <div
                         key={`mob-${row.key}`}
-                        className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-3"
+                        className={`rounded-xl border p-3 flex items-center justify-between gap-3 ${
+                          isDarkArena
+                            ? 'border-white/10 bg-white/5'
+                            : 'border-slate-200 bg-slate-50/70'
+                        }`}
                       >
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 truncate">
+                          <p
+                            className={`text-xs font-bold truncate ${
+                              isDarkArena ? 'text-white' : 'text-slate-900'
+                            }`}
+                          >
                             {row.jersey != null ? `#${row.jersey} ` : ''}
                             {row.name}
-                            {row.onStrike && <span className="text-[#EA580C] ml-0.5">*</span>}
+                            {row.onStrike && <span className="text-[#FF6B00] ml-0.5">*</span>}
                             {row.isMvp && (
-                              <span className="ml-1.5 text-[10px] font-extrabold text-amber-700">
+                              <span
+                                className={`ml-1.5 text-[10px] font-extrabold ${
+                                  isDarkArena ? 'text-amber-400' : 'text-amber-700'
+                                }`}
+                              >
                                 POTM
                               </span>
                             )}
                           </p>
-                          <p className="text-[11px] text-slate-500 truncate">
+                          <p
+                            className={`text-[11px] truncate ${
+                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
                             {[row.teamName, row.statusNote].filter(Boolean).join(' · ')}
                           </p>
                         </div>
                         <div className="text-right font-mono tabular-nums shrink-0">
-                          <p className="text-xs font-extrabold text-slate-900">
-                            {row.runs} <span className="font-normal text-slate-500">({row.balls})</span>
+                          <p
+                            className={`text-xs font-extrabold ${
+                              isDarkArena ? 'text-white' : 'text-slate-900'
+                            }`}
+                          >
+                            {row.runs}{' '}
+                            <span
+                              className={`font-normal ${
+                                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              ({row.balls})
+                            </span>
                           </p>
-                          <p className="text-[10px] text-slate-500">
+                          <p
+                            className={`text-[10px] ${
+                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
                             {row.overs !== '—'
                               ? `${row.overs}-${row.runsConceded}-${row.wickets}`
                               : `SR ${row.strikeRate}`}
@@ -3149,105 +3469,197 @@ export function LiveBroadcastView({
                     ))}
                   </div>
                   <div className="hidden md:block overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                        <th className="py-2.5 px-3">Player</th>
-                        <th className="py-2.5 px-3">Team</th>
-                        <th className="py-2.5 px-3 font-mono text-right">R (B)</th>
-                        <th className="py-2.5 px-3 font-mono text-right">4s/6s</th>
-                        <th className="py-2.5 px-3 font-mono text-right">SR</th>
-                        <th className="py-2.5 px-3 font-mono text-right">Bowling (O-R-W)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {cricketPlayerStatRows.map((row) => (
-                        <tr key={row.key} className="hover:bg-slate-50">
-                          <td className="py-2.5 px-3">
-                            <div className="font-semibold text-slate-900">
-                              {row.playerId && /^[a-f\d]{24}$/i.test(row.playerId) ? (
-                                <Link to={`/players/${row.playerId}`} className="hover:text-[#EA580C]">
-                                  {row.jersey != null ? `#${row.jersey} ` : ''}
-                                  {row.name}
-                                </Link>
-                              ) : (
-                                <span>
-                                  {row.jersey != null ? `#${row.jersey} ` : ''}
-                                  {row.name}
-                                </span>
-                              )}
-                              {row.onStrike && (
-                                <span className="text-[#EA580C] font-bold ml-0.5">*</span>
-                              )}
-                              {row.isMvp && (
-                                <span className="ml-1.5 text-[10px] font-bold text-amber-700">
-                                  POTM
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-slate-500">
-                              {[row.position, row.statusNote].filter(Boolean).join(' · ')}
-                            </div>
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600">{row.teamName}</td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums text-right">
-                            <strong className="text-slate-900">{row.runs}</strong>{' '}
-                            <span className="text-slate-500">({row.balls})</span>
-                          </td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums text-right text-slate-700">
-                            {row.fours}/{row.sixes}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums text-right text-slate-700">
-                            {row.strikeRate}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono tabular-nums text-right text-slate-800">
-                            {row.overs !== '—'
-                              ? `${row.overs}-${row.runsConceded}-${row.wickets}`
-                              : row.wickets > 0
-                                ? `${row.wickets}w`
-                                : '—'}
-                          </td>
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr
+                          className={`border-b ${
+                            isDarkArena
+                              ? 'border-white/10 bg-white/5 text-slate-300'
+                              : 'border-slate-200 bg-slate-50 text-slate-600'
+                          }`}
+                        >
+                          <th className="py-2.5 px-3">{isHi ? 'खिलाड़ी' : 'Player'}</th>
+                          <th className="py-2.5 px-3">{isHi ? 'टीम' : 'Team'}</th>
+                          <th className="py-2.5 px-3 font-mono text-right">R (B)</th>
+                          <th className="py-2.5 px-3 font-mono text-right">4s/6s</th>
+                          <th className="py-2.5 px-3 font-mono text-right">SR</th>
+                          <th className="py-2.5 px-3 font-mono text-right">
+                            {isHi ? 'बॉलिंग (O-R-W)' : 'Bowling (O-R-W)'}
+                          </th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody
+                        className={`divide-y ${
+                          isDarkArena ? 'divide-white/10' : 'divide-slate-100'
+                        }`}
+                      >
+                        {cricketPlayerStatRows.map((row) => (
+                          <tr
+                            key={row.key}
+                            className={isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'}
+                          >
+                            <td className="py-2.5 px-3">
+                              <div
+                                className={`font-semibold ${
+                                  isDarkArena ? 'text-white' : 'text-slate-900'
+                                }`}
+                              >
+                                {row.playerId && /^[a-f\d]{24}$/i.test(row.playerId) ? (
+                                  <Link
+                                    to={`/players/${row.playerId}`}
+                                    className="hover:text-[#FF6B00]"
+                                  >
+                                    {row.jersey != null ? `#${row.jersey} ` : ''}
+                                    {row.name}
+                                  </Link>
+                                ) : (
+                                  <span>
+                                    {row.jersey != null ? `#${row.jersey} ` : ''}
+                                    {row.name}
+                                  </span>
+                                )}
+                                {row.onStrike && (
+                                  <span className="text-[#FF6B00] font-bold ml-0.5">*</span>
+                                )}
+                                {row.isMvp && (
+                                  <span
+                                    className={`ml-1.5 text-[10px] font-bold ${
+                                      isDarkArena ? 'text-amber-400' : 'text-amber-700'
+                                    }`}
+                                  >
+                                    POTM
+                                  </span>
+                                )}
+                              </div>
+                              <div
+                                className={`text-[11px] ${
+                                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                {[row.position, row.statusNote].filter(Boolean).join(' · ')}
+                              </div>
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                              }`}
+                            >
+                              {row.teamName}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono tabular-nums text-right">
+                              <strong className={isDarkArena ? 'text-white' : 'text-slate-900'}>
+                                {row.runs}
+                              </strong>{' '}
+                              <span className={isDarkArena ? 'text-slate-400' : 'text-slate-500'}>
+                                ({row.balls})
+                              </span>
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                              }`}
+                            >
+                              {row.fours}/{row.sixes}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                              }`}
+                            >
+                              {row.strikeRate}
+                            </td>
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right ${
+                                isDarkArena ? 'text-slate-200' : 'text-slate-800'
+                              }`}
+                            >
+                              {row.overs !== '—'
+                                ? `${row.overs}-${row.runsConceded}-${row.wickets}`
+                                : row.wickets > 0
+                                  ? `${row.wickets}w`
+                                  : '—'}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </>
               )
             ) : generalSportStatRows.length === 0 ? (
-              <p className="text-sm text-slate-500 py-4 text-center">
-                No player statistics recorded for this match yet.
+              <p
+                className={`text-sm py-4 text-center ${
+                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                {isHi
+                  ? 'इस मैच के लिए अभी कोई खिलाड़ी आँकड़े दर्ज नहीं हैं।'
+                  : 'No player statistics recorded for this match yet.'}
               </p>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-xs">
                   <thead>
-                    <tr className="border-b border-slate-200 bg-slate-50 text-slate-600">
-                      <th className="py-2.5 px-3">Player</th>
-                      <th className="py-2.5 px-3">Team</th>
+                    <tr
+                      className={`border-b ${
+                        isDarkArena
+                          ? 'border-white/10 bg-white/5 text-slate-300'
+                          : 'border-slate-200 bg-slate-50 text-slate-600'
+                      }`}
+                    >
+                      <th className="py-2.5 px-3">{isHi ? 'खिलाड़ी' : 'Player'}</th>
+                      <th className="py-2.5 px-3">{isHi ? 'टीम' : 'Team'}</th>
                       {broadcast.sport === 'Football' ? (
                         <>
-                          <th className="py-2.5 px-3 font-mono text-right">Goals</th>
-                          <th className="py-2.5 px-3 font-mono text-right">Assists</th>
-                          <th className="py-2.5 px-3 font-mono text-right">Cards</th>
+                          <th className="py-2.5 px-3 font-mono text-right">
+                            {isHi ? 'गोल' : 'Goals'}
+                          </th>
+                          <th className="py-2.5 px-3 font-mono text-right">
+                            {isHi ? 'असिस्ट' : 'Assists'}
+                          </th>
+                          <th className="py-2.5 px-3 font-mono text-right">
+                            {isHi ? 'कार्ड' : 'Cards'}
+                          </th>
                         </>
                       ) : broadcast.sport === 'Volleyball' ? (
                         <>
-                          <th className="py-2.5 px-3 font-mono text-right">Attack</th>
-                          <th className="py-2.5 px-3 font-mono text-right">Block</th>
-                          <th className="py-2.5 px-3 font-mono text-right">Aces</th>
+                          <th className="py-2.5 px-3 font-mono text-right">
+                            {isHi ? 'अटैक' : 'Attack'}
+                          </th>
+                          <th className="py-2.5 px-3 font-mono text-right">
+                            {isHi ? 'ब्लॉक' : 'Block'}
+                          </th>
+                          <th className="py-2.5 px-3 font-mono text-right">
+                            {isHi ? 'एस' : 'Aces'}
+                          </th>
                         </>
                       ) : (
-                        <th className="py-2.5 px-3 font-mono text-right">Points</th>
+                        <th className="py-2.5 px-3 font-mono text-right">
+                          {isHi ? 'अंक' : 'Points'}
+                        </th>
                       )}
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody
+                    className={`divide-y ${
+                      isDarkArena ? 'divide-white/10' : 'divide-slate-100'
+                    }`}
+                  >
                     {generalSportStatRows.map((row) => (
-                      <tr key={row.id} className="hover:bg-slate-50">
-                        <td className="py-2.5 px-3 font-semibold text-slate-900">
+                      <tr
+                        key={row.id}
+                        className={isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'}
+                      >
+                        <td
+                          className={`py-2.5 px-3 font-semibold ${
+                            isDarkArena ? 'text-white' : 'text-slate-900'
+                          }`}
+                        >
                           {row.playerId && /^[a-f\d]{24}$/i.test(row.playerId) ? (
-                            <Link to={`/players/${row.playerId}`} className="hover:text-[#EA580C]">
+                            <Link
+                              to={`/players/${row.playerId}`}
+                              className="hover:text-[#FF6B00]"
+                            >
                               {row.jersey != null ? `#${row.jersey} ` : ''}
                               {row.name}
                             </Link>
@@ -3258,43 +3670,85 @@ export function LiveBroadcastView({
                             </span>
                           )}
                           {row.position && (
-                            <span className="ml-1.5 text-[11px] font-normal text-slate-500">
+                            <span
+                              className={`ml-1.5 text-[11px] font-normal ${
+                                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
                               ({row.position})
                             </span>
                           )}
                           {row.isMvp && (
-                            <span className="ml-1.5 text-[10px] font-bold text-amber-700">
+                            <span
+                              className={`ml-1.5 text-[10px] font-bold ${
+                                isDarkArena ? 'text-amber-400' : 'text-amber-700'
+                              }`}
+                            >
                               POTM
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 text-slate-600">{row.teamName}</td>
+                        <td
+                          className={`py-2.5 px-3 ${
+                            isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                          }`}
+                        >
+                          {row.teamName}
+                        </td>
                         {broadcast.sport === 'Football' ? (
                           <>
-                            <td className="py-2.5 px-3 font-mono tabular-nums text-right font-bold">
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right font-bold ${
+                                isDarkArena ? 'text-white' : 'text-slate-900'
+                              }`}
+                            >
                               {row.goals}
                             </td>
-                            <td className="py-2.5 px-3 font-mono tabular-nums text-right">
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right ${
+                                isDarkArena ? 'text-slate-200' : 'text-slate-800'
+                              }`}
+                            >
                               {row.assists}
                             </td>
-                            <td className="py-2.5 px-3 font-mono tabular-nums text-right">
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                              }`}
+                            >
                               Y:{row.yellowCards} R:{row.redCards}
                             </td>
                           </>
                         ) : broadcast.sport === 'Volleyball' ? (
                           <>
-                            <td className="py-2.5 px-3 font-mono tabular-nums text-right font-bold">
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right font-bold ${
+                                isDarkArena ? 'text-white' : 'text-slate-900'
+                              }`}
+                            >
                               {row.attackPoints}
                             </td>
-                            <td className="py-2.5 px-3 font-mono tabular-nums text-right">
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right ${
+                                isDarkArena ? 'text-slate-200' : 'text-slate-800'
+                              }`}
+                            >
                               {row.blockPoints}
                             </td>
-                            <td className="py-2.5 px-3 font-mono tabular-nums text-right">
+                            <td
+                              className={`py-2.5 px-3 font-mono tabular-nums text-right ${
+                                isDarkArena ? 'text-slate-300' : 'text-slate-700'
+                              }`}
+                            >
                               {row.serveAces}
                             </td>
                           </>
                         ) : (
-                          <td className="py-2.5 px-3 font-mono tabular-nums text-right font-bold">
+                          <td
+                            className={`py-2.5 px-3 font-mono tabular-nums text-right font-bold ${
+                              isDarkArena ? 'text-white' : 'text-slate-900'
+                            }`}
+                          >
                             {row.pointsScored}
                           </td>
                         )}
@@ -3315,33 +3769,73 @@ export function LiveBroadcastView({
             ].map((side, idx) => (
               <div
                 key={side.team.id || idx}
-                className="bg-white border border-slate-200 rounded-xl p-4 space-y-3"
+                className={`border rounded-xl p-4 space-y-3 ${
+                  isDarkArena
+                    ? 'bg-[#121927] border-white/10'
+                    : 'bg-white border-slate-200'
+                }`}
               >
-                <div className="flex items-center gap-2.5 border-b border-slate-100 pb-2.5">
+                <div
+                  className={`flex items-center gap-2.5 border-b pb-2.5 ${
+                    isDarkArena ? 'border-white/10' : 'border-slate-100'
+                  }`}
+                >
                   <TeamAvatar name={side.team.name} logoUrl={side.team.logoUrl} size="sm" />
-                  <h3 className="font-display text-sm font-bold text-slate-900 truncate">
+                  <h3
+                    className={`font-display text-sm font-bold truncate ${
+                      isDarkArena ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
                     {side.team.name}
                   </h3>
-                  <span className="ml-auto text-xs text-slate-500 font-mono">
-                    {side.roster.length} players
+                  <span
+                    className={`ml-auto text-xs font-mono tabular-nums shrink-0 ${
+                      isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {side.roster.length} {isHi ? 'खिलाड़ी' : 'players'}
                   </span>
                 </div>
                 {side.roster.length === 0 ? (
-                  <p className="text-xs text-slate-500 py-3">Squad list not published yet.</p>
+                  <div className="py-4 text-center space-y-2">
+                    <p className={`text-xs ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {isHi
+                        ? 'इस टीम की स्क्वाड सूची अभी प्रकाशित नहीं हुई है।'
+                        : 'Squad list not published yet.'}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        userPickedTabRef.current = true;
+                        setActiveTab('info');
+                      }}
+                      className="text-xs font-semibold text-[#FF6B00] hover:underline cursor-pointer"
+                    >
+                      {isHi ? 'टीम जानकारी देखें' : 'View Team Info'}
+                    </button>
+                  </div>
                 ) : (
-                  <div className="divide-y divide-slate-100">
+                  <div className={`divide-y ${isDarkArena ? 'divide-white/10' : 'divide-slate-100'}`}>
                     {side.roster.map((p) => {
                       const hasDbProfile = Boolean(
                         p.dbPlayerId && /^[a-f\d]{24}$/i.test(p.dbPlayerId)
                       );
                       const label = (
                         <>
-                          <span className="font-medium text-slate-900 truncate">
+                          <span
+                            className={`font-medium truncate ${
+                              isDarkArena ? 'text-slate-100' : 'text-slate-900'
+                            }`}
+                          >
                             {p.jerseyNumber != null ? `#${p.jerseyNumber} ` : ''}
                             {p.name}
                           </span>
-                          <span className="text-slate-500 shrink-0">
-                            {p.position || 'Player'}
+                          <span
+                            className={`shrink-0 ${
+                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {p.position || (isHi ? 'खिलाड़ी' : 'Player')}
                           </span>
                         </>
                       );
@@ -3349,7 +3843,9 @@ export function LiveBroadcastView({
                         <Link
                           key={p.id}
                           to={`/players/${p.dbPlayerId}`}
-                          className="py-2 flex items-center justify-between gap-2 text-xs hover:bg-slate-50 px-1 rounded"
+                          className={`py-2 flex items-center justify-between gap-2 text-xs px-1 rounded transition-colors ${
+                            isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'
+                          }`}
                         >
                           {label}
                         </Link>
@@ -3370,33 +3866,57 @@ export function LiveBroadcastView({
         )}
 
         {activeTab === 'fixtures' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm font-bold text-slate-900">
-                Tournament Schedule
+          <div
+            className={`border rounded-xl p-4 space-y-3 ${
+              isDarkArena
+                ? 'bg-[#121927] border-white/10'
+                : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                className={`font-display text-sm font-bold ${
+                  isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                {isHi ? 'टूर्नामेंट शेड्यूल' : 'Tournament Schedule'}
               </h2>
               {broadcast.tournamentId && (
                 <Link
                   to={`/tournaments/${broadcast.tournamentId}`}
-                  className="text-xs font-semibold text-[#EA580C] hover:underline"
+                  className="text-xs font-semibold text-[#FF6B00] hover:underline whitespace-nowrap"
                 >
-                  Full Tournament
+                  {isHi ? 'पूरा टूर्नामेंट' : 'Full Tournament'}
                 </Link>
               )}
             </div>
-            <div className="divide-y divide-slate-100">
+            <div className={`divide-y ${isDarkArena ? 'divide-white/10' : 'divide-slate-100'}`}>
               {upcomingFixtures.map((fx) => (
                 <div key={fx.id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
                   <div className="min-w-0">
-                    <p className="font-semibold text-slate-900 truncate">
+                    <p
+                      className={`font-semibold truncate ${
+                        isDarkArena ? 'text-white' : 'text-slate-900'
+                      }`}
+                    >
                       {fx.teamAName || 'TBD'} vs {fx.teamBName || 'TBD'}
                     </p>
-                    <p className="text-slate-500 mt-0.5">
-                      {fx.roundName || `Round ${fx.roundNumber}`}
+                    <p
+                      className={`mt-0.5 tabular-nums ${
+                        isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      {fx.roundName || `${isHi ? 'राउंड' : 'Round'} ${fx.roundNumber}`}
                       {fx.scheduledAt ? ` · ${new Date(fx.scheduledAt).toLocaleString()}` : ''}
                     </p>
                   </div>
-                  <span className="font-semibold text-slate-600 shrink-0">{fx.status}</span>
+                  <span
+                    className={`font-semibold shrink-0 ${
+                      isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                    }`}
+                  >
+                    {fx.status}
+                  </span>
                 </div>
               ))}
             </div>
@@ -3412,36 +3932,64 @@ export function LiveBroadcastView({
         )}
 
         {activeTab === 'highlights' && (
-          <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="font-display text-sm font-bold text-slate-900 inline-flex items-center gap-2">
-                <Sparkles className="w-4 h-4 text-[#EA580C]" />
-                <span>Key Match Moments</span>
+          <div
+            className={`border rounded-xl p-4 space-y-3 ${
+              isDarkArena
+                ? 'bg-[#121927] border-white/10'
+                : 'bg-white border-slate-200'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2
+                className={`font-display text-sm font-bold inline-flex items-center gap-2 ${
+                  isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 text-[#FF6B00]" />
+                <span>{isHi ? 'मैच के मुख्य पल' : 'Key Match Moments'}</span>
               </h2>
               {resolvedAuth && (
-                <span className="text-xs text-slate-500 font-mono">{highlights.length} clips</span>
+                <span
+                  className={`text-xs font-mono tabular-nums ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  {highlights.length} {isHi ? 'क्लिप' : 'clips'}
+                </span>
               )}
             </div>
             {!resolvedAuth ? (
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div
+                className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                  isDarkArena
+                    ? 'bg-white/5 border-white/10'
+                    : 'bg-slate-50 border-slate-200'
+                }`}
+              >
                 <div className="flex items-start gap-2.5">
-                  <Lock className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
-                  <p className="text-xs sm:text-sm text-slate-700">
-                    Sign in as a Player to view match highlight timestamps and jump straight to key moments.
+                  <Lock className="w-4 h-4 text-[#FF6B00] shrink-0 mt-0.5" />
+                  <p className={`text-xs sm:text-sm ${isDarkArena ? 'text-slate-200' : 'text-slate-700'}`}>
+                    {isHi
+                      ? 'मैच हाइलाइट टाइमस्टैम्प देखने और सीधे खास पलों पर जाने के लिए साइन इन करें।'
+                      : 'Sign in as a Player to view match highlight timestamps and jump straight to key moments.'}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <Link
                     to={`/login?next=${encodeURIComponent(returnPath)}`}
-                    className="min-h-[34px] inline-flex items-center px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
+                    className={`min-h-[40px] inline-flex items-center px-3.5 py-1.5 rounded-xl text-xs font-semibold ${
+                      isDarkArena
+                        ? 'bg-white text-slate-950 hover:bg-slate-100'
+                        : 'bg-slate-900 text-white hover:bg-slate-800'
+                    }`}
                   >
-                    Sign In
+                    {isHi ? 'साइन इन' : 'Sign In'}
                   </Link>
                   <Link
                     to={`/register?next=${encodeURIComponent(returnPath)}`}
-                    className="min-h-[34px] inline-flex items-center px-3 py-1.5 rounded-lg bg-[#EA580C] text-white text-xs font-semibold hover:bg-orange-700"
+                    className="min-h-[40px] inline-flex items-center px-3.5 py-1.5 rounded-xl bg-[#FF6B00] text-white text-xs font-semibold hover:bg-[#EA580C]"
                   >
-                    Register
+                    {isHi ? 'रजिस्टर करें' : 'Register'}
                   </Link>
                 </div>
               </div>
@@ -3452,14 +4000,22 @@ export function LiveBroadcastView({
                     key={h.id}
                     type="button"
                     onClick={() => onJumpHighlight(h.videoTimestampSeconds)}
-                    className="min-h-[40px] inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-orange-50 hover:border-orange-300 text-xs transition-colors"
+                    className={`min-h-[40px] inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-colors cursor-pointer ${
+                      isDarkArena
+                        ? 'bg-white/5 border-white/10 hover:border-[#FF6B00]/60 text-slate-100'
+                        : 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-900'
+                    }`}
                   >
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono text-[11px]">
+                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono tabular-nums text-[11px]">
                       <Clock className="w-3 h-3 text-orange-400" />
                       {formatTimestamp(h.videoTimestampSeconds)}
                     </span>
-                    <span className="font-semibold text-slate-900">{h.eventType}</span>
-                    {h.playerName && <span className="text-slate-600">({h.playerName})</span>}
+                    <span className="font-semibold">{h.eventType}</span>
+                    {h.playerName && (
+                      <span className={isDarkArena ? 'text-slate-400' : 'text-slate-600'}>
+                        ({h.playerName})
+                      </span>
+                    )}
                   </button>
                 ))}
               </div>
@@ -3473,34 +4029,62 @@ export function LiveBroadcastView({
               <div className="p-2.5 rounded-lg bg-slate-900 text-white text-xs">{followFeedback}</div>
             )}
 
-            <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-              <h2 className="font-display text-sm font-bold text-slate-900">Participating Teams</h2>
+            <div
+              className={`border rounded-xl p-4 space-y-3 ${
+                isDarkArena
+                  ? 'bg-[#121927] border-white/10'
+                  : 'bg-white border-slate-200'
+              }`}
+            >
+              <h2
+                className={`font-display text-sm font-bold ${
+                  isDarkArena ? 'text-white' : 'text-slate-900'
+                }`}
+              >
+                {isHi ? 'भाग लेने वाली टीमें' : 'Participating Teams'}
+              </h2>
               <div className="flex flex-wrap gap-3">
                 {[broadcast.teamA, broadcast.teamB].map((tm, i) => (
                   <div
                     key={tm.id || tm.name || i}
-                    className="flex items-center gap-2.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2"
+                    className={`flex items-center gap-2.5 border rounded-xl px-3 py-2 ${
+                      isDarkArena
+                        ? 'bg-white/5 border-white/10'
+                        : 'bg-slate-50 border-slate-200'
+                    }`}
                   >
                     <TeamAvatar name={tm.name} logoUrl={tm.logoUrl} size="sm" />
                     {tm.id ? (
                       <Link
                         to={`/teams/${tm.id}`}
-                        className="text-sm font-semibold text-slate-900 hover:text-[#EA580C]"
+                        className={`text-sm font-semibold hover:text-[#FF6B00] ${
+                          isDarkArena ? 'text-white' : 'text-slate-900'
+                        }`}
                       >
                         {tm.name}
                       </Link>
                     ) : (
-                      <span className="text-sm font-semibold text-slate-900">{tm.name}</span>
+                      <span
+                        className={`text-sm font-semibold ${
+                          isDarkArena ? 'text-white' : 'text-slate-900'
+                        }`}
+                      >
+                        {tm.name}
+                      </span>
                     )}
                     {tm.id && (
                       <button
                         type="button"
                         disabled={followBusyId === tm.id}
                         onClick={() => handleToggleFollow(tm.id!, tm.name)}
-                        className={`ml-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                        className={`ml-1 min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold cursor-pointer ${
                           followedIds.has(tm.id)
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+                            ? isDarkArena
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-emerald-100 text-emerald-800'
+                            : isDarkArena
+                              ? 'bg-white/10 text-slate-100 hover:bg-white/15'
+                              : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
                         {followedIds.has(tm.id) ? (
@@ -3508,24 +4092,46 @@ export function LiveBroadcastView({
                         ) : (
                           <BellPlus className="w-3 h-3" />
                         )}
-                        <span>{followedIds.has(tm.id) ? 'Following' : 'Follow'}</span>
+                        <span>
+                          {followedIds.has(tm.id)
+                            ? isHi
+                              ? 'फ़ॉलो कर रहे हैं'
+                              : 'Following'
+                            : isHi
+                              ? 'फ़ॉलो करें'
+                              : 'Follow'}
+                        </span>
                       </button>
                     )}
                   </div>
                 ))}
               </div>
               {stream.matchDescription && (
-                <p className="text-sm text-slate-600 leading-relaxed pt-1">
+                <p
+                  className={`text-sm leading-relaxed pt-1 ${
+                    isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                  }`}
+                >
                   {stream.matchDescription}
                 </p>
               )}
             </div>
 
             {partnerSponsors.length > 0 && (
-              <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
-                <p className="text-xs font-bold uppercase tracking-wider text-slate-500 inline-flex items-center gap-1.5">
+              <div
+                className={`border rounded-xl p-4 space-y-3 ${
+                  isDarkArena
+                    ? 'bg-[#121927] border-white/10'
+                    : 'bg-white border-slate-200'
+                }`}
+              >
+                <p
+                  className={`text-xs font-bold uppercase tracking-wider inline-flex items-center gap-1.5 ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
                   <Award className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Official Broadcast Partners</span>
+                  <span>{isHi ? 'आधिकारिक ब्रॉडकास्ट पार्टनर' : 'Official Broadcast Partners'}</span>
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {partnerSponsors.map((sp) => (
@@ -3535,7 +4141,11 @@ export function LiveBroadcastView({
                       target={sp.websiteUrl ? '_blank' : undefined}
                       rel="noopener noreferrer"
                       onClick={() => platformOpsService.trackSponsorClick(sp.id)}
-                      className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-orange-300 transition-colors"
+                      className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl border transition-colors ${
+                        isDarkArena
+                          ? 'bg-white/5 border-white/10 hover:border-[#FF6B00]/50'
+                          : 'bg-slate-50 border-slate-200 hover:border-orange-300'
+                      }`}
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         {sp.logoUrl && (
@@ -3546,15 +4156,25 @@ export function LiveBroadcastView({
                           />
                         )}
                         <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 truncate">{sp.name}</p>
-                          <p className="text-[11px] text-slate-500 truncate">
+                          <p
+                            className={`text-xs font-bold truncate ${
+                              isDarkArena ? 'text-white' : 'text-slate-900'
+                            }`}
+                          >
+                            {sp.name}
+                          </p>
+                          <p
+                            className={`text-[11px] truncate ${
+                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
                             {sp.tagline || sp.sponsorshipType}
                           </p>
                         </div>
                       </div>
                       {sp.websiteUrl && (
-                        <span className="text-[11px] font-semibold text-[#EA580C] shrink-0">
-                          {sp.ctaText || 'Visit'}
+                        <span className="text-[11px] font-semibold text-[#FF6B00] shrink-0">
+                          {sp.ctaText || (isHi ? 'देखें' : 'Visit')}
                         </span>
                       )}
                     </a>
@@ -3581,6 +4201,90 @@ export function LiveBroadcastView({
           matchTitle: broadcast.title,
           gameName: broadcast.sport,
         }}
+      />
+
+      <ShareCardModal
+        open={statusCardOpen}
+        onClose={handleCloseStatusCard}
+        initialFormat="status_9_16"
+        onSendInChat={() => setChatShareOpen(true)}
+        card={
+          wantsReplay && broadcast.replayPublished
+            ? {
+                type: 'REPLAY',
+                title: broadcast.title,
+                sport: broadcast.sport,
+                tournamentName: broadcast.tournamentName,
+                resultText: broadcast.resultDeclared
+                  ? broadcast.resultBannerText || 'Match Completed'
+                  : undefined,
+                winnerName: broadcast.winnerName,
+                teamAName: broadcast.teamA.name,
+                teamBName: broadcast.teamB.name,
+                teamAScore: broadcast.teamA.primaryText,
+                teamBScore: broadcast.teamB.primaryText,
+                teamASecondary: broadcast.teamA.secondaryText,
+                teamBSecondary: broadcast.teamB.secondaryText,
+                teamALogo: broadcast.teamA.logoUrl,
+                teamBLogo: broadcast.teamB.logoUrl,
+                shareUrl: buildMatchUrl(broadcast.id, true),
+              }
+            : broadcast.resultDeclared
+              ? {
+                  type: 'MATCH_RESULT',
+                  title: broadcast.title,
+                  sport: broadcast.sport,
+                  tournamentName: broadcast.tournamentName,
+                  resultText: broadcast.resultBannerText || 'Match Completed',
+                  winnerName: broadcast.winnerName,
+                  mvpName: broadcast.mvpName,
+                  teamAName: broadcast.teamA.name,
+                  teamBName: broadcast.teamB.name,
+                  teamAScore: broadcast.teamA.primaryText,
+                  teamBScore: broadcast.teamB.primaryText,
+                  teamASecondary: broadcast.teamA.secondaryText,
+                  teamBSecondary: broadcast.teamB.secondaryText,
+                  teamALogo: broadcast.teamA.logoUrl,
+                  teamBLogo: broadcast.teamB.logoUrl,
+                  shareUrl: buildMatchUrl(broadcast.id),
+                }
+              : broadcast.status === 'UPCOMING' &&
+                  (!score || (score.teamAScore === 0 && score.teamBScore === 0))
+                ? {
+                    type: 'UPCOMING_MATCH',
+                    title: broadcast.title,
+                    sport: broadcast.sport,
+                    tournamentName: broadcast.tournamentName,
+                    scheduledText: broadcast.matchDate
+                      ? new Date(broadcast.matchDate).toLocaleString()
+                      : isHi
+                        ? 'आगामी मैच'
+                        : 'Upcoming Match',
+                    venueName: broadcast.venueName,
+                    teamAName: broadcast.teamA.name,
+                    teamBName: broadcast.teamB.name,
+                    teamALogo: broadcast.teamA.logoUrl,
+                    teamBLogo: broadcast.teamB.logoUrl,
+                    shareUrl: buildMatchUrl(broadcast.id),
+                  }
+                : {
+                    type: 'LIVE_SCORE',
+                    title: broadcast.title,
+                    sport: broadcast.sport,
+                    tournamentName: broadcast.tournamentName,
+                    statusLabel: broadcast.centerMeta.statusLabel,
+                    teamAName: broadcast.teamA.name,
+                    teamBName: broadcast.teamB.name,
+                    teamAScore: broadcast.teamA.primaryText,
+                    teamBScore: broadcast.teamB.primaryText,
+                    teamASecondary: broadcast.teamA.secondaryText,
+                    teamBSecondary: broadcast.teamB.secondaryText,
+                    teamALogo: broadcast.teamA.logoUrl,
+                    teamBLogo: broadcast.teamB.logoUrl,
+                    venueName: broadcast.venueName,
+                    shareUrl: buildMatchUrl(broadcast.id),
+                  }
+        }
       />
     </div>
   );
