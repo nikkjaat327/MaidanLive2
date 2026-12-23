@@ -15,7 +15,11 @@ import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { usePreferredSport, useSpoilerFreeMode } from '../../utils/viewerPreferences.ts';
 import { resolveStreamThumbnailUrl } from '../../utils/youtube.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
-import { RecentMatchEntry, recentlyWatchedStore } from '../../utils/recentlyWatched.ts';
+import {
+  RECENT_MATCHES_CHANGED_EVENT,
+  RecentMatchEntry,
+  recentlyWatchedStore,
+} from '../../utils/recentlyWatched.ts';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { useEnvAssets } from '../../hooks/useEnvAssets.ts';
 import { getCachedViewerData, setCachedViewerData } from '../../utils/viewerCache.ts';
@@ -185,6 +189,20 @@ export function HomePage() {
   const handleClearHistory = useCallback(() => {
     recentlyWatchedStore.clearMatches();
     setRecentMatches([]);
+  }, []);
+
+  useEffect(() => {
+    const syncRecent = () => setRecentMatches(recentlyWatchedStore.getMatches());
+    window.addEventListener('focus', syncRecent);
+    window.addEventListener('storage', syncRecent);
+    window.addEventListener(RECENT_MATCHES_CHANGED_EVENT, syncRecent);
+    document.addEventListener('visibilitychange', syncRecent);
+    return () => {
+      window.removeEventListener('focus', syncRecent);
+      window.removeEventListener('storage', syncRecent);
+      window.removeEventListener(RECENT_MATCHES_CHANGED_EVENT, syncRecent);
+      document.removeEventListener('visibilitychange', syncRecent);
+    };
   }, []);
 
   usePullToRefresh(loadData);
@@ -438,9 +456,17 @@ export function HomePage() {
           loading={loading}
           authLoading={authLoading}
           isAuthenticated={isAuthenticated}
-          completed={completed}
           filteredReplays={filteredReplays}
           upcoming={upcoming}
+          spoilerFree={spoilerFree}
+          sportShortcutIcons={sportShortcutIcons}
+          isDarkArena={isDarkArena}
+          t={t}
+        />
+
+        <HomeContinueWatching
+          recentMatches={recentMatches}
+          onClearHistory={handleClearHistory}
           isDarkArena={isDarkArena}
           t={t}
         />
@@ -481,13 +507,6 @@ export function HomePage() {
           hasCustomerUser={Boolean(customerUser)}
           matches={visibleFollowedTicker}
           spoilerFree={spoilerFree}
-          isDarkArena={isDarkArena}
-          t={t}
-        />
-
-        <HomeContinueWatching
-          recentMatches={recentMatches}
-          onClearHistory={handleClearHistory}
           isDarkArena={isDarkArena}
           t={t}
         />

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { ArrowLeft } from 'lucide-react';
 import {
   FixtureData,
   MatchHighlightData,
@@ -321,8 +320,17 @@ export function LiveMatchDetailPage() {
       })
       .catch(() => {});
 
+    const existingProgress =
+      recentlyWatchedStore.getMatches().find((m) => m.id === id)?.progressPercent ?? 8;
+    let watchedTicks = 0;
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
+        watchedTicks += 1;
+        recentlyWatchedStore.updateMatchProgress(
+          id,
+          Math.min(98, existingProgress + watchedTicks * 4),
+          watchedTicks * 20
+        );
         platformOpsService
           .trackViewerSession({
             liveStreamId: id,
@@ -370,17 +378,6 @@ export function LiveMatchDetailPage() {
             onRetry={refreshMatchDetail}
           />
         )}
-        <Link
-          to="/live"
-          className={`inline-flex items-center gap-2 text-sm font-medium transition-colors ${
-            isDarkArena
-              ? 'text-slate-300 hover:text-white'
-              : 'text-slate-700 hover:text-slate-900'
-          }`}
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>Back to Live Streams</span>
-        </Link>
       </div>
     );
   }
@@ -393,20 +390,6 @@ export function LiveMatchDetailPage() {
 
   return (
     <div className="w-full mx-auto px-0 lg:px-[2em] py-0 lg:py-6 space-y-3 sm:space-y-4">
-      <div className="px-3 sm:px-4 lg:px-0 pt-2.5 lg:pt-0 flex items-center justify-between gap-3">
-        <Link
-          to="/live"
-          className={`inline-flex items-center gap-1.5 text-sm font-medium transition-colors ${
-            isDarkArena
-              ? 'text-slate-300 hover:text-white'
-              : 'text-slate-600 hover:text-slate-900'
-          }`}
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>All Broadcasts</span>
-        </Link>
-      </div>
-
       <LiveBroadcastView
         stream={stream}
         score={score}

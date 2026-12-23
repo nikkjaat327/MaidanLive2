@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
-  ArrowLeft,
   CheckCircle2,
   Clock,
   Copy,
@@ -89,14 +88,6 @@ export function GroupInvitePreviewPage() {
 
   return (
     <div className="max-w-lg mx-auto px-4 py-8 space-y-4">
-      <Link
-        to="/messages"
-        className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>{t('invite.backToMessages', 'Back to Messages')}</span>
-      </Link>
-
       {loading || customerLoading ? (
         <div className="bg-white border border-slate-200 rounded-2xl p-10 flex justify-center">
           <Loader2 className="w-6 h-6 animate-spin text-[#EA580C]" />

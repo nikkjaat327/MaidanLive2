@@ -7,7 +7,7 @@ import {
   Building2,
   EyeOff,
   Heart,
-  History,
+  Play,
   ShieldCheck,
   UserPlus,
   Users,
@@ -301,12 +301,11 @@ export const HomeContinueWatching = memo(function HomeContinueWatching({
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-3">
         <h2
-          className={`font-display text-base sm:text-lg font-extrabold inline-flex items-center gap-2 ${
+          className={`font-display text-[17px] sm:text-xl font-extrabold tracking-tight ${
             isDarkArena ? 'text-white' : 'text-slate-900'
           }`}
         >
-          <History className="w-4 h-4 text-[#FF6B00]" />
-          <span>{t('home.continueWatching', 'Continue Watching')}</span>
+          {t('home.continueWatching', 'Continue Watching')}
         </h2>
         <button
           type="button"
@@ -318,33 +317,85 @@ export const HomeContinueWatching = memo(function HomeContinueWatching({
           {t('home.clearHistory', 'Clear history')}
         </button>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-        {recentMatches.slice(0, 4).map((m) => (
-          <Link
-            key={m.id}
-            to={`/live/${m.id}`}
-            className={`border rounded-2xl p-3.5 transition-colors flex flex-col justify-between gap-2 ${
-              isDarkArena
-                ? 'bg-[#121927] border-white/10 hover:border-white/25'
-                : 'bg-white border-slate-200 hover:border-orange-300'
-            }`}
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[#FF6B00] uppercase">
-                {getSportLabel(m.sport, t)}
+      <div
+        className={
+          recentMatches.length === 1
+            ? 'w-full'
+            : 'flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 md:grid md:grid-cols-2 md:gap-3 md:overflow-visible'
+        }
+      >
+        {recentMatches.slice(0, 6).map((m) => {
+          const progress =
+            typeof m.progressPercent === 'number'
+              ? Math.max(0, Math.min(100, Math.round(m.progressPercent)))
+              : m.status === 'ENDED'
+              ? 100
+              : 12;
+
+          return (
+            <Link
+              key={m.id}
+              to={`/live/${m.id}`}
+              className={`${
+                recentMatches.length === 1
+                  ? 'w-full'
+                  : 'w-[86vw] max-w-[380px] md:w-full md:max-w-none shrink-0 snap-start'
+              } border rounded-2xl px-4 py-3.5 transition-colors flex items-center justify-between gap-4 group ${
+                isDarkArena
+                  ? 'bg-[#121927] border-white/10 hover:border-[#FF6B00]/50'
+                  : 'bg-white border-slate-200/90 hover:border-orange-300 shadow-[0_1px_2px_rgba(15,23,42,0.03)]'
+              }`}
+            >
+              <div className="min-w-0 flex-1 space-y-1.5">
+                <span className="block text-[10px] font-extrabold text-[#EA580C] uppercase tracking-[0.06em]">
+                  {getSportLabel(m.sport, t)}
+                </span>
+                <p
+                  className={`text-[13px] sm:text-sm font-bold line-clamp-1 ${
+                    isDarkArena ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {m.title}
+                </p>
+                <div className="flex items-center gap-2.5 pt-0.5">
+                  <div
+                    role="progressbar"
+                    aria-valuenow={progress}
+                    aria-valuemin={0}
+                    aria-valuemax={100}
+                    aria-label={`${m.title} watch progress`}
+                    className={`flex-1 h-1.5 rounded-full overflow-hidden ${
+                      isDarkArena ? 'bg-white/10' : 'bg-slate-200/85'
+                    }`}
+                  >
+                    <div
+                      className="h-full rounded-full bg-gradient-to-r from-[#EA580C] to-[#FF6B00] transition-all duration-300"
+                      style={{ width: `${progress}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`text-[11px] font-semibold font-mono tabular-nums shrink-0 ${
+                      isDarkArena ? 'text-slate-300' : 'text-slate-500'
+                    }`}
+                  >
+                    {progress}%
+                  </span>
+                </div>
+              </div>
+
+              <span
+                aria-hidden="true"
+                className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                  isDarkArena
+                    ? 'text-slate-100 group-hover:bg-[#FF6B00] group-hover:text-white'
+                    : 'text-[#1E293B] group-hover:bg-[#FF6B00] group-hover:text-white'
+                }`}
+              >
+                <Play className="w-4 h-4 fill-current ml-0.5" />
               </span>
-              <MatchStatusBadge rawStatus={m.status} dark={isDarkArena} compact />
-            </div>
-            <p className={`text-sm font-semibold line-clamp-1 ${isDarkArena ? 'text-white' : 'text-slate-900'}`}>
-              {m.title}
-            </p>
-            {m.tournamentName && (
-              <p className={`text-xs truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
-                {m.tournamentName}
-              </p>
-            )}
-          </Link>
-        ))}
+            </Link>
+          );
+        })}
       </div>
     </section>
   );

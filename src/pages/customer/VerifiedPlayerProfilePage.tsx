@@ -4,7 +4,6 @@ import { useQuery } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { scrollTabIntoSmartView } from "../../utils/smartTabScroll.ts";
 import {
-  ArrowLeft,
   Award,
   BadgeCheck,
   BarChart3,
@@ -397,15 +396,6 @@ export function VerifiedPlayerProfilePage() {
   if (error || !player) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-5">
-        <Link
-          to="/players"
-          className="inline-flex items-center gap-2 text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {isHi
-            ? "खिलाड़ी निर्देशिका पर वापस जाएं"
-            : "Back to Players Directory"}
-        </Link>
         {!isOnline && !player ? (
           <OfflineState onRetry={() => void playerQuery.refetch()} />
         ) : (
@@ -458,17 +448,8 @@ export function VerifiedPlayerProfilePage() {
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-64 bg-gradient-to-b from-indigo-500/10 via-transparent to-transparent"
       />
 
-      {/* Top Breadcrumb */}
-      <div className="flex items-center justify-between gap-2">
-        <Link
-          to="/players"
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-slate-600 hover:text-slate-900 min-h-[38px]"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{isHi ? "खिलाड़ी निर्देशिका" : "Back to Players"}</span>
-        </Link>
-
-        {isOwnCard && (
+      {isOwnCard && (
+        <div className="flex items-center justify-end gap-2">
           <Link
             to="/my-player-id"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-50 text-slate-800 text-[11px] font-bold min-h-[36px] shadow-sm"
@@ -476,8 +457,8 @@ export function VerifiedPlayerProfilePage() {
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
             <span>{isHi ? "आईडी प्रबंधित करें" : "Manage ID"}</span>
           </Link>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Unified Digital Player Card Shell */}
       <div className="rounded-3xl overflow-hidden shadow-xl shadow-slate-950/10 border border-slate-200 bg-white">

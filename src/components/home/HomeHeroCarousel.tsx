@@ -126,53 +126,109 @@ export const HomeHeroCarousel = memo(function HomeHeroCarousel({
         className="flex overflow-x-auto snap-x snap-mandatory no-scrollbar scroll-smooth rounded-2xl shadow-lg shadow-slate-950/10 ring-1 ring-black/5"
       >
         {/* Slide 0: Grassroots Welcome Banner */}
-        <div className="w-full shrink-0 snap-center relative min-h-[210px] sm:min-h-[258px] lg:min-h-[285px] bg-[#0B101B] text-white rounded-2xl overflow-hidden border border-white/10 flex items-center">
-          <img
-            src={!heroImgFailed ? heroBannerUrl : HERO_BANNER_IMAGE}
-            alt="Community sports ground under evening floodlights"
-            referrerPolicy="no-referrer"
-            fetchPriority="high"
-            decoding="async"
-            onError={() => {
-              if (!heroImgFailed && heroBannerUrl !== HERO_BANNER_IMAGE) {
-                setHeroImgFailed(true);
-              }
-            }}
-            className="absolute inset-0 w-full h-full object-cover opacity-50"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#080C16] via-[#080C16]/72 to-[#080C16]/35" />
+        {(() => {
+          const liveSlides = heroMatchSlides.filter((s) => s.status === 'LIVE');
+          const featuredSlide = liveSlides[0] || heroMatchSlides[0] || null;
+          const totalLiveViewers = liveSlides.reduce(
+            (sum, s) =>
+              sum +
+              (typeof s.activeViewers === 'number' && s.viewerCountVisibility === 'public'
+                ? s.activeViewers
+                : 0),
+            0,
+          );
+          const hasLive = liveSlides.length > 0;
+          const featuredMeta = featuredSlide
+            ? [featuredSlide.roundName, getSportLabel(featuredSlide.gameName, t)]
+                .filter(Boolean)
+                .join(' · ')
+            : '';
 
-          <div className="relative px-4 py-5 sm:px-7 sm:py-7 w-full">
-            <div className="max-w-2xl space-y-2.5">
-              <p className="text-[11px] sm:text-xs font-bold text-[#FF6B00] tracking-wide uppercase">
-                {t('hero.badge')}
-              </p>
-              <h1 className="font-display text-[1.5rem] sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-[1.08] text-balance">
-                {t('hero.title')}
-              </h1>
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xl">
-                {t('hero.subtitle')}
-              </p>
-              <div className="flex flex-wrap items-center gap-2.5 pt-1.5">
-                <Link
-                  to="/live"
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-red-600 rounded-xl hover:bg-red-700 transition-colors"
-                >
-                  <Radio className="w-3.5 h-3.5" />
-                  <span>{t('hero.watchLive')}</span>
-                </Link>
-                <Link
-                  to="/tournaments"
-                  className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-semibold text-white bg-white/10 border border-white/20 rounded-xl hover:bg-white/20 transition-colors"
-                >
-                  <Trophy className="w-3.5 h-3.5" />
-                  <span>{t('hero.browseTournaments')}</span>
-                </Link>
-                <PWAInstallButton />
+          return (
+            <div className="w-full shrink-0 snap-center relative min-h-[228px] sm:min-h-[268px] lg:min-h-[296px] bg-[#0B101B] text-white rounded-2xl overflow-hidden border border-white/10 flex items-center">
+              <img
+                src={!heroImgFailed ? heroBannerUrl : HERO_BANNER_IMAGE}
+                alt="Community sports ground under evening floodlights"
+                referrerPolicy="no-referrer"
+                fetchPriority="high"
+                decoding="async"
+                onError={() => {
+                  if (!heroImgFailed && heroBannerUrl !== HERO_BANNER_IMAGE) {
+                    setHeroImgFailed(true);
+                  }
+                }}
+                className="absolute inset-y-0 right-0 w-[72%] sm:w-[68%] h-full object-cover object-center opacity-85"
+              />
+              <div className="absolute inset-0 bg-gradient-to-r from-[#090E19] via-[#090E19]/92 via-42% to-[#090E19]/20" />
+              <div className="absolute inset-0 bg-gradient-to-t from-[#080C16]/85 via-transparent to-[#080C16]/35" />
+
+              <div className="relative px-4 py-4 sm:px-7 sm:py-6 w-full">
+                <div className="max-w-[540px] space-y-2 sm:space-y-2.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    {hasLive ? (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#DC2626] text-white text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider shadow-sm">
+                        <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                        <span>
+                          {totalLiveViewers > 0
+                            ? `${t('broadcast.live', 'LIVE')} · ${formatCompactCount(totalLiveViewers)} ${t('broadcast.watchingUpper', 'WATCHING')}`
+                            : `${t('broadcast.live', 'LIVE')} · ${liveSlides.length} ${liveSlides.length === 1 ? 'MATCH' : 'MATCHES'}`}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FF6B00]/20 border border-[#FF6B00]/45 text-[#FF9B54] text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider">
+                        <Radio className="w-3 h-3" />
+                        <span>{t('home.liveAndHighlights', 'LIVE & HIGHLIGHTS')}</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-[10px] sm:text-xs font-extrabold text-[#FF6B00] tracking-[0.08em] uppercase pt-0.5">
+                    {t('hero.badge')}
+                  </p>
+
+                  <h1 className="font-display text-[1.35rem] sm:text-[1.9rem] lg:text-[2.3rem] font-black uppercase tracking-tight leading-[1.06] text-balance">
+                    {t('hero.title')}
+                  </h1>
+
+                  <p className="text-[11px] sm:text-sm text-slate-300/95 leading-snug max-w-md line-clamp-2">
+                    {t('hero.subtitle')}
+                  </p>
+
+                  {featuredSlide && (
+                    <p className="text-[11px] sm:text-xs font-medium text-slate-200 truncate pt-0.5">
+                      <span className="font-extrabold uppercase tracking-wide text-white">
+                        {featuredSlide.teamAName || 'Team A'} vs {featuredSlide.teamBName || 'Team B'}
+                      </span>
+                      {featuredMeta ? (
+                        <span className="text-slate-300/90"> · {featuredMeta}</span>
+                      ) : null}
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-2 pt-1.5">
+                    <Link
+                      to="/live"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-4 py-2 text-xs sm:text-sm font-bold text-white bg-gradient-to-r from-[#EF4444] to-[#EA580C] rounded-xl hover:from-[#DC2626] hover:to-[#C2410C] transition-colors shadow-md shadow-orange-950/40"
+                    >
+                      <span>{t('hero.watchLive')}</span>
+                      <Play className="w-3.5 h-3.5 fill-white" />
+                    </Link>
+                    <Link
+                      to="/tournaments"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#131B2A]/85 border border-white/25 rounded-xl hover:bg-white/15 transition-colors backdrop-blur-xs"
+                    >
+                      <span>{t('hero.browseTournaments')}</span>
+                      <Trophy className="w-3.5 h-3.5 text-[#FBBF24]" />
+                    </Link>
+                    <div className="hidden sm:inline-flex">
+                      <PWAInstallButton />
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* Slides 1+: Live or Featured Highlight Matches */}
         {heroMatchSlides.map((stream) => {

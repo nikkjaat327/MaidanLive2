@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
-  ArrowLeft,
   Award,
   BedDouble,
   Bookmark,
@@ -522,10 +521,6 @@ export function AcademyDetailPage() {
   if (!academy) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-12 space-y-4">
-        <Link to="/academies" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900">
-          <ArrowLeft className="w-4 h-4" />
-          {isHi ? 'अकादमी निर्देशिका पर वापस जाएं' : 'Back to Academy Directory'}
-        </Link>
         {!isOnline ? (
           <OfflineState onRetry={() => window.location.reload()} />
         ) : (
@@ -543,17 +538,6 @@ export function AcademyDetailPage() {
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
-      {/* Top Bar */}
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to="/academies"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900 min-h-[40px]"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          {isHi ? 'अकादमियों पर वापस' : 'Back to Academies'}
-        </Link>
-      </div>
-
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 

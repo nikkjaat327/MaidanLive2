@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, Award, BarChart3, BellPlus, Check, MessageCircle } from 'lucide-react';
+import { Award, BarChart3, BellPlus, Check, MessageCircle } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -91,10 +91,6 @@ export function PlayerDetailPage() {
   if (!player) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
-        <Link to="/players" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
-          <ArrowLeft className="w-4 h-4" />
-          <span>{t('players.backToPlayers', 'Back to Players')}</span>
-        </Link>
         {!isOnline ? (
           <OfflineState onRetry={() => void loadPlayerProfile()} />
         ) : (
@@ -144,14 +140,6 @@ export function PlayerDetailPage() {
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
-      <Link
-        to="/players"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>All Players</span>
-      </Link>
-
       <FeedbackBanner
         type="error"
         message={error}

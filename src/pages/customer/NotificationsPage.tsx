@@ -288,17 +288,79 @@ export function NotificationsPage() {
 
   useScrollRestoration('notifications', { ready: !customerLoading && !loading });
 
-  // Sync authoritative unread count from query data when no local mutation is in flight
+  // Track latest unread snapshot for cleanup when leaving /notifications
+  const latestNotifSnapshotRef = useRef({
+    hasUser: Boolean(customerUser),
+    notifications,
+    notifKey,
+    queryClient,
+    setUnreadNotificationsCount,
+  });
+  latestNotifSnapshotRef.current = {
+    hasUser: Boolean(customerUser),
+    notifications,
+    notifKey,
+    queryClient,
+    setUnreadNotificationsCount,
+  };
+
+  const hasLeftPageRef = useRef(false);
+
+  // While viewing /notifications: clear bell badge count immediately,
+  // keep unread rows visually highlighted, and mark remaining unread items
+  // as read ONLY when genuinely leaving the /notifications page.
   useEffect(() => {
-    if (
-      notifQuery.data &&
-      typeof notifQuery.data.unreadCount === 'number' &&
-      inFlightDeleteIdsRef.current.size === 0 &&
-      inFlightReadIdsRef.current.size === 0
-    ) {
-      setUnreadNotificationsCount(notifQuery.data.unreadCount);
-    }
-  }, [notifQuery.data?.unreadCount, setUnreadNotificationsCount]);
+    hasLeftPageRef.current = false;
+    if (!customerUser) return;
+    setUnreadNotificationsCount(0);
+
+    return () => {
+      // Microtask check ensures StrictMode fake unmount (where path is still /notifications)
+      // never prematurely clears highlights before the user leaves the page.
+      queueMicrotask(() => {
+        if (
+          typeof window !== 'undefined' &&
+          window.location.pathname.startsWith('/notifications')
+        ) {
+          return;
+        }
+        hasLeftPageRef.current = true;
+        const snap = latestNotifSnapshotRef.current;
+        if (!snap.hasUser) return;
+        const cached = snap.queryClient.getQueryData<NotificationsCacheShape>(snap.notifKey);
+        const list = cached?.notifications || snap.notifications;
+        const hasUnread =
+          list.some((n) => !n.isRead && n.type !== 'DIRECT_MESSAGE') ||
+          (typeof cached?.unreadCount === 'number' && cached.unreadCount > 0);
+        if (!hasUnread) return;
+
+        void snap.queryClient.cancelQueries({ queryKey: snap.notifKey });
+        snap.queryClient.setQueryData<NotificationsCacheShape>(snap.notifKey, (prev) =>
+          prev
+            ? {
+                ...prev,
+                unreadCount: 0,
+                notifications: (prev.notifications || []).map((n) =>
+                  n.type === 'DIRECT_MESSAGE' ? n : { ...n, isRead: true }
+                ),
+              }
+            : prev
+        );
+        snap.setUnreadNotificationsCount(0);
+
+        void platformOpsService
+          .markAllNotificationsRead('customer')
+          .then((res) => {
+            if (typeof res?.unreadCount === 'number') {
+              snap.setUnreadNotificationsCount(res.unreadCount);
+            }
+          })
+          .catch(() => {
+            // Best-effort sync on page exit; next fetch will reconcile.
+          });
+      });
+    };
+  }, [customerUser, setUnreadNotificationsCount]);
 
   // Close row options menu on outside click or Escape
   useEffect(() => {
@@ -354,13 +416,11 @@ export function NotificationsPage() {
     platformOpsService
       .markNotificationRead(id, 'customer')
       .then((res) => {
+        if (hasLeftPageRef.current) return;
         if (typeof res?.unreadCount === 'number') {
           queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) =>
             prev ? { ...prev, unreadCount: res.unreadCount } : prev
           );
-          setUnreadNotificationsCount(res.unreadCount);
-        } else {
-          void refreshNotifications();
         }
       })
       .catch((err) => {

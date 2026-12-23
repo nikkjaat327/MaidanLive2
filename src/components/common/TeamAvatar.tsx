@@ -35,8 +35,9 @@ export function TeamAvatar({
       fallbackMode={fallbackMode}
       maxWidth={targetWidth}
       showSkeleton={false}
-      className={`${dims} rounded-lg border border-slate-200 bg-white shrink-0`}
-      fallbackClassName="border-slate-800 bg-[#111827] text-white font-display"
+      className={`${dims} rounded-lg border shrink-0`}
+      imgClassName="w-full h-full object-cover bg-white"
+      fallbackClassName="border-slate-700/80 bg-[#111827] text-white font-display"
     />
   );
 }

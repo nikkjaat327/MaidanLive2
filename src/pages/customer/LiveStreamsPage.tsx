@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   ArrowRight,
   Bell,
@@ -176,10 +176,28 @@ export function LiveStreamsPage() {
   const setSportFilter = (next: string) => setPreferredSport(next);
   const [search, setSearch] = useState("");
   const [filterOpen, setFilterOpen] = useState(false);
-  const [heroView, setHeroView] = useState<"ALL" | "LIVE" | "UPCOMING">("ALL");
+  const [searchParams] = useSearchParams();
+  const initialViewParam = searchParams.get("view");
+  const resolvedInitialView: "ALL" | "LIVE" | "UPCOMING" =
+    initialViewParam === "live"
+      ? "LIVE"
+      : initialViewParam === "upcoming"
+        ? "UPCOMING"
+        : "ALL";
+  const [heroView, setHeroView] = useState<"ALL" | "LIVE" | "UPCOMING">(resolvedInitialView);
   const [expandLiveGrid, setExpandLiveGrid] = useState(false);
-  const [showAllUpcoming, setShowAllUpcoming] = useState(false);
+  const [showAllUpcoming, setShowAllUpcoming] = useState(initialViewParam === "upcoming");
   const [copiedStreamId, setCopiedStreamId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const viewParam = searchParams.get("view");
+    if (viewParam === "live") {
+      setHeroView("LIVE");
+    } else if (viewParam === "upcoming") {
+      setHeroView("UPCOMING");
+      setShowAllUpcoming(true);
+    }
+  }, [searchParams]);
   const nearMePref = useNearMePreference();
   const isNearMeActive = isNearMeActivePref(nearMePref);
 

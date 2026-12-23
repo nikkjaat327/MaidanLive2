@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
-  ArrowLeft,
   Award,
   Ban,
   CheckCircle2,
@@ -139,10 +138,6 @@ export function AdminAcademyVerificationDetailPage() {
   if (!academy) {
     return (
       <div className="space-y-4">
-        <Link to="/admin/academies" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
-          <ArrowLeft className="w-4 h-4" />
-          Back to Academy Management
-        </Link>
         <FeedbackBanner type="error" message={error || 'Academy not found.'} />
       </div>
     );
@@ -150,14 +145,6 @@ export function AdminAcademyVerificationDetailPage() {
 
   return (
     <div className="space-y-6">
-      <Link
-        to="/admin/academies"
-        className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        Back to Academy Management
-      </Link>
-
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 

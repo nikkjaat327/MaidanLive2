@@ -72,7 +72,11 @@ export const HomeLiveSection = memo(function HomeLiveSection({
           )}
         </h2>
         <Link
-          to={liveNow.length === 0 && fallbackHighlightCards.length > 0 ? '/replays' : '/live'}
+          to={
+            liveNow.length === 0 && fallbackHighlightCards.length > 0
+              ? '/replays?tab=highlights'
+              : '/live?view=live'
+          }
           className="inline-flex items-center gap-1 min-h-[36px] text-xs sm:text-sm font-semibold text-[#FF6B00] hover:underline whitespace-nowrap"
         >
           <span>{t('home.seeAll', 'See All')}</span>
@@ -81,12 +85,12 @@ export const HomeLiveSection = memo(function HomeLiveSection({
       </div>
 
       {loading ? (
-        <div className="flex gap-3 overflow-x-auto no-scrollbar">
+        <div className="flex gap-3 overflow-x-auto no-scrollbar md:grid md:grid-cols-2 xl:grid-cols-3 md:gap-3.5 md:overflow-visible">
           {[1, 2, 3].map((n) => (
             <div
               key={n}
-              className={`w-[58vw] min-w-[205px] max-w-[248px] md:w-full md:max-w-none shrink-0 aspect-[16/11] rounded-2xl animate-pulse ${
-                isDarkArena ? 'bg-[#121927]' : 'bg-slate-200/70'
+              className={`w-[86vw] max-w-[360px] md:w-full md:max-w-none shrink-0 h-[116px] sm:h-[128px] rounded-2xl animate-pulse ${
+                isDarkArena ? 'bg-[#121927]' : 'bg-slate-200/75'
               }`}
             />
           ))}
@@ -96,13 +100,23 @@ export const HomeLiveSection = memo(function HomeLiveSection({
       ) : error && streamsCount === 0 ? (
         <ErrorState message={error} onRetry={onRetry} />
       ) : liveNow.length > 0 ? (
-        <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-3 md:overflow-visible">
+        <div
+          className={
+            liveNow.length === 1
+              ? 'w-full'
+              : 'flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 md:grid md:grid-cols-2 xl:grid-cols-3 md:gap-3.5 md:overflow-visible'
+          }
+        >
           {liveNow.map(({ item: stream }) => {
             const thumbUrl = resolveStreamThumbnailUrl(stream, false);
+            const sportLabel = getSportLabel(stream.gameName, t);
             const cardTitle =
-              stream.tournamentName ||
               stream.matchTitle ||
               `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
+            const fullTitle =
+              sportLabel && !cardTitle.toLowerCase().includes(sportLabel.toLowerCase())
+                ? `${cardTitle} · ${sportLabel}`
+                : cardTitle;
             const scoreParts = getHeroScoreParts(stream, {
               yetToBatLabel: t('home.yetToBat', 'Yet to bat'),
             });
@@ -114,72 +128,69 @@ export const HomeLiveSection = memo(function HomeLiveSection({
               <Link
                 key={stream.id}
                 to={`/live/${stream.id}`}
-                className="w-[62vw] min-w-[214px] max-w-[260px] md:w-auto md:max-w-none shrink-0 rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative aspect-[16/11] shadow-sm group block"
+                className={`${
+                  liveNow.length === 1
+                    ? 'w-full'
+                    : 'w-[86vw] max-w-[360px] md:w-full md:max-w-none shrink-0 snap-start'
+                } h-[118px] sm:h-[132px] rounded-2xl overflow-hidden flex border shadow-sm group transition-colors ${
+                  isDarkArena
+                    ? 'bg-[#141D2E] border-white/10 hover:border-[#FF6B00]/50'
+                    : 'bg-[#141D2E] border-slate-900/10 hover:border-[#FF6B00]/60'
+                }`}
               >
-                <ImagePlaceholder
-                  src={thumbUrl}
-                  alt={cardTitle}
-                  variant="video"
-                  className="w-full h-full"
-                  imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#080C16]/95 via-[#080C16]/45 to-[#080C16]/20" />
+                {/* Left Thumbnail */}
+                <div className="relative w-[44%] sm:w-[45%] h-full shrink-0 overflow-hidden bg-slate-900">
+                  <ImagePlaceholder
+                    src={thumbUrl}
+                    alt={fullTitle}
+                    variant="video"
+                    className="w-full h-full"
+                    imgClassName="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-black/25" />
 
-                <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="px-2 py-0.5 rounded-md bg-[#EF4444] text-white text-[10px] font-bold uppercase tracking-wider shrink-0">
-                      {t('broadcast.live', 'LIVE')}
+                  <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#DC2626] text-white text-[9px] font-extrabold uppercase tracking-wider shadow-xs">
+                    <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />
+                    <span>{t('broadcast.live', 'LIVE')}</span>
+                  </span>
+
+                  <span className="absolute inset-0 flex items-center justify-center">
+                    <span className="w-9 h-9 rounded-full bg-white/90 text-[#0F172A] flex items-center justify-center shadow-md group-hover:bg-[#FF6B00] group-hover:text-white transition-colors">
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
                     </span>
-                    {showViewers && (
-                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/70 text-white font-mono text-[10px] font-semibold tabular-nums">
-                        <Eye className="w-2.5 h-2.5 text-slate-200" />
-                        <span>{formatCompactCount(stream.activeViewers)}</span>
-                      </span>
-                    )}
-                  </div>
-                  <span className="w-8 h-8 rounded-full bg-black/55 border border-white/80 text-white flex items-center justify-center shrink-0 group-hover:bg-[#FF6B00] group-hover:border-[#FF6B00] transition-colors">
-                    <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
+                  </span>
+
+                  <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[10px] font-bold tabular-nums leading-none">
+                    {scoreParts.teamAText} - {scoreParts.teamBText}
                   </span>
                 </div>
 
-                <div className="absolute bottom-2.5 left-2.5 right-2.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2 min-w-0">
-                    <p className="text-xs font-bold text-white truncate leading-tight">
-                      {cardTitle}
+                {/* Right Dark Info Panel */}
+                <div className="flex-1 min-w-0 p-3 sm:p-3.5 flex flex-col justify-between bg-[#141D2E] text-white">
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#F87171]">
+                      {t('broadcast.live', 'LIVE')}
                     </p>
-                    <span className="inline-flex items-center gap-1 text-[10px] text-slate-300 shrink-0">
-                      {renderCardSportGlyph(stream.gameName)}
-                    </span>
+                    <p className="text-[13px] sm:text-sm font-bold leading-snug text-white line-clamp-2">
+                      {fullTitle}
+                    </p>
                   </div>
 
-                  <div className="bg-[#0B111D]/88 backdrop-blur-xs border border-white/10 rounded-xl px-2.5 py-1.5 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5">
-                    <div className="min-w-0">
-                      <p className="text-[10px] text-slate-300 truncate leading-tight">
-                        {stream.teamAName || 'Team A'}
-                      </p>
-                      <p className="font-mono tabular-nums text-[11px] font-extrabold text-white truncate leading-tight">
-                        {scoreParts.teamAText}
-                        {scoreParts.teamASub && (
-                          <span className="ml-1 font-sans font-normal text-[9px] text-slate-400">
-                            {scoreParts.teamASub}
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                    <span className="h-5 w-px bg-white/15 shrink-0" aria-hidden="true" />
-                    <div className="min-w-0 text-right">
-                      <p className="text-[10px] text-slate-300 truncate leading-tight">
-                        {stream.teamBName || 'Team B'}
-                      </p>
-                      <p className="font-mono tabular-nums text-[11px] font-extrabold text-white truncate leading-tight">
-                        {scoreParts.teamBText}
-                        {scoreParts.teamBSub && (
-                          <span className="ml-1 font-sans font-normal text-[9px] text-slate-400">
-                            {scoreParts.teamBSub}
-                          </span>
-                        )}
-                      </p>
-                    </div>
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300/90">
+                    {showViewers ? (
+                      <span className="inline-flex items-center gap-1 font-medium tabular-nums truncate">
+                        <Eye className="w-3 h-3 text-slate-400 shrink-0" />
+                        <span>
+                          {formatCompactCount(stream.activeViewers)}{' '}
+                          {t('broadcast.viewers', 'watching')}
+                        </span>
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 truncate">
+                        {renderCardSportGlyph(stream.gameName)}
+                        <span className="truncate">{stream.tournamentName || sportLabel}</span>
+                      </span>
+                    )}
                   </div>
                 </div>
               </Link>
@@ -187,16 +198,28 @@ export const HomeLiveSection = memo(function HomeLiveSection({
           })}
         </div>
       ) : fallbackHighlightCards.length > 0 ? (
-        <div className="flex gap-3 overflow-x-auto no-scrollbar pb-1 md:grid md:grid-cols-3 lg:grid-cols-4 md:gap-3 md:overflow-visible">
+        <div
+          className={
+            fallbackHighlightCards.length === 1
+              ? 'w-full'
+              : 'flex gap-3 overflow-x-auto no-scrollbar snap-x snap-mandatory pb-1 -mx-3 px-3 sm:mx-0 sm:px-0 md:grid md:grid-cols-2 xl:grid-cols-3 md:gap-3.5 md:overflow-visible'
+          }
+        >
           {fallbackHighlightCards.map((stream) => {
             const thumbUrl = resolveStreamThumbnailUrl(stream, true);
+            const sportLabel = getSportLabel(stream.gameName, t);
             const cardTitle =
               stream.matchTitle ||
               stream.tournamentName ||
               `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
-            const scoreParts = stream.score && !spoilerFree
-              ? getHeroScoreParts(stream, { yetToBatLabel: t('home.yetToBat', 'Yet to bat') })
-              : null;
+            const fullTitle =
+              sportLabel && !cardTitle.toLowerCase().includes(sportLabel.toLowerCase())
+                ? `${cardTitle} · ${sportLabel}`
+                : cardTitle;
+            const scoreParts =
+              stream.score && !spoilerFree
+                ? getHeroScoreParts(stream, { yetToBatLabel: t('home.yetToBat', 'Yet to bat') })
+                : null;
             const views = stream.replayViewsCount ?? stream.totalViewsCount ?? 0;
             const targetUrl =
               stream.replayVideoId || stream.replayPublished
@@ -207,56 +230,75 @@ export const HomeLiveSection = memo(function HomeLiveSection({
               <Link
                 key={`live-fallback-${stream.id}`}
                 to={targetUrl}
-                className="w-[58vw] min-w-[205px] max-w-[248px] md:w-auto md:max-w-none shrink-0 rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative aspect-[16/10] shadow-sm group block"
+                className={`${
+                  fallbackHighlightCards.length === 1
+                    ? 'w-full'
+                    : 'w-[86vw] max-w-[360px] md:w-full md:max-w-none shrink-0 snap-start'
+                } h-[118px] sm:h-[132px] rounded-2xl overflow-hidden flex border shadow-sm group transition-colors ${
+                  isDarkArena
+                    ? 'bg-[#141D2E] border-white/10 hover:border-[#FF6B00]/50'
+                    : 'bg-[#141D2E] border-slate-900/10 hover:border-[#FF6B00]/60'
+                }`}
               >
-                <ImagePlaceholder
-                  src={thumbUrl}
-                  alt={cardTitle}
-                  variant="video"
-                  className="w-full h-full"
-                  imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-300"
-                />
-                <div className="absolute inset-0 bg-gradient-to-t from-[#080C16]/95 via-[#080C16]/40 to-[#080C16]/20" />
+                {/* Left Thumbnail */}
+                <div className="relative w-[44%] sm:w-[45%] h-full shrink-0 overflow-hidden bg-slate-900">
+                  <ImagePlaceholder
+                    src={thumbUrl}
+                    alt={fullTitle}
+                    variant="video"
+                    className="w-full h-full"
+                    imgClassName="w-full h-full object-cover group-hover:scale-[1.04] transition-transform duration-300"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/15 to-black/25" />
 
-                <div className="absolute top-2.5 left-2.5 right-2.5 flex items-center gap-1.5">
-                  <span className="px-2 py-0.5 rounded-md bg-[#FF6B00] text-white text-[10px] font-bold uppercase tracking-wider">
+                  <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#EA580C] text-white text-[9px] font-extrabold uppercase tracking-wider shadow-xs">
                     {t('home.highlightBadge', 'HIGHLIGHT')}
                   </span>
-                  {views > 0 && (
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-black/70 text-white font-mono text-[10px] font-semibold tabular-nums">
-                      <Eye className="w-2.5 h-2.5 text-slate-200" />
-                      <span>{formatCompactCount(views)}</span>
+
+                  <span className="absolute inset-0 flex items-center justify-center">
+                    <span className="w-9 h-9 rounded-full bg-white/90 text-[#0F172A] flex items-center justify-center shadow-md group-hover:bg-[#FF6B00] group-hover:text-white transition-colors">
+                      <Play className="w-4 h-4 fill-current ml-0.5" />
                     </span>
-                  )}
+                  </span>
+
+                  <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-black/75 text-white font-mono text-[10px] font-bold tabular-nums leading-none">
+                    {spoilerFree && stream.score ? (
+                      <span className="inline-flex items-center gap-0.5 font-sans">
+                        <EyeOff className="w-2.5 h-2.5" />
+                      </span>
+                    ) : scoreParts ? (
+                      `${scoreParts.teamAText} - ${scoreParts.teamBText}`
+                    ) : (
+                      t('home.replayShort', 'REPLAY')
+                    )}
+                  </span>
                 </div>
 
-                <div className="absolute bottom-2.5 left-2.5 right-2.5 flex items-end justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-white truncate leading-tight">
-                      {cardTitle}
+                {/* Right Dark Info Panel */}
+                <div className="flex-1 min-w-0 p-3 sm:p-3.5 flex flex-col justify-between bg-[#141D2E] text-white">
+                  <div className="space-y-1 min-w-0">
+                    <p className="text-[10px] font-extrabold uppercase tracking-[0.08em] text-[#FF8C38]">
+                      {t('home.highlightBadge', 'HIGHLIGHT')}
                     </p>
-                    <p className="text-[11px] text-slate-200 truncate mt-0.5 inline-flex items-center gap-1 max-w-full font-mono tabular-nums">
-                      {renderCardSportGlyph(stream.gameName)}
-                      <span className="truncate font-sans">
-                        {spoilerFree && stream.score ? (
-                          <span className="inline-flex items-center gap-1 text-orange-200">
-                            <EyeOff className="w-3 h-3 shrink-0" />
-                            <span>{t('home.scoreHidden', 'Score Hidden')}</span>
-                          </span>
-                        ) : scoreParts ? (
-                          <span className="font-mono">
-                            {stream.teamAName || 'A'} {scoreParts.teamAText} -{' '}
-                            {scoreParts.teamBText} {stream.teamBName || 'B'}
-                          </span>
-                        ) : (
-                          getSportLabel(stream.gameName, t) || t('home.matchHighlights', 'Match Highlights')
-                        )}
-                      </span>
+                    <p className="text-[13px] sm:text-sm font-bold leading-snug text-white line-clamp-2">
+                      {fullTitle}
                     </p>
                   </div>
-                  <span className="w-8 h-8 rounded-full bg-black/55 border border-white/80 text-white flex items-center justify-center shrink-0 group-hover:bg-[#FF6B00] group-hover:border-[#FF6B00] transition-colors">
-                    <Play className="w-3.5 h-3.5 fill-white ml-0.5" />
-                  </span>
+
+                  <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300/90">
+                    {views > 0 ? (
+                      <span className="font-medium tabular-nums truncate">
+                        {formatCompactCount(views)} {t('home.views', 'views')}
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 truncate">
+                        {renderCardSportGlyph(stream.gameName)}
+                        <span className="truncate">
+                          {stream.tournamentName || sportLabel || t('home.matchHighlights', 'Match Highlights')}
+                        </span>
+                      </span>
+                    )}
+                  </div>
                 </div>
               </Link>
             );

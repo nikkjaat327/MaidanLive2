@@ -5,6 +5,7 @@ export type AppLanguage = 'en' | 'hi';
 const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'nav.home': { en: 'Home', hi: 'होम' },
   'nav.updates': { en: 'Updates', hi: 'अपडेट्स' },
+  'nav.explore': { en: 'Explore', hi: 'एक्सप्लोर' },
   'nav.skills': { en: 'Skills', hi: 'स्किल्स' },
   'nav.reels': { en: 'Skills', hi: 'स्किल्स' },
   'nav.live': { en: 'Live', hi: 'लाइव' },
@@ -65,6 +66,12 @@ const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'broadcast.fullscreen': { en: 'Fullscreen', hi: 'फुलस्क्रीन' },
   'broadcast.exitFullscreen': { en: 'Exit', hi: 'बाहर निकलें' },
   'broadcast.viewers': { en: 'watching', hi: 'देख रहे हैं' },
+  'broadcast.watchingUpper': { en: 'WATCHING', hi: 'देख रहे हैं' },
+  'home.liveAndHighlights': { en: 'LIVE & HIGHLIGHTS', hi: 'लाइव और हाइलाइट्स' },
+  'home.replayShort': { en: 'REPLAY', hi: 'रीप्ले' },
+  'home.views': { en: 'views', hi: 'व्यूज़' },
+  'home.remindMe': { en: 'Remind Me', hi: 'रिमाइंड करें' },
+  'home.reminded': { en: 'Reminded', hi: 'अलर्ट चालू' },
   'broadcast.switching': {
     en: 'Switching live video feed...',
     hi: 'लाइव वीडियो फ़ीड बदला जा रहा है...',

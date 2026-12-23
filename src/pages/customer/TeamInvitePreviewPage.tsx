@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   AlertTriangle,
-  ArrowLeft,
   BadgeCheck,
   CheckCircle2,
   Clock,
@@ -90,14 +89,6 @@ export function TeamInvitePreviewPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
-      <Link
-        to="/teams"
-        className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>{t('teams.allTeams', 'All Teams')}</span>
-      </Link>
-
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
 
       {loading ? (

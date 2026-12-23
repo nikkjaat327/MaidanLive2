@@ -5,7 +5,6 @@ import QRCode from 'qrcode';
 import {
   AlertTriangle,
   Archive,
-  ArrowLeft,
   BadgeCheck,
   Ban,
   BellPlus,
@@ -875,10 +874,6 @@ export function TeamDetailPage() {
   if (!team) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
-        <Link to="/teams" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
-          <ArrowLeft className="w-4 h-4" />
-          <span>{t('teams.allTeams', 'All Teams')}</span>
-        </Link>
         {!isOnline ? (
           <OfflineState onRetry={() => void loadTeamProfile(false)} />
         ) : (
@@ -923,23 +918,16 @@ export function TeamDetailPage() {
 
   return (
     <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-8">
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to="/teams"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-slate-600 hover:text-slate-900"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>All Teams</span>
-        </Link>
-        {(hasCreatedTeam || isCreator) && (
+      {(hasCreatedTeam || isCreator) && (
+        <div className="flex items-center justify-end gap-3">
           <Link
             to="/teams?tab=my-teams"
             className="text-xs font-semibold text-[#EA580C] hover:underline"
           >
             My Team
           </Link>
-        )}
-      </div>
+        </div>
+      )}
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={notice} onDismiss={() => setNotice(null)} />

@@ -4,7 +4,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { scrollTabIntoSmartView } from '../../utils/smartTabScroll.ts';
 import {
   AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   Award,
   BadgeCheck,
@@ -1755,10 +1754,6 @@ export function TournamentDetailPage() {
   if (error || !tournament) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-4">
-        <Link to="/tournaments" className="inline-flex items-center gap-2 text-sm text-slate-700 hover:text-slate-900">
-          <ArrowLeft className="w-4 h-4" />
-          <span>{isHi ? 'टूर्नामेंट पर वापस जाएं' : 'Back to Tournaments'}</span>
-        </Link>
         {!isOnline && !tournament ? (
           <OfflineState onRetry={() => window.location.reload()} />
         ) : (
@@ -1871,16 +1866,8 @@ export function TournamentDetailPage() {
 
   return (
     <div className="w-full mx-auto px-3.5 sm:px-6 lg:px-[2em] py-5 sm:py-8 space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Link
-          to="/tournaments"
-          className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-medium text-slate-600 hover:text-slate-900"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{isHi ? 'सभी टूर्नामेंट' : 'All Tournaments'}</span>
-        </Link>
-
-        {isTournamentPublisher && (
+      {isTournamentPublisher && (
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <Link
             to="/tournaments?tab=my-applications"
             className="min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold hover:bg-slate-800"
@@ -1888,8 +1875,8 @@ export function TournamentDetailPage() {
             <Trophy className="w-3.5 h-3.5 text-amber-300" />
             <span>{isHi ? 'मेरा टूर्नामेंट' : 'My Tournament'}</span>
           </Link>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Header Card */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-4">

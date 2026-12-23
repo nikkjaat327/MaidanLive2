@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { AlertTriangle, ArrowLeft, Check, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Check, Loader2, RefreshCw } from 'lucide-react';
 import {
   communityService,
   type SocialPostData,
@@ -239,18 +239,6 @@ export function PostDetailPage() {
 
   return (
     <div className="max-w-2xl mx-auto px-0 sm:px-4 py-2.5 sm:py-5 space-y-2.5 sm:space-y-3">
-      <div className="px-3 sm:px-0 flex items-center justify-between">
-        <Link
-          to="/updates"
-          className={`inline-flex items-center gap-1.5 text-sm font-semibold min-h-[36px] ${
-            isDarkArena ? 'text-slate-200 hover:text-white' : 'text-slate-700 hover:text-slate-900'
-          }`}
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{t('post.backToUpdates', isHi ? 'अपडेट पर वापस जाएं' : 'Back to Updates')}</span>
-        </Link>
-      </div>
-
       {loading ? (
         <div
           className={`mx-3 sm:mx-0 border rounded-2xl p-10 flex justify-center ${

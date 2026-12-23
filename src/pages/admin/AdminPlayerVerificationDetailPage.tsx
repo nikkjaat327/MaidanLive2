@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertCircle,
-  ArrowLeft,
   Award,
   CheckCircle2,
   Eye,
@@ -178,10 +177,6 @@ export function AdminPlayerVerificationDetailPage() {
   if (!profile) {
     return (
       <div className="space-y-4">
-        <Link to="/admin/player-registrations" className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600">
-          <ArrowLeft className="w-4 h-4" />
-          Back to Player Registrations
-        </Link>
         <FeedbackBanner type="error" message={error || 'Player profile not found.'} />
         <button
           type="button"
@@ -216,22 +211,14 @@ export function AdminPlayerVerificationDetailPage() {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <Link
-          to="/admin/player-registrations"
-          className="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-slate-900"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          Back to Player Registrations
-        </Link>
-
-        {profile.uniquePlayerId && (
+      {profile.uniquePlayerId && (
+        <div className="flex flex-wrap items-center justify-end gap-3">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 font-mono text-xs font-bold">
             <ShieldCheck className="w-4 h-4" />
             {profile.uniquePlayerId}
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />

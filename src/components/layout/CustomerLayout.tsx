@@ -4,6 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   Bell,
+  Compass,
   Home,
   MessageCircle,
   PlaySquare,
@@ -835,7 +836,7 @@ export function CustomerLayout() {
                 }`}
               >
                 <Bell className="w-4 h-4 sm:w-[15px] sm:h-[15px]" />
-                {unreadNotifications > 0 && (
+                {!location.pathname.startsWith('/notifications') && unreadNotifications > 0 && (
                   <span className="absolute -top-0.5 -right-0.5 min-w-[14px] h-[14px] px-1 rounded-full bg-[#EF4444] text-white font-mono text-[9px] font-bold flex items-center justify-center">
                     {unreadNotifications > 99 ? '99+' : unreadNotifications}
                   </span>
@@ -996,7 +997,7 @@ export function CustomerLayout() {
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]"
                   />
                 )}
               </>
@@ -1028,7 +1029,7 @@ export function CustomerLayout() {
             {({ isActive }) => (
               <>
                 <span className="relative inline-flex">
-                  <Bell className={`w-[18px] h-[18px] ${isActive ? 'fill-[#FF6B00]/20' : ''}`} />
+                  <Compass className={`w-[18px] h-[18px] ${isActive ? 'fill-[#FF6B00]/15' : ''}`} />
                   {hasUnseenUpdates && !isUpdatesRoute && (
                     <span
                       aria-label="New updates available"
@@ -1038,11 +1039,13 @@ export function CustomerLayout() {
                     />
                   )}
                 </span>
-                <span className="mt-1 truncate max-w-full tracking-tight">{t('nav.updates')}</span>
+                <span className="mt-1 truncate max-w-full tracking-tight">
+                  {t('nav.explore', 'Explore')}
+                </span>
                 {isActive && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]"
                   />
                 )}
               </>
@@ -1096,7 +1099,7 @@ export function CustomerLayout() {
                 {isMessagesRoute && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]"
                   />
                 )}
               </>
@@ -1129,7 +1132,7 @@ export function CustomerLayout() {
                 {(isActive || isReelsRoute) && (
                   <span
                     aria-hidden="true"
-                    className="absolute bottom-1 left-1/2 -translate-x-1/2 w-7 h-[2.5px] rounded-full bg-[#FF6B00]"
+                    className="absolute top-0 left-1/2 -translate-x-1/2 w-10 h-[2.5px] rounded-b-full bg-[#FF6B00]"
                   />
                 )}
               </>

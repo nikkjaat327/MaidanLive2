@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
-  ArrowLeft,
   Ban,
   Check,
   Clock,
@@ -714,13 +713,6 @@ export function UserProfilePage() {
           <h1 className="font-display text-lg font-bold text-slate-900">
             {error || 'Member Not Found'}
           </h1>
-          <Link
-            to="/updates"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-xs font-bold shadow-md shadow-orange-600/20 active:scale-[.97] transition-all"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span>Back to Updates</span>
-          </Link>
         </div>
       </div>
     );
@@ -733,21 +725,13 @@ export function UserProfilePage() {
         className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-60 bg-gradient-to-b from-[#FF6B00]/10 via-transparent to-transparent"
       />
 
-      {/* Top navigation row */}
-      <div className="flex items-center justify-between gap-3">
-        <Link
-          to={profile.isSelf ? '/profile' : '/updates'}
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-600 hover:text-slate-900 transition-colors"
-        >
-          <ArrowLeft className="w-4 h-4" />
-          <span>{profile.isSelf ? 'Account & Portals' : 'Updates'}</span>
-        </Link>
-        {profile.isSelf && (
+      {profile.isSelf && (
+        <div className="flex items-center justify-end gap-3">
           <span className="px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-bold text-[#EA580C]">
             My Profile
           </span>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* Profile Header Card */}
       <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
