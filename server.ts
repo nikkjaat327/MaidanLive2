@@ -58,6 +58,12 @@ import {
   stopServerTelemetry,
 } from './server/services/serverTelemetry.ts';
 import { ALL_GRANULAR_PERMISSIONS, User } from './server/models/User.ts';
+import {
+  DEFAULT_SPLASH_DURATION_MS,
+  DEFAULT_SPLASH_IMAGE_URL,
+  getSplashConfig,
+  type ResolvedSplashConfig,
+} from './server/utils/splashConfig.ts';
 import { ensureExistingUsernames } from './server/utils/username.ts';
 import { backfillTeamMemberships } from './server/utils/teamMembershipBackfill.ts';
 import { normalizeBrokenMediaUrlsMigration } from './server/services/mediaReferenceService.ts';
@@ -353,7 +359,47 @@ async function resolveShareMetadata(
   return defaults;
 }
 
-function injectMetaIntoHtml(rawHtml: string, meta: SharePageMetadata): string {
+function injectSplashConfigIntoHtml(rawHtml: string, splash?: ResolvedSplashConfig | null): string {
+  const imageUrl = splash?.imageUrl || '';
+  const durationMs =
+    splash && Number.isFinite(splash.durationMs)
+      ? splash.durationMs
+      : DEFAULT_SPLASH_DURATION_MS;
+  const payloadJson = JSON.stringify({
+    imageUrl,
+    effectiveImageUrl: imageUrl || DEFAULT_SPLASH_IMAGE_URL,
+    durationMs,
+  }).replace(/</g, '\\u003c');
+
+  let html = rawHtml;
+  if (imageUrl) {
+    const safeSplashAttr = escapeHtmlAttr(imageUrl);
+    html = html.replace(
+      /<link\s+rel=["']preload["']\s+as=["']image["']\s+href=["']\/splash-players\.webp["'][^>]*>/i,
+      () => `<link rel="preload" as="image" href="${safeSplashAttr}" fetchpriority="high" />`
+    );
+    html = html.replace(
+      /background-image:\s*url\(['"]\/splash-players-bg\.webp['"]\);/i,
+      () => `background-image: url('${safeSplashAttr.replace(/'/g, '%27')}');`
+    );
+    html = html.replace(
+      /<source\s+srcset=["']\/splash-players\.webp["']\s+type=["']image\/webp["']\s*\/?>/i,
+      ''
+    );
+    html = html.replace(
+      /(<img[^>]*class=["']ml-boot-hero-img["'][^>]*src=["'])[^"']*(["'][^>]*>)/i,
+      (_match, p1: string, p2: string) => `${p1}${safeSplashAttr}${p2}`
+    );
+  }
+  const scriptTag = `<script>window.__ML_SPLASH_CONFIG__=${payloadJson};</script>`;
+  return html.replace('</head>', `    ${scriptTag}\n  </head>`);
+}
+
+function injectMetaIntoHtml(
+  rawHtml: string,
+  meta: SharePageMetadata,
+  splash?: ResolvedSplashConfig | null
+): string {
   const safeTitle = escapeHtmlText(meta.title);
   const safeAttrTitle = escapeHtmlAttr(meta.title);
   const safeDesc = escapeHtmlAttr(meta.description);
@@ -387,7 +433,8 @@ function injectMetaIntoHtml(rawHtml: string, meta: SharePageMetadata): string {
     .filter(Boolean)
     .join('\n    ');
 
-  return html.replace('</head>', `    ${extraTags}\n  </head>`);
+  const withMeta = html.replace('</head>', `    ${extraTags}\n  </head>`);
+  return injectSplashConfigIntoHtml(withMeta, splash);
 }
 
 async function startServer() {
@@ -565,12 +612,20 @@ async function startServer() {
     const envAssets = readEnvAssets();
     const brandLogoUrl = envAssets.brandLogo;
     const currentDbMode = getActiveDbEngine();
+    const splashConfig = await getSplashConfig().catch(() => null);
     if (req.query.lite === '1') {
       res.json({
         ok: true,
         dbMode: currentDbMode,
         brandLogoUrl,
         envAssets,
+        splashConfig: splashConfig
+          ? {
+              imageUrl: splashConfig.imageUrl,
+              effectiveImageUrl: splashConfig.effectiveImageUrl,
+              durationMs: splashConfig.durationMs,
+            }
+          : undefined,
         timestamp: new Date().toISOString(),
       });
       return;
@@ -588,6 +643,13 @@ async function startServer() {
       dbMode: cachedHealthDiag.value?.engine || currentDbMode,
       brandLogoUrl,
       envAssets,
+      splashConfig: splashConfig
+        ? {
+            imageUrl: splashConfig.imageUrl,
+            effectiveImageUrl: splashConfig.effectiveImageUrl,
+            durationMs: splashConfig.durationMs,
+          }
+        : undefined,
       diagnostics: cachedHealthDiag.value,
       timestamp: new Date().toISOString(),
     });
@@ -693,21 +755,27 @@ async function startServer() {
         const template = fs.readFileSync(indexPath, 'utf8');
         const transformed = await vite.transformIndexHtml(req.originalUrl, template);
         const baseUrl = resolvePublicBaseUrl(req);
-        const meta = await Promise.race([
-          dbReadyPromise.then(() => resolveShareMetadata(req, baseUrl)),
-          new Promise<SharePageMetadata>((resolve) =>
-            setTimeout(
-              () =>
-                resolve({
-                  title: 'MaidanLive — Live Sports Streaming & Real-Time Scoreboards',
-                  description:
-                    'Watch live grassroots and tournament sports on MaidanLive with real-time Cricket, Kabaddi, Football, and Volleyball scoreboards.',
-                  canonicalUrl: `${baseUrl}${req.path === '/' ? '' : req.path}`,
-                  imageUrl: `${baseUrl}/pwa-512x512.png`,
-                }),
-              1500
-            )
-          ),
+        const [meta, splashConfig] = await Promise.all([
+          Promise.race([
+            dbReadyPromise.then(() => resolveShareMetadata(req, baseUrl)),
+            new Promise<SharePageMetadata>((resolve) =>
+              setTimeout(
+                () =>
+                  resolve({
+                    title: 'MaidanLive — Live Sports Streaming & Real-Time Scoreboards',
+                    description:
+                      'Watch live grassroots and tournament sports on MaidanLive with real-time Cricket, Kabaddi, Football, and Volleyball scoreboards.',
+                    canonicalUrl: `${baseUrl}${req.path === '/' ? '' : req.path}`,
+                    imageUrl: `${baseUrl}/pwa-512x512.png`,
+                  }),
+                1500
+              )
+            ),
+          ]),
+          Promise.race([
+            dbReadyPromise.then(() => getSplashConfig()),
+            new Promise<ResolvedSplashConfig | null>((resolve) => setTimeout(() => resolve(null), 1500)),
+          ]).catch(() => null),
         ]);
         res
           .status(200)
@@ -717,7 +785,7 @@ async function startServer() {
             Pragma: 'no-cache',
             Expires: '0',
           })
-          .end(injectMetaIntoHtml(transformed, meta));
+          .end(injectMetaIntoHtml(transformed, meta, splashConfig));
       } catch (err) {
         try {
           const vite = cachedVite;
@@ -791,8 +859,11 @@ async function startServer() {
         res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
         try {
           const baseUrl = resolvePublicBaseUrl(req);
-          const meta = await resolveShareMetadata(req, baseUrl);
-          res.type('text/html').send(injectMetaIntoHtml(cachedDistHtml, meta));
+          const [meta, splashConfig] = await Promise.all([
+            resolveShareMetadata(req, baseUrl),
+            getSplashConfig().catch(() => null),
+          ]);
+          res.type('text/html').send(injectMetaIntoHtml(cachedDistHtml, meta, splashConfig));
         } catch {
           res.type('text/html').send(cachedDistHtml);
         }

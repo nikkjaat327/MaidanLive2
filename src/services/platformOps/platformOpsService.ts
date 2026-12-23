@@ -14,6 +14,7 @@ import {
   SponsorData,
   SponsorOverlayData,
   SponsorPlacement,
+  SplashConfigData,
   StoredDocMeta,
   SubscriptionPlanData,
   TournamentCreationConfig,
@@ -735,5 +736,18 @@ export const platformOpsService = {
   async getAdminPendingCounts(): Promise<AdminPendingCounts> {
     const { data } = await adminApi.get('/admin/pending-counts');
     return data.counts;
+  },
+
+  // Splash Screen Settings
+  async getSplashConfig(): Promise<SplashConfigData> {
+    const { data } = await publicApi.get<SplashConfigData>('/splash-config');
+    return data;
+  },
+  async updateSplashConfig(payload: {
+    imageUrl?: string;
+    durationMs?: number;
+  }): Promise<SplashConfigData> {
+    const { data } = await adminApi.patch<SplashConfigData>('/admin/splash-config', payload);
+    return data;
   },
 };

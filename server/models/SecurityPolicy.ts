@@ -16,6 +16,8 @@ export interface ISecurityPolicy extends Document {
   retiredUniquePlayerIds: string[];
   vapidPublicKey?: string;
   vapidPrivateKey?: string;
+  splashImageUrl?: string;
+  splashDurationMs?: number;
   updatedBy?: mongoose.Types.ObjectId | null;
   updatedByName: string;
   createdAt: Date;
@@ -39,6 +41,8 @@ const securityPolicySchema = new Schema<ISecurityPolicy>(
     retiredUniquePlayerIds: { type: [String], default: [] },
     vapidPublicKey: { type: String, trim: true, default: '' },
     vapidPrivateKey: { type: String, trim: true, default: '' },
+    splashImageUrl: { type: String, trim: true, default: '' },
+    splashDurationMs: { type: Number, default: 4000, min: 500, max: 15000 },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     updatedByName: { type: String, trim: true, default: '' },
   },

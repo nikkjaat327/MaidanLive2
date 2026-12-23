@@ -17,9 +17,11 @@ import { extractApiError } from '../../services/api/httpClient.ts';
 import { DatabaseDiagnosticsData, UserSessionData } from '../../types/index.ts';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { AppPermissionsPanel } from '../../components/common/AppPermissionsPanel.tsx';
+import { AdminSplashSettingsCard } from '../../components/admin/AdminSplashSettingsCard.tsx';
 
 export function AdminSettingsPage() {
   const { adminUser, refreshAdmin } = useAuth();
+  const canEditSplash = adminUser?.role === 'SUPER_ADMIN' || adminUser?.role === 'ADMIN';
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [saving, setSaving] = useState(false);
@@ -167,7 +169,7 @@ export function AdminSettingsPage() {
           Security, Sessions &amp; System Diagnostics
         </h1>
         <p className="text-sm text-slate-500 mt-1">
-          Dual-database health, MediaMTX endpoints, 2FA authenticator setup, and active device sessions.
+          Splash screen image &amp; timing, dual-database health, MediaMTX endpoints, 2FA setup, and active device sessions.
         </p>
       </div>
 
@@ -194,6 +196,19 @@ export function AdminSettingsPage() {
           </div>
         </div>
       </div>
+
+      {/* Splash Screen Image & Timing */}
+      <AdminSplashSettingsCard
+        canEdit={canEditSplash}
+        onSuccess={(msg) => {
+          setError(null);
+          setSuccess(msg);
+        }}
+        onError={(msg) => {
+          setSuccess(null);
+          setError(msg);
+        }}
+      />
 
       {/* Dual Database Engine & MediaMTX Diagnostics */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">

@@ -3,10 +3,36 @@ import { preloadAuthHeroImage } from "../../utils/authHeroPreload.ts";
 
 const BOOT_SPLASH_ID = "ml-boot-splash";
 const BOOT_CLASS = "ml-booting";
-const MIN_DISPLAY_MS = 1400;
+const DEFAULT_DISPLAY_MS = 4000;
+const MIN_ALLOWED_MS = 500;
+const MAX_ALLOWED_MS = 15000;
+const FALLBACK_SPLASH_IMAGE = "/splash-players-opt.jpg";
 const FADE_OUT_MS = 380;
 
+export interface BootSplashConfig {
+  imageUrl?: string;
+  effectiveImageUrl?: string;
+  durationMs?: number;
+}
+
+declare global {
+  interface Window {
+    __ML_SPLASH_CONFIG__?: BootSplashConfig;
+  }
+}
+
 let splashDismissScheduled = false;
+
+function readBootSplashConfig(): { imageUrl: string; durationMs: number } {
+  const cfg = typeof window !== "undefined" ? window.__ML_SPLASH_CONFIG__ : undefined;
+  const rawDur = Number(cfg?.durationMs);
+  const durationMs =
+    Number.isFinite(rawDur) && rawDur > 0
+      ? Math.min(MAX_ALLOWED_MS, Math.max(MIN_ALLOWED_MS, Math.round(rawDur)))
+      : DEFAULT_DISPLAY_MS;
+  const rawUrl = typeof cfg?.imageUrl === "string" ? cfg.imageUrl.trim() : "";
+  return { imageUrl: rawUrl, durationMs };
+}
 
 function finishBootSplash() {
   if (typeof document === "undefined") return;
@@ -40,15 +66,39 @@ export function AppBootSplash() {
       return;
     }
 
-    const prefersReducedMotion =
-      typeof window.matchMedia === "function" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const { imageUrl, durationMs } = readBootSplashConfig();
+    const imgEl = splashEl.querySelector("img.ml-boot-hero-img") as HTMLImageElement | null;
+    const pictureEl = splashEl.querySelector("picture.ml-boot-hero-picture");
+
+    // Apply custom admin image if present and not already injected into DOM
+    if (imgEl && imageUrl) {
+      const sourceEl = pictureEl?.querySelector("source");
+      if (sourceEl) sourceEl.remove();
+      if (imgEl.getAttribute("src") !== imageUrl) {
+        imgEl.setAttribute("src", imageUrl);
+      }
+      const ambientEl = splashEl.querySelector(".ml-boot-bg-ambient") as HTMLElement | null;
+      if (ambientEl) {
+        ambientEl.style.backgroundImage = `url("${imageUrl.replace(/"/g, "%22")}")`;
+      }
+    }
+
+    // Fallback gracefully to bundled image if custom external URL fails to load
+    let triedFallback = false;
+    const onImgError = () => {
+      if (!imgEl || triedFallback) return;
+      if (imgEl.getAttribute("src") !== FALLBACK_SPLASH_IMAGE) {
+        triedFallback = true;
+        const sourceEl = pictureEl?.querySelector("source");
+        if (sourceEl) sourceEl.remove();
+        imgEl.setAttribute("src", FALLBACK_SPLASH_IMAGE);
+      }
+    };
+    imgEl?.addEventListener("error", onImgError);
 
     const elapsed = typeof performance !== "undefined" ? performance.now() : 0;
-    const minDuration = prefersReducedMotion ? 400 : MIN_DISPLAY_MS;
-    const remaining = Math.max(0, minDuration - elapsed);
+    const remaining = Math.max(0, durationMs - elapsed);
 
-    const imgEl = splashEl.querySelector("img.ml-boot-hero-img") as HTMLImageElement | null;
     let done = false;
     const dismiss = () => {
       if (done) return;
@@ -56,33 +106,42 @@ export function AppBootSplash() {
       finishBootSplash();
     };
 
-    const revealAndSchedule = () => {
+    let revealStarted = false;
+    const revealAndSchedule = (waitMs: number) => {
+      if (revealStarted) return;
+      revealStarted = true;
       splashEl.classList.add("ml-splash-ready");
-      // Preload & decode Login/Register hero image immediately once splash artwork is ready
       preloadAuthHeroImage();
-      window.setTimeout(dismiss, remaining);
+      window.setTimeout(dismiss, Math.max(0, waitMs));
     };
 
     if (!imgEl || imgEl.complete) {
       if (imgEl && typeof imgEl.decode === "function") {
-        imgEl.decode().then(revealAndSchedule, revealAndSchedule);
+        imgEl.decode().then(
+          () => revealAndSchedule(remaining),
+          () => revealAndSchedule(remaining)
+        );
       } else {
-        revealAndSchedule();
+        revealAndSchedule(remaining);
       }
-      return;
+      return () => {
+        imgEl?.removeEventListener("error", onImgError);
+      };
     }
 
+    // Ensure safety timer never cuts off the configured duration early
     const safetyTimer = window.setTimeout(() => {
       preloadAuthHeroImage();
       dismiss();
-    }, 2800);
+    }, durationMs + 3000);
 
     const onSettled = () => {
       window.clearTimeout(safetyTimer);
       const afterDecode = () => {
-        splashEl.classList.add("ml-splash-ready");
-        preloadAuthHeroImage();
-        window.setTimeout(dismiss, Math.max(remaining, 750));
+        // Guarantee the user sees the loaded artwork for the configured duration
+        const nowElapsed = typeof performance !== "undefined" ? performance.now() : 0;
+        const nextWait = Math.max(0, durationMs - nowElapsed);
+        revealAndSchedule(nextWait);
       };
       if (typeof imgEl.decode === "function") {
         imgEl.decode().then(afterDecode, afterDecode);
@@ -98,6 +157,7 @@ export function AppBootSplash() {
       window.clearTimeout(safetyTimer);
       imgEl.removeEventListener("load", onSettled);
       imgEl.removeEventListener("error", onSettled);
+      imgEl.removeEventListener("error", onImgError);
     };
   }, []);
 

@@ -23,6 +23,12 @@ import {
 } from '../middleware/auth.ts';
 import type { AuthenticatedRequest } from '../middleware/auth.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
+import {
+  DEFAULT_SPLASH_DURATION_MS,
+  invalidateSplashConfigCache,
+  sanitizeSplashDurationMs,
+  sanitizeSplashImageUrl,
+} from '../utils/splashConfig.ts';
 import { recordActivity } from '../utils/audit.ts';
 import {
   generateUniqueUsernameForUser,
@@ -2350,6 +2356,8 @@ router.get(
           requirePlayerAdminApproval: Boolean(policy.requirePlayerAdminApproval),
           academyAffiliationMode:
             policy.academyAffiliationMode === 'SINGLE' ? 'SINGLE' : 'MULTIPLE',
+          splashImageUrl: policy.splashImageUrl || '',
+          splashDurationMs: policy.splashDurationMs ?? DEFAULT_SPLASH_DURATION_MS,
           updatedByName: policy.updatedByName,
           updatedAt: policy.updatedAt,
         },
@@ -2394,16 +2402,38 @@ router.patch(
           Math.max(5, Number(req.body.providerSwitchGraceSeconds) || 15)
         );
       }
+      if (req.body.splashImageUrl !== undefined) {
+        const checkedUrl = sanitizeSplashImageUrl(req.body.splashImageUrl);
+        if (!checkedUrl.valid) {
+          res.status(400).json({
+            message:
+              'Please enter a valid http(s) splash image URL or a root-relative path starting with /.',
+          });
+          return;
+        }
+        policy.splashImageUrl = checkedUrl.url;
+      }
+      if (req.body.splashDurationMs !== undefined) {
+        const checkedDur = sanitizeSplashDurationMs(req.body.splashDurationMs);
+        if (!checkedDur.valid) {
+          res.status(400).json({
+            message: 'Splash duration must be a valid number between 0.5 and 15 seconds.',
+          });
+          return;
+        }
+        policy.splashDurationMs = checkedDur.durationMs;
+      }
       policy.updatedBy = req.user!._id as any;
       policy.updatedByName = req.user!.name;
       await policy.save();
+      invalidateSplashConfigCache();
 
       await recordActivity(
         req.user!,
         'UPDATE_SECURITY_POLICY',
         'SecurityPolicy',
         policy._id.toString(),
-        `2FA enforce=${policy.enforceAdmin2FA}, maxFails=${policy.maxFailedLoginAttempts}, playerApproval=${Boolean(policy.requirePlayerAdminApproval)}, academyMode=${policy.academyAffiliationMode}`
+        `2FA enforce=${policy.enforceAdmin2FA}, maxFails=${policy.maxFailedLoginAttempts}, playerApproval=${Boolean(policy.requirePlayerAdminApproval)}, academyMode=${policy.academyAffiliationMode}, splashDurationMs=${policy.splashDurationMs ?? DEFAULT_SPLASH_DURATION_MS}`
       );
       res.json({
         policy: {
@@ -2414,6 +2444,8 @@ router.patch(
           requirePlayerAdminApproval: Boolean(policy.requirePlayerAdminApproval),
           academyAffiliationMode:
             policy.academyAffiliationMode === 'SINGLE' ? 'SINGLE' : 'MULTIPLE',
+          splashImageUrl: policy.splashImageUrl || '',
+          splashDurationMs: policy.splashDurationMs ?? DEFAULT_SPLASH_DURATION_MS,
           updatedByName: policy.updatedByName,
           updatedAt: policy.updatedAt,
         },

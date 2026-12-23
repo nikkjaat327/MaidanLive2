@@ -43,6 +43,15 @@ import {
   cleanupReplacedMediaUrl,
   deleteStoredCommunityMedia,
 } from '../services/communityMediaStorage.ts';
+import { SecurityPolicy } from '../models/SecurityPolicy.ts';
+import {
+  DEFAULT_SPLASH_DURATION_MS,
+  DEFAULT_SPLASH_IMAGE_URL,
+  getSplashConfig,
+  invalidateSplashConfigCache,
+  sanitizeSplashDurationMs,
+  sanitizeSplashImageUrl,
+} from '../utils/splashConfig.ts';
 
 const router = Router();
 
@@ -1701,6 +1710,112 @@ router.get(
     } catch (err) {
       console.error('[Monitoring] Telemetry error:', err);
       res.status(500).json({ message: 'Failed to load server monitoring metrics.' });
+    }
+  }
+);
+
+// ==================== PUBLIC & ADMIN SPLASH SCREEN CONFIG ====================
+router.get('/splash-config', async (_req: Request, res: Response) => {
+  try {
+    const config = await getSplashConfig();
+    res.setHeader('Cache-Control', 'no-cache');
+    res.json({
+      imageUrl: config.imageUrl,
+      effectiveImageUrl: config.effectiveImageUrl,
+      durationMs: config.durationMs,
+      defaultImageUrl: config.defaultImageUrl,
+      defaultDurationMs: config.defaultDurationMs,
+      updatedByName: config.updatedByName || '',
+      updatedAt: config.updatedAt || null,
+    });
+  } catch (err) {
+    console.error('[SplashConfig] Get error:', err);
+    res.json({
+      imageUrl: '',
+      effectiveImageUrl: DEFAULT_SPLASH_IMAGE_URL,
+      durationMs: DEFAULT_SPLASH_DURATION_MS,
+      defaultImageUrl: DEFAULT_SPLASH_IMAGE_URL,
+      defaultDurationMs: DEFAULT_SPLASH_DURATION_MS,
+    });
+  }
+});
+
+router.patch(
+  '/admin/splash-config',
+  authenticate,
+  requireAdminPortal,
+  requireRole('SUPER_ADMIN', 'ADMIN'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      let nextImageUrl: string | undefined;
+      if (req.body.imageUrl !== undefined) {
+        const checked = sanitizeSplashImageUrl(req.body.imageUrl);
+        if (!checked.valid) {
+          res.status(400).json({
+            message:
+              'Please enter a valid http(s) image URL or a root-relative path starting with /.',
+          });
+          return;
+        }
+        nextImageUrl = checked.url;
+      }
+
+      let nextDurationMs: number | undefined;
+      if (req.body.durationMs !== undefined) {
+        const checked = sanitizeSplashDurationMs(req.body.durationMs);
+        if (!checked.valid) {
+          res.status(400).json({
+            message: 'Duration must be a valid number between 0.5 and 15 seconds.',
+          });
+          return;
+        }
+        nextDurationMs = checked.durationMs;
+      }
+
+      let policy = await SecurityPolicy.findOne({ key: 'default' });
+      if (!policy) {
+        policy = await SecurityPolicy.create({
+          key: 'default',
+          enforceAdmin2FA: false,
+          maxFailedLoginAttempts: 5,
+          lockoutMinutes: 15,
+          providerSwitchGraceSeconds: 15,
+          splashImageUrl: nextImageUrl ?? '',
+          splashDurationMs: nextDurationMs ?? DEFAULT_SPLASH_DURATION_MS,
+          updatedBy: req.user!._id as any,
+          updatedByName: req.user!.name,
+        });
+      } else {
+        if (nextImageUrl !== undefined) policy.splashImageUrl = nextImageUrl;
+        if (nextDurationMs !== undefined) policy.splashDurationMs = nextDurationMs;
+        policy.updatedBy = req.user!._id as any;
+        policy.updatedByName = req.user!.name;
+        await policy.save();
+      }
+
+      invalidateSplashConfigCache();
+      const updated = await getSplashConfig({ bypassCache: true });
+
+      await recordActivity(
+        req.user!,
+        'UPDATE_SPLASH_CONFIG',
+        'SecurityPolicy',
+        policy._id.toString(),
+        `splashDurationMs=${updated.durationMs}, splashImageUrl=${updated.imageUrl || '(default)'}`
+      );
+
+      res.json({
+        imageUrl: updated.imageUrl,
+        effectiveImageUrl: updated.effectiveImageUrl,
+        durationMs: updated.durationMs,
+        defaultImageUrl: updated.defaultImageUrl,
+        defaultDurationMs: updated.defaultDurationMs,
+        updatedByName: updated.updatedByName || '',
+        updatedAt: updated.updatedAt || null,
+      });
+    } catch (err) {
+      console.error('[SplashConfig] Update error:', err);
+      res.status(500).json({ message: 'Failed to update splash screen settings.' });
     }
   }
 );

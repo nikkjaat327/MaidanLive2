@@ -1094,6 +1094,16 @@ export interface UserSessionData {
   createdAt: string;
 }
 
+export interface SplashConfigData {
+  imageUrl: string;
+  effectiveImageUrl: string;
+  durationMs: number;
+  defaultImageUrl: string;
+  defaultDurationMs: number;
+  updatedByName?: string;
+  updatedAt?: string | null;
+}
+
 export interface SecurityPolicyData {
   enforceAdmin2FA: boolean;
   maxFailedLoginAttempts: number;
@@ -1101,6 +1111,8 @@ export interface SecurityPolicyData {
   providerSwitchGraceSeconds: number;
   requirePlayerAdminApproval?: boolean;
   academyAffiliationMode?: 'SINGLE' | 'MULTIPLE';
+  splashImageUrl?: string;
+  splashDurationMs?: number;
   updatedByName?: string;
   updatedAt?: string;
 }

@@ -279,7 +279,11 @@
         }
         // Reveal brand smoothly even on very slow connections
         window.setTimeout(markReady, 650);
-        // Fallback safety cleanup if app bootstrap ever stalls
+        // Fallback safety cleanup if app bootstrap ever stalls (honors configured splash duration)
+        var splashCfg = window.__ML_SPLASH_CONFIG__ || {};
+        var configuredMs = Number(splashCfg.durationMs);
+        if (!isFinite(configuredMs) || configuredMs <= 0) configuredMs = 4000;
+        configuredMs = Math.max(500, Math.min(15000, configuredMs));
         window.setTimeout(function () {
           var stale = document.getElementById("ml-boot-splash");
           if (stale && !stale.classList.contains("ml-boot-splash--exit")) {
@@ -289,7 +293,7 @@
               document.documentElement.classList.remove("ml-booting");
             }, 380);
           }
-        }, 5500);
+        }, Math.max(6500, configuredMs + 4500));
       })();
     </script>
     <div id="root"></div>
