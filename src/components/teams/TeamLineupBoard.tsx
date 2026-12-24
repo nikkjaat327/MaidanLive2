@@ -2,9 +2,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Camera,
   Check,
+  ChevronRight,
   Crown,
   Edit3,
   Loader2,
+  Network,
   Share2,
   Shield,
   Trash2,
@@ -14,6 +16,7 @@ import {
 import { getLineupBlueprintForSport, mergeLineupWithBlueprint } from '../../constants/skillsDrills.ts';
 import { communityService } from '../../services/community/communityService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { AppImage } from '../common/AppImage.tsx';
 import type {
   PlayerData,
@@ -58,8 +61,10 @@ export function TeamLineupBoard({
   onShareLineupCard,
   onSaved,
 }: TeamLineupBoardProps) {
+  const { isDarkArena } = useCustomerTheme();
   const blueprint = useMemo(() => getLineupBlueprintForSport(sportType), [sportType]);
   const [editing, setEditing] = useState(false);
+  const [viewMode, setViewMode] = useState<'lineup' | 'formation'>('lineup');
   const [formationLabel, setFormationLabel] = useState(
     startingLineup?.formationLabel || blueprint.formationLabel
   );
@@ -102,6 +107,17 @@ export function TeamLineupBoard({
       .sort((a, b) => a[0] - b[0])
       .map(([, list]) => list.sort((x, y) => x.col - y.col));
   }, [slots]);
+
+  const captainSlot = useMemo(
+    () => slots.find((s) => s.isCaptain && s.playerName?.trim()) || null,
+    [slots]
+  );
+
+  const rowFormationCode = useMemo(() => {
+    if (rowsGrouped.length === 0) return `${filledCount} - 0`;
+    const counts = rowsGrouped.map((r) => r.filter((s) => Boolean(s.playerName?.trim())).length);
+    return counts.join(' - ');
+  }, [rowsGrouped, filledCount]);
 
   const activeSlot = slots.find((s) => s.slotKey === activeSlotKey) || null;
 
@@ -269,48 +285,99 @@ export function TeamLineupBoard({
     }
   }
 
-  const fieldBackdrop =
-    blueprint.pitchVariant === 'kabaddi'
-      ? 'from-amber-950 via-amber-900 to-orange-950 border-amber-700/50'
-      : blueprint.pitchVariant === 'volleyball'
-        ? 'from-sky-950 via-indigo-950 to-slate-950 border-sky-700/50'
-        : 'from-emerald-950 via-emerald-900 to-teal-950 border-emerald-700/50';
+  const cardSurface = isDarkArena
+    ? 'bg-[#111726] border-white/10 text-white'
+    : 'bg-white border-slate-200/80 text-slate-900 shadow-[0_6px_24px_rgba(15,23,42,0.06)]';
 
   return (
-    <section className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 space-y-4 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="font-display text-lg font-extrabold text-slate-900">
-            Starting Lineup &amp; Formation
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
-            {formationLabel} · {filledCount}/{slots.length} positions assigned
-            {canEdit && ' · Saving auto-syncs players to Squad'}
-          </p>
+    <section className={`rounded-[24px] border p-4 sm:p-5 space-y-4 ${cardSurface}`}>
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex items-start gap-2.5 min-w-0">
+          <div className="w-9 h-9 rounded-xl bg-[#FF6B00]/12 border border-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center shrink-0 mt-0.5">
+            <Users className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h2
+              className={`font-display text-lg sm:text-xl font-extrabold leading-tight ${
+                isDarkArena ? 'text-white' : 'text-[#0B172F]'
+              }`}
+            >
+              Starting Lineup &amp; Formation
+            </h2>
+            <p
+              className={`text-xs mt-0.5 tabular-nums truncate ${
+                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+              }`}
+            >
+              {formationLabel} · {sportType} · {filledCount}/{slots.length} positions assigned
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           {filledCount > 0 && !editing && onShareLineupCard && (
             <button
               type="button"
               onClick={onShareLineupCard}
-              className="min-h-[42px] inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-800 shadow-xs transition active:scale-95"
+              title="Share Lineup Card"
+              aria-label="Share Lineup Card"
+              className={`min-h-[34px] w-[34px] inline-flex items-center justify-center rounded-xl border transition active:scale-95 ${
+                isDarkArena
+                  ? 'border-white/15 bg-white/5 hover:bg-white/10 text-orange-300'
+                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-[#EA580C]'
+              }`}
             >
-              <Share2 className="w-3.5 h-3.5 text-[#EA580C]" />
-              <span>Share Lineup Card</span>
+              <Share2 className="w-3.5 h-3.5" />
             </button>
           )}
           {canEdit && !editing && (
             <button
               type="button"
-              onClick={() => setEditing(true)}
-              className="min-h-[42px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold shadow-xs transition active:scale-95"
+              onClick={() => {
+                setViewMode('lineup');
+                setEditing(true);
+              }}
+              className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold text-[#FF6B00] hover:bg-[#FF6B00]/10 transition active:scale-95 cursor-pointer"
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span>{filledCount > 0 ? 'Edit Lineup' : 'Build Starting Lineup'}</span>
+              <span>{filledCount > 0 ? 'Edit Lineup' : 'Build'}</span>
+              <ChevronRight className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
+      </div>
+
+      {/* Lineup / Formation Segmented Toggle */}
+      <div className="grid grid-cols-2 gap-2.5">
+        <button
+          type="button"
+          onClick={() => setViewMode('lineup')}
+          className={`min-h-[42px] rounded-xl text-xs sm:text-[13px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            viewMode === 'lineup'
+              ? 'bg-gradient-to-r from-[#FF7B00] to-[#FF5500] text-white shadow-[0_6px_16px_rgba(255,107,0,0.28)]'
+              : isDarkArena
+                ? 'bg-white/6 border border-white/10 text-slate-300 hover:bg-white/10'
+                : 'bg-[#F1F5F9] text-[#0F172A] hover:bg-slate-200/80'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          <span>Lineup</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('formation')}
+          className={`min-h-[42px] rounded-xl text-xs sm:text-[13px] font-bold inline-flex items-center justify-center gap-2 transition-all cursor-pointer ${
+            viewMode === 'formation'
+              ? 'bg-gradient-to-r from-[#FF7B00] to-[#FF5500] text-white shadow-[0_6px_16px_rgba(255,107,0,0.28)]'
+              : isDarkArena
+                ? 'bg-white/6 border border-white/10 text-slate-300 hover:bg-white/10'
+                : 'bg-[#F1F5F9] text-[#0F172A] hover:bg-slate-200/80'
+          }`}
+        >
+          <Network className="w-4 h-4" />
+          <span>Formation</span>
+        </button>
       </div>
 
       {errorMsg && (
@@ -320,21 +387,33 @@ export function TeamLineupBoard({
       )}
 
       {editing && (
-        <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200">
+        <div
+          className={`flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl border ${
+            isDarkArena ? 'bg-white/5 border-white/10' : 'bg-slate-50 border-slate-200'
+          }`}
+        >
           <div className="flex flex-wrap items-center gap-2 flex-1 min-w-[200px]">
             <input
               type="text"
               value={formationLabel}
               onChange={(e) => setFormationLabel(e.target.value)}
-              placeholder="Formation name (e.g. Playing XI)..."
+              placeholder="Formation name (e.g. Starting 7)..."
               maxLength={60}
-              className="min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900 flex-1 min-w-[160px]"
+              className={`min-h-[40px] px-3 rounded-lg border text-xs font-semibold flex-1 min-w-[160px] ${
+                isDarkArena
+                  ? 'border-white/15 bg-[#171E2E] text-white placeholder:text-slate-400'
+                  : 'border-slate-300 bg-white text-slate-900'
+              }`}
             />
             {rosterOptions.length > 0 && (
               <button
                 type="button"
                 onClick={autoFillFromRoster}
-                className="min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 text-xs font-semibold text-slate-700"
+                className={`min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-lg border text-xs font-semibold ${
+                  isDarkArena
+                    ? 'border-white/15 bg-[#171E2E] text-slate-200 hover:bg-white/10'
+                    : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-700'
+                }`}
               >
                 <Users className="w-3.5 h-3.5" />
                 <span>Auto-fill from Squad</span>
@@ -352,7 +431,11 @@ export function TeamLineupBoard({
                 setSlots(merged.slots);
                 setFormationLabel(startingLineup?.formationLabel || merged.formationLabel);
               }}
-              className="min-h-[40px] px-3 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              className={`min-h-[40px] px-3 rounded-lg border text-xs font-semibold ${
+                isDarkArena
+                  ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-100'
+              }`}
             >
               Cancel
             </button>
@@ -360,7 +443,7 @@ export function TeamLineupBoard({
               type="button"
               disabled={saving || uploadingAvatar}
               onClick={handleSave}
-              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-lg bg-[#EA580C] hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-bold"
+              className="min-h-[40px] inline-flex items-center gap-1.5 px-4 rounded-lg bg-[#FF6B00] hover:bg-[#EA580C] disabled:opacity-50 text-white text-xs font-bold"
             >
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
               <span>{saving ? 'Saving…' : 'Save & Sync Squad'}</span>
@@ -369,84 +452,238 @@ export function TeamLineupBoard({
         </div>
       )}
 
-      {/* Visual Pitch / Court Formation Surface */}
-      <div
-        className={`relative rounded-2xl bg-gradient-to-b ${fieldBackdrop} border p-3 sm:p-5 overflow-hidden`}
-      >
-        {/* Subtle pitch lines */}
-        <div className="pointer-events-none absolute inset-x-4 top-1/2 -translate-y-1/2 border-t border-white/15" />
-        <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full border border-white/10" />
+      {viewMode === 'lineup' || editing ? (
+        /* Deep Navy Sports Court Board with crisp Orange Boundary Lines */
+        <div className="relative rounded-2xl bg-gradient-to-b from-[#081529] via-[#0B1C36] to-[#071224] border border-[#1E3354] p-3 sm:p-5 overflow-hidden shadow-inner">
+          {/* Subtle Orange Court Geometry Lines */}
+          <div className="pointer-events-none absolute inset-2.5 sm:inset-3 rounded-xl border border-[#FF6B00]/45" />
+          <div className="pointer-events-none absolute inset-y-3 left-1/2 -translate-x-1/2 border-l border-white/10" />
+          <div className="pointer-events-none absolute inset-x-3 top-1/2 -translate-y-1/2 border-t border-white/10" />
+          <div className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-24 h-24 rounded-full border border-[#FF6B00]/25" />
+          <div className="pointer-events-none absolute -top-12 left-1/2 -translate-x-1/2 w-64 h-28 rounded-full bg-[#FF6B00]/12 blur-2xl" />
 
-        <div className="relative space-y-3 sm:space-y-4">
-          {rowsGrouped.map((rowSlots, rowIdx) => (
-            <div
-              key={rowIdx}
-              className="flex flex-wrap items-stretch justify-center gap-2 sm:gap-3"
-            >
-              {rowSlots.map((slot) => {
-                const isSelected = activeSlotKey === slot.slotKey;
-                const filled = Boolean(slot.playerName?.trim());
-                return (
-                  <button
-                    key={slot.slotKey}
-                    type="button"
-                    disabled={!editing}
-                    onClick={() => openSlotEditor(slot)}
-                    className={`min-h-[82px] min-w-[104px] sm:min-w-[128px] max-w-[158px] flex-1 px-2.5 py-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1 ${
-                      isSelected
-                        ? 'border-amber-300 bg-slate-950/92 ring-2 ring-amber-400/70'
-                        : filled
-                          ? 'border-white/25 bg-slate-950/65 hover:bg-slate-950/80'
-                          : editing
-                            ? 'border-dashed border-white/35 bg-white/10 hover:bg-white/15'
-                            : 'border-white/15 bg-black/25'
-                    } ${editing ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
-                  >
-                    <p className="text-[10px] font-bold uppercase tracking-wider text-white/65 truncate max-w-full">
-                      {slot.positionLabel}
-                    </p>
-                    {filled ? (
-                      <>
-                        <div className="relative">
-                          <div className="w-9 h-9 rounded-full overflow-hidden ring-2 ring-white/30 bg-slate-900">
-                            <AppImage
-                              src={slot.avatarUrl}
-                              name={slot.playerName}
-                              alt={slot.playerName}
-                              variant="avatar"
-                              maxWidth={96}
-                              showSkeleton={false}
-                              className="w-full h-full object-cover rounded-full text-xs font-extrabold"
-                              fallbackClassName="bg-[#EA580C] text-white"
-                            />
+          <div className="relative space-y-2.5 sm:space-y-3.5">
+            {rowsGrouped.map((rowSlots, rowIdx) => (
+              <div
+                key={rowIdx}
+                className="flex flex-wrap items-stretch justify-center gap-2 sm:gap-2.5"
+              >
+                {rowSlots.map((slot, slotIdx) => {
+                  const isSelected = activeSlotKey === slot.slotKey;
+                  const filled = Boolean(slot.playerName?.trim());
+                  const accentGreen = (rowIdx + slotIdx) % 2 === 1;
+                  return (
+                    <button
+                      key={slot.slotKey}
+                      type="button"
+                      disabled={!editing}
+                      onClick={() => openSlotEditor(slot)}
+                      className={`min-h-[96px] min-w-[74px] sm:min-w-[116px] max-w-[152px] flex-1 px-2 py-2.5 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-1.5 backdrop-blur-xs ${
+                        isSelected
+                          ? 'border-[#FF8A33] bg-[#0F2442] ring-2 ring-[#FF6B00]/65'
+                          : filled
+                            ? 'border-white/15 bg-[#0D1E37]/88 hover:bg-[#132949]'
+                            : editing
+                              ? 'border-dashed border-white/30 bg-white/6 hover:bg-white/12'
+                              : 'border-white/12 bg-[#0A182D]/70'
+                      } ${editing ? 'cursor-pointer active:scale-95' : 'cursor-default'}`}
+                    >
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[8.5px] sm:text-[9px] font-extrabold uppercase tracking-wider leading-tight truncate max-w-full ${
+                          accentGreen
+                            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/25'
+                            : 'bg-white/10 text-slate-200 border border-white/12'
+                        }`}
+                      >
+                        {slot.positionLabel}
+                      </span>
+
+                      {filled ? (
+                        <>
+                          <div className="relative">
+                            <div
+                              className={`w-10 h-10 rounded-full overflow-hidden ring-2 ${
+                                slot.isCaptain ? 'ring-[#FF6B00]' : 'ring-white/25'
+                              } bg-[#1E293B]`}
+                            >
+                              <AppImage
+                                src={slot.avatarUrl}
+                                name={slot.playerName}
+                                alt={slot.playerName}
+                                variant="avatar"
+                                maxWidth={96}
+                                showSkeleton={false}
+                                className="w-full h-full object-cover rounded-full text-sm font-black"
+                                fallbackClassName={
+                                  accentGreen && !slot.isCaptain
+                                    ? 'bg-[#0F172A] text-white'
+                                    : 'bg-[#FF6B00] text-white'
+                                }
+                              />
+                            </div>
+                            {slot.jerseyNumber !== null && slot.jerseyNumber !== undefined && (
+                              <span className="absolute -bottom-1 -right-2 px-1 py-0.2 rounded-full bg-[#060E1E] border border-white/30 text-[8.5px] font-mono font-bold text-orange-300 tabular-nums leading-tight">
+                                #{slot.jerseyNumber}
+                              </span>
+                            )}
                           </div>
-                          {slot.jerseyNumber !== null && slot.jerseyNumber !== undefined && (
-                            <span className="absolute -bottom-1 -right-2 px-1.5 py-0.2 rounded-full bg-slate-950 border border-white/30 text-[9px] font-mono font-bold text-amber-300 tabular-nums leading-tight">
-                              #{slot.jerseyNumber}
+                          <div className="flex items-center justify-center gap-1 max-w-full mt-0.5">
+                            {slot.isCaptain && (
+                              <Crown className="w-3 h-3 text-[#FF9B3D] fill-[#FF9B3D] shrink-0" />
+                            )}
+                            {slot.isKeeper && !slot.isCaptain && (
+                              <Shield className="w-3 h-3 text-sky-300 shrink-0" />
+                            )}
+                            <span className="text-[11px] font-bold text-white truncate max-w-[100px]">
+                              {slot.playerName}
                             </span>
-                          )}
-                        </div>
-                        <div className="flex items-center justify-center gap-1 max-w-full mt-0.5">
-                          {slot.isCaptain && <Crown className="w-3 h-3 text-amber-400 shrink-0" />}
-                          {slot.isKeeper && !slot.isCaptain && (
-                            <Shield className="w-3 h-3 text-sky-300 shrink-0" />
-                          )}
-                          <span className="text-[11px] font-bold text-white truncate max-w-[110px]">
-                            {slot.playerName}
-                          </span>
-                        </div>
-                      </>
-                    ) : (
-                      <p className="mt-1 text-[11px] font-medium text-white/60">
-                        {editing ? '+ Add Player' : 'Open slot'}
-                      </p>
-                    )}
-                  </button>
-                );
-              })}
-            </div>
-          ))}
+                          </div>
+                        </>
+                      ) : (
+                        <p className="mt-1 text-[10.5px] font-medium text-white/55">
+                          {editing ? '+ Add' : 'Open'}
+                        </p>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
         </div>
+      ) : (
+        /* Formation Overview Mode */
+        <div
+          className={`rounded-2xl border p-3.5 sm:p-4 space-y-3 ${
+            isDarkArena ? 'bg-[#0A1324] border-white/10' : 'bg-[#F8FAFC] border-slate-200/80'
+          }`}
+        >
+          {rowsGrouped.map((rowSlots, idx) => {
+            const rowFilled = rowSlots.filter((s) => Boolean(s.playerName?.trim())).length;
+            return (
+              <div key={idx} className="space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                  <span>Line {idx + 1}</span>
+                  <span className="tabular-nums text-[#FF6B00]">
+                    {rowFilled}/{rowSlots.length} Assigned
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {rowSlots.map((slot) => {
+                    const filled = Boolean(slot.playerName?.trim());
+                    return (
+                      <div
+                        key={slot.slotKey}
+                        className={`px-3 py-2.5 rounded-xl border flex items-center justify-between gap-2 ${
+                          isDarkArena
+                            ? 'bg-[#111B30] border-white/10'
+                            : 'bg-white border-slate-200/90'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <div className="w-8 h-8 rounded-full overflow-hidden shrink-0 bg-[#0B172F]">
+                            {filled ? (
+                              <AppImage
+                                src={slot.avatarUrl}
+                                name={slot.playerName}
+                                alt={slot.playerName}
+                                variant="avatar"
+                                maxWidth={72}
+                                showSkeleton={false}
+                                className="w-full h-full object-cover rounded-full text-xs font-bold"
+                                fallbackClassName="bg-[#FF6B00] text-white"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex items-center justify-center text-[10px] font-bold text-slate-400">
+                                --
+                              </div>
+                            )}
+                          </div>
+                          <div className="min-w-0">
+                            <p
+                              className={`text-xs font-bold truncate flex items-center gap-1 ${
+                                isDarkArena ? 'text-white' : 'text-slate-900'
+                              }`}
+                            >
+                              {slot.isCaptain && (
+                                <Crown className="w-3 h-3 text-[#FF9B3D] fill-[#FF9B3D] shrink-0" />
+                              )}
+                              <span className="truncate">{filled ? slot.playerName : 'Unassigned'}</span>
+                            </p>
+                            <p className="text-[10.5px] text-slate-500 truncate">{slot.positionLabel}</p>
+                          </div>
+                        </div>
+                        {slot.jerseyNumber != null && (
+                          <span className="px-2 py-0.5 rounded-md bg-slate-900 text-orange-300 text-[10px] font-mono font-bold tabular-nums shrink-0">
+                            #{slot.jerseyNumber}
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Bottom Summary Strip: Formation | Captain | Edit */}
+      <div
+        className={`pt-2 border-t flex flex-wrap items-center justify-between gap-3 ${
+          isDarkArena ? 'border-white/10' : 'border-slate-100'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-4 min-w-0">
+          <div className="flex items-center gap-2">
+            <Network className={`w-4 h-4 shrink-0 ${isDarkArena ? 'text-slate-400' : 'text-slate-600'}`} />
+            <div>
+              <p className="text-[10px] font-medium text-slate-500 leading-none">Formation</p>
+              <p
+                className={`text-xs font-extrabold tabular-nums mt-0.5 ${
+                  isDarkArena ? 'text-white' : 'text-[#0B172F]'
+                }`}
+              >
+                {rowFormationCode}
+              </p>
+            </div>
+          </div>
+
+          <div className={`w-px h-7 ${isDarkArena ? 'bg-white/10' : 'bg-slate-200'}`} />
+
+          <div className="flex items-center gap-2 min-w-0">
+            <Shield className={`w-4 h-4 shrink-0 ${isDarkArena ? 'text-slate-400' : 'text-slate-600'}`} />
+            <div className="min-w-0">
+              <p className="text-[10px] font-medium text-slate-500 leading-none">Captain</p>
+              <p
+                className={`text-xs font-extrabold mt-0.5 flex items-center gap-1 truncate ${
+                  isDarkArena ? 'text-white' : 'text-[#0B172F]'
+                }`}
+              >
+                <Crown className="w-3 h-3 text-[#FF9B3D] fill-[#FF9B3D] shrink-0" />
+                <span className="truncate">{captainSlot?.playerName || 'Not set'}</span>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {canEdit && !editing && (
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('lineup');
+              setEditing(true);
+            }}
+            className={`min-h-[34px] inline-flex items-center gap-1.5 px-3.5 rounded-xl border text-xs font-bold transition active:scale-95 cursor-pointer ${
+              isDarkArena
+                ? 'border-white/15 bg-white/6 hover:bg-white/12 text-white'
+                : 'border-slate-200 bg-white hover:bg-slate-50 text-[#0B172F] shadow-2xs'
+            }`}
+          >
+            <Edit3 className="w-3.5 h-3.5" />
+            <span>Edit</span>
+          </button>
+        )}
       </div>
 
       {/* Slot Assignment / Edit Panel */}

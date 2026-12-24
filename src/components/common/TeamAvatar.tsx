@@ -6,6 +6,8 @@ interface TeamAvatarProps {
   size?: 'xs' | 'sm' | 'md' | 'lg';
   variant?: 'team' | 'player';
   fallbackMode?: 'initials' | 'placeholder';
+  className?: string;
+  fallbackClassName?: string;
 }
 
 export function TeamAvatar({
@@ -14,6 +16,8 @@ export function TeamAvatar({
   size = 'md',
   variant = 'team',
   fallbackMode = 'initials',
+  className,
+  fallbackClassName,
 }: TeamAvatarProps) {
   const dims =
     size === 'xs'
@@ -35,9 +39,9 @@ export function TeamAvatar({
       fallbackMode={fallbackMode}
       maxWidth={targetWidth}
       showSkeleton={false}
-      className={`${dims} rounded-lg border shrink-0`}
+      className={className || `${dims} rounded-lg border shrink-0`}
       imgClassName="w-full h-full object-cover bg-white"
-      fallbackClassName="border-slate-700/80 bg-[#111827] text-white font-display"
+      fallbackClassName={fallbackClassName || 'border-slate-700/80 bg-[#111827] text-white font-display'}
     />
   );
 }
