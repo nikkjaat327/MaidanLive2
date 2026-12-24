@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { Check, Pause, Play, Scissors, X } from 'lucide-react';
 import { communityService } from '../../services/community/communityService.ts';
@@ -327,11 +328,11 @@ export function VideoTrimmerModal({
     }
   };
 
-  if (!open || !file) return null;
+  if (!open || !file || typeof document === 'undefined') return null;
 
   const maxStart = Math.max(0, totalDuration - clipLength);
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -485,6 +486,7 @@ export function VideoTrimmerModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

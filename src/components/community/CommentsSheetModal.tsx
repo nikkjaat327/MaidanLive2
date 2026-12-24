@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { CornerDownRight, Loader2, Send, Trash2, X } from 'lucide-react';
 import { communityService, type SocialCommentData } from '../../services/community/communityService.ts';
@@ -261,12 +262,14 @@ export function CommentsSheetModal({
     }
   }
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <div
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+      className="fixed inset-0 z-[85] bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
     >
       <div
         style={{
@@ -365,6 +368,7 @@ export function CommentsSheetModal({
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

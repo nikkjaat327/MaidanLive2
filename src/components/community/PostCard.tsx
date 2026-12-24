@@ -168,7 +168,7 @@ export function PostCard({
       } rounded-none sm:rounded-2xl overflow-hidden`}
     >
       {/* Header */}
-      <div className="px-[3px] sm:px-4 py-2 sm:py-2.5 flex items-center justify-between gap-2">
+      <div className="px-3.5 sm:px-4 py-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <Link
             to={isPreview ? '#' : profileHref}
@@ -306,7 +306,7 @@ export function PostCard({
                 type="button"
                 onClick={() => setMenuOpen((prev) => !prev)}
                 aria-label={isHi ? 'पोस्ट विकल्प' : 'Post options'}
-                className={`min-h-[36px] min-w-[26px] rounded-lg inline-flex items-center justify-end pr-0 sm:justify-center cursor-pointer ${
+                className={`min-h-[36px] min-w-[32px] -mr-1.5 rounded-lg inline-flex items-center justify-center cursor-pointer ${
                   isDarkArena
                     ? 'text-slate-300 hover:bg-white/10'
                     : 'text-slate-600 hover:bg-slate-100'
@@ -516,7 +516,7 @@ export function PostCard({
           onClick={(e) => {
             if (isPreview) e.preventDefault();
           }}
-          className={`block mx-2.5 sm:mx-4 mt-2.5 p-3 rounded-xl border transition ${
+          className={`block mx-3.5 sm:mx-4 mt-2.5 p-3 rounded-xl border transition ${
             isDarkArena
               ? 'bg-orange-500/10 border-orange-400/25 hover:bg-orange-500/15'
               : 'bg-orange-50/70 border-orange-200 hover:bg-orange-50'
@@ -583,7 +583,7 @@ export function PostCard({
           onClick={(e) => {
             if (isPreview) e.preventDefault();
           }}
-          className={`block mx-2.5 sm:mx-4 mt-2.5 p-3 rounded-xl border transition ${
+          className={`block mx-3.5 sm:mx-4 mt-2.5 p-3 rounded-xl border transition ${
             isDarkArena
               ? 'bg-sky-500/10 border-sky-400/25 hover:bg-sky-500/15'
               : 'bg-sky-50/70 border-sky-200 hover:bg-sky-50'
@@ -628,7 +628,7 @@ export function PostCard({
           onClick={(e) => {
             if (isPreview) e.preventDefault();
           }}
-          className={`block mx-2.5 sm:mx-4 mt-2.5 p-3 rounded-xl border transition ${
+          className={`block mx-3.5 sm:mx-4 mt-2.5 p-3 rounded-xl border transition ${
             isDarkArena
               ? 'bg-emerald-500/10 border-emerald-400/25 hover:bg-emerald-500/15'
               : 'bg-emerald-50/70 border-emerald-200 hover:bg-emerald-50'
@@ -678,7 +678,7 @@ export function PostCard({
           onClick={(e) => {
             if (isPreview) e.preventDefault();
           }}
-          className={`block mx-2.5 sm:mx-4 mt-2.5 p-3 rounded-xl border transition ${
+          className={`block mx-3.5 sm:mx-4 mt-2.5 p-3 rounded-xl border transition ${
             isDarkArena
               ? 'bg-white/[0.04] border-white/10 hover:bg-white/[0.08]'
               : 'bg-slate-50 border-slate-200 hover:bg-slate-100'
@@ -726,7 +726,7 @@ export function PostCard({
       )}
 
       {/* Clean Instagram-Style Engagement Actions */}
-      <div className="px-[3px] sm:px-4 pt-1.5 pb-1.5 flex items-center justify-between">
+      <div className="px-3.5 sm:px-4 pt-2 pb-1.5 flex items-center justify-between">
         <div className="flex items-center gap-5">
           <button
             type="button"
@@ -785,7 +785,7 @@ export function PostCard({
             onToggleBookmark(post.id);
           }}
           aria-label={post.bookmarkedByMe ? (isHi ? 'सेव हटाएं' : 'Remove bookmark') : (isHi ? 'पोस्ट सेव करें' : 'Save post')}
-          className={`min-h-[38px] min-w-[30px] sm:min-w-[36px] mr-0 sm:-mr-1.5 inline-flex items-center justify-end sm:justify-center rounded-lg transition active:scale-95 cursor-pointer ${
+          className={`min-h-[38px] min-w-[32px] -mr-1.5 inline-flex items-center justify-center rounded-lg transition active:scale-95 cursor-pointer ${
             post.bookmarkedByMe
               ? 'text-[#FF6B00]'
               : isDarkArena
@@ -800,7 +800,7 @@ export function PostCard({
       {/* Caption below action bar like Instagram */}
       {post.caption && (
         <div
-          className={`px-[3px] sm:px-4 pb-2.5 text-[13.5px] whitespace-pre-line break-words leading-snug ${
+          className={`px-3.5 sm:px-4 pb-3 text-[13.5px] whitespace-pre-line break-words leading-snug ${
             isDarkArena ? 'text-slate-200' : 'text-slate-800'
           }`}
         >

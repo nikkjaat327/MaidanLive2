@@ -76,12 +76,13 @@ export function HuddleStrip({
               {showAddControl && onAddHuddle && (
                 <button
                   type="button"
+                  data-no-swipe="true"
                   onClick={(e) => {
                     e.stopPropagation();
                     onAddHuddle();
                   }}
                   aria-label={isHi ? 'नई स्टोरी जोड़ें' : 'Add to My Story'}
-                  className={`absolute bottom-0 right-0 w-[22px] h-[22px] rounded-full bg-[#FF6B00] text-white border-2 ${badgeBorderClass} flex items-center justify-center shadow-sm hover:bg-[#EA580C] cursor-pointer`}
+                  className={`absolute bottom-0 right-0 z-10 w-[22px] h-[22px] rounded-full bg-[#FF6B00] text-white border-2 ${badgeBorderClass} flex items-center justify-center shadow-sm hover:bg-[#EA580C] active:scale-90 cursor-pointer after:content-[''] after:absolute after:-inset-2`}
                 >
                   <Plus className="w-3.5 h-3.5 stroke-[2.75]" />
                 </button>

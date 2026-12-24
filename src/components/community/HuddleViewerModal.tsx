@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import {
@@ -610,7 +611,7 @@ export function HuddleViewerModal({
         backgroundColor: `rgba(0, 0, 0, ${backdropOpacity.toFixed(3)})`,
         transition: isDraggingY ? 'none' : 'background-color 180ms ease-out',
       }}
-      className="fixed inset-0 z-[70] flex items-center justify-center sm:p-4 overflow-hidden overscroll-none"
+      className="fixed inset-0 z-[95] flex items-center justify-center sm:p-4 overflow-hidden overscroll-none"
     >
       <div
         key={`story-group-${currentGroup.author.id}`}
@@ -1051,7 +1052,7 @@ export function HuddleViewerModal({
       <ShareContentModal
         open={shareOpen}
         manageOverlayAttr={false}
-        zIndexClass="z-[75]"
+        zIndexClass="z-[100]"
         payload={{
           mode: 'huddle',
           huddle: currentItem,
@@ -1059,6 +1060,7 @@ export function HuddleViewerModal({
         }}
         onClose={() => setShareOpen(false)}
       />
-    </div>
+    </div>,
+    document.body
   );
 }

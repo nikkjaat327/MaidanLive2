@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { ArrowLeft, Camera, Film, ImagePlus, Loader2, Lock, Scissors, Sparkles, Type, X } from 'lucide-react';
 import {
@@ -117,7 +118,20 @@ export function CreateHuddleModal({
       .catch(() => {});
   }, [open, initialMode, customerUser?.favoriteSport]);
 
-  if (!open) return null;
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    const prev = document.documentElement.dataset.modalOverlayOpen;
+    document.documentElement.dataset.modalOverlayOpen = 'true';
+    return () => {
+      if (prev === 'true') {
+        document.documentElement.dataset.modalOverlayOpen = 'true';
+      } else {
+        delete document.documentElement.dataset.modalOverlayOpen;
+      }
+    };
+  }, [open]);
+
+  if (!open || typeof document === 'undefined') return null;
 
   function readImageDimensions(url: string): Promise<{ width: number | null; height: number | null }> {
     return new Promise((resolve) => {
@@ -324,13 +338,13 @@ export function CreateHuddleModal({
 
   const activeBg = TEXT_BG_STYLES.find((s) => s.id === bgStyle) || TEXT_BG_STYLES[0];
 
-  return (
+  return createPortal(
     <>
       <div
         onClick={(e) => {
           if (e.target === e.currentTarget && !pendingCropFile && !pendingTrimFile && !submitting) onClose();
         }}
-        className="fixed inset-0 z-[75] bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        className="fixed inset-0 z-[90] bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
       >
         <form
           onSubmit={handlePublish}
@@ -671,6 +685,7 @@ export function CreateHuddleModal({
           stageVideoFile(trimmed, trimmedDur);
         }}
       />
-    </>
+    </>,
+    document.body
   );
 }

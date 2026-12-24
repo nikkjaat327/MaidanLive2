@@ -154,12 +154,13 @@ export function ChatQuickStrip({
           </button>
           <button
             type="button"
+            data-no-swipe="true"
             onClick={(e) => {
               e.stopPropagation();
               onAddNote();
             }}
             aria-label={isHi ? 'नई स्टोरी जोड़ें' : 'Add to My Story'}
-            className={`absolute -bottom-0.5 -right-0.5 w-[21px] h-[21px] rounded-full bg-[#FF6B00] text-white border-2 ${borderBgClass} flex items-center justify-center shadow-sm hover:bg-[#EA580C] cursor-pointer`}
+            className={`absolute -bottom-0.5 -right-0.5 z-10 w-[21px] h-[21px] rounded-full bg-[#FF6B00] text-white border-2 ${borderBgClass} flex items-center justify-center shadow-sm hover:bg-[#EA580C] active:scale-90 cursor-pointer after:content-[''] after:absolute after:-inset-2`}
           >
             <Plus className="w-3 h-3 stroke-[3]" />
           </button>

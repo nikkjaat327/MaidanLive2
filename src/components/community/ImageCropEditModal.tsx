@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   FlipHorizontal2,
@@ -407,13 +408,13 @@ export function ImageCropEditModal({
     }
   };
 
-  if (!open || !file) return null;
+  if (!open || !file || typeof document === 'undefined') return null;
 
   const stageW = parseFloat(stageStyle.width) || 320;
   const stageH = parseFloat(stageStyle.height) || 320;
   const baseScale = Math.max(stageW / rotatedDims.w, stageH / rotatedDims.h);
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -654,6 +655,7 @@ export function ImageCropEditModal({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
