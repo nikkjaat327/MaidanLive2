@@ -18,6 +18,7 @@ import { communityService } from '../../services/community/communityService.ts';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { AppImage } from '../common/AppImage.tsx';
+import { Modal } from '../common/Modal.tsx';
 import type {
   PlayerData,
   TeamLineupSlot,
@@ -123,10 +124,6 @@ export function TeamLineupBoard({
 
   function openSlotEditor(slot: TeamLineupSlot) {
     if (!editing) return;
-    if (activeSlotKey === slot.slotKey) {
-      setActiveSlotKey(null);
-      return;
-    }
     setActiveSlotKey(slot.slotKey);
     setCustomPlayerName(slot.playerName || '');
     setCustomJersey(
@@ -686,218 +683,330 @@ export function TeamLineupBoard({
         )}
       </div>
 
-      {/* Slot Assignment / Edit Panel */}
-      {editing && activeSlot && (
-        <div className="rounded-2xl border border-orange-200 bg-orange-50/60 p-4 space-y-3.5">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <p className="text-sm font-extrabold text-slate-900">
-                {activeSlot.playerName ? `Edit ${activeSlot.positionLabel}` : `Assign ${activeSlot.positionLabel}`}
-              </p>
-              <p className="text-[11px] text-slate-600">
-                Select from squad or add/edit name, jersey no. &amp; photo below.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSlotKey(null);
-                clearDraft();
-              }}
-              className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg hover:bg-white text-slate-500"
-              aria-label="Close slot editor"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {activeSlot.playerName && (
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => toggleSlotBadge(activeSlot.slotKey, 'isCaptain')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold border transition ${
-                  activeSlot.isCaptain
-                    ? 'bg-amber-500 text-white border-amber-500'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {activeSlot.isCaptain ? 'Captain (C)' : 'Mark Captain'}
-              </button>
-              <button
-                type="button"
-                onClick={() => toggleSlotBadge(activeSlot.slotKey, 'isKeeper')}
-                className={`min-h-[36px] px-3 rounded-lg text-xs font-bold border transition ${
-                  activeSlot.isKeeper
-                    ? 'bg-sky-600 text-white border-sky-600'
-                    : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                }`}
-              >
-                {activeSlot.isKeeper ? 'WK / GK Selected' : 'Mark WK / GK'}
-              </button>
-              <button
-                type="button"
-                onClick={() => assignPlayerToSlot(activeSlot.slotKey, null)}
-                className="min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg text-xs font-bold border border-red-200 bg-white text-red-600 hover:bg-red-50"
-              >
-                <Trash2 className="w-3.5 h-3.5" />
-                <span>Clear Slot</span>
-              </button>
-            </div>
-          )}
-
-          {/* Quick Pick from Existing Squad */}
-          {rosterOptions.length > 0 && (
-            <div className="space-y-1.5">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                Pick from Squad
-              </p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 max-h-40 overflow-y-auto">
-                {rosterOptions.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => assignPlayerToSlot(activeSlot.slotKey, opt)}
-                    className="min-h-[44px] px-2.5 py-1.5 rounded-xl border border-slate-200 bg-white hover:border-[#EA580C] text-left flex items-center gap-2.5 transition"
-                  >
-                    <div className="w-7 h-7 rounded-full overflow-hidden shrink-0 bg-slate-900">
-                      <AppImage
-                        src={opt.avatarUrl}
-                        name={opt.name}
-                        alt={opt.name}
-                        variant="avatar"
-                        maxWidth={64}
-                        showSkeleton={false}
-                        className="w-full h-full object-cover rounded-full text-[10px] font-bold"
-                        fallbackClassName="bg-[#111827] text-white"
-                      />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-slate-900 truncate">{opt.name}</p>
-                      <p className="text-[10px] text-slate-500 truncate tabular-nums">
-                        {opt.jerseyNumber != null ? `#${opt.jerseyNumber}` : opt.roleLabel || 'Player'}
-                      </p>
-                    </div>
-                  </button>
-                ))}
+      {/* Slot Assignment / Edit Prompt Modal */}
+      <Modal
+        open={Boolean(editing && activeSlot)}
+        onClose={() => {
+          setActiveSlotKey(null);
+          clearDraft();
+        }}
+        title={
+          activeSlot
+            ? activeSlot.playerName
+              ? `Edit ${activeSlot.positionLabel}`
+              : `Assign ${activeSlot.positionLabel}`
+            : 'Edit Position'
+        }
+        subtitle="Tap a player from squad below or enter/update details manually."
+        maxWidthClass="max-w-lg"
+      >
+        {activeSlot && (
+          <div className="space-y-4">
+            {activeSlot.playerName && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleSlotBadge(activeSlot.slotKey, 'isCaptain')}
+                  className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                    activeSlot.isCaptain
+                      ? 'bg-[#FF6B00] text-white border-[#FF6B00]'
+                      : isDarkArena
+                        ? 'bg-white/6 text-slate-200 border-white/15 hover:bg-white/12'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <Crown className={`w-3.5 h-3.5 ${activeSlot.isCaptain ? 'fill-white' : ''}`} />
+                  <span>{activeSlot.isCaptain ? 'Captain (C)' : 'Mark Captain'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => toggleSlotBadge(activeSlot.slotKey, 'isKeeper')}
+                  className={`min-h-[36px] inline-flex items-center gap-1.5 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                    activeSlot.isKeeper
+                      ? 'bg-sky-600 text-white border-sky-600'
+                      : isDarkArena
+                        ? 'bg-white/6 text-slate-200 border-white/15 hover:bg-white/12'
+                        : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
+                  }`}
+                >
+                  <Shield className="w-3.5 h-3.5" />
+                  <span>{activeSlot.isKeeper ? 'WK / GK Selected' : 'Mark WK / GK'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => assignPlayerToSlot(activeSlot.slotKey, null)}
+                  className={`min-h-[36px] inline-flex items-center gap-1 px-3 rounded-lg text-xs font-bold border transition cursor-pointer ${
+                    isDarkArena
+                      ? 'border-red-500/35 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+                      : 'border-red-200 bg-white text-red-600 hover:bg-red-50'
+                  }`}
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear Slot</span>
+                </button>
               </div>
-            </div>
-          )}
+            )}
 
-          {/* Manual Add / Edit Player Details (Name, Jersey No., Position, Photo) */}
-          <div className="pt-2 border-t border-orange-200/70 space-y-3">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Manual Add / Edit Details
-            </p>
-            <div className="flex flex-col sm:flex-row gap-3">
-              {/* Photo Uploader */}
-              <div className="flex items-center gap-3 sm:flex-col sm:items-center shrink-0">
-                <div className="relative w-14 h-14 rounded-2xl overflow-hidden border border-slate-300 bg-white shadow-xs">
-                  {customAvatarUrl ? (
-                    <img
-                      src={resolveApiMediaUrl(customAvatarUrl) || customAvatarUrl}
-                      alt="Player preview"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full bg-slate-900 text-white flex items-center justify-center font-display text-xl font-extrabold">
-                      {(customPlayerName.trim().charAt(0) || '?').toUpperCase()}
-                    </div>
-                  )}
-                  {uploadingAvatar && (
-                    <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center">
-                      <Loader2 className="w-4 h-4 text-white animate-spin" />
-                    </div>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={handleAvatarUpload}
-                  />
-                  <button
-                    type="button"
-                    disabled={uploadingAvatar}
-                    onClick={() => fileInputRef.current?.click()}
-                    className="min-h-[30px] inline-flex items-center gap-1 px-2.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-700"
+            {/* Single-Row Circular Story-Like Squad Strip */}
+            {rosterOptions.length > 0 && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <p
+                    className={`text-[11px] font-bold uppercase tracking-wider ${
+                      isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                    }`}
                   >
-                    <Camera className="w-3 h-3 text-[#EA580C]" />
-                    <span>{customAvatarUrl ? 'Change' : 'Photo'}</span>
-                  </button>
-                  {customAvatarUrl && (
+                    Select from Squad
+                  </p>
+                  <span
+                    className={`text-[10.5px] font-semibold tabular-nums ${
+                      isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                    }`}
+                  >
+                    {rosterOptions.length} players
+                  </span>
+                </div>
+                <div className="flex items-start gap-3 overflow-x-auto flex-nowrap pb-1.5 -mx-1 px-1 scrollbar-none">
+                  {rosterOptions.map((opt) => {
+                    const isAssignedHere =
+                      (Boolean(opt.playerId) && opt.playerId === activeSlot.playerId) ||
+                      (Boolean(activeSlot.playerName?.trim()) &&
+                        opt.name.trim().toLowerCase() === activeSlot.playerName.trim().toLowerCase());
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => assignPlayerToSlot(activeSlot.slotKey, opt)}
+                        className="group flex flex-col items-center gap-1 w-[68px] shrink-0 text-center cursor-pointer active:scale-95 transition-transform"
+                        title={opt.name}
+                      >
+                        <div className="relative">
+                          <div
+                            className={`w-14 h-14 rounded-full p-[2.5px] transition-all ${
+                              isAssignedHere
+                                ? 'bg-gradient-to-tr from-[#FF5500] via-[#FF7B00] to-amber-400 shadow-[0_0_0_2px_rgba(255,107,0,0.22)]'
+                                : 'bg-gradient-to-tr from-[#FF6B00]/70 via-orange-400/50 to-slate-400/40 group-hover:from-[#FF5500] group-hover:to-amber-400'
+                            }`}
+                          >
+                            <div
+                              className={`w-full h-full rounded-full overflow-hidden p-[2px] ${
+                                isDarkArena ? 'bg-[#111827]' : 'bg-white'
+                              }`}
+                            >
+                              <AppImage
+                                src={opt.avatarUrl}
+                                name={opt.name}
+                                alt={opt.name}
+                                variant="avatar"
+                                maxWidth={96}
+                                showSkeleton={false}
+                                className="w-full h-full object-cover rounded-full text-sm font-extrabold"
+                                fallbackClassName={
+                                  isAssignedHere
+                                    ? 'bg-[#FF6B00] text-white'
+                                    : 'bg-[#0B172F] text-white'
+                                }
+                              />
+                            </div>
+                          </div>
+                          {isAssignedHere ? (
+                            <span className="absolute -top-0.5 -right-0.5 w-5 h-5 rounded-full bg-emerald-500 border-2 border-white text-white flex items-center justify-center shadow-xs">
+                              <Check className="w-3 h-3 stroke-[3]" />
+                            </span>
+                          ) : null}
+                          {opt.jerseyNumber != null && (
+                            <span className="absolute -bottom-0.5 left-1/2 -translate-x-1/2 px-1.5 py-0.2 rounded-full bg-[#060E1E] border border-white/80 text-[8.5px] font-mono font-bold text-orange-300 tabular-nums leading-tight">
+                              #{opt.jerseyNumber}
+                            </span>
+                          )}
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold leading-tight truncate max-w-full mt-0.5 ${
+                            isAssignedHere
+                              ? 'text-[#FF6B00]'
+                              : isDarkArena
+                                ? 'text-slate-100 group-hover:text-orange-300'
+                                : 'text-slate-800 group-hover:text-[#FF6B00]'
+                          }`}
+                        >
+                          {opt.name.split(' ')[0]}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* Manual Add / Edit Player Details (Name, Jersey No., Position, Photo) */}
+            <div
+              className={`pt-3.5 border-t space-y-3 ${
+                isDarkArena ? 'border-white/10' : 'border-slate-200'
+              }`}
+            >
+              <p
+                className={`text-[11px] font-bold uppercase tracking-wider ${
+                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                }`}
+              >
+                Or Add / Edit Details Manually
+              </p>
+              <div className="flex flex-col sm:flex-row gap-3">
+                {/* Photo Uploader */}
+                <div className="flex items-center gap-3 sm:flex-col sm:items-center shrink-0">
+                  <div
+                    className={`relative w-14 h-14 rounded-2xl overflow-hidden border shadow-xs ${
+                      isDarkArena ? 'border-white/15 bg-white/5' : 'border-slate-300 bg-white'
+                    }`}
+                  >
+                    {customAvatarUrl ? (
+                      <img
+                        src={resolveApiMediaUrl(customAvatarUrl) || customAvatarUrl}
+                        alt="Player preview"
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-slate-900 text-white flex items-center justify-center font-display text-xl font-extrabold">
+                        {(customPlayerName.trim().charAt(0) || '?').toUpperCase()}
+                      </div>
+                    )}
+                    {uploadingAvatar && (
+                      <div className="absolute inset-0 bg-slate-950/60 flex items-center justify-center">
+                        <Loader2 className="w-4 h-4 text-white animate-spin" />
+                      </div>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={handleAvatarUpload}
+                    />
                     <button
                       type="button"
-                      onClick={() => setCustomAvatarUrl('')}
-                      className="min-h-[30px] px-2 rounded-lg text-[11px] font-bold text-red-600 hover:bg-red-50"
-                      aria-label="Remove photo"
+                      disabled={uploadingAvatar}
+                      onClick={() => fileInputRef.current?.click()}
+                      className={`min-h-[32px] inline-flex items-center gap-1 px-2.5 rounded-lg border text-[11px] font-bold cursor-pointer ${
+                        isDarkArena
+                          ? 'border-white/15 bg-white/6 hover:bg-white/12 text-slate-200'
+                          : 'border-slate-300 bg-white hover:bg-slate-50 text-slate-700'
+                      }`}
                     >
-                      <X className="w-3.5 h-3.5" />
+                      <Camera className="w-3 h-3 text-[#FF6B00]" />
+                      <span>{customAvatarUrl ? 'Change' : 'Photo'}</span>
                     </button>
-                  )}
+                    {customAvatarUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setCustomAvatarUrl('')}
+                        className="min-h-[32px] px-2 rounded-lg text-[11px] font-bold text-red-500 hover:bg-red-500/10 cursor-pointer"
+                        aria-label="Remove photo"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Fields */}
+                <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <div className="sm:col-span-2">
+                    <label
+                      className={`block text-[11px] font-semibold mb-1 ${
+                        isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
+                      Player Name *
+                    </label>
+                    <input
+                      type="text"
+                      value={customPlayerName}
+                      onChange={(e) => setCustomPlayerName(e.target.value)}
+                      placeholder="Enter player name"
+                      maxLength={80}
+                      className={`w-full min-h-[42px] px-3 rounded-lg border text-xs font-semibold ${
+                        isDarkArena
+                          ? 'border-white/15 bg-[#0C1425] text-white placeholder:text-slate-500'
+                          : 'border-slate-300 bg-white text-slate-900'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-[11px] font-semibold mb-1 ${
+                        isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
+                      Jersey No. (Optional)
+                    </label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={999}
+                      value={customJersey}
+                      onChange={(e) => setCustomJersey(e.target.value)}
+                      placeholder="e.g. 18"
+                      className={`w-full min-h-[42px] px-3 rounded-lg border text-xs font-semibold tabular-nums ${
+                        isDarkArena
+                          ? 'border-white/15 bg-[#0C1425] text-white placeholder:text-slate-500'
+                          : 'border-slate-300 bg-white text-slate-900'
+                      }`}
+                    />
+                  </div>
+                  <div>
+                    <label
+                      className={`block text-[11px] font-semibold mb-1 ${
+                        isDarkArena ? 'text-slate-300' : 'text-slate-600'
+                      }`}
+                    >
+                      Position Label (Optional)
+                    </label>
+                    <input
+                      type="text"
+                      value={customPositionLabel}
+                      onChange={(e) => setCustomPositionLabel(e.target.value)}
+                      placeholder="e.g. Opener / Raider"
+                      maxLength={50}
+                      className={`w-full min-h-[42px] px-3 rounded-lg border text-xs font-semibold ${
+                        isDarkArena
+                          ? 'border-white/15 bg-[#0C1425] text-white placeholder:text-slate-500'
+                          : 'border-slate-300 bg-white text-slate-900'
+                      }`}
+                    />
+                  </div>
                 </div>
               </div>
 
-              {/* Fields */}
-              <div className="flex-1 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Player Name *
-                  </label>
-                  <input
-                    type="text"
-                    value={customPlayerName}
-                    onChange={(e) => setCustomPlayerName(e.target.value)}
-                    placeholder="Enter player name"
-                    maxLength={80}
-                    className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Jersey No. (Optional)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    max={999}
-                    value={customJersey}
-                    onChange={(e) => setCustomJersey(e.target.value)}
-                    placeholder="e.g. 18"
-                    className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900"
-                  />
-                </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Position Label (Optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={customPositionLabel}
-                    onChange={(e) => setCustomPositionLabel(e.target.value)}
-                    placeholder="e.g. Opener / Raider"
-                    maxLength={50}
-                    className="w-full min-h-[40px] px-3 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-slate-900"
-                  />
-                </div>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveSlotKey(null);
+                    clearDraft();
+                  }}
+                  className={`min-h-[42px] px-4 rounded-xl border text-xs font-bold cursor-pointer ${
+                    isDarkArena
+                      ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                      : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  disabled={!customPlayerName.trim() || uploadingAvatar}
+                  onClick={applyCustomDraftToSlot}
+                  className="min-h-[42px] px-5 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] disabled:opacity-40 text-white text-xs font-bold transition cursor-pointer"
+                >
+                  {activeSlot.playerName ? 'Update Slot' : 'Assign Player'}
+                </button>
               </div>
-            </div>
-
-            <div className="flex justify-end">
-              <button
-                type="button"
-                disabled={!customPlayerName.trim() || uploadingAvatar}
-                onClick={applyCustomDraftToSlot}
-                className="min-h-[40px] px-5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-40 text-white text-xs font-bold transition"
-              >
-                {activeSlot.playerName ? 'Update Slot' : 'Assign Player'}
-              </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </section>
   );
 }

@@ -216,7 +216,6 @@ export function TeamDetailPage() {
   const [deletingPlayer, setDeletingPlayer] = useState(false);
   const [showBlocksPanel, setShowBlocksPanel] = useState(false);
   const [invitesExpanded, setInvitesExpanded] = useState(false);
-  const [showAllActivity, setShowAllActivity] = useState(false);
   const [showAllRoster, setShowAllRoster] = useState(false);
   const [showAllPending, setShowAllPending] = useState(false);
   const [showAllMatches, setShowAllMatches] = useState(false);
@@ -2450,98 +2449,6 @@ export function TeamDetailPage() {
         </section>
       )}
 
-      {/* Standalone Team Activity Log Card matching image_fe7df33e.png top */}
-      {(activityItems.length > 0 || rosterMgmt?.isCaptainOrManager) && (
-        <section className={`rounded-[24px] border overflow-hidden ${surfaceCardClass}`}>
-          <div className={`px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 border-b ${isDarkArena ? 'border-white/10' : 'border-slate-100'}`}>
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#FF6B00]/12 border border-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center shrink-0">
-                <History className="w-4.5 h-4.5" />
-              </div>
-              <h2 className={`font-display text-base sm:text-lg font-extrabold truncate ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
-                Team Activity Log
-              </h2>
-            </div>
-            {activityItems.length > 5 && (
-              <button
-                type="button"
-                onClick={() => setShowAllActivity((v) => !v)}
-                className="text-xs font-bold text-[#FF6B00] inline-flex items-center gap-0.5 shrink-0 cursor-pointer"
-              >
-                <span>{showAllActivity ? 'Show Less' : 'View All'}</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-
-          {activityItems.length === 0 ? (
-            <div className="p-5 text-xs text-slate-500">
-              No recorded team activity yet. Invites, approvals, and lineup updates will appear here.
-            </div>
-          ) : (
-            <div className={`divide-y ${isDarkArena ? 'divide-white/8' : 'divide-slate-100'}`}>
-              {(showAllActivity ? activityItems : activityItems.slice(0, 5)).map((act) => {
-                const actionLower = act.actionType.toLowerCase();
-                const isJoin = actionLower.includes('join') || actionLower.includes('approve') || actionLower.includes('add');
-                const isLeave = actionLower.includes('leave') || actionLower.includes('remove') || actionLower.includes('reject') || actionLower.includes('block');
-                const isCapacity = actionLower.includes('capacity') || actionLower.includes('squad') || actionLower.includes('update');
-                const isLineup = actionLower.includes('lineup') || actionLower.includes('schedule') || actionLower.includes('edit');
-                return (
-                  <div key={act.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 min-w-0 flex-1">
-                      <div className="relative shrink-0">
-                        {isCapacity ? (
-                          <div className="w-10 h-10 rounded-full bg-orange-50 text-[#FF6B00] border border-orange-100 flex items-center justify-center">
-                            <Trophy className="w-4.5 h-4.5" />
-                          </div>
-                        ) : isLineup ? (
-                          <div className="w-10 h-10 rounded-full bg-sky-50 text-sky-600 border border-sky-100 flex items-center justify-center">
-                            <FileText className="w-4.5 h-4.5" />
-                          </div>
-                        ) : (
-                          <>
-                            <div className="w-10 h-10 rounded-full overflow-hidden">
-                              <TeamAvatar
-                                name={act.actorName || 'Team'}
-                                size="sm"
-                                fallbackClassName={isLeave ? 'bg-[#0B172F] text-white' : 'bg-[#FF6B00] text-white'}
-                              />
-                            </div>
-                            {(isJoin || isLeave) && (
-                              <span
-                                className={`absolute -bottom-0.5 -right-0.5 w-4.5 h-4.5 rounded-full border-2 border-white flex items-center justify-center text-white ${
-                                  isJoin ? 'bg-emerald-500' : 'bg-[#FF6B00]'
-                                }`}
-                              >
-                                {isJoin ? <Plus className="w-2.5 h-2.5" /> : <UserMinus className="w-2.5 h-2.5" />}
-                              </span>
-                            )}
-                          </>
-                        )}
-                      </div>
-                      <div className="min-w-0">
-                        <p className={`text-xs sm:text-[13px] font-bold truncate ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
-                          {act.actorName}
-                          {act.targetName ? ` · ${act.targetName}` : ''}
-                        </p>
-                        <p className="text-[11px] text-slate-500 truncate">
-                          {act.actionType.replace(/_/g, ' ').toLowerCase()}
-                          {act.reason ? ` — ${act.reason}` : ''}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 shrink-0 text-[11px] font-medium text-slate-400 tabular-nums">
-                      <span>{formatRelativeAgo(act.createdAt)}</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      )}
-
       {/* Confirmed Match Record */}
       {record.played > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -2732,10 +2639,9 @@ export function TeamDetailPage() {
                   ? `#${p.jerseyNumber}`
                   : `#${idx + 1}`;
               return (
-                <Link
+                <div
                   key={p.id}
-                  to={`/players/${p.id}`}
-                  className={`group w-[94px] sm:w-[106px] shrink-0 rounded-2xl p-1.5 pb-2.5 flex flex-col items-center text-center transition ${
+                  className={`group relative w-[94px] sm:w-[106px] shrink-0 rounded-2xl p-1.5 pb-2.5 flex flex-col items-center text-center transition ${
                     isCapt
                       ? isDarkArena
                         ? 'border-2 border-[#FF6B00] bg-orange-500/10'
@@ -2745,42 +2651,66 @@ export function TeamDetailPage() {
                         : 'border border-slate-200/80 bg-white hover:border-[#FF6B00]/40'
                   }`}
                 >
-                  <div className="relative w-full aspect-square mb-2.5">
-                    <div className="w-full h-full rounded-xl overflow-hidden bg-slate-100">
-                      <TeamAvatar
-                        name={p.name}
-                        logoUrl={p.avatarUrl}
-                        size="lg"
-                        variant="player"
-                        className="w-full h-full rounded-xl border-0"
-                        fallbackClassName={
-                          idx % 2 === 1 ? 'bg-[#0B172F] text-white font-display text-lg' : 'bg-[#FF6B00] text-white font-display text-lg'
-                        }
-                      />
+                  {canManageSquad && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openEditSquadPlayerModal(p);
+                      }}
+                      aria-label={`Edit ${p.name}`}
+                      title={`Edit ${p.name}`}
+                      className={`absolute top-1 left-1 z-20 w-7 h-7 rounded-full inline-flex items-center justify-center border shadow-xs transition active:scale-95 cursor-pointer ${
+                        isDarkArena
+                          ? 'bg-[#0B1220]/90 border-white/20 text-slate-100 hover:bg-[#FF6B00] hover:border-[#FF6B00] hover:text-white'
+                          : 'bg-white/95 border-slate-200 text-slate-700 hover:bg-[#FF6B00] hover:border-[#FF6B00] hover:text-white'
+                      }`}
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                  <Link
+                    to={`/players/${p.id}`}
+                    className="w-full flex flex-col items-center text-center"
+                  >
+                    <div className="relative w-full aspect-square mb-2.5">
+                      <div className="w-full h-full rounded-xl overflow-hidden bg-slate-100">
+                        <TeamAvatar
+                          name={p.name}
+                          logoUrl={p.avatarUrl}
+                          size="lg"
+                          variant="player"
+                          className="w-full h-full rounded-xl border-0"
+                          fallbackClassName={
+                            idx % 2 === 1 ? 'bg-[#0B172F] text-white font-display text-lg' : 'bg-[#FF6B00] text-white font-display text-lg'
+                          }
+                        />
+                      </div>
+                      {isCapt && (
+                        <>
+                          <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#FF6B00] border-2 border-white text-white flex items-center justify-center shadow-sm">
+                            <Crown className="w-3 h-3 fill-white" />
+                          </span>
+                          <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#FF6B00] text-white text-[9.5px] font-extrabold whitespace-nowrap shadow-xs">
+                            Captain
+                          </span>
+                        </>
+                      )}
+                      {badge?.isKeeper && !isCapt && (
+                        <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-sky-600 text-white text-[9.5px] font-extrabold whitespace-nowrap">
+                          Keeper
+                        </span>
+                      )}
                     </div>
-                    {isCapt && (
-                      <>
-                        <span className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-[#FF6B00] border-2 border-white text-white flex items-center justify-center shadow-sm">
-                          <Crown className="w-3 h-3 fill-white" />
-                        </span>
-                        <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#FF6B00] text-white text-[9.5px] font-extrabold whitespace-nowrap shadow-xs">
-                          Captain
-                        </span>
-                      </>
-                    )}
-                    {badge?.isKeeper && !isCapt && (
-                      <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-sky-600 text-white text-[9.5px] font-extrabold whitespace-nowrap">
-                        Keeper
-                      </span>
-                    )}
-                  </div>
-                  <p className={`text-[12px] font-extrabold leading-tight truncate w-full px-0.5 group-hover:text-[#FF6B00] transition-colors ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
-                    {p.name.split(' ').slice(0, 2).join(' ')}
-                  </p>
-                  <p className="text-[10.5px] font-semibold text-slate-500 mt-0.5 tabular-nums">
-                    {jerseyLabel}
-                  </p>
-                </Link>
+                    <p className={`text-[12px] font-extrabold leading-tight truncate w-full px-0.5 group-hover:text-[#FF6B00] transition-colors ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
+                      {p.name.split(' ').slice(0, 2).join(' ')}
+                    </p>
+                    <p className="text-[10.5px] font-semibold text-slate-500 mt-0.5 tabular-nums">
+                      {jerseyLabel}
+                    </p>
+                  </Link>
+                </div>
               );
             })}
           </div>
@@ -3348,6 +3278,101 @@ export function TeamDetailPage() {
           </p>
         </div>
       </section>
+
+      {/* Team Activity Log — Pinned at the very bottom with internal container scrolling */}
+      {(activityItems.length > 0 || rosterMgmt?.isCaptainOrManager) && (
+        <section className={`rounded-[24px] border overflow-hidden ${surfaceCardClass}`}>
+          <div className={`px-4 sm:px-5 py-3.5 flex items-center justify-between gap-2 border-b ${isDarkArena ? 'border-white/10' : 'border-slate-100'}`}>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="w-9 h-9 rounded-xl bg-[#FF6B00]/12 border border-[#FF6B00]/20 text-[#FF6B00] flex items-center justify-center shrink-0">
+                <History className="w-4.5 h-4.5" />
+              </div>
+              <h2 className={`font-display text-base sm:text-lg font-extrabold truncate ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
+                Team Activity Log
+              </h2>
+            </div>
+            {activityItems.length > 0 && (
+              <span
+                className={`px-2 py-0.5 rounded-lg text-[11px] font-bold tabular-nums shrink-0 ${
+                  isDarkArena ? 'bg-white/10 text-slate-300' : 'bg-slate-100 text-slate-600'
+                }`}
+              >
+                {activityItems.length}
+              </span>
+            )}
+          </div>
+
+          {activityItems.length === 0 ? (
+            <div className="p-5 text-xs text-slate-500">
+              No recorded team activity yet. Invites, approvals, and lineup updates will appear here.
+            </div>
+          ) : (
+            <div
+              className={`max-h-[320px] sm:max-h-[360px] overflow-y-auto overscroll-contain divide-y ${
+                isDarkArena ? 'divide-white/8' : 'divide-slate-100'
+              }`}
+            >
+              {activityItems.map((act) => {
+                const actionLower = act.actionType.toLowerCase();
+                const isJoin = actionLower.includes('join') || actionLower.includes('approve') || actionLower.includes('add');
+                const isLeave = actionLower.includes('leave') || actionLower.includes('remove') || actionLower.includes('reject') || actionLower.includes('block');
+                const isCapacity = actionLower.includes('capacity') || actionLower.includes('squad') || actionLower.includes('update');
+                const isLineup = actionLower.includes('lineup') || actionLower.includes('schedule') || actionLower.includes('edit');
+                return (
+                  <div key={act.id} className="px-4 sm:px-5 py-3 flex items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 min-w-0 flex-1">
+                      <div className="relative shrink-0">
+                        {isCapacity ? (
+                          <div className="w-10 h-10 rounded-full bg-orange-50 text-[#FF6B00] border border-orange-100 flex items-center justify-center">
+                            <Trophy className="w-4.5 h-4.5" />
+                          </div>
+                        ) : isLineup ? (
+                          <div className="w-10 h-10 rounded-full bg-sky-50 text-sky-600 border border-sky-100 flex items-center justify-center">
+                            <FileText className="w-4.5 h-4.5" />
+                          </div>
+                        ) : (
+                          <>
+                            <div className="w-10 h-10 rounded-full overflow-hidden">
+                              <TeamAvatar
+                                name={act.actorName || 'Team'}
+                                size="sm"
+                                fallbackClassName={isLeave ? 'bg-[#0B172F] text-white' : 'bg-[#FF6B00] text-white'}
+                              />
+                            </div>
+                            {(isJoin || isLeave) && (
+                              <span
+                                className={`absolute -bottom-0.5 -right-0.5 w-4.5 h-4.5 rounded-full border-2 border-white flex items-center justify-center text-white ${
+                                  isJoin ? 'bg-emerald-500' : 'bg-[#FF6B00]'
+                                }`}
+                              >
+                                {isJoin ? <Plus className="w-2.5 h-2.5" /> : <UserMinus className="w-2.5 h-2.5" />}
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className={`text-xs sm:text-[13px] font-bold truncate ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
+                          {act.actorName}
+                          {act.targetName ? ` · ${act.targetName}` : ''}
+                        </p>
+                        <p className="text-[11px] text-slate-500 truncate">
+                          {act.actionType.replace(/_/g, ' ').toLowerCase()}
+                          {act.reason ? ` — ${act.reason}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0 text-[11px] font-medium text-slate-400 tabular-nums">
+                      <span>{formatRelativeAgo(act.createdAt)}</span>
+                      <ChevronRight className="w-3.5 h-3.5 text-slate-300" />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Remove Member (Mandatory Reason) Modal */}
       <Modal
