@@ -1,4 +1,5 @@
-import { Loader2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Clock, Loader2 } from 'lucide-react';
 import type { SocialAuthProvider } from '../../services/auth/socialAuthService.ts';
 
 interface SocialAuthButtonsProps {
@@ -49,10 +50,27 @@ export function SocialAuthButtons({
   isDarkArena = false,
   onSelect,
 }: SocialAuthButtonsProps) {
+  const [appleComingSoon, setAppleComingSoon] = useState(false);
+
+  useEffect(() => {
+    if (!appleComingSoon) return;
+    const timer = window.setTimeout(() => setAppleComingSoon(false), 3500);
+    return () => window.clearTimeout(timer);
+  }, [appleComingSoon]);
+
   const isBusy = disabled || Boolean(loadingProvider);
   const buttonBase = isDarkArena
     ? 'bg-[#171E2E] border-white/15 text-white hover:bg-[#1E273B]'
     : 'bg-white border-slate-200/90 text-slate-900 hover:bg-slate-50 shadow-[0_1px_3px_rgba(15,23,42,0.05)]';
+
+  function handleGoogleClick() {
+    setAppleComingSoon(false);
+    onSelect('google');
+  }
+
+  function handleAppleClick() {
+    setAppleComingSoon(true);
+  }
 
   return (
     <div className="space-y-4">
@@ -68,36 +86,49 @@ export function SocialAuthButtons({
         <div className={`h-px flex-1 ${isDarkArena ? 'bg-white/10' : 'bg-slate-200'}`} />
       </div>
 
-      <div className="grid grid-cols-2 gap-2.5">
-        <button
-          type="button"
-          onClick={() => onSelect('google')}
-          disabled={isBusy}
-          aria-label="Continue with Google"
-          className={`w-full min-w-0 min-h-[46px] px-3 py-2.5 rounded-xl border text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 overflow-hidden transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${buttonBase}`}
-        >
-          {loadingProvider === 'google' ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00] shrink-0" />
-          ) : (
-            <GoogleGlyph />
-          )}
-          <span className="truncate">Google</span>
-        </button>
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={handleGoogleClick}
+            disabled={isBusy}
+            aria-label="Continue with Google"
+            className={`w-full min-w-0 min-h-[46px] px-3 py-2.5 rounded-xl border text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 overflow-hidden transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${buttonBase}`}
+          >
+            {loadingProvider === 'google' ? (
+              <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00] shrink-0" />
+            ) : (
+              <GoogleGlyph />
+            )}
+            <span className="truncate">Google</span>
+          </button>
 
-        <button
-          type="button"
-          onClick={() => onSelect('apple')}
-          disabled={isBusy}
-          aria-label="Continue with Apple"
-          className={`w-full min-w-0 min-h-[46px] px-3 py-2.5 rounded-xl border text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 overflow-hidden transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${buttonBase}`}
-        >
-          {loadingProvider === 'apple' ? (
-            <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00] shrink-0" />
-          ) : (
+          <button
+            type="button"
+            onClick={handleAppleClick}
+            disabled={isBusy}
+            aria-label="Apple sign-in coming soon"
+            className={`w-full min-w-0 min-h-[46px] px-3 py-2.5 rounded-xl border text-[13.5px] font-semibold inline-flex items-center justify-center gap-2 overflow-hidden transition-all active:scale-[0.98] disabled:opacity-60 cursor-pointer ${buttonBase}`}
+          >
             <AppleGlyph isDarkArena={isDarkArena} />
-          )}
-          <span className="truncate">Apple</span>
-        </button>
+            <span className="truncate">Apple</span>
+          </button>
+        </div>
+
+        {appleComingSoon && (
+          <div
+            role="status"
+            aria-live="polite"
+            className={`w-full px-3.5 py-2.5 rounded-xl border text-[12.5px] font-medium flex items-center justify-center gap-2 text-center ${
+              isDarkArena
+                ? 'bg-[#FF6B00]/12 border-[#FF6B00]/30 text-[#FFB074]'
+                : 'bg-orange-50 border-orange-200/90 text-[#C2410C]'
+            }`}
+          >
+            <Clock className="w-4 h-4 shrink-0" />
+            <span>Sign in with Apple is coming soon. Please use Google or Email.</span>
+          </div>
+        )}
       </div>
     </div>
   );
