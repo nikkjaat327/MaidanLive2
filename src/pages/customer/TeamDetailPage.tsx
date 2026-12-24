@@ -1222,7 +1222,11 @@ export function TeamDetailPage() {
           src={teamSquadBanner}
           alt=""
           aria-hidden="true"
-          className="pointer-events-none select-none absolute inset-y-0 right-0 w-3/4 h-full object-cover object-right opacity-[0.16] mix-blend-screen"
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-right opacity-[0.18] mix-blend-screen"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#060E1F] via-[#0B1830]/70 to-transparent"
         />
         {/* Crisp diagonal warm orange speed streaks matching reference */}
         <div
@@ -1350,7 +1354,7 @@ export function TeamDetailPage() {
             </div>
           </div>
 
-          {/* Action Buttons Rows matching reference */}
+          {/* Action Buttons: Follow | Open Trials | Archive | Edit icon | Share icon (1) | Delete icon */}
           {(() => {
             const isLeader = Boolean(
               rosterMgmt?.myPermissions?.editTeam ||
@@ -1365,34 +1369,60 @@ export function TeamDetailPage() {
               rosterMgmt?.teamStatus === 'ARCHIVED' || team.status === 'ARCHIVED';
             return (
               <div className="space-y-2.5 pt-1">
-                {/* Row 1: Share Squad Card | Follow | Edit */}
                 <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShareCardMode('squad');
-                      setShareCardOpen(true);
-                    }}
-                    className="min-h-[42px] flex-1 min-w-[148px] sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF7B00] to-[#FF5500] hover:from-[#FF6B00] hover:to-[#EA580C] text-white text-xs sm:text-[13px] font-bold shadow-[0_6px_18px_rgba(255,107,0,0.32)] transition active:scale-95 cursor-pointer"
-                  >
-                    <Share2 className="w-4 h-4" />
-                    <span>Share Squad Card</span>
-                  </button>
-
+                  {/* 1. Follow */}
                   <button
                     type="button"
                     disabled={followBusy}
                     onClick={handleToggleFollow}
-                    className={`min-h-[42px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-[13px] font-bold transition-colors cursor-pointer ${
+                    className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs sm:text-[13px] font-bold whitespace-nowrap transition active:scale-95 cursor-pointer ${
                       isFollowing
                         ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                        : 'bg-[#162238]/90 hover:bg-[#1E2E4A] text-white border border-white/18'
+                        : 'bg-gradient-to-r from-[#FF7B00] to-[#FF5500] hover:from-[#FF6B00] hover:to-[#EA580C] text-white shadow-[0_6px_18px_rgba(255,107,0,0.32)]'
                     }`}
                   >
                     {isFollowing ? <Check className="w-4 h-4" /> : <BellPlus className="w-4 h-4" />}
                     <span>{isFollowing ? 'Following' : 'Follow'}</span>
                   </button>
 
+                  {/* 2. Open Trials */}
+                  {isLeader && !isDeleted && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setRecruitingDraft({
+                          recruitingOpen: Boolean(team.recruitingOpen),
+                          recruitingNote: team.recruitingNote || '',
+                          recruitingRolesText: (team.recruitingRoles || []).join(', '),
+                        });
+                        setRecruitmentModalOpen(true);
+                      }}
+                      className={`min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 cursor-pointer ${
+                        team.recruitingOpen
+                          ? 'bg-emerald-100 border border-emerald-300 text-emerald-900 hover:bg-emerald-200'
+                          : 'bg-white text-[#0F172A] hover:bg-slate-100'
+                      }`}
+                    >
+                      <Megaphone className="w-3.5 h-3.5" />
+                      <span>{team.recruitingOpen ? 'Trials Open' : 'Open Trials'}</span>
+                    </button>
+                  )}
+
+                  {/* 3. Archive */}
+                  {isLeader && !isDeleted && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        isArchived ? handleArchiveToggle() : setArchiveModalOpen(true)
+                      }
+                      className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white text-[#0F172A] hover:bg-slate-100 text-xs font-bold whitespace-nowrap transition active:scale-95 cursor-pointer"
+                    >
+                      <Archive className="w-3.5 h-3.5" />
+                      <span>{isArchived ? 'Unarchive' : 'Archive'}</span>
+                    </button>
+                  )}
+
+                  {/* 4. Edit (icon only) */}
                   {isLeader && !isDeleted && (
                     <button
                       type="button"
@@ -1407,59 +1437,37 @@ export function TeamDetailPage() {
                       }}
                       aria-label="Edit Team"
                       title="Edit Team"
-                      className="min-h-[42px] w-[42px] inline-flex items-center justify-center rounded-xl bg-white text-[#0F172A] hover:bg-slate-100 shadow-sm transition active:scale-95 shrink-0 cursor-pointer"
+                      className="h-[40px] w-[40px] inline-flex items-center justify-center rounded-xl bg-white text-[#0F172A] hover:bg-slate-100 shadow-sm transition active:scale-95 shrink-0 cursor-pointer"
                     >
                       <Edit3 className="w-4 h-4" />
                     </button>
                   )}
-                </div>
 
-                {/* Row 2: Open Trials | Archive | Delete (or Restore / Join / Leave) */}
-                <div className="flex flex-wrap items-center gap-2">
+                  {/* 5. Share (single icon-only button) */}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShareCardMode('squad');
+                      setShareCardOpen(true);
+                    }}
+                    aria-label="Share Team"
+                    title="Share Team"
+                    className="h-[40px] w-[40px] inline-flex items-center justify-center rounded-xl bg-[#162238]/90 hover:bg-[#1E2E4A] border border-white/18 text-white shadow-sm transition active:scale-95 shrink-0 cursor-pointer"
+                  >
+                    <Share2 className="w-4 h-4" />
+                  </button>
+
+                  {/* 6. Delete (icon only) */}
                   {isLeader && !isDeleted && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setRecruitingDraft({
-                            recruitingOpen: Boolean(team.recruitingOpen),
-                            recruitingNote: team.recruitingNote || '',
-                            recruitingRolesText: (team.recruitingRoles || []).join(', '),
-                          });
-                          setRecruitmentModalOpen(true);
-                        }}
-                        className={`min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl text-xs font-bold whitespace-nowrap transition active:scale-95 cursor-pointer ${
-                          team.recruitingOpen
-                            ? 'bg-emerald-100 border border-emerald-300 text-emerald-900 hover:bg-emerald-200'
-                            : 'bg-white text-[#0F172A] hover:bg-slate-100'
-                        }`}
-                      >
-                        <Megaphone className="w-3.5 h-3.5" />
-                        <span>{team.recruitingOpen ? 'Trials Open' : 'Open Trials'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() =>
-                          isArchived ? handleArchiveToggle() : setArchiveModalOpen(true)
-                        }
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-white text-[#0F172A] hover:bg-slate-100 text-xs font-bold whitespace-nowrap transition active:scale-95 cursor-pointer"
-                      >
-                        <Archive className="w-3.5 h-3.5" />
-                        <span>{isArchived ? 'Unarchive' : 'Archive'}</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setDeleteModalOpen(true)}
-                        aria-label="Delete Team"
-                        title="Delete Team"
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#FFE4E6] text-[#DC2626] hover:bg-[#FECDD3] text-xs font-bold whitespace-nowrap transition active:scale-95 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Delete</span>
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteModalOpen(true)}
+                      aria-label="Delete Team"
+                      title="Delete Team"
+                      className="h-[40px] w-[40px] inline-flex items-center justify-center rounded-xl bg-[#FFE4E6] text-[#DC2626] hover:bg-[#FECDD3] shadow-sm transition active:scale-95 shrink-0 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   )}
 
                   {rosterMgmt?.myPermissions?.transferCaptain &&
@@ -1468,7 +1476,7 @@ export function TeamDetailPage() {
                       <button
                         type="button"
                         onClick={() => setTransferModalOpen(true)}
-                        className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 text-xs font-bold cursor-pointer"
+                        className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-400/50 bg-amber-500/20 text-amber-200 hover:bg-amber-500/30 text-xs font-bold cursor-pointer"
                       >
                         <Crown className="w-3.5 h-3.5" />
                         <span>Transfer Captain</span>
@@ -1480,7 +1488,7 @@ export function TeamDetailPage() {
                       type="button"
                       disabled={mgmtActionBusy}
                       onClick={() => void handleRestoreTeam()}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold whitespace-nowrap disabled:opacity-60"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 text-xs font-bold whitespace-nowrap disabled:opacity-60"
                     >
                       <RefreshCw className="w-3.5 h-3.5" />
                       <span>{mgmtActionBusy ? 'Restoring...' : 'Restore Team'}</span>
@@ -1497,7 +1505,7 @@ export function TeamDetailPage() {
                           type="button"
                           disabled={joinBusy}
                           onClick={() => void handleCancelJoinRequest()}
-                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 hover:bg-amber-200 text-xs font-bold whitespace-nowrap disabled:opacity-60"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-100 border border-amber-300 text-amber-900 hover:bg-amber-200 text-xs font-bold whitespace-nowrap disabled:opacity-60"
                         >
                           <span>{joinBusy ? 'Cancelling...' : 'Join Request Pending · Cancel'}</span>
                         </button>
@@ -1507,7 +1515,7 @@ export function TeamDetailPage() {
                           disabled={isSquadFull || joinBusy}
                           onClick={handleOpenJoinTeam}
                           title={isSquadFull ? 'Squad is currently full' : 'Request to join this squad'}
-                          className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap disabled:opacity-50"
+                          className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold whitespace-nowrap disabled:opacity-50"
                         >
                           <UserPlus className="w-3.5 h-3.5" />
                           <span>{isSquadFull ? 'Squad Full' : 'Join Team'}</span>
@@ -1525,7 +1533,7 @@ export function TeamDetailPage() {
                           ? 'Roster is locked in an active tournament'
                           : 'Leave this team'
                       }
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-white/20 bg-white/10 text-slate-100 hover:bg-white/20 text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
+                      className="min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl border border-white/20 bg-white/10 text-slate-100 hover:bg-white/20 text-xs font-bold disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {rosterMgmt?.isMyRosterLocked ? (
                         <Lock className="w-3.5 h-3.5 text-amber-400" />
@@ -1535,36 +1543,6 @@ export function TeamDetailPage() {
                       <span>{rosterMgmt?.isMyRosterLocked ? 'Roster Locked' : 'Leave Team'}</span>
                     </button>
                   )}
-                </div>
-
-                {/* Row 3: Share Card (dark orange border) + Copy Link Icon */}
-                <div className="flex items-center gap-2">
-                  <ShareButton
-                    compact
-                    shareCardOnlyWithIconCopy
-                    title={team.name}
-                    text={`Follow ${team.name} on MaidanLive`}
-                    url={buildTeamUrl(team.id)}
-                    shareCard={{
-                      type: 'TEAM',
-                      teamId: team.id,
-                      teamName: team.name,
-                      shortName: team.shortName,
-                      sport: team.sportType,
-                      city: team.city,
-                      captainName: team.captainName,
-                      tournamentName: tourObj?.name,
-                      teamLogoUrl: team.logoUrl,
-                      record,
-                      players: shareSquadPlayers.map((p) => ({
-                        name: p.name,
-                        role: p.position || '',
-                        jerseyNumber: p.jerseyNumber,
-                        avatarUrl: p.avatarUrl,
-                      })),
-                      shareUrl: buildTeamUrl(team.id),
-                    }}
-                  />
                 </div>
               </div>
             );
