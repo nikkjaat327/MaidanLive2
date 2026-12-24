@@ -62,6 +62,10 @@ import {
   type SavedCollectionName,
   useSavedCollections,
 } from "../../utils/savedCollections.ts";
+import {
+  markOwnHuddleSeenLocally,
+  markOwnHuddleUnseenLocally,
+} from "../../utils/huddleSeen.ts";
 
 type FeedTab =
   | "all"
@@ -859,12 +863,51 @@ export function UpdatesPage() {
     }
   }
 
-  function handleHuddleCreated(_created: HuddleItem) {
+  function handleHuddleCreated(created: HuddleItem) {
+    if (customerUser?.id) {
+      markOwnHuddleUnseenLocally(customerUser.id, created.id);
+      setHuddleGroups((prev) => {
+        const ownIdx = prev.findIndex(
+          (g) => g.isOwn || g.author?.id === customerUser.id
+        );
+        if (ownIdx >= 0) {
+          const ownGroup = prev[ownIdx];
+          const deduped = ownGroup.items.filter((it) => it.id !== created.id);
+          const updated: HuddleGroup = {
+            ...ownGroup,
+            isOwn: true,
+            hasUnseen: true,
+            latestAt: created.createdAt,
+            items: [...deduped, created],
+          };
+          return [updated, ...prev.filter((_, i) => i !== ownIdx)];
+        }
+        const newGroup: HuddleGroup = {
+          author: {
+            id: customerUser.id,
+            name: customerUser.name || "You",
+            username: customerUser.username || "",
+            avatarUrl: customerUser.avatarUrl || "",
+          },
+          isOwn: true,
+          hasUnseen: true,
+          latestAt: created.createdAt,
+          items: [created],
+        };
+        return [newGroup, ...prev];
+      });
+    }
     void loadHuddles();
     showToast("24h Huddle published!");
   }
 
   function handleHuddleViewed(huddleId: string, viewsCount: number) {
+    if (customerUser?.id) {
+      const own = huddleGroups.find((g) => g.isOwn);
+      if (own?.items.some((it) => it.id === huddleId)) {
+        markOwnHuddleSeenLocally(customerUser.id, huddleId);
+      }
+    }
     setHuddleGroups((prev) =>
       prev.map((g) => {
         const items = g.items.map((it) =>

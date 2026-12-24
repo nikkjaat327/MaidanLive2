@@ -81,8 +81,34 @@ export function MediaGalleryCarousel({
   const [isDragging, setIsDragging] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const slideZoomRefs = useRef<Record<number, HTMLDivElement | null>>({});
   const singleTapTimerRef = useRef<number | null>(null);
   const lastTapAtRef = useRef(0);
+  const lastTapIdxRef = useRef(-1);
+  const pinchStateRef = useRef<{
+    active: boolean;
+    idx: number;
+    initialDist: number;
+    initialCenterX: number;
+    initialCenterY: number;
+    scale: number;
+    tx: number;
+    ty: number;
+    endedAt: number;
+  }>({
+    active: false,
+    idx: -1,
+    initialDist: 0,
+    initialCenterX: 0,
+    initialCenterY: 0,
+    scale: 1,
+    tx: 0,
+    ty: 0,
+    endedAt: 0,
+  });
+  const wheelResetTimerRef = useRef<number | null>(null);
+  const [isPinching, setIsPinching] = useState(false);
+
   const pointerStateRef = useRef<{
     active: boolean;
     pointerId: number | null;
@@ -103,9 +129,34 @@ export function MediaGalleryCarousel({
     lastDx: 0,
   });
 
+  function applyZoomTransform(idx: number, scale: number, tx: number, ty: number, animate: boolean) {
+    const el = slideZoomRefs.current[idx];
+    if (!el) return;
+    el.style.transition = animate
+      ? 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)'
+      : 'none';
+    el.style.willChange = scale > 1.01 ? 'transform' : 'auto';
+    el.style.transform =
+      scale > 1.01
+        ? `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0) scale(${scale.toFixed(4)})`
+        : '';
+    el.style.zIndex = scale > 1.01 ? '30' : '';
+  }
+
+  function resetPinchZoom(idx: number) {
+    pinchStateRef.current.scale = 1;
+    pinchStateRef.current.tx = 0;
+    pinchStateRef.current.ty = 0;
+    applyZoomTransform(idx, 1, 0, 0, true);
+    setIsPinching(false);
+  }
+
   function commitIndex(next: number) {
     if (items.length === 0) return;
     const bounded = Math.max(0, Math.min(items.length - 1, next));
+    if (pinchStateRef.current.scale > 1.01 && pinchStateRef.current.idx >= 0) {
+      resetPinchZoom(pinchStateRef.current.idx);
+    }
     if (activeIndex === undefined) {
       setInternalIndex(bounded);
     }
@@ -137,6 +188,9 @@ export function MediaGalleryCarousel({
       if (singleTapTimerRef.current) {
         window.clearTimeout(singleTapTimerRef.current);
       }
+      if (wheelResetTimerRef.current) {
+        window.clearTimeout(wheelResetTimerRef.current);
+      }
     };
   }, []);
 
@@ -147,8 +201,102 @@ export function MediaGalleryCarousel({
 
   if (!items || items.length === 0) return null;
 
+  function getTouchDistance(t1: React.Touch, t2: React.Touch): number {
+    return Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+  }
+
+  function handleContainerTouchStart(e: React.TouchEvent<HTMLDivElement>) {
+    if (!disableSwipe && items.length > 1) {
+      e.stopPropagation();
+    }
+    if (e.touches.length === 2 && !isPreview) {
+      const activeItem = items[currentIdx];
+      if (!activeItem || activeItem.type === 'video') return;
+      e.stopPropagation();
+      const [t1, t2] = [e.touches[0], e.touches[1]];
+      const dist = getTouchDistance(t1, t2);
+      if (dist > 8) {
+        pinchStateRef.current = {
+          active: true,
+          idx: currentIdx,
+          initialDist: dist,
+          initialCenterX: (t1.clientX + t2.clientX) / 2,
+          initialCenterY: (t1.clientY + t2.clientY) / 2,
+          scale: 1,
+          tx: 0,
+          ty: 0,
+          endedAt: 0,
+        };
+        pointerStateRef.current.active = false;
+        setIsDragging(false);
+        setDragOffsetPx(0);
+        setIsPinching(true);
+      }
+    }
+  }
+
+  function handleContainerTouchMove(e: React.TouchEvent<HTMLDivElement>) {
+    if (pinchStateRef.current.active && e.touches.length === 2) {
+      e.preventDefault();
+      e.stopPropagation();
+      const [t1, t2] = [e.touches[0], e.touches[1]];
+      const dist = getTouchDistance(t1, t2);
+      const centerX = (t1.clientX + t2.clientX) / 2;
+      const centerY = (t1.clientY + t2.clientY) / 2;
+      const rawScale = dist / Math.max(10, pinchStateRef.current.initialDist);
+      const scale = Math.max(1, Math.min(3.5, rawScale));
+      const tx = scale > 1.01 ? (centerX - pinchStateRef.current.initialCenterX) * 0.95 : 0;
+      const ty = scale > 1.01 ? (centerY - pinchStateRef.current.initialCenterY) * 0.95 : 0;
+      pinchStateRef.current.scale = scale;
+      pinchStateRef.current.tx = tx;
+      pinchStateRef.current.ty = ty;
+      applyZoomTransform(pinchStateRef.current.idx, scale, tx, ty, false);
+      return;
+    }
+    if (!disableSwipe && items.length > 1) {
+      e.stopPropagation();
+    }
+  }
+
+  function handleContainerTouchEnd(e: React.TouchEvent<HTMLDivElement>) {
+    if (pinchStateRef.current.active && e.touches.length < 2) {
+      const idx = pinchStateRef.current.idx;
+      pinchStateRef.current.active = false;
+      pinchStateRef.current.endedAt = Date.now();
+      resetPinchZoom(idx);
+      e.stopPropagation();
+      return;
+    }
+    if (!disableSwipe && items.length > 1) {
+      e.stopPropagation();
+    }
+  }
+
+  function handleContainerWheel(e: React.WheelEvent<HTMLDivElement>) {
+    if (!e.ctrlKey || isPreview) return;
+    const activeItem = items[currentIdx];
+    if (!activeItem || activeItem.type === 'video') return;
+    e.preventDefault();
+    const cur = pinchStateRef.current.idx === currentIdx ? pinchStateRef.current.scale : 1;
+    const nextScale = Math.max(1, Math.min(3.5, cur - e.deltaY * 0.008));
+    pinchStateRef.current.idx = currentIdx;
+    pinchStateRef.current.scale = nextScale;
+    pinchStateRef.current.tx = 0;
+    pinchStateRef.current.ty = 0;
+    applyZoomTransform(currentIdx, nextScale, 0, 0, false);
+    if (wheelResetTimerRef.current) window.clearTimeout(wheelResetTimerRef.current);
+    if (nextScale <= 1.01) {
+      setIsPinching(false);
+    } else {
+      setIsPinching(true);
+      wheelResetTimerRef.current = window.setTimeout(() => {
+        resetPinchZoom(currentIdx);
+      }, 2400);
+    }
+  }
+
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    if (disableSwipe || items.length <= 1) return;
+    if (disableSwipe || items.length <= 1 || pinchStateRef.current.active) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const target = e.target as HTMLElement | null;
     if (target?.closest('button, a, input')) return;
@@ -166,6 +314,7 @@ export function MediaGalleryCarousel({
   }
 
   function handlePointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    if (pinchStateRef.current.active) return;
     const st = pointerStateRef.current;
     if (!st.active || st.pointerId !== e.pointerId) return;
 
@@ -256,28 +405,36 @@ export function MediaGalleryCarousel({
       pointerStateRef.current.moved = false;
       return;
     }
+    // Ignore clicks synthesized immediately after a multi-touch pinch gesture
+    if (pinchStateRef.current.active || Date.now() - pinchStateRef.current.endedAt < 250) {
+      return;
+    }
     const item = items[idx];
     if (!item || isPreview) return;
 
     const now = Date.now();
+    const isDoubleTap = lastTapIdxRef.current === idx && now - lastTapAtRef.current < 320;
+
     if (item.type === 'video') {
-      if (onVideoDoubleTap && now - lastTapAtRef.current < 260) {
+      if (onVideoDoubleTap && isDoubleTap) {
         if (singleTapTimerRef.current) {
           window.clearTimeout(singleTapTimerRef.current);
           singleTapTimerRef.current = null;
         }
         lastTapAtRef.current = 0;
+        lastTapIdxRef.current = -1;
         onVideoDoubleTap(idx, item, extractTapPoint(e));
         return;
       }
       lastTapAtRef.current = now;
+      lastTapIdxRef.current = idx;
       if (onVideoTap) {
         if (onVideoDoubleTap) {
           if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
           singleTapTimerRef.current = window.setTimeout(() => {
             singleTapTimerRef.current = null;
             onVideoTap(idx, item);
-          }, 250);
+          }, 260);
         } else {
           onVideoTap(idx, item);
         }
@@ -285,24 +442,27 @@ export function MediaGalleryCarousel({
       return;
     }
 
-    if (onImageDoubleTap && now - lastTapAtRef.current < 260) {
+    // Anywhere-on-image double-tap like: no coordinate distance check between 1st and 2nd tap
+    if (onImageDoubleTap && isDoubleTap) {
       if (singleTapTimerRef.current) {
         window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
       }
       lastTapAtRef.current = 0;
+      lastTapIdxRef.current = -1;
       onImageDoubleTap(idx, extractTapPoint(e));
       return;
     }
 
     lastTapAtRef.current = now;
+    lastTapIdxRef.current = idx;
     if (onImageTap) {
       if (onImageDoubleTap) {
         if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = window.setTimeout(() => {
           singleTapTimerRef.current = null;
           onImageTap(idx);
-        }, 250);
+        }, 280);
       } else {
         onImageTap(idx);
       }
@@ -334,16 +494,21 @@ export function MediaGalleryCarousel({
   return (
     <div
       ref={containerRef}
-      data-no-swipe={isolateHorizontalSwipe ? 'true' : undefined}
-      onTouchStart={isolateHorizontalSwipe ? (e) => e.stopPropagation() : undefined}
-      onTouchMove={isolateHorizontalSwipe ? (e) => e.stopPropagation() : undefined}
-      onTouchEnd={isolateHorizontalSwipe ? (e) => e.stopPropagation() : undefined}
+      data-no-swipe={isolateHorizontalSwipe || isPinching ? 'true' : undefined}
+      onTouchStart={handleContainerTouchStart}
+      onTouchMove={handleContainerTouchMove}
+      onTouchEnd={handleContainerTouchEnd}
+      onTouchCancel={handleContainerTouchEnd}
+      onWheel={handleContainerWheel}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={finishPointerDrag}
       onPointerCancel={finishPointerDrag}
-      style={{ touchAction: disableSwipe ? 'none' : items.length > 1 ? 'pan-y' : 'auto' }}
-      className={`relative overflow-hidden select-none ${containerClassName}`}
+      style={{
+        touchAction: disableSwipe || isPinching ? 'none' : items.length > 1 ? 'pan-y' : 'auto',
+        overflow: isPinching ? 'visible' : undefined,
+      }}
+      className={`relative ${isPinching ? 'z-30' : 'overflow-hidden'} select-none ${containerClassName}`}
     >
       <div
         className="flex w-full h-full will-change-transform"
@@ -381,20 +546,27 @@ export function MediaGalleryCarousel({
                   }
                 />
               ) : (
-                <AppImage
-                  src={item.url}
-                  alt={item.caption || `${title} (${idx + 1} of ${items.length})`}
-                  variant={imageVariant}
-                  loading={idx === currentIdx ? 'eager' : 'lazy'}
-                  maxWidth={imageMaxWidth}
-                  srcSetWidths={srcSetWidths}
-                  showRetryButton={variant !== 'academy' || items.length === 1}
-                  showSkeleton
-                  draggable={false}
-                  onLoadSuccess={onImageLoadSuccess ? (dims) => onImageLoadSuccess(idx, dims) : undefined}
-                  className="w-full h-full flex items-center justify-center"
-                  imgClassName={imageClassName}
-                />
+                <div
+                  ref={(el) => {
+                    slideZoomRefs.current[idx] = el;
+                  }}
+                  className="w-full h-full flex items-center justify-center relative"
+                >
+                  <AppImage
+                    src={item.url}
+                    alt={item.caption || `${title} (${idx + 1} of ${items.length})`}
+                    variant={imageVariant}
+                    loading={idx === currentIdx ? 'eager' : 'lazy'}
+                    maxWidth={imageMaxWidth}
+                    srcSetWidths={srcSetWidths}
+                    showRetryButton={variant !== 'academy' || items.length === 1}
+                    showSkeleton
+                    draggable={false}
+                    onLoadSuccess={onImageLoadSuccess ? (dims) => onImageLoadSuccess(idx, dims) : undefined}
+                    className="w-full h-full flex items-center justify-center"
+                    imgClassName={imageClassName}
+                  />
+                </div>
               )}
             </div>
           );

@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import { Plus } from 'lucide-react';
 import type { HuddleGroup } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { hasUnseenInOwnHuddleGroup } from '../../utils/huddleSeen.ts';
 import { AppImage } from '../common/AppImage.tsx';
 
 interface HuddleStripProps {
@@ -24,15 +26,34 @@ export function HuddleStrip({
   const { isDarkArena } = useCustomerTheme();
   const { language } = useLanguage();
   const isHi = language === 'hi';
+  const [, setSeenTick] = useState(0);
 
-  const ownGroupIndex = groups.findIndex((g) => g.isOwn);
+  useEffect(() => {
+    const onSeenChanged = () => setSeenTick((n) => n + 1);
+    window.addEventListener('maidanlive:huddle-seen-changed', onSeenChanged);
+    return () => window.removeEventListener('maidanlive:huddle-seen-changed', onSeenChanged);
+  }, []);
+
+  const ownGroupIndex = groups.findIndex(
+    (g) => g.isOwn || (customerUser?.id && g.author?.id === customerUser.id)
+  );
   const ownGroup = ownGroupIndex >= 0 ? groups[ownGroupIndex] : null;
+  const ownHasStory = Boolean(ownGroup && ownGroup.items && ownGroup.items.length > 0);
+  const ownHasUnseen = ownHasStory && hasUnseenInOwnHuddleGroup(customerUser?.id, ownGroup!.items);
   const peerGroups = groups
     .map((g, idx) => ({ group: g, originalIndex: idx }))
-    .filter(({ group }) => !group.isOwn);
+    .filter(({ originalIndex }) => originalIndex !== ownGroupIndex);
 
   const ringInnerBg = isDarkArena ? 'bg-[#080C16]' : 'bg-white';
   const badgeBorderClass = isDarkArena ? 'border-[#080C16]' : 'border-white';
+
+  const ownRingClass = !ownHasStory
+    ? 'p-0 bg-transparent'
+    : ownHasUnseen
+      ? 'p-[2.5px] bg-gradient-to-tr from-[#FF8A00] via-[#F43F5E] to-[#C026D3]'
+      : isDarkArena
+        ? 'p-[2.5px] bg-white/25'
+        : 'p-[2.5px] bg-slate-300';
 
   return (
     <section
@@ -42,15 +63,15 @@ export function HuddleStrip({
       }`}
     >
       <div className="flex items-start gap-3 overflow-x-auto no-scrollbar">
-        {/* Own Story Ring (Instagram-style My Story + orange Add badge) */}
-        {(showAddControl || ownGroup) && (
+        {/* Own Story Ring (Instagram-style: no ring if no story, gradient if unseen, muted if seen) */}
+        {(showAddControl || ownHasStory) && (
           <div className="flex flex-col items-center shrink-0 w-[68px]">
             <div className="relative">
               <button
                 type="button"
-                onClick={() => (ownGroup ? onOpenGroup(ownGroupIndex) : onAddHuddle?.())}
+                onClick={() => (ownHasStory ? onOpenGroup(ownGroupIndex) : onAddHuddle?.())}
                 aria-label={
-                  ownGroup
+                  ownHasStory
                     ? isHi
                       ? 'अपनी स्टोरी देखें'
                       : 'View your story'
@@ -58,9 +79,13 @@ export function HuddleStrip({
                       ? 'अपनी स्टोरी जोड़ें'
                       : 'Add your story'
                 }
-                className="w-[66px] h-[66px] rounded-full p-[2.5px] transition active:scale-95 cursor-pointer bg-gradient-to-tr from-[#FF8A00] via-[#F43F5E] to-[#C026D3]"
+                className={`w-[66px] h-[66px] rounded-full transition active:scale-95 cursor-pointer ${ownRingClass}`}
               >
-                <div className={`w-full h-full rounded-full ${ringInnerBg} p-[2px]`}>
+                <div
+                  className={`w-full h-full rounded-full ${
+                    ownHasStory ? `${ringInnerBg} p-[2px]` : ''
+                  }`}
+                >
                   <AppImage
                     src={customerUser?.avatarUrl}
                     name={customerUser?.name || 'You'}

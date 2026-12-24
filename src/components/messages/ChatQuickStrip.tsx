@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import { Plus, Users } from 'lucide-react';
 import type {
   DirectConversationItem,
   HuddleGroup,
 } from '../../services/community/communityService.ts';
+import { hasUnseenInOwnHuddleGroup } from '../../utils/huddleSeen.ts';
 import { AppImage } from '../common/AppImage.tsx';
 
 interface ChatQuickStripProps {
@@ -43,10 +45,22 @@ export function ChatQuickStrip({
   onOpenConversation,
   onOpenMore,
 }: ChatQuickStripProps) {
-  const ownHuddle = huddleGroups.find((g) => g.isOwn) || null;
+  const [, setSeenTick] = useState(0);
+
+  useEffect(() => {
+    const onSeenChanged = () => setSeenTick((n) => n + 1);
+    window.addEventListener('maidanlive:huddle-seen-changed', onSeenChanged);
+    return () => window.removeEventListener('maidanlive:huddle-seen-changed', onSeenChanged);
+  }, []);
+
+  const ownHuddle =
+    huddleGroups.find((g) => g.isOwn || (currentUser.id && g.author?.id === currentUser.id)) ||
+    null;
+  const ownHasStory = Boolean(ownHuddle && ownHuddle.items && ownHuddle.items.length > 0);
+  const ownHasUnseen = ownHasStory && hasUnseenInOwnHuddleGroup(currentUser.id, ownHuddle!.items);
   const huddleByAuthorId = new Map<string, HuddleGroup>();
   for (const g of huddleGroups) {
-    if (!g.isOwn && g.author?.id) {
+    if (!g.isOwn && g.author?.id && g.author.id !== currentUser.id) {
       huddleByAuthorId.set(g.author.id, g);
     }
   }
@@ -110,6 +124,14 @@ export function ChatQuickStrip({
   const quickPeers = Array.from(peersMap.values()).slice(0, 8);
   const borderBgClass = isDarkArena ? 'border-[#0B1018]' : 'border-white';
 
+  const ownRingClass = !ownHasStory
+    ? 'p-0 bg-transparent'
+    : ownHasUnseen
+      ? 'p-[2.5px] bg-gradient-to-tr from-[#FF8A00] via-[#F43F5E] to-[#C026D3]'
+      : isDarkArena
+        ? 'p-[2.5px] bg-white/25'
+        : 'p-[2.5px] bg-slate-300';
+
   return (
     <div
       aria-label={isHi ? 'स्टोरीज़ और ऑनलाइन खिलाड़ी' : 'Active athletes and stories'}
@@ -120,9 +142,9 @@ export function ChatQuickStrip({
         <div className="relative">
           <button
             type="button"
-            onClick={() => (ownHuddle ? onOpenHuddle(ownHuddle) : onAddNote())}
+            onClick={() => (ownHasStory && ownHuddle ? onOpenHuddle(ownHuddle) : onAddNote())}
             aria-label={
-              ownHuddle
+              ownHasStory
                 ? isHi
                   ? 'अपनी स्टोरी देखें'
                   : 'View my story'
@@ -130,11 +152,11 @@ export function ChatQuickStrip({
                   ? 'अपनी स्टोरी जोड़ें'
                   : 'Add to My Story'
             }
-            className="w-[58px] h-[58px] rounded-full p-[2.5px] bg-[#FF6B00] transition active:scale-95 cursor-pointer"
+            className={`w-[58px] h-[58px] rounded-full transition active:scale-95 cursor-pointer ${ownRingClass}`}
           >
             <div
-              className={`w-full h-full rounded-full p-[2px] ${
-                isDarkArena ? 'bg-[#0B1018]' : 'bg-white'
+              className={`w-full h-full rounded-full ${
+                ownHasStory ? `p-[2px] ${isDarkArena ? 'bg-[#0B1018]' : 'bg-white'}` : ''
               }`}
             >
               <AppImage
@@ -176,17 +198,26 @@ export function ChatQuickStrip({
 
       {/* Online / Recent Peers, Groups & Huddles */}
       {quickPeers.map((item) => {
-        const hasUnseenHuddle = Boolean(item.huddleGroup?.hasUnseen);
+        const hasHuddle = Boolean(item.huddleGroup && item.huddleGroup.items.length > 0);
+        const hasUnseenHuddle = Boolean(hasHuddle && item.huddleGroup?.hasUnseen);
         const isGroupQuick = item.userId.startsWith('group:');
         const handleClick = () => {
-          if (item.huddleGroup && (hasUnseenHuddle || !item.conversationId)) {
+          if (hasHuddle && item.huddleGroup && (hasUnseenHuddle || !item.conversationId)) {
             onOpenHuddle(item.huddleGroup);
           } else if (item.conversationId) {
             onOpenConversation(item.conversationId);
-          } else if (item.huddleGroup) {
+          } else if (hasHuddle && item.huddleGroup) {
             onOpenHuddle(item.huddleGroup);
           }
         };
+
+        const peerRingClass = !hasHuddle
+          ? 'p-0 bg-transparent'
+          : hasUnseenHuddle
+            ? 'p-[2.5px] bg-gradient-to-tr from-[#FF8A00] via-[#F43F5E] to-[#C026D3]'
+            : isDarkArena
+              ? 'p-[2.5px] bg-white/25'
+              : 'p-[2.5px] bg-slate-300';
 
         return (
           <button
@@ -198,19 +229,11 @@ export function ChatQuickStrip({
           >
             <div className="relative">
               <div
-                className={`w-[58px] h-[58px] rounded-full p-[2.5px] transition group-active:scale-95 ${
-                  hasUnseenHuddle || isGroupQuick
-                    ? 'bg-gradient-to-tr from-[#FF6B00] via-[#EC4899] to-[#8B5CF6]'
-                    : item.isOnline
-                      ? 'bg-gradient-to-tr from-[#22C55E] via-[#FF6B00] to-[#EC4899]'
-                      : isDarkArena
-                        ? 'bg-white/25'
-                        : 'bg-slate-200'
-                }`}
+                className={`w-[58px] h-[58px] rounded-full transition group-active:scale-95 ${peerRingClass}`}
               >
                 <div
-                  className={`w-full h-full rounded-full p-[2px] ${
-                    isDarkArena ? 'bg-[#0B1018]' : 'bg-white'
+                  className={`w-full h-full rounded-full ${
+                    hasHuddle ? `p-[2px] ${isDarkArena ? 'bg-[#0B1018]' : 'bg-white'}` : ''
                   }`}
                 >
                   <AppImage

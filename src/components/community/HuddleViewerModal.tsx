@@ -27,6 +27,7 @@ import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { resolveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { hapticLight } from '../../utils/haptics.ts';
 import { prefetchImage } from '../../utils/imageCache.ts';
+import { markOwnHuddleSeenLocally } from '../../utils/huddleSeen.ts';
 import { AppImage } from '../common/AppImage.tsx';
 import { ShareContentModal } from './ShareContentModal.tsx';
 
@@ -78,11 +79,14 @@ export function HuddleViewerModal({
   const [loadingViewers, setLoadingViewers] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [dragOffsetY, setDragOffsetY] = useState(0);
   const [isDraggingY, setIsDraggingY] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
   const [storySlideDir, setStorySlideDir] = useState<'next' | 'prev' | null>(null);
 
+  const backdropRef = useRef<HTMLDivElement>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  const dragOffsetYRef = useRef(0);
+  const dragRafRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
   const onCloseRef = useRef(onClose);
@@ -103,6 +107,37 @@ export function HuddleViewerModal({
     lastDy: number;
   } | null>(null);
 
+  const applyDragVisuals = (dy: number, immediate: boolean, dismissing = false) => {
+    const backdrop = backdropRef.current;
+    const card = cardRef.current;
+    const safeDy = Math.max(0, dy);
+    const dragProgress = Math.min(1, safeDy / 360);
+    const backdropOpacity = dismissing ? 0 : Math.max(0.08, 0.95 - dragProgress * 0.87);
+    const cardScale = dismissing ? 0.88 : Math.max(0.88, 1 - dragProgress * 0.12);
+    const radiusPx = safeDy > 4 || dismissing ? Math.min(24, Math.round(safeDy * 0.35)) : 0;
+
+    if (backdrop) {
+      backdrop.style.transition = immediate ? 'none' : 'background-color 220ms cubic-bezier(0.22, 1, 0.36, 1)';
+      backdrop.style.backgroundColor = `rgba(0, 0, 0, ${backdropOpacity.toFixed(3)})`;
+    }
+    if (card) {
+      card.style.transition = immediate
+        ? 'none'
+        : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 190ms ease-out, border-radius 180ms ease-out';
+      card.style.willChange = immediate || dismissing ? 'transform, opacity' : 'auto';
+      card.style.transform =
+        safeDy > 0 || dismissing
+          ? `translate3d(0, ${safeDy.toFixed(1)}px, 0) scale(${cardScale.toFixed(4)})`
+          : '';
+      card.style.opacity = dismissing ? '0' : '1';
+      if (radiusPx > 0) {
+        card.style.borderRadius = `${radiusPx}px`;
+      } else {
+        card.style.borderRadius = '';
+      }
+    }
+  };
+
   onCloseRef.current = onClose;
   viewersOpenRef.current = viewersOpen;
   shareOpenRef.current = shareOpen;
@@ -117,8 +152,12 @@ export function HuddleViewerModal({
         window.clearTimeout(dismissTimerRef.current);
         dismissTimerRef.current = null;
       }
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
+        dragRafRef.current = null;
+      }
+      dragOffsetYRef.current = 0;
       setSessionGroups([]);
-      setDragOffsetY(0);
       setIsDraggingY(false);
       setIsDismissing(false);
       setShareOpen(false);
@@ -140,6 +179,7 @@ export function HuddleViewerModal({
         const foundIdx = snapshot[safeGroupIdx].items.findIndex((it) => it.id === initialItemId);
         if (foundIdx >= 0) resolvedItemIdx = foundIdx;
       }
+      dragOffsetYRef.current = 0;
       setSessionGroups(snapshot);
       setGroupIdx(safeGroupIdx);
       setItemIdx(resolvedItemIdx);
@@ -150,7 +190,6 @@ export function HuddleViewerModal({
       setVideoBuffering(false);
       setViewersOpen(false);
       setShareOpen(false);
-      setDragOffsetY(0);
       setIsDraggingY(false);
       setIsDismissing(false);
       gestureRef.current = null;
@@ -158,32 +197,32 @@ export function HuddleViewerModal({
     }
   }, [open, initialGroupIndex, initialItemId, groups]);
 
-  // Keep viewsCount / viewedByMe / deletions synced into stable sessionGroups without re-sorting
+  // Keep viewsCount / viewedByMe synced into stable sessionGroups WITHOUT dropping items
+  // during background refetches (deletions are removed explicitly in handleDeleteCurrent).
   useEffect(() => {
-    if (!open || !wasOpenRef.current) return;
+    if (!open || !wasOpenRef.current || groups.length === 0) return;
     setSessionGroups((prev) => {
-      if (prev.length === 0) return prev;
+      if (prev.length === 0) return groups.map((g) => ({ ...g, items: [...g.items] }));
       const latestItemMap = new Map<string, { viewsCount: number; viewedByMe?: boolean }>();
       for (const g of groups) {
         for (const it of g.items) {
           latestItemMap.set(it.id, { viewsCount: it.viewsCount, viewedByMe: it.viewedByMe });
         }
       }
-      return prev
-        .map((g) => ({
-          ...g,
-          items: g.items
-            .filter((it) => latestItemMap.has(it.id))
-            .map((it) => {
-              const latest = latestItemMap.get(it.id)!;
-              return {
-                ...it,
-                viewsCount: latest.viewsCount,
-                viewedByMe: latest.viewedByMe ?? it.viewedByMe,
-              };
-            }),
-        }))
-        .filter((g) => g.items.length > 0);
+      let changed = false;
+      const next = prev.map((g) => {
+        const updatedItems = g.items.map((it) => {
+          const latest = latestItemMap.get(it.id);
+          if (!latest) return it;
+          const nextViews = latest.viewsCount;
+          const nextViewed = latest.viewedByMe ?? it.viewedByMe;
+          if (nextViews === it.viewsCount && nextViewed === it.viewedByMe) return it;
+          changed = true;
+          return { ...it, viewsCount: nextViews, viewedByMe: nextViewed };
+        });
+        return { ...g, items: updatedItems };
+      });
+      return changed ? next : prev;
     });
   }, [open, groups]);
 
@@ -191,6 +230,9 @@ export function HuddleViewerModal({
     return () => {
       if (dismissTimerRef.current) {
         window.clearTimeout(dismissTimerRef.current);
+      }
+      if (dragRafRef.current !== null) {
+        window.cancelAnimationFrame(dragRafRef.current);
       }
     };
   }, []);
@@ -226,24 +268,33 @@ export function HuddleViewerModal({
     // On web browsers, trap back navigation with a lightweight history entry so
     // pressing browser Back closes the open Huddle instead of changing routes.
     let onPopState: (() => void) | null = null;
+    let isEffectCleanedUp = false;
+    let pushTimer: number | null = null;
     if (!Capacitor.isNativePlatform()) {
       closedViaPopStateRef.current = false;
-      pushedHistoryRef.current = true;
-      window.history.pushState(
-        { ...(window.history.state || {}), __maidanHuddleOverlay: true },
-        ''
-      );
-      onPopState = () => {
-        if (pushedHistoryRef.current) {
-          closedViaPopStateRef.current = true;
-          pushedHistoryRef.current = false;
-          onCloseRef.current();
-        }
-      };
-      window.addEventListener('popstate', onPopState);
+      // Delay pushState by one microtask/tick so React StrictMode double-mount
+      // never pushes & immediately calls history.back() causing an instant popstate close.
+      pushTimer = window.setTimeout(() => {
+        if (isEffectCleanedUp) return;
+        pushedHistoryRef.current = true;
+        window.history.pushState(
+          { ...(window.history.state || {}), __maidanHuddleOverlay: true },
+          ''
+        );
+        onPopState = () => {
+          if (pushedHistoryRef.current) {
+            closedViaPopStateRef.current = true;
+            pushedHistoryRef.current = false;
+            onCloseRef.current();
+          }
+        };
+        window.addEventListener('popstate', onPopState);
+      }, 0);
     }
 
     return () => {
+      isEffectCleanedUp = true;
+      if (pushTimer !== null) window.clearTimeout(pushTimer);
       delete document.documentElement.dataset.huddleViewerOpen;
       window.removeEventListener('maidanlive:close-huddle-viewer', onCloseHuddle);
       window.removeEventListener('keydown', onKeyDown);
@@ -305,9 +356,13 @@ export function HuddleViewerModal({
     }
   }, [open, nextPreloadItem?.id, nextPreloadItem?.mediaType, nextPreloadItem?.mediaUrl, nextPreloadItem?.thumbnailUrl]);
 
-  // Record view whenever a non-owner views an item
+  // Record view for peer stories AND mark own stories seen locally for ring transition
   useEffect(() => {
     if (!open || !currentItem) return;
+    if (customerUser && currentGroup?.isOwn) {
+      markOwnHuddleSeenLocally(customerUser.id, currentItem.id);
+      return;
+    }
     if (customerUser && !currentGroup?.isOwn && !recordedViewsRef.current.has(currentItem.id)) {
       recordedViewsRef.current.add(currentItem.id);
       communityService
@@ -315,7 +370,7 @@ export function HuddleViewerModal({
         .then((res) => onHuddleViewed(currentItem.id, res.viewsCount))
         .catch(() => {});
     }
-  }, [open, currentItem?.id, customerUser?.id]);
+  }, [open, currentItem?.id, currentGroup?.isOwn, customerUser?.id]);
 
   function goNext(manual = false) {
     if (manual) hapticLight();
@@ -425,11 +480,13 @@ export function HuddleViewerModal({
     if (isDismissing) return;
     setIsDraggingY(false);
     setIsDismissing(true);
-    setDragOffsetY(typeof window !== 'undefined' ? window.innerHeight : 800);
+    const targetY = typeof window !== 'undefined' ? window.innerHeight + 40 : 860;
+    dragOffsetYRef.current = targetY;
+    applyDragVisuals(targetY, false, true);
     dismissTimerRef.current = window.setTimeout(() => {
       dismissTimerRef.current = null;
       onCloseRef.current();
-    }, 180);
+    }, 190);
   }
 
   function handlePointerDown(e: React.PointerEvent<HTMLDivElement>) {
@@ -447,7 +504,7 @@ export function HuddleViewerModal({
       pointerId: e.pointerId,
       startX: e.clientX,
       startY: e.clientY,
-      startTime: Date.now(),
+      startTime: performance.now(),
       lock: 'none',
       lastDx: 0,
       lastDy: 0,
@@ -464,7 +521,7 @@ export function HuddleViewerModal({
     g.lastDy = dy;
 
     if (g.lock === 'none') {
-      if (dy > 8 && dy > Math.abs(dx) * 1.15) {
+      if (dy > 6 && dy > Math.abs(dx) * 1.1) {
         g.lock = 'down';
         setIsDraggingY(true);
         suppressClickRef.current = true;
@@ -480,7 +537,14 @@ export function HuddleViewerModal({
     }
 
     if (g.lock === 'down') {
-      setDragOffsetY(Math.max(0, dy));
+      // Zero React re-renders during drag: drive transform/opacity directly via rAF at 120fps
+      dragOffsetYRef.current = Math.max(0, dy);
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          applyDragVisuals(dragOffsetYRef.current, true, false);
+        });
+      }
     }
   }
 
@@ -490,6 +554,11 @@ export function HuddleViewerModal({
     if (!g || g.pointerId !== e.pointerId) return;
     gestureRef.current = null;
 
+    if (dragRafRef.current !== null) {
+      window.cancelAnimationFrame(dragRafRef.current);
+      dragRafRef.current = null;
+    }
+
     if (g.lock === 'down') {
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -498,13 +567,14 @@ export function HuddleViewerModal({
       } catch {
         // Ignore
       }
-      const elapsed = Math.max(1, Date.now() - g.startTime);
+      const elapsed = Math.max(1, performance.now() - g.startTime);
       const velocity = g.lastDy / elapsed;
-      if (!cancelled && (g.lastDy >= 100 || (g.lastDy >= 40 && velocity >= 0.45))) {
+      if (!cancelled && (g.lastDy >= 90 || (g.lastDy >= 35 && velocity >= 0.4))) {
         triggerSlideDownDismiss();
       } else {
         setIsDraggingY(false);
-        setDragOffsetY(0);
+        dragOffsetYRef.current = 0;
+        applyDragVisuals(0, false, false);
       }
       window.setTimeout(() => {
         suppressClickRef.current = false;
@@ -568,11 +638,20 @@ export function HuddleViewerModal({
 
   async function handleDeleteCurrent() {
     if (!currentItem || deleting) return;
+    const deletedId = currentItem.id;
     setTimerStoppedByButton(true);
     setDeleting(true);
     try {
-      await communityService.deleteHuddle(currentItem.id);
-      onHuddleDeleted(currentItem.id);
+      await communityService.deleteHuddle(deletedId);
+      setSessionGroups((prev) =>
+        prev
+          .map((g) => ({
+            ...g,
+            items: g.items.filter((it) => it.id !== deletedId),
+          }))
+          .filter((g) => g.items.length > 0)
+      );
+      onHuddleDeleted(deletedId);
       if (currentGroup.items.length <= 1 && activeGroups.length <= 1) {
         onClose();
       } else {
@@ -588,15 +667,13 @@ export function HuddleViewerModal({
     ? `/u/${encodeURIComponent(currentGroup.author.username)}`
     : `/users/${currentGroup.author.id}`;
 
-  const dragProgress = Math.min(1, dragOffsetY / 360);
-  const backdropOpacity = isDismissing ? 0 : Math.max(0.1, 0.95 - dragProgress * 0.85);
-  const cardScale = Math.max(0.88, 1 - dragProgress * 0.12);
   const showLoadingMediaSpinner =
     currentItem.mediaType !== 'text' &&
     (!mediaReady || (currentItem.mediaType === 'video' && videoBuffering && !isTimerStopped));
 
-  return (
+  return createPortal(
     <div
+      ref={backdropRef}
       role="dialog"
       aria-modal="true"
       aria-label="Huddle story viewer"
@@ -608,12 +685,13 @@ export function HuddleViewerModal({
       }}
       style={{
         touchAction: anySheetOpen ? 'auto' : 'none',
-        backgroundColor: `rgba(0, 0, 0, ${backdropOpacity.toFixed(3)})`,
-        transition: isDraggingY ? 'none' : 'background-color 180ms ease-out',
+        backgroundColor: 'rgba(0, 0, 0, 0.95)',
+        transition: 'background-color 200ms ease-out',
       }}
       className="fixed inset-0 z-[95] flex items-center justify-center sm:p-4 overflow-hidden overscroll-none"
     >
       <div
+        ref={cardRef}
         key={`story-group-${currentGroup.author.id}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
@@ -639,18 +717,11 @@ export function HuddleViewerModal({
         }}
         style={{
           touchAction: anySheetOpen ? 'auto' : 'none',
-          transform:
-            dragOffsetY > 0 || isDismissing
-              ? `translate3d(0, ${dragOffsetY}px, 0) scale(${cardScale})`
-              : undefined,
-          opacity: isDismissing ? 0 : 1,
-          transition: isDraggingY
-            ? 'none'
-            : 'transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease-out',
+          transformOrigin: 'center top',
+          backfaceVisibility: 'hidden',
+          WebkitBackfaceVisibility: 'hidden',
         }}
-        className={`relative w-full h-full sm:max-w-md sm:max-h-[860px] overflow-hidden bg-slate-950 flex flex-col select-none ${
-          dragOffsetY > 4 ? 'rounded-2xl shadow-2xl' : 'sm:rounded-2xl'
-        } ${
+        className={`relative w-full h-full sm:max-w-md sm:max-h-[860px] overflow-hidden bg-slate-950 flex flex-col select-none sm:rounded-2xl ${
           storySlideDir === 'next'
             ? 'ml-story-slide-next'
             : storySlideDir === 'prev'

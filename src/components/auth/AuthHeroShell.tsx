@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  AUTH_HERO_JPG_URL,
-  AUTH_HERO_WEBP_URL,
+  AUTH_HERO_PORTRAIT_URL,
+  AUTH_HERO_WIDE_URL,
   preloadAuthHeroImage,
 } from '../../utils/authHeroPreload.ts';
 
@@ -12,13 +12,48 @@ interface AuthHeroShellProps {
   maxWidthClass?: string;
 }
 
-const INTRO_DELAY_MS = 380;
-const TRANSITION_DURATION_MS = 720;
-const EASE_CURVE = 'cubic-bezier(0.22, 1, 0.36, 1)';
+const INTRO_DELAY_MS = 450;
+const TRANSITION_DURATION_MS = 1450;
+const EASE_CURVE = 'cubic-bezier(0.32, 0.72, 0.18, 1)';
+
+const PORTRAIT_ASPECT = 768 / 1376; // 9:16 full-body athletes
+const WIDE_ASPECT = 1200 / 896; // 4:3 full-body athletes
 
 function readPrefersReducedMotion(): boolean {
   if (typeof window === 'undefined' || !window.matchMedia) return false;
   return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+interface HeroMotion {
+  introScale: number;
+  settledOffsetY: number;
+}
+
+function computeHeroMotion(): HeroMotion {
+  if (typeof window === 'undefined') {
+    return { introScale: 1.03, settledOffsetY: -64 };
+  }
+  const vpW = Math.max(320, window.innerWidth);
+  const headerH = vpW >= 768 ? 56 : 48;
+  const vpH = Math.max(400, window.innerHeight - headerH);
+  const isWideLandscape = vpW >= 640 && vpW >= vpH;
+
+  // Compute actual rendered height under w-full h-full object-cover
+  const imgAspect = isWideLandscape ? WIDE_ASPECT : PORTRAIT_ASPECT;
+  const renderedH = Math.max(vpH, vpW / imgAspect);
+
+  // Position the top of the cricket helmet cleanly ~14px below the sticky header
+  // so all 4 athletes' faces, necks, and upper shoulders sit high above the card crest
+  const helmetTopRatio = isWideLandscape ? 0.13 : 0.175;
+  const helmetY = renderedH * helmetTopRatio;
+  const desiredHelmetTop = vpW >= 768 ? 16 : 12;
+  const maxShift = Math.round(renderedH * 0.22);
+  const settledOffsetY = -Math.min(maxShift, Math.max(0, Math.round(helmetY - desiredHelmetTop)));
+
+  return {
+    introScale: 1.03,
+    settledOffsetY,
+  };
 }
 
 export function AuthHeroShell({
@@ -30,6 +65,7 @@ export function AuthHeroShell({
   const [prefersReducedMotion, setPrefersReducedMotion] = useState<boolean>(readPrefersReducedMotion);
   const [introActive, setIntroActive] = useState<boolean>(() => !readPrefersReducedMotion());
   const [cardSettled, setCardSettled] = useState<boolean>(() => readPrefersReducedMotion());
+  const [heroMotion, setHeroMotion] = useState<HeroMotion>(computeHeroMotion);
 
   const cardBgHex = isDarkArena ? '#111726' : '#FFFFFF';
   const pageBgHex = isDarkArena ? '#080C16' : '#F4F6FA';
@@ -52,6 +88,13 @@ export function AuthHeroShell({
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => setHeroMotion(computeHeroMotion());
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
+  useEffect(() => {
     if (typeof window === 'undefined' || !window.matchMedia) return;
     const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
     const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
@@ -59,7 +102,7 @@ export function AuthHeroShell({
     return () => mq.removeEventListener?.('change', onChange);
   }, []);
 
-  // Pure GPU-composited choreography: full-screen athletes first, then lift into banner as form glides up
+  // Single continuous GPU-composited choreography locked 1:1 with the rising form sheet
   useEffect(() => {
     if (prefersReducedMotion) {
       setIntroActive(false);
@@ -67,11 +110,12 @@ export function AuthHeroShell({
       return;
     }
 
+    setHeroMotion(computeHeroMotion());
     setIntroActive(true);
     setCardSettled(false);
 
     let timerId: number | null = null;
-    // Double rAF guarantees the initial full-screen frame paints cleanly before transitioning at 120fps
+    // Double rAF guarantees the full-screen frame paints cleanly before beginning the slow glide
     let innerRafId: number | null = null;
     const outerRafId = window.requestAnimationFrame(() => {
       innerRafId = window.requestAnimationFrame(() => {
@@ -83,7 +127,7 @@ export function AuthHeroShell({
 
     const settleId = window.setTimeout(() => {
       setCardSettled(true);
-    }, INTRO_DELAY_MS + TRANSITION_DURATION_MS + 90);
+    }, INTRO_DELAY_MS + TRANSITION_DURATION_MS + 80);
 
     return () => {
       window.cancelAnimationFrame(outerRafId);
@@ -93,25 +137,27 @@ export function AuthHeroShell({
     };
   }, [location.pathname, prefersReducedMotion]);
 
+  // Synchronized 1450ms glide: form sheet, full-width fixed hero image, and bottom gradient curtain
   const sheetTransitionStyle: CSSProperties = prefersReducedMotion
-    ? { transform: 'translate3d(0, 0, 0)', opacity: 1 }
+    ? { transform: 'translate3d(0, 0, 0)' }
     : {
         transform: introActive ? 'translate3d(0, 100vh, 0)' : 'translate3d(0, 0, 0)',
-        opacity: introActive ? 0.94 : 1,
-        transition: `transform ${TRANSITION_DURATION_MS}ms ${EASE_CURVE}, opacity ${Math.round(
-          TRANSITION_DURATION_MS * 0.55,
-        )}ms ease-out`,
-        willChange: cardSettled ? 'auto' : 'transform, opacity',
+        transition: `transform ${TRANSITION_DURATION_MS}ms ${EASE_CURVE}`,
+        willChange: cardSettled ? 'auto' : 'transform',
         backfaceVisibility: 'hidden',
         WebkitBackfaceVisibility: 'hidden',
       };
 
-  const heroImageStyle: CSSProperties = prefersReducedMotion
-    ? { transform: 'translate3d(0, -6%, 0) scale3d(1, 1, 1)' }
+  const singleHeroImageStyle: CSSProperties = prefersReducedMotion
+    ? {
+        transformOrigin: 'center top',
+        transform: `translate3d(0, ${heroMotion.settledOffsetY}px, 0) scale3d(1, 1, 1)`,
+      }
     : {
+        transformOrigin: 'center top',
         transform: introActive
-          ? 'translate3d(0, 0, 0) scale3d(1.045, 1.045, 1)'
-          : 'translate3d(0, -7%, 0) scale3d(1, 1, 1)',
+          ? `translate3d(0, 0, 0) scale3d(${heroMotion.introScale}, ${heroMotion.introScale}, 1)`
+          : `translate3d(0, ${heroMotion.settledOffsetY}px, 0) scale3d(1, 1, 1)`,
         transition: `transform ${TRANSITION_DURATION_MS}ms ${EASE_CURVE}`,
         willChange: cardSettled ? 'auto' : 'transform',
         backfaceVisibility: 'hidden',
@@ -121,15 +167,29 @@ export function AuthHeroShell({
   const fadeCurtainStyle: CSSProperties = prefersReducedMotion
     ? { transform: 'translate3d(0, 0, 0)', opacity: 1 }
     : {
-        transform: introActive ? 'translate3d(0, 32%, 0)' : 'translate3d(0, 0, 0)',
+        transform: introActive ? 'translate3d(0, 100vh, 0)' : 'translate3d(0, 0, 0)',
         opacity: introActive ? 0 : 1,
         transition: `transform ${TRANSITION_DURATION_MS}ms ${EASE_CURVE}, opacity ${Math.round(
-          TRANSITION_DURATION_MS * 0.72,
+          TRANSITION_DURATION_MS * 0.65,
         )}ms ${EASE_CURVE}`,
         willChange: cardSettled ? 'auto' : 'transform, opacity',
         backfaceVisibility: 'hidden',
         WebkitBackfaceVisibility: 'hidden',
       };
+
+  // Feather the actual image pixels near the bottom edge so legs/turf melt seamlessly into pageBgHex
+  const imageBottomMask: CSSProperties | undefined = introActive
+    ? undefined
+    : {
+        WebkitMaskImage:
+          'linear-gradient(to bottom, #000 0%, #000 72%, rgba(0,0,0,0.78) 84%, rgba(0,0,0,0.32) 94%, rgba(0,0,0,0) 100%)',
+        maskImage:
+          'linear-gradient(to bottom, #000 0%, #000 72%, rgba(0,0,0,0.78) 84%, rgba(0,0,0,0.32) 94%, rgba(0,0,0,0) 100%)',
+      };
+
+  const bottomFadeGradient = isDarkArena
+    ? 'linear-gradient(180deg, rgba(8,12,22,0) 0%, rgba(8,12,22,0.3) 38%, rgba(8,12,22,0.72) 72%, rgba(8,12,22,0.95) 90%, rgba(8,12,22,1) 100%)'
+    : 'linear-gradient(180deg, rgba(244,246,250,0) 0%, rgba(244,246,250,0.28) 38%, rgba(244,246,250,0.72) 72%, rgba(244,246,250,0.95) 90%, rgba(244,246,250,1) 100%)';
 
   return (
     <div
@@ -137,60 +197,59 @@ export function AuthHeroShell({
         cardSettled ? '' : 'overflow-y-clip max-h-[calc(100dvh-3rem)] md:max-h-[calc(100dvh-3.5rem)]'
       } ${pageBgClass}`}
     >
-      {/* Fixed constant-height hero backdrop — zero layout/height/object-position animations */}
+      {/* Fixed 100% width x 100% height hero stage pinned under the sticky header so the form scrolls smoothly over it */}
       <div
         aria-hidden="true"
-        className={`fixed inset-x-0 top-[calc(3rem+env(safe-area-inset-top,0px))] md:top-[calc(3.5rem+env(safe-area-inset-top,0px))] bottom-0 z-0 pointer-events-none overflow-hidden ${pageBgClass}`}
+        className={`fixed inset-x-0 top-12 md:top-14 bottom-0 z-0 pointer-events-none overflow-hidden ${
+          introActive ? 'bg-[#040B1B]' : pageBgClass
+        }`}
+        style={{
+          transition: prefersReducedMotion
+            ? 'none'
+            : `background-color ${Math.round(TRANSITION_DURATION_MS * 0.7)}ms ${EASE_CURVE}`,
+        }}
       >
-        <picture className="block absolute inset-0 w-full h-full">
-          <source srcSet={AUTH_HERO_WEBP_URL} type="image/webp" />
-          <img
-            src={AUTH_HERO_JPG_URL}
-            alt=""
-            width={1200}
-            height={670}
-            style={heroImageStyle}
-            className="block w-full h-full object-cover object-[50%_26%] sm:object-[50%_34%] lg:object-[50%_38%]"
-            loading="eager"
-            decoding="async"
-            fetchPriority="high"
-          />
-        </picture>
+        {/* Single continuous 100%-width x 100%-height full-body (head-to-toe) hero image */}
+        <div
+          className="relative w-full h-full overflow-visible"
+          style={singleHeroImageStyle}
+        >
+          <picture
+            className="block w-full h-full overflow-hidden"
+            style={imageBottomMask}
+          >
+            <source
+              media="(min-width: 640px) and (orientation: landscape)"
+              srcSet={AUTH_HERO_WIDE_URL}
+            />
+            <img
+              src={AUTH_HERO_PORTRAIT_URL}
+              alt=""
+              width={768}
+              height={1376}
+              className="block w-full h-full object-cover object-top"
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+            />
+          </picture>
+        </div>
 
         {/* Subtle top depth vignette right under the sticky header */}
-        <div className="absolute inset-x-0 top-0 h-12 bg-gradient-to-b from-[#060B18]/40 to-transparent" />
+        <div className="absolute inset-x-0 top-0 h-10 bg-gradient-to-b from-[#040B1B]/45 to-transparent" />
 
-        {/* Gentle dark vignette while full-screen so players pop cleanly */}
-        <div
-          style={{
-            opacity: introActive ? 1 : 0,
-            transition: prefersReducedMotion
-              ? 'none'
-              : `opacity ${Math.round(TRANSITION_DURATION_MS * 0.7)}ms ${EASE_CURVE}`,
-          }}
-          className="absolute inset-0 bg-[radial-gradient(circle_at_50%_42%,rgba(6,11,24,0)_35%,rgba(6,11,24,0.45)_100%)]"
-        />
-
-        {/* GPU-composited fade + solid page curtain rising smoothly under the top banner area */}
+        {/* Full-width seamless bottom fade curtain sitting low so full legs/shoes remain visible beside the form */}
         <div
           style={fadeCurtainStyle}
-          className="absolute inset-x-0 top-[145px] min-[420px]:top-[168px] sm:top-[215px] md:top-[260px] lg:top-[290px] bottom-[-20vh] flex flex-col"
+          className="absolute inset-x-0 top-[68%] sm:top-[72%] md:top-[76%] bottom-0 flex flex-col"
         >
-          <div
-            className="h-[115px] min-[420px]:h-[120px] sm:h-[135px] md:h-[150px] lg:h-[160px] w-full shrink-0"
-            style={{
-              background: isDarkArena
-                ? 'linear-gradient(180deg, rgba(8,12,22,0) 0%, rgba(8,12,22,0.34) 38%, rgba(8,12,22,0.78) 72%, rgba(8,12,22,1) 100%)'
-                : 'linear-gradient(180deg, rgba(244,246,250,0) 0%, rgba(244,246,250,0.34) 38%, rgba(244,246,250,0.78) 72%, rgba(244,246,250,1) 100%)',
-            }}
-          />
-          <div className="flex-1 w-full -mt-px" style={{ backgroundColor: pageBgHex }} />
+          <div className="flex-1 w-full" style={{ background: bottomFadeGradient }} />
         </div>
       </div>
 
-      {/* Scrollable form sheet that glides up frame-locked at 120fps without expensive filter drop-shadow */}
+      {/* Scrollable form sheet scrolling smoothly over the fixed hero image */}
       <div
-        className={`relative z-10 ${maxWidthClass} mx-auto px-3 sm:px-4 pt-[192px] min-[420px]:pt-[212px] sm:pt-[258px] md:pt-[290px] lg:pt-[315px] pb-12`}
+        className={`relative z-10 ${maxWidthClass} mx-auto px-3 sm:px-4 pt-[178px] min-[400px]:pt-[196px] min-[460px]:pt-[224px] sm:pt-[260px] md:pt-[286px] lg:pt-[300px] pb-12`}
       >
         <div key={location.pathname} style={sheetTransitionStyle}>
           {/* Seamless peaked convex arch top crest */}

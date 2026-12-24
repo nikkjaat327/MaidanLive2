@@ -18,6 +18,7 @@ import { appQueryClient, clearPortalQueryCaches } from '../cache/queryClient.ts'
 import { getAuthScopeKey, queryKeys } from '../cache/queryKeys.ts';
 import { clearScrollRestorationCache } from '../hooks/useScrollRestoration.ts';
 import { invalidateCachedImageUrl } from '../utils/imageCache.ts';
+import { filterOutDeletedNotifications } from '../utils/deletedNotifications.ts';
 import { Capacitor } from '@capacitor/core';
 import {
   clearNativeBackgroundNotifications,
@@ -127,14 +128,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       try {
         const res = await platformOpsService.listNotifications('customer');
+        const filteredList = filterOutDeletedNotifications(res.notifications || []);
+        const removedCount = (res.notifications?.length || 0) - filteredList.length;
+        const safeRes =
+          removedCount > 0
+            ? {
+                ...res,
+                notifications: filteredList,
+                unreadCount: filteredList.filter(
+                  (n) => !n.isRead && n.type !== 'DIRECT_MESSAGE'
+                ).length,
+              }
+            : res;
         const activeUserId = customerUserRef.current?.id;
         if (activeUserId) {
           appQueryClient.setQueryData(
             queryKeys.notifications('customer', getAuthScopeKey('customer', activeUserId)),
-            res
+            safeRes
           );
         }
-        setUnreadNotifications(res.unreadCount || 0);
+        setUnreadNotifications(safeRes.unreadCount || 0);
       } catch {
         // Non-blocking
       }

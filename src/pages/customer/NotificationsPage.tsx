@@ -32,6 +32,12 @@ import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
 import { useNotificationsQuery } from '../../hooks/queries/useUserQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
+import {
+  getNotificationId,
+  isNotificationDeleted,
+  markNotificationDeleted,
+  unmarkNotificationDeleted,
+} from '../../utils/deletedNotifications.ts';
 
 type NotificationCategory = 'all' | 'matches' | 'teams' | 'social' | 'tournament';
 
@@ -265,7 +271,6 @@ export function NotificationsPage() {
 
   const inFlightReadIdsRef = useRef<Set<string>>(new Set());
   const inFlightDeleteIdsRef = useRef<Set<string>>(new Set());
-  const deletedIdsRef = useRef<Set<string>>(new Set());
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
 
   const notifKey = queryKeys.notifications('customer', customerScope);
@@ -274,7 +279,7 @@ export function NotificationsPage() {
   const notifications = useMemo(
     () =>
       (notifQuery.data?.notifications || []).filter(
-        (n) => n.type !== 'DIRECT_MESSAGE' && !deletedIdsRef.current.has(String(n.id))
+        (n) => n.type !== 'DIRECT_MESSAGE' && !isNotificationDeleted(getNotificationId(n))
       ),
     [notifQuery.data?.notifications]
   );
@@ -425,15 +430,19 @@ export function NotificationsPage() {
       })
       .catch((err) => {
         if (isNotFoundError(err)) {
-          deletedIdsRef.current.add(String(id));
-          queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
-            if (!prev) return prev;
-            const nextList = (prev.notifications || []).filter(
-              (n) => String(n.id) !== String(id)
-            );
-            return { ...prev, notifications: nextList };
-          });
-          void refreshNotifications();
+          const targetId = String(id);
+          markNotificationDeleted(targetId);
+          void queryClient.cancelQueries({ queryKey: ['notifications'] });
+          queryClient.setQueriesData<NotificationsCacheShape>(
+            { queryKey: ['notifications'] },
+            (prev) => {
+              if (!prev) return prev;
+              const nextList = (prev.notifications || []).filter(
+                (n) => getNotificationId(n) !== targetId
+              );
+              return { ...prev, notifications: nextList };
+            }
+          );
           return;
         }
         queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
@@ -509,27 +518,35 @@ export function NotificationsPage() {
     if (inFlightDeleteIdsRef.current.has(targetId)) return;
     const cached = queryClient.getQueryData<NotificationsCacheShape>(notifKey);
     const list = cached?.notifications || notifications;
-    const index = list.findIndex((n) => String(n.id) === targetId);
-    const removedItem = index !== -1 ? list[index] : notifications.find((n) => String(n.id) === targetId);
+    const index = list.findIndex((n) => getNotificationId(n) === targetId);
+    const removedItem =
+      index !== -1
+        ? list[index]
+        : notifications.find((n) => getNotificationId(n) === targetId);
     if (!removedItem) return;
 
     inFlightDeleteIdsRef.current.add(targetId);
-    deletedIdsRef.current.add(targetId);
+    markNotificationDeleted(targetId);
     setOpenMenuId(null);
     setError(null);
 
     // Cancel any in-flight GET /notifications so stale responses can never resurrect this item
-    void queryClient.cancelQueries({ queryKey: notifKey });
+    void queryClient.cancelQueries({ queryKey: ['notifications'] });
 
-    // 1. Optimistic immediate removal + unread decrement if unread
-    queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
-      if (!prev) return prev;
-      const nextList = (prev.notifications || []).filter((n) => String(n.id) !== targetId);
-      const nextUnread = removedItem.isRead
-        ? prev.unreadCount
-        : Math.max(0, (prev.unreadCount ?? 1) - 1);
-      return { ...prev, notifications: nextList, unreadCount: nextUnread };
-    });
+    // 1. Optimistic immediate removal across all notification caches + unread decrement if unread
+    queryClient.setQueriesData<NotificationsCacheShape>(
+      { queryKey: ['notifications'] },
+      (prev) => {
+        if (!prev) return prev;
+        const nextList = (prev.notifications || []).filter(
+          (n) => getNotificationId(n) !== targetId
+        );
+        const nextUnread = removedItem.isRead
+          ? prev.unreadCount
+          : Math.max(0, (prev.unreadCount ?? 1) - 1);
+        return { ...prev, notifications: nextList, unreadCount: nextUnread };
+      }
+    );
     if (!removedItem.isRead) {
       adjustUnreadNotifications(-1);
     }
@@ -538,35 +555,43 @@ export function NotificationsPage() {
     platformOpsService
       .deleteNotification(targetId, 'customer')
       .then((res) => {
-        if (typeof res?.unreadCount === 'number') {
-          queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) =>
+        queryClient.setQueriesData<NotificationsCacheShape>(
+          { queryKey: ['notifications'] },
+          (prev) =>
             prev
               ? {
                   ...prev,
                   notifications: (prev.notifications || []).filter(
-                    (n) => String(n.id) !== targetId
+                    (n) => getNotificationId(n) !== targetId
                   ),
-                  unreadCount: res.unreadCount,
+                  unreadCount:
+                    typeof res?.unreadCount === 'number'
+                      ? res.unreadCount
+                      : prev.unreadCount,
                 }
               : prev
-          );
+        );
+        if (typeof res?.unreadCount === 'number') {
           setUnreadNotificationsCount(res.unreadCount);
-        } else {
-          void refreshNotifications();
         }
       })
       .catch((err) => {
         if (isNotFoundError(err)) {
-          // Already deleted on the server — keep it permanently removed without showing an error
-          queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
-            if (!prev) return prev;
-            const nextList = (prev.notifications || []).filter((n) => String(n.id) !== targetId);
-            return { ...prev, notifications: nextList };
-          });
-          void refreshNotifications();
+          // Already deleted on the server — keep permanently removed without surfacing an error
+          markNotificationDeleted(targetId);
+          queryClient.setQueriesData<NotificationsCacheShape>(
+            { queryKey: ['notifications'] },
+            (prev) => {
+              if (!prev) return prev;
+              const nextList = (prev.notifications || []).filter(
+                (n) => getNotificationId(n) !== targetId
+              );
+              return { ...prev, notifications: nextList };
+            }
+          );
           return;
         }
-        deletedIdsRef.current.delete(targetId);
+        unmarkNotificationDeleted(targetId);
         queryClient.setQueryData<NotificationsCacheShape>(notifKey, (prev) => {
           if (!prev) {
             return {
@@ -574,7 +599,9 @@ export function NotificationsPage() {
               unreadCount: removedItem.isRead ? 0 : 1,
             };
           }
-          const exists = (prev.notifications || []).some((n) => String(n.id) === targetId);
+          const exists = (prev.notifications || []).some(
+            (n) => getNotificationId(n) === targetId
+          );
           if (exists) return prev;
           const nextList = [...(prev.notifications || [])];
           const insertAt = Math.min(index === -1 ? nextList.length : index, nextList.length);

@@ -70,6 +70,7 @@ import {
   type FollowUserItem,
   type GroupInvitePayload,
   type HuddleGroup,
+  type HuddleItem,
   type SharedAcademyPayload,
   type SharedHuddlePayload,
   type SharedMatchPayload,
@@ -139,6 +140,10 @@ import {
 import { useTournamentsListQuery } from '../../hooks/queries/useTournamentsQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { hapticLight } from '../../utils/haptics.ts';
+import {
+  markOwnHuddleSeenLocally,
+  markOwnHuddleUnseenLocally,
+} from '../../utils/huddleSeen.ts';
 import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import {
   isNativeAndroid,
@@ -2642,6 +2647,9 @@ export function MessagesPage() {
                 huddleGroups={huddleGroups}
                 conversations={conversations}
                 onOpenHuddle={(group) => {
+                  if (customerUser?.id && group.isOwn) {
+                    group.items?.forEach((it) => markOwnHuddleSeenLocally(customerUser.id, it.id));
+                  }
                   setViewingHuddleItemId(group.items?.[0]?.id || null);
                   setViewingHuddleGroup(group);
                 }}
@@ -6703,6 +6711,9 @@ export function MessagesPage() {
           setViewingHuddleItemId(null);
         }}
         onHuddleViewed={(hid, viewsCount) => {
+          if (customerUser?.id && viewingHuddleGroup?.isOwn) {
+            markOwnHuddleSeenLocally(customerUser.id, hid);
+          }
           setViewingHuddleGroup((prev) =>
             prev
               ? {
@@ -6714,8 +6725,43 @@ export function MessagesPage() {
                 }
               : prev
           );
+          queryClient.setQueryData<{ groups: HuddleGroup[]; totalHuddles: number }>(
+            queryKeys.huddles(customerScope),
+            (curr) => {
+              if (!curr?.groups) return curr;
+              return {
+                ...curr,
+                groups: curr.groups.map((g) => {
+                  const items = g.items.map((it) =>
+                    it.id === hid ? { ...it, viewedByMe: true, viewsCount } : it
+                  );
+                  return {
+                    ...g,
+                    items,
+                    hasUnseen: items.some((it) => !it.viewedByMe),
+                  };
+                }),
+              };
+            }
+          );
         }}
-        onHuddleDeleted={() => {
+        onHuddleDeleted={(hid) => {
+          queryClient.setQueryData<{ groups: HuddleGroup[]; totalHuddles: number }>(
+            queryKeys.huddles(customerScope),
+            (curr) => {
+              if (!curr?.groups) return curr;
+              const nextGroups = curr.groups
+                .map((g) => ({
+                  ...g,
+                  items: g.items.filter((it) => it.id !== hid),
+                }))
+                .filter((g) => g.items.length > 0);
+              return {
+                groups: nextGroups,
+                totalHuddles: nextGroups.reduce((acc, g) => acc + g.items.length, 0),
+              };
+            }
+          );
           setViewingHuddleGroup(null);
           setViewingHuddleItemId(null);
         }}
@@ -6774,8 +6820,51 @@ export function MessagesPage() {
       <CreateHuddleModal
         open={createHuddleOpen}
         onClose={() => setCreateHuddleOpen(false)}
-        onCreated={() => {
+        onCreated={(created: HuddleItem) => {
           setCreateHuddleOpen(false);
+          if (customerUser?.id && created?.id) {
+            markOwnHuddleUnseenLocally(customerUser.id, created.id);
+            queryClient.setQueryData<{ groups: HuddleGroup[]; totalHuddles: number }>(
+              queryKeys.huddles(customerScope),
+              (curr) => {
+                const prevGroups = curr?.groups ?? [];
+                const ownIdx = prevGroups.findIndex(
+                  (g) => g.isOwn || g.author?.id === customerUser.id
+                );
+                let nextGroups: HuddleGroup[];
+                if (ownIdx >= 0) {
+                  const ownGroup = prevGroups[ownIdx];
+                  const deduped = ownGroup.items.filter((it) => it.id !== created.id);
+                  const updated: HuddleGroup = {
+                    ...ownGroup,
+                    isOwn: true,
+                    hasUnseen: true,
+                    latestAt: created.createdAt,
+                    items: [...deduped, created],
+                  };
+                  nextGroups = [updated, ...prevGroups.filter((_, i) => i !== ownIdx)];
+                } else {
+                  const newGroup: HuddleGroup = {
+                    author: {
+                      id: customerUser.id,
+                      name: customerUser.name || 'You',
+                      username: customerUser.username || '',
+                      avatarUrl: customerUser.avatarUrl || '',
+                    },
+                    isOwn: true,
+                    hasUnseen: true,
+                    latestAt: created.createdAt,
+                    items: [created],
+                  };
+                  nextGroups = [newGroup, ...prevGroups];
+                }
+                return {
+                  groups: nextGroups,
+                  totalHuddles: nextGroups.reduce((acc, g) => acc + g.items.length, 0),
+                };
+              }
+            );
+          }
           void queryClient.invalidateQueries({ queryKey: queryKeys.huddles(customerScope) });
           showToast(isHi ? 'आपकी स्टोरी साझा की गई!' : 'Your story is live!');
         }}

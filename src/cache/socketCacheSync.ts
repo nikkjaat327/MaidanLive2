@@ -12,6 +12,7 @@ import { getSocketClient } from '../services/socket/socketClient.ts';
 import type { LiveScoreData, LiveStreamData } from '../types/index.ts';
 import { invalidateCachedImageUrl } from '../utils/imageCache.ts';
 import { pickFresherScore } from '../utils/viewerCache.ts';
+import { markNotificationDeleted } from '../utils/deletedNotifications.ts';
 import { appQueryClient } from './queryClient.ts';
 import { queryKeys } from './queryKeys.ts';
 
@@ -404,6 +405,7 @@ export function attachSocketQueryCacheSync(): () => void {
       void appQueryClient.invalidateQueries({ queryKey: ['notifications'] });
       return;
     }
+    markNotificationDeleted(deletedId);
     void appQueryClient.cancelQueries({ queryKey: ['notifications'] });
     appQueryClient.setQueriesData<{
       notifications?: Array<{ id?: string; _id?: string; isRead?: boolean }>;

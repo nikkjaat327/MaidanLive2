@@ -27,7 +27,6 @@ import { useLanguage } from '../../context/LanguageContext.tsx';
 import { hapticLight } from '../../utils/haptics.ts';
 import { AppImage } from '../common/AppImage.tsx';
 import { MediaGalleryCarousel } from './MediaGalleryCarousel.tsx';
-import { MediaLightboxModal } from './MediaLightboxModal.tsx';
 
 interface PostCardProps {
   post: SocialPostData;
@@ -113,7 +112,6 @@ export function PostCard({
   const [mediaIdx, setMediaIdx] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [unfollowConfirmOpen, setUnfollowConfirmOpen] = useState(false);
-  const [lightboxOpen, setLightboxOpen] = useState(false);
   const [showHeartBurst, setShowHeartBurst] = useState(false);
   const [heartBurstPoint, setHeartBurstPoint] = useState<{ xPct: number; yPct: number } | null>(null);
   const [captionExpanded, setCaptionExpanded] = useState(false);
@@ -128,13 +126,6 @@ export function PostCard({
       m.type === 'image' || m.type === 'video'
   );
   const currentMedia = mediaList[mediaIdx] || null;
-  const imageMediaItems = mediaList
-    .filter((m) => m.type === 'image')
-    .map((m) => ({ url: m.url, caption: post.caption }));
-  const currentImageLightboxIndex = Math.max(
-    0,
-    imageMediaItems.findIndex((it) => it.url === currentMedia?.url)
-  );
   const authorHandle = post.author?.username ? `@${post.author.username}` : '';
   const profileHref = post.author?.username
     ? `/u/${encodeURIComponent(post.author.username)}`
@@ -447,10 +438,6 @@ export function PostCard({
                 const clamped = Math.max(0.75, Math.min(1.91, raw));
                 setFrameAspectRatio(Number(clamped.toFixed(3)));
               }
-            }}
-            onImageTap={(idx) => {
-              setMediaIdx(idx);
-              setLightboxOpen(true);
             }}
             onImageDoubleTap={(_idx, pt) => triggerHeartLike(pt)}
             onVideoDoubleTap={(_idx, _item, pt) => triggerHeartLike(pt)}
@@ -830,19 +817,6 @@ export function PostCard({
             );
           })()}
         </div>
-      )}
-
-      {!isPreview && (
-        <MediaLightboxModal
-          open={lightboxOpen}
-          items={imageMediaItems}
-          initialIndex={currentImageLightboxIndex}
-          title={post.author?.name || 'Sports Update'}
-          isLiked={post.likedByMe}
-          likesCount={post.likesCount}
-          onToggleLike={() => onToggleLike(post.id)}
-          onClose={() => setLightboxOpen(false)}
-        />
       )}
 
       {unfollowConfirmOpen && (
