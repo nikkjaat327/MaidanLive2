@@ -2266,7 +2266,7 @@ export function TeamDetailPage() {
                       </div>
                     )}
                     {(showAllPending ? rosterMgmt.pendingRequests : rosterMgmt.pendingRequests.slice(0, 3)).map((req, idx) => (
-                      <div key={req.id} className="px-4 py-3 flex items-center justify-between gap-3">
+                      <div key={req.id} className="px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
                         <div className="flex items-center gap-3 min-w-0 flex-1">
                           <div className="w-10 h-10 rounded-full overflow-hidden shrink-0">
                             <TeamAvatar
@@ -2278,8 +2278,8 @@ export function TeamDetailPage() {
                               }
                             />
                           </div>
-                          <div className="min-w-0">
-                            <p className={`text-xs sm:text-[13px] font-bold truncate ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
+                          <div className="min-w-0 flex-1">
+                            <p className={`text-[13px] font-bold truncate ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
                               {req.name}
                             </p>
                             <p className="text-[11px] text-slate-500 truncate">
@@ -2293,12 +2293,12 @@ export function TeamDetailPage() {
                             )}
                           </div>
                         </div>
-                        <div className="flex items-center gap-1.5 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0 pl-[52px] sm:pl-0">
                           <button
                             type="button"
                             disabled={isSquadFull}
                             onClick={() => handleMembershipAction(req.id, 'APPROVE')}
-                            className="min-h-[34px] inline-flex items-center gap-1 px-3 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 hover:bg-emerald-100 text-[11.5px] font-bold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
+                            className="min-h-[34px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1 px-3 rounded-xl bg-emerald-50 border border-emerald-200/80 text-emerald-700 hover:bg-emerald-100 text-[11.5px] font-bold disabled:opacity-45 disabled:cursor-not-allowed cursor-pointer"
                           >
                             <Check className="w-3.5 h-3.5" />
                             <span>Approve</span>
@@ -2306,7 +2306,7 @@ export function TeamDetailPage() {
                           <button
                             type="button"
                             onClick={() => handleMembershipAction(req.id, 'REJECT')}
-                            className="min-h-[34px] inline-flex items-center gap-1 px-3 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-600 hover:bg-rose-100 text-[11.5px] font-bold cursor-pointer"
+                            className="min-h-[34px] flex-1 sm:flex-none inline-flex items-center justify-center gap-1 px-3 rounded-xl bg-rose-50 border border-rose-200/80 text-rose-600 hover:bg-rose-100 text-[11.5px] font-bold cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                             <span>Reject</span>
@@ -2908,118 +2908,143 @@ export function TeamDetailPage() {
           {showManageMembers && rosterMgmt?.isCaptainOrManager && (
             <div
               className={`rounded-2xl border divide-y overflow-hidden ${
-                isDarkArena ? 'border-white/10 divide-white/10 bg-[#0C1425]' : 'border-slate-200 divide-slate-100 bg-slate-50/70'
+                isDarkArena ? 'border-white/10 divide-white/10 bg-[#0C1425]' : 'border-slate-200 divide-slate-100 bg-white'
               }`}
             >
-              {connectedMembers.map((m, idx) => (
-                <div key={m.id} className="p-3 flex flex-wrap items-center justify-between gap-2.5">
-                  <Link
-                    to={m.username ? `/u/${m.username}` : `/users/${m.userId}`}
-                    className="flex items-center gap-2.5 min-w-0 flex-1"
+              {connectedMembers.map((m, idx) => {
+                const isCaptRow = m.roleInTeam === 'CAPTAIN';
+                return (
+                  <div
+                    key={m.id}
+                    className="p-3.5 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5"
                   >
-                    <div className="w-9 h-9 rounded-full overflow-hidden shrink-0">
-                      <TeamAvatar
-                        name={m.name}
-                        logoUrl={m.avatarUrl}
-                        size="sm"
-                        variant="player"
-                        className="w-full h-full rounded-full border-0"
-                        fallbackClassName={
-                          idx % 2 === 1 ? 'bg-[#0B172F] text-white font-display' : 'bg-[#FF6B00] text-white font-display'
-                        }
-                      />
-                    </div>
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1">
-                        <p className={`text-xs font-bold truncate ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
-                          {m.name}
-                        </p>
-                        {m.isVerifiedPlayer && (
-                          <BadgeCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <Link
+                      to={m.username ? `/u/${m.username}` : `/users/${m.userId}`}
+                      className="flex items-center gap-3 min-w-0 flex-1"
+                    >
+                      <div className="relative shrink-0">
+                        <div className="w-10 h-10 rounded-full overflow-hidden ring-2 ring-transparent">
+                          <TeamAvatar
+                            name={m.name}
+                            logoUrl={m.avatarUrl}
+                            size="sm"
+                            variant="player"
+                            className="w-full h-full rounded-full border-0"
+                            fallbackClassName={
+                              idx % 2 === 1 ? 'bg-[#0B172F] text-white font-display' : 'bg-[#FF6B00] text-white font-display'
+                            }
+                          />
+                        </div>
+                        {isCaptRow && (
+                          <span className="absolute -top-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#FF6B00] border-2 border-white text-white flex items-center justify-center">
+                            <Crown className="w-2.5 h-2.5 fill-white" />
+                          </span>
                         )}
                       </div>
-                      <p className="text-[11px] text-slate-500 truncate">
-                        {m.roleInTeam.replace(/_/g, ' ')}
-                        {m.username ? ` · @${m.username}` : ''}
-                      </p>
-                    </div>
-                  </Link>
-                  {!m.isCreator && (
-                    <div className="flex items-center gap-1 shrink-0">
-                      <select
-                        aria-label={`Role for ${m.name}`}
-                        disabled={roleBusyId === m.id}
-                        value={m.roleInTeam}
-                        onChange={(e) => handleRoleChange(m.id, e.target.value as TeamRoleInTeam)}
-                        className={`min-h-[30px] px-1.5 text-[11px] border rounded-lg font-semibold ${
-                          isDarkArena
-                            ? 'bg-white/10 border-white/15 text-white'
-                            : 'bg-white border-slate-300 text-slate-700'
-                        }`}
-                      >
-                        <option value="PLAYER">Player</option>
-                        <option value="COACH">Coach</option>
-                        <option value="MANAGER">Manager</option>
-                        <option value="VICE_CAPTAIN">Vice Capt</option>
-                        <option value="OTHER_MANAGEMENT">Other Mgmt</option>
-                        <option value="CAPTAIN">Captain</option>
-                      </select>
-                      {(rosterMgmt.myPermissions?.transferCaptain ||
-                        rosterMgmt.myPermissions?.editTeam) && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPermModalTarget(m);
-                            setPermDraft(
-                              m.permissions || {
-                                editTeam: false,
-                                invitePlayers: false,
-                                removePlayers: false,
-                                transferCaptain: false,
-                                lockRoster: false,
-                              }
-                            );
-                          }}
-                          className={`p-1.5 rounded-lg shrink-0 cursor-pointer ${
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <p className={`text-[13.5px] font-bold truncate ${isDarkArena ? 'text-white' : 'text-[#0B172F]'}`}>
+                            {m.name}
+                          </p>
+                          {m.isVerifiedPlayer && (
+                            <BadgeCheck className="w-4 h-4 text-emerald-500 shrink-0" />
+                          )}
+                        </div>
+                        <p className="text-[11.5px] text-slate-500 truncate">
+                          {m.roleInTeam.replace(/_/g, ' ')}
+                          {m.username ? ` · @${m.username}` : ''}
+                        </p>
+                      </div>
+                    </Link>
+
+                    {!m.isCreator && (
+                      <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto pl-[52px] sm:pl-0 shrink-0">
+                        <select
+                          aria-label={`Role for ${m.name}`}
+                          disabled={roleBusyId === m.id}
+                          value={m.roleInTeam}
+                          onChange={(e) => handleRoleChange(m.id, e.target.value as TeamRoleInTeam)}
+                          className={`min-h-[36px] flex-1 sm:flex-none min-w-[122px] px-2.5 text-xs border rounded-xl font-semibold focus:outline-none focus:ring-2 focus:ring-[#FF6B00]/30 ${
                             isDarkArena
-                              ? 'text-slate-300 hover:text-white hover:bg-white/10'
-                              : 'text-slate-500 hover:text-slate-900 hover:bg-slate-200/60'
+                              ? 'bg-white/10 border-white/15 text-white'
+                              : 'bg-slate-50 border-slate-200 text-slate-800'
                           }`}
-                          title="Member permissions"
                         >
-                          <Sliders className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                      {rosterMgmt.myPermissions?.removePlayers && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setBlockModalTarget(m);
-                              setBlockReason('');
-                            }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-amber-700 hover:bg-amber-50 shrink-0 cursor-pointer"
-                            title="Block user from team"
-                          >
-                            <Ban className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setRemoveModalTarget(m);
-                              setRemoveReason('');
-                            }}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-600 hover:bg-red-50 shrink-0 cursor-pointer"
-                            title="Remove from squad"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                          </button>
-                        </>
-                      )}
-                    </div>
-                  )}
-                </div>
-              ))}
+                          <option value="PLAYER">Player</option>
+                          <option value="COACH">Coach</option>
+                          <option value="MANAGER">Manager</option>
+                          <option value="VICE_CAPTAIN">Vice Capt</option>
+                          <option value="OTHER_MANAGEMENT">Other Mgmt</option>
+                          <option value="CAPTAIN">Captain</option>
+                        </select>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {(rosterMgmt.myPermissions?.transferCaptain ||
+                            rosterMgmt.myPermissions?.editTeam) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPermModalTarget(m);
+                                setPermDraft(
+                                  m.permissions || {
+                                    editTeam: false,
+                                    invitePlayers: false,
+                                    removePlayers: false,
+                                    transferCaptain: false,
+                                    lockRoster: false,
+                                  }
+                                );
+                              }}
+                              className={`w-9 h-9 rounded-xl border inline-flex items-center justify-center shrink-0 transition cursor-pointer ${
+                                isDarkArena
+                                  ? 'border-white/15 bg-white/5 text-slate-300 hover:text-white hover:bg-white/10'
+                                  : 'border-slate-200 bg-white text-slate-600 hover:text-slate-900 hover:bg-slate-50'
+                              }`}
+                              title="Member permissions"
+                            >
+                              <Sliders className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                          {rosterMgmt.myPermissions?.removePlayers && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBlockModalTarget(m);
+                                  setBlockReason('');
+                                }}
+                                className={`w-9 h-9 rounded-xl border inline-flex items-center justify-center shrink-0 transition cursor-pointer ${
+                                  isDarkArena
+                                    ? 'border-white/15 bg-white/5 text-slate-300 hover:text-amber-300 hover:bg-amber-500/15'
+                                    : 'border-slate-200 bg-white text-slate-500 hover:text-amber-700 hover:bg-amber-50 hover:border-amber-200'
+                                }`}
+                                title="Block user from team"
+                              >
+                                <Ban className="w-3.5 h-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRemoveModalTarget(m);
+                                  setRemoveReason('');
+                                }}
+                                className={`w-9 h-9 rounded-xl border inline-flex items-center justify-center shrink-0 transition cursor-pointer ${
+                                  isDarkArena
+                                    ? 'border-white/15 bg-white/5 text-slate-300 hover:text-red-300 hover:bg-red-500/15'
+                                    : 'border-slate-200 bg-white text-slate-500 hover:text-red-600 hover:bg-red-50 hover:border-red-200'
+                                }`}
+                                title="Remove from squad"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           )}
         </section>
