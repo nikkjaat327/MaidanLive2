@@ -720,7 +720,7 @@ export interface TeamData {
   isFull?: boolean;
   squadLimits?: TeamSquadLimits;
   tournamentId?: { _id: string; name: string } | string | null;
-  status?: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
+  status?: 'ACTIVE' | 'ARCHIVED' | 'DELETED' | 'UNDER_REVIEW';
   createdAt: string;
 }
 

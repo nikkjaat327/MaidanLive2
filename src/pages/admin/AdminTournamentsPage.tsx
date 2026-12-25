@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Eye,
   GitBranch,
+  Loader2,
   MapPin,
   Medal,
   Phone,
@@ -182,6 +183,7 @@ export function AdminTournamentsPage() {
   );
   const [appStatusFilter, setAppStatusFilter] = useState<string>('PENDING_VERIFICATION');
   const [reviewingAppId, setReviewingAppId] = useState<string | null>(null);
+  const [reviewingAction, setReviewingAction] = useState<string | null>(null);
   const [rejectModalApp, setRejectModalApp] = useState<TournamentData | null>(null);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectPostEditModalApp, setRejectPostEditModalApp] = useState<TournamentData | null>(null);
@@ -644,6 +646,7 @@ export function AdminTournamentsPage() {
   async function handleApproveApplication(app: TournamentData) {
     try {
       setReviewingAppId(app.id);
+      setReviewingAction(`${app.id}:APPROVE`);
       setError(null);
       const res = await platformOpsService.reviewTournamentApplication(app.id, {
         decision: 'APPROVE',
@@ -654,6 +657,7 @@ export function AdminTournamentsPage() {
       setError(extractApiError(err, 'Failed to approve tournament application.'));
     } finally {
       setReviewingAppId(null);
+      setReviewingAction(null);
     }
   }
 
@@ -667,6 +671,7 @@ export function AdminTournamentsPage() {
     }
     try {
       setReviewingAppId(rejectModalApp.id);
+      setReviewingAction(`${rejectModalApp.id}:REJECT`);
       setError(null);
       const res = await platformOpsService.reviewTournamentApplication(rejectModalApp.id, {
         decision: 'REJECT',
@@ -680,6 +685,7 @@ export function AdminTournamentsPage() {
       setError(extractApiError(err, 'Failed to reject tournament application.'));
     } finally {
       setReviewingAppId(null);
+      setReviewingAction(null);
     }
   }
 
@@ -688,6 +694,7 @@ export function AdminTournamentsPage() {
     if (!underReviewModalApp) return;
     try {
       setReviewingAppId(underReviewModalApp.id);
+      setReviewingAction(`${underReviewModalApp.id}:UNDER_REVIEW`);
       setError(null);
       const res = await platformOpsService.reviewTournamentApplication(underReviewModalApp.id, {
         decision: 'UNDER_REVIEW',
@@ -701,12 +708,14 @@ export function AdminTournamentsPage() {
       setError(extractApiError(err, 'Failed to move tournament application to Under Review.'));
     } finally {
       setReviewingAppId(null);
+      setReviewingAction(null);
     }
   }
 
   async function handleApprovePostApprovalEdit(app: TournamentData) {
     try {
       setReviewingAppId(app.id);
+      setReviewingAction(`${app.id}:APPROVE_EDIT`);
       setError(null);
       const res = await platformOpsService.reviewPostApprovalTournamentEdit(app.id, {
         decision: 'APPROVE',
@@ -717,6 +726,7 @@ export function AdminTournamentsPage() {
       setError(extractApiError(err, 'Failed to approve post-approval edit.'));
     } finally {
       setReviewingAppId(null);
+      setReviewingAction(null);
     }
   }
 
@@ -730,6 +740,7 @@ export function AdminTournamentsPage() {
     }
     try {
       setReviewingAppId(rejectPostEditModalApp.id);
+      setReviewingAction(`${rejectPostEditModalApp.id}:REJECT_EDIT`);
       setError(null);
       const res = await platformOpsService.reviewPostApprovalTournamentEdit(
         rejectPostEditModalApp.id,
@@ -746,6 +757,7 @@ export function AdminTournamentsPage() {
       setError(extractApiError(err, 'Failed to reject post-approval edit.'));
     } finally {
       setReviewingAppId(null);
+      setReviewingAction(null);
     }
   }
 
@@ -1147,8 +1159,16 @@ export function AdminTournamentsPage() {
                               onClick={() => handleApprovePostApprovalEdit(app)}
                               className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-semibold hover:bg-emerald-700 disabled:opacity-50"
                             >
-                              <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Approve &amp; Publish Edit</span>
+                              {reviewingAction === `${app.id}:APPROVE_EDIT` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                              <span>
+                                {reviewingAction === `${app.id}:APPROVE_EDIT`
+                                  ? 'Approving...'
+                                  : 'Approve & Publish Edit'}
+                              </span>
                             </button>
                             <button
                               type="button"
@@ -1159,7 +1179,11 @@ export function AdminTournamentsPage() {
                               }}
                               className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-700 disabled:opacity-50"
                             >
-                              <XCircle className="w-3.5 h-3.5" />
+                              {reviewingAction === `${app.id}:REJECT_EDIT` ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                              ) : (
+                                <XCircle className="w-3.5 h-3.5 shrink-0" />
+                              )}
                               <span>Reject Edit</span>
                             </button>
                           </div>
@@ -1231,8 +1255,16 @@ export function AdminTournamentsPage() {
                           }}
                           className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-indigo-600 text-white hover:bg-indigo-700 disabled:opacity-50"
                         >
-                          <Eye className="w-3.5 h-3.5" />
-                          <span>Mark Under Review</span>
+                          {reviewingAction === `${app.id}:UNDER_REVIEW` ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <Eye className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>
+                            {reviewingAction === `${app.id}:UNDER_REVIEW`
+                              ? 'Updating...'
+                              : 'Mark Under Review'}
+                          </span>
                         </button>
                       )}
 
@@ -1243,8 +1275,16 @@ export function AdminTournamentsPage() {
                           onClick={() => handleApproveApplication(app)}
                           className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
                         >
-                          <CheckCircle2 className="w-3.5 h-3.5" />
-                          <span>{isBusy ? 'Processing...' : 'Approve & Publish'}</span>
+                          {reviewingAction === `${app.id}:APPROVE` ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                          <span>
+                            {reviewingAction === `${app.id}:APPROVE`
+                              ? 'Processing...'
+                              : 'Approve & Publish'}
+                          </span>
                         </button>
                       )}
 
@@ -1258,7 +1298,11 @@ export function AdminTournamentsPage() {
                           }}
                           className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl bg-red-600 text-white hover:bg-red-700 disabled:opacity-50"
                         >
-                          <XCircle className="w-3.5 h-3.5" />
+                          {reviewingAction === `${app.id}:REJECT` ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                          ) : (
+                            <XCircle className="w-3.5 h-3.5 shrink-0" />
+                          )}
                           <span>{status === 'APPROVED' ? 'Revoke & Reject' : 'Reject'}</span>
                         </button>
                       )}
@@ -1390,6 +1434,22 @@ export function AdminTournamentsPage() {
                         <span>Status</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      disabled={reviewingAppId === t.id}
+                      onClick={() => {
+                        setUnderReviewModalApp(t);
+                        setUnderReviewNotes(t.reviewNotes || '');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-indigo-700 hover:bg-indigo-50 rounded-md mr-1 disabled:opacity-60"
+                    >
+                      {reviewingAction === `${t.id}:UNDER_REVIEW` ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{t.approvalStatus === 'UNDER_REVIEW' ? 'Under Review' : 'Mark Review'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => openAwardsModal(t)}
@@ -1806,9 +1866,10 @@ export function AdminTournamentsPage() {
             <button
               type="submit"
               disabled={savingAwards}
-              className="min-h-[36px] px-4 py-1.5 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-50"
+              className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-50"
             >
-              {savingAwards ? 'Saving...' : 'Save Results & Awards'}
+              {savingAwards && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{savingAwards ? 'Saving...' : 'Save Results & Awards'}</span>
             </button>
           </div>
         </form>
@@ -1856,9 +1917,12 @@ export function AdminTournamentsPage() {
             <button
               type="submit"
               disabled={Boolean(reviewingAppId)}
-              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
             >
-              {reviewingAppId ? 'Rejecting...' : 'Confirm Reject'}
+              {reviewingAction === `${rejectModalApp?.id}:REJECT` && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              )}
+              <span>{reviewingAppId ? 'Rejecting...' : 'Confirm Reject'}</span>
             </button>
           </div>
         </form>
@@ -1895,9 +1959,12 @@ export function AdminTournamentsPage() {
             <button
               type="submit"
               disabled={Boolean(reviewingAppId)}
-              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-indigo-600 rounded-lg hover:bg-indigo-700 disabled:opacity-50"
             >
-              {reviewingAppId ? 'Updating...' : 'Set Under Review'}
+              {reviewingAction === `${underReviewModalApp?.id}:UNDER_REVIEW` && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              )}
+              <span>{reviewingAppId ? 'Updating...' : 'Set Under Review'}</span>
             </button>
           </div>
         </form>
@@ -2033,9 +2100,10 @@ export function AdminTournamentsPage() {
               <button
                 type="submit"
                 disabled={savingStatus}
-                className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+                className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
               >
-                {savingStatus ? 'Saving...' : 'Apply Status'}
+                {savingStatus && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+                <span>{savingStatus ? 'Saving...' : 'Apply Status'}</span>
               </button>
             </div>
           </form>
@@ -2080,9 +2148,12 @@ export function AdminTournamentsPage() {
             <button
               type="submit"
               disabled={Boolean(reviewingAppId)}
-              className="min-h-[38px] px-4 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
+              className="min-h-[38px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 disabled:opacity-50"
             >
-              Confirm Reject Edit
+              {reviewingAction === `${rejectPostEditModalApp?.id}:REJECT_EDIT` && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              )}
+              <span>{reviewingAppId ? 'Rejecting...' : 'Confirm Reject Edit'}</span>
             </button>
           </div>
         </form>

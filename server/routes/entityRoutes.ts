@@ -1623,13 +1623,23 @@ router.delete(
 );
 
 // ==================== TEAMS ====================
-router.get('/teams', async (req: Request, res: Response) => {
+router.get('/teams', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
+    const isAdminViewer = Boolean(
+      req.user &&
+        ADMIN_PORTAL_ROLES.includes(req.user.role) &&
+        req.authPortal === 'admin'
+    );
+    const includeUnderReview = isAdminViewer && req.query.includeUnderReview === 'true';
     const query: Record<string, unknown> = {};
     if (req.query.includeArchived === 'true') {
-      query.status = { $ne: 'DELETED' };
+      query.status = includeUnderReview
+        ? { $ne: 'DELETED' }
+        : { $nin: ['DELETED', 'UNDER_REVIEW'] };
     } else {
-      query.status = { $nin: ['ARCHIVED', 'DELETED'] };
+      query.status = includeUnderReview
+        ? { $nin: ['ARCHIVED', 'DELETED'] }
+        : { $nin: ['ARCHIVED', 'DELETED', 'UNDER_REVIEW'] };
     }
     if (typeof req.query.sportType === 'string' && VALID_SPORTS.includes(req.query.sportType)) {
       query.sportType = req.query.sportType;
@@ -1715,15 +1725,15 @@ router.get('/teams/:id', optionalAuthenticate, async (req: AuthenticatedRequest,
       return;
     }
 
-    if ((team as any).status === 'DELETED') {
-      let canViewDeleted = false;
+    if ((team as any).status === 'DELETED' || (team as any).status === 'UNDER_REVIEW') {
+      let canViewRestricted = false;
       if (req.user) {
         const uid = String(req.user._id);
         if (
           ADMIN_PORTAL_ROLES.includes(req.user.role) ||
           ((team as any).createdBy && String((team as any).createdBy) === uid)
         ) {
-          canViewDeleted = true;
+          canViewRestricted = true;
         } else {
           const mem: any = await TeamMembership.findOne({
             teamId: String(team._id),
@@ -1731,11 +1741,11 @@ router.get('/teams/:id', optionalAuthenticate, async (req: AuthenticatedRequest,
             status: 'APPROVED',
           }).lean();
           if (mem && resolveMemberPermissions(mem, false).editTeam) {
-            canViewDeleted = true;
+            canViewRestricted = true;
           }
         }
       }
-      if (!canViewDeleted) {
+      if (!canViewRestricted) {
         res.status(404).json({ message: 'Team not found.' });
         return;
       }
@@ -2058,6 +2068,52 @@ router.delete(
     } catch (err) {
       console.error('[Teams] Delete error:', err);
       res.status(500).json({ message: 'Failed to delete team.' });
+    }
+  }
+);
+
+router.patch(
+  '/admin/teams/:id/review-status',
+  authenticate,
+  requireAdminPortal,
+  requirePermission('manageTeams'),
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid team ID.' });
+        return;
+      }
+      const nextStatus = String(req.body?.status || '').toUpperCase();
+      if (!['UNDER_REVIEW', 'ACTIVE'].includes(nextStatus)) {
+        res.status(400).json({ message: 'Status must be UNDER_REVIEW or ACTIVE.' });
+        return;
+      }
+      const team = await Team.findById(id);
+      if (!team || team.status === 'DELETED') {
+        res.status(404).json({ message: 'Team not found.' });
+        return;
+      }
+      team.status = nextStatus as 'UNDER_REVIEW' | 'ACTIVE';
+      team.updatedBy = req.user!._id as mongoose.Types.ObjectId;
+      await team.save();
+      await recordActivity(
+        req.user!,
+        nextStatus === 'UNDER_REVIEW' ? 'MARK_TEAM_UNDER_REVIEW' : 'RESTORE_TEAM_ACTIVE',
+        'Team',
+        id,
+        team.name
+      );
+      res.json({
+        team: { ...team.toObject(), id: team._id.toString() },
+        message:
+          nextStatus === 'UNDER_REVIEW'
+            ? `"${team.name}" marked Under Review and hidden from public pages.`
+            : `"${team.name}" restored and visible on public pages.`,
+      });
+    } catch (err) {
+      console.error('[Teams] Review status error:', err);
+      res.status(500).json({ message: 'Failed to update team review status.' });
     }
   }
 );
@@ -2836,15 +2892,16 @@ router.get('/search', optionalAuthenticate, async (req: AuthenticatedRequest, re
       want('tournaments') || want('organizers')
         ? Tournament.find({
             isPublished: { $ne: false },
+            approvalStatus: { $nin: ['PENDING_VERIFICATION', 'UNDER_REVIEW', 'REJECTED'] as string[] },
             $or: [{ name: regex }, { location: regex }, { organizerName: regex }, { sportType: regex }],
-          })
+          } as Record<string, unknown>)
             .sort({ createdAt: -1 })
             .limit(25)
             .lean()
         : Promise.resolve([]),
       want('teams')
         ? Team.find({
-            status: { $ne: 'DELETED' },
+            status: { $nin: ['DELETED', 'UNDER_REVIEW'] },
             $or: [
               { name: regex },
               { shortName: regex },

@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { BadgeCheck, Edit3, ExternalLink, Plus, ShieldAlert, Trash2, Users } from 'lucide-react';
+import { BadgeCheck, Edit3, ExternalLink, Eye, Loader2, Plus, RotateCcw, ShieldAlert, Trash2, Users } from 'lucide-react';
 import axios from 'axios';
 import { PlayerData, TeamData } from '../../types/index.ts';
 import { SPORT_OPTIONS, SportOption } from '../../constants/sports.ts';
@@ -23,7 +23,7 @@ import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 export function AdminTeamsPage() {
   const { scope } = useViewerScope();
   const queryClient = useQueryClient();
-  const teamsQuery = useTeamsListQuery();
+  const teamsQuery = useTeamsListQuery({ includeUnderReview: true });
   const tournamentsQuery = useTournamentsListQuery();
   const teams = teamsQuery.data ?? [];
   const tournaments = tournamentsQuery.data ?? [];
@@ -48,6 +48,7 @@ export function AdminTeamsPage() {
 
   const [deleteTarget, setDeleteTarget] = useState<TeamData | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [reviewBusyId, setReviewBusyId] = useState<string | null>(null);
   const [archiveHistoryTarget, setArchiveHistoryTarget] = useState<TeamData | null>(null);
 
   const [playersModalTeam, setPlayersModalTeam] = useState<TeamData | null>(null);
@@ -200,6 +201,26 @@ export function AdminTeamsPage() {
     }
   }
 
+  async function handleToggleUnderReview(t: TeamData) {
+    const nextStatus: 'UNDER_REVIEW' | 'ACTIVE' =
+      t.status === 'UNDER_REVIEW' ? 'ACTIVE' : 'UNDER_REVIEW';
+    try {
+      setReviewBusyId(t.id);
+      setError(null);
+      await entityService.setTeamReviewStatus(t.id, nextStatus);
+      setSuccess(
+        nextStatus === 'UNDER_REVIEW'
+          ? `"${t.name}" marked Under Review and hidden from public pages.`
+          : `"${t.name}" restored to Active and visible publicly.`
+      );
+      await loadData();
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to update team review status.'));
+    } finally {
+      setReviewBusyId(null);
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -259,14 +280,21 @@ export function AdminTeamsPage() {
                       </div>
                     </div>
                   </button>
-                  {(t.lastUpdatedFields?.length || 0) > 0 && (
-                    <span className="shrink-0 px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">
-                      Updated ({t.lastUpdatedFields!.length})
-                    </span>
-                  )}
+                  <div className="flex flex-col items-end gap-1 shrink-0">
+                    {t.status === 'UNDER_REVIEW' && (
+                      <span className="px-2 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[10px] font-bold">
+                        Under Review
+                      </span>
+                    )}
+                    {(t.lastUpdatedFields?.length || 0) > 0 && (
+                      <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">
+                        Updated ({t.lastUpdatedFields!.length})
+                      </span>
+                    )}
+                  </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <button
                     type="button"
                     onClick={() => openTeamPlayers(t)}
@@ -274,6 +302,25 @@ export function AdminTeamsPage() {
                   >
                     <Users className="w-3.5 h-3.5" />
                     <span>{t.playerCount ?? 0}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={reviewBusyId === t.id}
+                    onClick={() => handleToggleUnderReview(t)}
+                    className={`min-h-[44px] inline-flex items-center justify-center gap-1 px-2.5 py-2 rounded-xl text-xs font-bold disabled:opacity-60 ${
+                      t.status === 'UNDER_REVIEW'
+                        ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+                    }`}
+                  >
+                    {reviewBusyId === t.id ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                    ) : t.status === 'UNDER_REVIEW' ? (
+                      <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Eye className="w-3.5 h-3.5 shrink-0" />
+                    )}
+                    <span>{t.status === 'UNDER_REVIEW' ? 'Restore' : 'Under Review'}</span>
                   </button>
                   <button
                     type="button"
@@ -328,6 +375,11 @@ export function AdminTeamsPage() {
                             ({t.shortName})
                           </span>
                         )}
+                        {t.status === 'UNDER_REVIEW' && (
+                          <span className="px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-900 text-[10px] font-bold">
+                            Under Review
+                          </span>
+                        )}
                         {(t.lastUpdatedFields?.length || 0) > 0 && (
                           <span className="px-1.5 py-0.5 rounded bg-sky-100 text-sky-900 text-[10px] font-bold">
                             Updated ({t.lastUpdatedFields!.length})
@@ -351,6 +403,25 @@ export function AdminTeamsPage() {
                   <td className="py-3 px-4 text-slate-600">{t.city || '—'}</td>
                   <td className="py-3 px-4 text-slate-600">{t.captainName || '—'}</td>
                   <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <button
+                      type="button"
+                      disabled={reviewBusyId === t.id}
+                      onClick={() => handleToggleUnderReview(t)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 text-xs font-medium rounded-md mr-1 disabled:opacity-60 ${
+                        t.status === 'UNDER_REVIEW'
+                          ? 'text-emerald-700 hover:bg-emerald-50'
+                          : 'text-indigo-700 hover:bg-indigo-50'
+                      }`}
+                    >
+                      {reviewBusyId === t.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                      ) : t.status === 'UNDER_REVIEW' ? (
+                        <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                      ) : (
+                        <Eye className="w-3.5 h-3.5 shrink-0" />
+                      )}
+                      <span>{t.status === 'UNDER_REVIEW' ? 'Restore' : 'Under Review'}</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => openEdit(t)}
@@ -489,9 +560,10 @@ export function AdminTeamsPage() {
             <button
               type="submit"
               disabled={saving}
-              className="min-h-[36px] px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
+              className="min-h-[36px] inline-flex items-center justify-center gap-1.5 px-4 py-1.5 text-xs font-semibold text-white bg-slate-900 rounded-lg hover:bg-slate-800 disabled:opacity-50"
             >
-              {saving ? 'Saving...' : 'Save Team'}
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />}
+              <span>{saving ? 'Saving...' : 'Save Team'}</span>
             </button>
           </div>
         </form>

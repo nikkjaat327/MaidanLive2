@@ -39,7 +39,7 @@ export interface ITeam extends Document {
   startingLineup?: ITeamStartingLineup | null;
   followersCount: number;
   tournamentId?: mongoose.Types.ObjectId | null;
-  status: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
+  status: 'ACTIVE' | 'ARCHIVED' | 'DELETED' | 'UNDER_REVIEW';
   archivedAt?: Date | null;
   archivedBy?: mongoose.Types.ObjectId | null;
   archiveReason?: string;
@@ -77,7 +77,7 @@ const teamSchema = new Schema<ITeam>(
     tournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null },
     status: {
       type: String,
-      enum: ['ACTIVE', 'ARCHIVED', 'DELETED'],
+      enum: ['ACTIVE', 'ARCHIVED', 'DELETED', 'UNDER_REVIEW'],
       default: 'ACTIVE',
       index: true,
     },

@@ -8,6 +8,7 @@ import {
   Eye,
   FileText,
   History,
+  Loader2,
   Lock,
   Shield,
   ShieldCheck,
@@ -44,7 +45,9 @@ export function AdminPlayerVerificationDetailPage() {
 
   const [remarks, setRemarks] = useState('');
   const remarksDirtyRef = useRef(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingDecision, setSubmittingDecision] = useState<string | null>(null);
+  const submitting = Boolean(submittingDecision);
+  const [achBusyKey, setAchBusyKey] = useState<string | null>(null);
   const [achRemarks, setAchRemarks] = useState<Record<string, string>>({});
   const [mutationError, setMutationError] = useState<string | null>(null);
   const error =
@@ -127,7 +130,7 @@ export function AdminPlayerVerificationDetailPage() {
       setError('Please enter reviewer remarks explaining rejection or required changes.');
       return;
     }
-    setSubmitting(true);
+    setSubmittingDecision(decision);
     setError(null);
     try {
       const res = await playerProfileService.adminReviewPlayerProfile(
@@ -146,7 +149,7 @@ export function AdminPlayerVerificationDetailPage() {
     } catch (err) {
       setError(extractApiError(err, 'Failed to process review decision.'));
     } finally {
-      setSubmitting(false);
+      setSubmittingDecision(null);
     }
   };
 
@@ -161,6 +164,8 @@ export function AdminPlayerVerificationDetailPage() {
       setError('Please enter remarks for rejecting or requesting info on this achievement.');
       return;
     }
+    const key = `${achId}:${status}`;
+    setAchBusyKey(key);
     setError(null);
     try {
       await playerProfileService.adminVerifyAchievement(achId, status, note);
@@ -169,6 +174,8 @@ export function AdminPlayerVerificationDetailPage() {
       notifyAdminPendingChanged();
     } catch (err) {
       setError(extractApiError(err, 'Failed to update achievement verification.'));
+    } finally {
+      setAchBusyKey(null);
     }
   };
 
@@ -338,7 +345,11 @@ export function AdminPlayerVerificationDetailPage() {
               onClick={() => handleProfileDecision('APPROVE')}
               className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              <CheckCircle2 className="w-4 h-4" />
+              {submittingDecision === 'APPROVE' ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
               {profile.identityVerification.hasIdentityDoc
                 ? 'Verify Identity Doc & Approve'
                 : 'Approve Player Profile'}
@@ -347,26 +358,37 @@ export function AdminPlayerVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleProfileDecision('UNDER_REVIEW')}
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
+              {submittingDecision === 'UNDER_REVIEW' && (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              )}
               Mark Under Review
             </button>
             <button
               type="button"
               disabled={submitting}
               onClick={() => handleProfileDecision('REQUEST_INFO')}
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
-              <AlertCircle className="w-3.5 h-3.5" />
+              {submittingDecision === 'REQUEST_INFO' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              )}
               Request Additional Info
             </button>
             <button
               type="button"
               disabled={submitting}
               onClick={() => handleProfileDecision('REJECT')}
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
-              <XCircle className="w-3.5 h-3.5" />
+              {submittingDecision === 'REJECT' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <XCircle className="w-3.5 h-3.5 shrink-0" />
+              )}
               Reject Registration
             </button>
           </div>
@@ -602,23 +624,35 @@ export function AdminPlayerVerificationDetailPage() {
                       />
                       <button
                         type="button"
+                        disabled={Boolean(achBusyKey?.startsWith(`${achId}:`))}
                         onClick={() => handleVerifyAchievement(ach, 'VERIFIED')}
-                        className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                       >
+                        {achBusyKey === `${achId}:VERIFIED` && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        )}
                         Verify
                       </button>
                       <button
                         type="button"
+                        disabled={Boolean(achBusyKey?.startsWith(`${achId}:`))}
                         onClick={() => handleVerifyAchievement(ach, 'ADDITIONAL_INFO_REQUIRED')}
-                        className="px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold cursor-pointer disabled:opacity-60"
                       >
+                        {achBusyKey === `${achId}:ADDITIONAL_INFO_REQUIRED` && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        )}
                         Ask Info
                       </button>
                       <button
                         type="button"
+                        disabled={Boolean(achBusyKey?.startsWith(`${achId}:`))}
                         onClick={() => handleVerifyAchievement(ach, 'REJECTED')}
-                        className="px-3 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 text-xs font-semibold cursor-pointer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-red-100 hover:bg-red-200 text-red-800 text-xs font-semibold cursor-pointer disabled:opacity-60"
                       >
+                        {achBusyKey === `${achId}:REJECTED` && (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        )}
                         Reject
                       </button>
                     </div>

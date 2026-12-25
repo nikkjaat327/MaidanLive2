@@ -2507,7 +2507,7 @@ router.get(
       // Every created Player ID is immediately visible in the directory without waiting for admin approval.
       const activeProfiles: any[] = await PlayerProfile.find({
         uniquePlayerId: { $nin: [null, ''] },
-        approvalStatus: { $ne: 'REJECTED' },
+        approvalStatus: { $nin: ['REJECTED', 'UNDER_REVIEW'] },
       })
         .select('+identityVerification.identityDocFileId')
         .sort({ approvedAt: -1, createdAt: -1 })
@@ -2677,7 +2677,12 @@ router.get(
           .lean();
       }
 
-      if (!profile || profile.approvalStatus === 'REJECTED' || !profile.uniquePlayerId) {
+      if (
+        !profile ||
+        profile.approvalStatus === 'REJECTED' ||
+        profile.approvalStatus === 'UNDER_REVIEW' ||
+        !profile.uniquePlayerId
+      ) {
         res.status(404).json({ message: 'Player profile not found.' });
         return;
       }
@@ -2750,7 +2755,12 @@ router.get('/player-profiles/public/:identifier/card-stats', async (req: Request
     } else {
       profile = await PlayerProfile.findOne({ uniquePlayerId: rawId }).lean();
     }
-    if (!profile || profile.approvalStatus === 'REJECTED' || !profile.uniquePlayerId) {
+    if (
+      !profile ||
+      profile.approvalStatus === 'REJECTED' ||
+      profile.approvalStatus === 'UNDER_REVIEW' ||
+      !profile.uniquePlayerId
+    ) {
       res.status(404).json({ message: 'Player profile not found.' });
       return;
     }
@@ -3237,9 +3247,8 @@ router.post(
         profile.identityVerification.verifiedAt = null;
         profile.identityVerification.remarks = remarks;
       } else {
-        if (!keepActiveInstantId) {
-          profile.approvalStatus = 'UNDER_REVIEW';
-        }
+        // Always move to UNDER_REVIEW when admin explicitly clicks Mark Under Review (even after approval / instant ID)
+        profile.approvalStatus = 'UNDER_REVIEW';
         if (remarks) profile.adminRemarks = remarks;
       }
 

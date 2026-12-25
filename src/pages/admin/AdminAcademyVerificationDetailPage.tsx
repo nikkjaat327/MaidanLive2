@@ -12,6 +12,7 @@ import {
   Flag,
   History,
   IndianRupee,
+  Loader2,
   Lock,
   MapPin,
   RotateCcw,
@@ -46,7 +47,8 @@ export function AdminAcademyVerificationDetailPage() {
 
   const [remarks, setRemarks] = useState('');
   const remarksDirtyRef = useRef(false);
-  const [submitting, setSubmitting] = useState(false);
+  const [submittingDecision, setSubmittingDecision] = useState<string | null>(null);
+  const submitting = Boolean(submittingDecision);
   const [mutationError, setMutationError] = useState<string | null>(null);
   const error =
     mutationError ||
@@ -118,7 +120,7 @@ export function AdminAcademyVerificationDetailPage() {
       setError('Please enter reviewer remarks for rejecting, suspending, or requesting info.');
       return;
     }
-    setSubmitting(true);
+    setSubmittingDecision(decision);
     setError(null);
     try {
       await academyService.adminReviewAcademy(academy.id, decision, remarks.trim());
@@ -129,7 +131,7 @@ export function AdminAcademyVerificationDetailPage() {
     } catch (err) {
       setError(extractApiError(err, 'Failed to process academy decision.'));
     } finally {
-      setSubmitting(false);
+      setSubmittingDecision(null);
     }
   };
 
@@ -504,18 +506,26 @@ export function AdminAcademyVerificationDetailPage() {
                   type="button"
                   disabled={submitting}
                   onClick={() => handleDecision('APPROVE_UPDATES')}
-                  className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold flex items-center justify-center gap-2"
+                  className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60"
                 >
-                  <CheckCircle2 className="w-4 h-4" />
+                  {submittingDecision === 'APPROVE_UPDATES' ? (
+                    <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                  ) : (
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                  )}
                   Approve &amp; Publish Updates
                 </button>
                 <button
                   type="button"
                   disabled={submitting}
                   onClick={() => handleDecision('REJECT_UPDATES')}
-                  className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+                  className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
                 >
-                  <XCircle className="w-3.5 h-3.5" />
+                  {submittingDecision === 'REJECT_UPDATES' ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                  ) : (
+                    <XCircle className="w-3.5 h-3.5 shrink-0" />
+                  )}
                   Reject Pending Updates
                 </button>
               </>
@@ -524,36 +534,52 @@ export function AdminAcademyVerificationDetailPage() {
               type="button"
               disabled={submitting}
               onClick={() => handleDecision('APPROVE')}
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold flex items-center justify-center gap-2 disabled:opacity-60"
             >
-              <CheckCircle2 className="w-4 h-4" />
+              {submittingDecision === 'APPROVE' ? (
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              ) : (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              )}
               Approve Academy
             </button>
             <button
               type="button"
               disabled={submitting}
               onClick={() => handleDecision('UNDER_REVIEW')}
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-sky-50 hover:bg-sky-100 text-sky-900 border border-sky-200 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
-              <Clock className="w-3.5 h-3.5" />
+              {submittingDecision === 'UNDER_REVIEW' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <Clock className="w-3.5 h-3.5 shrink-0" />
+              )}
               Mark Under Review
             </button>
             <button
               type="button"
               disabled={submitting}
               onClick={() => handleDecision('REQUEST_INFO')}
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
-              <AlertCircle className="w-3.5 h-3.5" />
+              {submittingDecision === 'REQUEST_INFO' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+              )}
               Request Info
             </button>
             <button
               type="button"
               disabled={submitting}
               onClick={() => handleDecision('REJECT')}
-              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold flex items-center justify-center gap-1.5"
+              className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
             >
-              <XCircle className="w-3.5 h-3.5" />
+              {submittingDecision === 'REJECT' ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+              ) : (
+                <XCircle className="w-3.5 h-3.5 shrink-0" />
+              )}
               Reject Academy
             </button>
             {academy.approvalStatus === 'SUSPENDED' ? (
@@ -561,9 +587,13 @@ export function AdminAcademyVerificationDetailPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleDecision('RESTORE')}
-                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-1.5"
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
               >
-                <RotateCcw className="w-3.5 h-3.5" />
+                {submittingDecision === 'RESTORE' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                )}
                 Restore Suspended Academy
               </button>
             ) : (
@@ -571,9 +601,13 @@ export function AdminAcademyVerificationDetailPage() {
                 type="button"
                 disabled={submitting}
                 onClick={() => handleDecision('SUSPEND')}
-                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 text-xs font-semibold flex items-center justify-center gap-1.5"
+                className="w-full min-h-[44px] px-4 py-2 rounded-xl bg-slate-100 hover:bg-red-100 text-slate-700 hover:text-red-700 text-xs font-semibold flex items-center justify-center gap-1.5 disabled:opacity-60"
               >
-                <Ban className="w-3.5 h-3.5" />
+                {submittingDecision === 'SUSPEND' ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                ) : (
+                  <Ban className="w-3.5 h-3.5 shrink-0" />
+                )}
                 Suspend Listing
               </button>
             )}

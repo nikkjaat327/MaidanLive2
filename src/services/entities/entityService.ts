@@ -147,11 +147,14 @@ export const entityService = {
     tournamentId?: string;
     search?: string;
     recruiting?: boolean;
+    includeUnderReview?: boolean;
   }): Promise<TeamData[]> {
-    const { data } = await publicApi.get<{ teams: TeamData[] }>('/teams', {
+    const client = params?.includeUnderReview ? adminApi : publicApi;
+    const { data } = await client.get<{ teams: TeamData[] }>('/teams', {
       params: {
         ...params,
         ...(params?.recruiting ? { recruiting: 'true' } : {}),
+        ...(params?.includeUnderReview ? { includeUnderReview: 'true' } : {}),
       },
     });
     return dedupeEntitiesById(data.teams || []);
@@ -185,6 +188,17 @@ export const entityService = {
 
   async deleteTeam(id: string): Promise<void> {
     await adminApi.delete(`/teams/${id}`);
+  },
+
+  async setTeamReviewStatus(
+    id: string,
+    status: 'UNDER_REVIEW' | 'ACTIVE'
+  ): Promise<{ team: TeamData; message: string }> {
+    const { data } = await adminApi.patch<{ team: TeamData; message: string }>(
+      `/admin/teams/${id}/review-status`,
+      { status }
+    );
+    return data;
   },
 
   // Players

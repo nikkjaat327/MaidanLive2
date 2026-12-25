@@ -954,7 +954,7 @@ router.get('/community/discover', optionalAuthenticate, async (req: Authenticate
     }
     if (cityRegex) playerProfileFilter.city = cityRegex;
 
-    const teamFilter: Record<string, unknown> = { status: { $ne: 'DELETED' } };
+    const teamFilter: Record<string, unknown> = { status: { $nin: ['DELETED', 'UNDER_REVIEW'] } };
     if (regex) teamFilter.$or = [{ name: regex }, { shortName: regex }, { city: regex }];
     if (sportRegex) teamFilter.sportType = sportRegex;
     if (cityRegex) teamFilter.city = cityRegex;
@@ -963,7 +963,10 @@ router.get('/community/discover', optionalAuthenticate, async (req: Authenticate
     if (regex) academyFilter.$or = [{ name: regex }, { city: regex }, { state: regex }];
     if (cityRegex) academyFilter.city = cityRegex;
 
-    const tournamentFilter: Record<string, unknown> = { isPublished: { $ne: false } };
+    const tournamentFilter: Record<string, unknown> = {
+      isPublished: { $ne: false },
+      approvalStatus: { $nin: ['PENDING_VERIFICATION', 'UNDER_REVIEW', 'REJECTED'] },
+    };
     if (regex) tournamentFilter.$or = [{ name: regex }, { location: regex }, { organizerName: regex }];
     if (sportRegex) tournamentFilter.sportType = sportRegex;
     if (cityRegex) tournamentFilter.location = cityRegex;
