@@ -360,11 +360,11 @@ async function resolveShareMetadata(
 }
 
 function injectSplashConfigIntoHtml(rawHtml: string, splash?: ResolvedSplashConfig | null): string {
-  const imageUrl = splash?.imageUrl || '';
-  const durationMs =
-    splash && Number.isFinite(splash.durationMs)
-      ? splash.durationMs
-      : DEFAULT_SPLASH_DURATION_MS;
+  if (!splash) return rawHtml;
+  const imageUrl = splash.imageUrl || '';
+  const durationMs = Number.isFinite(splash.durationMs)
+    ? splash.durationMs
+    : DEFAULT_SPLASH_DURATION_MS;
   const payloadJson = JSON.stringify({
     imageUrl,
     effectiveImageUrl: imageUrl || DEFAULT_SPLASH_IMAGE_URL,
@@ -774,7 +774,7 @@ async function startServer() {
           ]),
           Promise.race([
             dbReadyPromise.then(() => getSplashConfig()),
-            new Promise<ResolvedSplashConfig | null>((resolve) => setTimeout(() => resolve(null), 1500)),
+            new Promise<ResolvedSplashConfig | null>((resolve) => setTimeout(() => resolve(null), 3000)),
           ]).catch(() => null),
         ]);
         res

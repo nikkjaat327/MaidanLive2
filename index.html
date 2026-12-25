@@ -273,6 +273,44 @@
           });
         }
         var hero = el.querySelector("img.ml-boot-hero-img");
+        var picture = el.querySelector("picture.ml-boot-hero-picture");
+        var ambient = el.querySelector(".ml-boot-bg-ambient");
+        var STORAGE_KEY = "ml_splash_config_v1";
+        var splashCfg = null;
+        try {
+          if (window.__ML_SPLASH_CONFIG__ && typeof window.__ML_SPLASH_CONFIG__ === "object") {
+            splashCfg = window.__ML_SPLASH_CONFIG__;
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+              imageUrl: typeof splashCfg.imageUrl === "string" ? splashCfg.imageUrl : "",
+              effectiveImageUrl: typeof splashCfg.effectiveImageUrl === "string" ? splashCfg.effectiveImageUrl : "",
+              durationMs: Number(splashCfg.durationMs) || 4000,
+              updatedAt: Date.now()
+            }));
+          } else {
+            var rawStored = window.localStorage.getItem(STORAGE_KEY);
+            if (rawStored) {
+              var parsed = JSON.parse(rawStored);
+              if (parsed && typeof parsed === "object") {
+                splashCfg = parsed;
+                window.__ML_SPLASH_CONFIG__ = parsed;
+              }
+            }
+          }
+        } catch (_e) {
+          splashCfg = window.__ML_SPLASH_CONFIG__ || null;
+        }
+        splashCfg = splashCfg || {};
+        var customUrl = typeof splashCfg.imageUrl === "string" ? splashCfg.imageUrl.trim() : "";
+        if (hero && customUrl) {
+          var srcEl = picture ? picture.querySelector("source") : null;
+          if (srcEl) srcEl.remove();
+          if (hero.getAttribute("src") !== customUrl) {
+            hero.setAttribute("src", customUrl);
+          }
+          if (ambient) {
+            ambient.style.backgroundImage = "url(\"" + customUrl.replace(/"/g, "%22") + "\")";
+          }
+        }
         if (hero) {
           var onReady = function () {
             if (typeof hero.decode === "function") {
@@ -293,11 +331,11 @@
         // Reveal brand smoothly even on very slow connections
         window.setTimeout(markReady, 650);
         // Fallback safety cleanup if app bootstrap ever stalls (honors configured splash duration)
-        var splashCfg = window.__ML_SPLASH_CONFIG__ || {};
         var configuredMs = Number(splashCfg.durationMs);
         if (!isFinite(configuredMs) || configuredMs <= 0) configuredMs = 4000;
         configuredMs = Math.max(500, Math.min(15000, configuredMs));
         window.setTimeout(function () {
+          if (window.__ML_SPLASH_MANAGED__) return;
           var stale = document.getElementById("ml-boot-splash");
           if (stale && !stale.classList.contains("ml-boot-splash--exit")) {
             stale.classList.add("ml-boot-splash--exit");

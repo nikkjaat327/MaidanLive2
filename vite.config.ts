@@ -112,9 +112,22 @@ export default defineConfig(async ({ command, mode }) => {
                 clientsClaim: true,
                 skipWaiting: true,
                 importScripts: ['/push-sw.js'],
-                globPatterns: ['**/*.{js,css,html,ico,png,svg,woff2}'],
-                navigateFallbackDenylist: [/^\/api\//, /^\/socket\.io\//, /^\/broadcast\/overlay\/view\//],
+                globPatterns: ['**/*.{js,css,ico,png,svg,woff2}'],
+                navigateFallback: null,
                 runtimeCaching: [
+                  {
+                    urlPattern: ({ request, url }) =>
+                      request.mode === 'navigate' &&
+                      !url.pathname.startsWith('/api/') &&
+                      !url.pathname.startsWith('/socket.io/') &&
+                      !url.pathname.startsWith('/broadcast/overlay/view/'),
+                    handler: 'NetworkFirst',
+                    options: {
+                      cacheName: 'html-pages',
+                      networkTimeoutSeconds: 3,
+                      cacheableResponse: { statuses: [200] },
+                    },
+                  },
                   {
                     urlPattern: /^https:\/\/res\.cloudinary\.com\/.*/i,
                     handler: 'StaleWhileRevalidate',

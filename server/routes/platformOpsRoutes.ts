@@ -1718,7 +1718,9 @@ router.get(
 router.get('/splash-config', async (_req: Request, res: Response) => {
   try {
     const config = await getSplashConfig();
-    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
     res.json({
       imageUrl: config.imageUrl,
       effectiveImageUrl: config.effectiveImageUrl,

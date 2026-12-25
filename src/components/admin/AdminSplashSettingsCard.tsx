@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
-import { Clock, Eye, Image as ImageIcon, RotateCcw, Save, X } from 'lucide-react';
+import { Clock, Eye, Image as ImageIcon, Loader2, RotateCcw, Save, X } from 'lucide-react';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { SplashConfigData } from '../../types/index.ts';
+import { persistSplashConfig } from '../common/AppBootSplash.tsx';
 
 const DEFAULT_SPLASH_IMAGE = '/splash-players.webp';
 const DEFAULT_SPLASH_SECONDS = 4;
@@ -97,13 +98,11 @@ export function AdminSplashSettingsCard({
       setImageUrl(updated.imageUrl || '');
       const updatedSec = (updated.durationMs || DEFAULT_SPLASH_SECONDS * 1000) / 1000;
       setDurationSeconds(String(Number(updatedSec.toFixed(1))));
-      if (typeof window !== 'undefined') {
-        window.__ML_SPLASH_CONFIG__ = {
-          imageUrl: updated.imageUrl,
-          effectiveImageUrl: updated.effectiveImageUrl,
-          durationMs: updated.durationMs,
-        };
-      }
+      persistSplashConfig({
+        imageUrl: updated.imageUrl,
+        effectiveImageUrl: updated.effectiveImageUrl,
+        durationMs: updated.durationMs,
+      });
       onSuccess(
         `Splash screen updated (${updatedSec.toFixed(1)}s${updated.imageUrl ? ', custom image' : ', default image'}). Reload the app to see it on startup.`
       );
@@ -219,14 +218,18 @@ export function AdminSplashSettingsCard({
 
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 {canEdit && (
-                  <button
-                    type="submit"
-                    disabled={saving}
-                    className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-50"
-                  >
-                    <Save className="w-4 h-4" />
-                    <span>{saving ? 'Saving...' : 'Save Splash Settings'}</span>
-                  </button>
+                    <button
+                      type="submit"
+                      disabled={saving}
+                      className="min-h-[42px] inline-flex items-center gap-1.5 px-5 py-2 text-sm font-semibold text-white bg-[#EA580C] rounded-lg hover:bg-orange-600 disabled:opacity-50"
+                    >
+                      {saving ? (
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                      ) : (
+                        <Save className="w-4 h-4 shrink-0" />
+                      )}
+                      <span>{saving ? 'Saving...' : 'Save Splash Settings'}</span>
+                    </button>
                 )}
                 <button
                   type="button"
