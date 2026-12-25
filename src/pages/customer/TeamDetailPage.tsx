@@ -3153,7 +3153,7 @@ export function TeamDetailPage() {
             </div>
           ) : (
             <div
-              className={`max-h-[320px] sm:max-h-[360px] overflow-y-auto overscroll-contain divide-y ${
+              className={`max-h-[320px] sm:max-h-[360px] overflow-y-auto overscroll-auto divide-y ${
                 isDarkArena ? 'divide-white/8' : 'divide-slate-100'
               }`}
             >

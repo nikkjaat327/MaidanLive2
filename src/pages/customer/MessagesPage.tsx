@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import { useQueryClient } from '@tanstack/react-query';
@@ -5101,6 +5102,9 @@ export function MessagesPage() {
         </section>
       </div>
 
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <>
       {/* Tap-and-Hold Message Action Sheet (Instagram + WhatsApp style) */}
       {msgActionTarget && (
         <div
@@ -6923,6 +6927,9 @@ export function MessagesPage() {
           <span>{toastMsg}</span>
         </div>
       )}
+          </>,
+          document.body
+        )}
     </div>
   );
 }
