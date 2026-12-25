@@ -84,6 +84,16 @@ import {
   hasCompletedPlayerId,
   isPlayerIdRequiredApiError,
 } from '../../utils/playerIdGate.ts';
+import { computeSmartTabScrollLeft } from '../../utils/smartTabScroll.ts';
+
+type AcademySectionId = 'programs' | 'roster' | 'fees' | 'facilities' | 'about';
+const ACADEMY_SECTION_IDS: AcademySectionId[] = [
+  'programs',
+  'roster',
+  'fees',
+  'facilities',
+  'about',
+];
 
 export function AcademyDetailPage() {
   const { language } = useLanguage();
@@ -146,6 +156,7 @@ export function AcademyDetailPage() {
   const [messageInput, setMessageInput] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
   const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const chatInputRef = useRef<HTMLInputElement | null>(null);
   const chatThreadRef = useRef<AcademyEnquiryThread | null>(null);
   chatThreadRef.current = chatThread;
   const chatOpenRef = useRef<boolean>(false);
@@ -164,10 +175,11 @@ export function AcademyDetailPage() {
   const [trialOpen, setTrialOpen] = useState(false);
   const [trialDefaultSport, setTrialDefaultSport] = useState<string | undefined>(undefined);
   const [bookedTrialThread, setBookedTrialThread] = useState<AcademyEnquiryThread | null>(null);
-  const [activeSectionTab, setActiveSectionTab] = useState<
-    'programs' | 'roster' | 'fees' | 'facilities' | 'about'
-  >('programs');
+  const [activeSectionTab, setActiveSectionTab] = useState<AcademySectionId>('programs');
   const [showAllRoster, setShowAllRoster] = useState(false);
+  const tabNavRef = useRef<HTMLElement | null>(null);
+  const tabItemRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const manualTabLockUntilRef = useRef<number>(0);
 
   const loadConnectionsState = useCallback(async () => {
     if (!id) return;
@@ -251,6 +263,39 @@ export function AcademyDetailPage() {
       }
     },
     [customerUser, academy]
+  );
+
+  const openFeeEnquiry = useCallback(
+    (sportName?: string) => {
+      if (!academy) return;
+      const cleanSport = sportName?.trim() || '';
+      const draft = cleanSport
+        ? isHi
+          ? `नमस्ते ${academy.name}, कृपया ${cleanSport} के लिए फीस संरचना और बैच समय की जानकारी साझा करें।`
+          : `Hi ${academy.name}, could you please share the fee structure and batch details for ${cleanSport}?`
+        : isHi
+          ? `नमस्ते ${academy.name}, कृपया विस्तृत फीस संरचना और बैच समय की जानकारी साझा करें।`
+          : `Hi ${academy.name}, could you please share the detailed fee structure and batch timings?`;
+
+      if (cleanSport) {
+        setSportInterest(cleanSport);
+      }
+      setMessageInput(draft);
+      void openEnquiryDrawer();
+      window.setTimeout(() => {
+        const input = chatInputRef.current;
+        if (input) {
+          input.focus();
+          const len = input.value.length;
+          try {
+            input.setSelectionRange(len, len);
+          } catch {
+            // ignore on browsers that disallow selection range
+          }
+        }
+      }, 220);
+    },
+    [academy, isHi, openEnquiryDrawer]
   );
 
   // Auto-open chat modal if navigated via notification ?enquiry=<threadId>
@@ -356,41 +401,100 @@ export function AcademyDetailPage() {
     return () => window.removeEventListener('maidanlive:enquiry-message', onIncomingEnquiry);
   }, [id]);
 
+  // Smart horizontal auto-scroll for sticky section tab bar (same pattern as Home Quick Nav)
+  const scrollTabIntoContext = useCallback((sectionId: AcademySectionId, smooth = true) => {
+    const container = tabNavRef.current;
+    if (!container) return;
+
+    const renderedElements: HTMLElement[] = [];
+    let activeIndex = -1;
+    for (const idKey of ACADEMY_SECTION_IDS) {
+      const el = tabItemRefs.current[idKey];
+      if (!el) continue;
+      if (idKey === sectionId) activeIndex = renderedElements.length;
+      renderedElements.push(el);
+    }
+
+    const targetScroll = computeSmartTabScrollLeft(container, renderedElements, activeIndex);
+    if (targetScroll === null) return;
+
+    container.scrollTo({
+      left: targetScroll,
+      behavior: smooth ? 'smooth' : 'auto',
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!academy) return;
+    const rafId = window.requestAnimationFrame(() => {
+      scrollTabIntoContext(activeSectionTab, true);
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [activeSectionTab, academy, scrollTabIntoContext]);
+
+  useEffect(() => {
+    if (!academy) return;
+    const container = tabNavRef.current;
+    if (!container) return;
+    const handleResize = () => scrollTabIntoContext(activeSectionTab, false);
+
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(handleResize);
+      observer.observe(container);
+      return () => observer.disconnect();
+    }
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [academy, activeSectionTab, scrollTabIntoContext]);
+
   // Keep sticky section tab synced with scroll position
   useEffect(() => {
     if (!academy) return;
-    const ids: Array<'programs' | 'roster' | 'fees' | 'facilities' | 'about'> = [
-      'programs',
-      'roster',
-      'fees',
-      'facilities',
-      'about',
-    ];
-    const els = ids
-      .map((sectionId) => ({ sectionId, el: document.getElementById(`academy-${sectionId}`) }))
-      .filter((item): item is { sectionId: 'programs' | 'roster' | 'fees' | 'facilities' | 'about'; el: HTMLElement } => Boolean(item.el));
-    if (els.length === 0 || typeof IntersectionObserver === 'undefined') return;
+    let rafId: number | null = null;
 
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const visible = entries
-          .filter((entry) => entry.isIntersecting)
-          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
-        if (visible.length > 0) {
-          const matched = visible[0].target.id.replace('academy-', '') as
-            | 'programs'
-            | 'roster'
-            | 'fees'
-            | 'facilities'
-            | 'about';
-          setActiveSectionTab(matched);
+    const updateActiveFromScroll = () => {
+      rafId = null;
+      if (Date.now() < manualTabLockUntilRef.current) return;
+
+      const scrollTop = window.scrollY || document.documentElement.scrollTop || 0;
+      if (scrollTop < 140) {
+        setActiveSectionTab((prev) => (prev === 'programs' ? prev : 'programs'));
+        return;
+      }
+
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight;
+      if (maxScroll > 0 && scrollTop >= maxScroll - 24) {
+        setActiveSectionTab((prev) => (prev === 'about' ? prev : 'about'));
+        return;
+      }
+
+      const navBottom = tabNavRef.current?.getBoundingClientRect().bottom ?? 128;
+      const activationY = navBottom + 36;
+
+      let matched: AcademySectionId = 'programs';
+      for (const sectionId of ACADEMY_SECTION_IDS) {
+        const el = document.getElementById(`academy-${sectionId}`);
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= activationY) {
+          matched = sectionId;
         }
-      },
-      { rootMargin: '-120px 0px -55% 0px', threshold: 0.05 }
-    );
+      }
+      setActiveSectionTab((prev) => (prev === matched ? prev : matched));
+    };
 
-    els.forEach(({ el }) => observer.observe(el));
-    return () => observer.disconnect();
+    const onScroll = () => {
+      if (rafId !== null) return;
+      rafId = window.requestAnimationFrame(updateActiveFromScroll);
+    };
+
+    updateActiveFromScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    window.addEventListener('resize', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      window.removeEventListener('resize', onScroll);
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
   }, [academy]);
 
   useEffect(() => {
@@ -606,12 +710,20 @@ export function AcademyDetailPage() {
       ? `${academy.name} एक पेशेवर खेल प्रशिक्षण केंद्र है जो अनुशासन, कौशल और खेल भावना के विकास के लिए समर्पित है।`
       : `${academy.name} is a professional sports training center dedicated to building discipline, skills, and sportsmanship. We offer structured coaching, modern facilities, and a safe environment for young athletes to grow and compete.`);
 
-  const scrollToSection = (section: 'programs' | 'roster' | 'fees' | 'facilities' | 'about') => {
+  const scrollToSection = (section: AcademySectionId) => {
     setActiveSectionTab(section);
+    manualTabLockUntilRef.current = Date.now() + 800;
+    scrollTabIntoContext(section, true);
+
     const el = document.getElementById(`academy-${section}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
+    if (!el) return;
+
+    const headerEl = document.querySelector('header');
+    const headerH = headerEl ? headerEl.getBoundingClientRect().height : 56;
+    const navH = tabNavRef.current ? tabNavRef.current.getBoundingClientRect().height : 52;
+    const offset = headerH + navH + 20;
+    const targetTop = Math.max(0, el.getBoundingClientRect().top + window.scrollY - offset);
+    window.scrollTo({ top: targetTop, behavior: 'smooth' });
   };
 
   const facilityItems: Array<{
@@ -1000,8 +1112,9 @@ export function AcademyDetailPage() {
 
       {/* Sticky Section Tab Strip */}
       <nav
+        ref={tabNavRef}
         aria-label={isHi ? 'अकादमी अनुभाग' : 'Academy sections'}
-        className="sticky top-[56px] z-20 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-full p-1.5 shadow-sm flex items-center gap-1 overflow-x-auto no-scrollbar"
+        className="sticky top-[calc(3rem+env(safe-area-inset-top,0px)+8px)] md:top-[calc(3.5rem+env(safe-area-inset-top,0px)+8px)] z-20 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-full p-1.5 shadow-sm flex items-center gap-1.5 overflow-x-auto no-scrollbar scroll-smooth touch-pan-x"
       >
         {sectionTabs.map((tab) => {
           const TabIcon = tab.icon;
@@ -1009,11 +1122,15 @@ export function AcademyDetailPage() {
           return (
             <button
               key={tab.id}
+              ref={(el) => {
+                tabItemRefs.current[tab.id] = el;
+              }}
               type="button"
+              aria-current={active ? 'true' : undefined}
               onClick={() => scrollToSection(tab.id)}
-              className={`shrink-0 flex-1 min-w-fit min-h-[38px] px-3.5 rounded-full text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
+              className={`shrink-0 whitespace-nowrap min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-all active:scale-[.97] ${
                 active
-                  ? 'bg-[#FF6B00] text-white shadow-xs'
+                  ? 'bg-[#FF6B00] text-white shadow-sm shadow-orange-600/20'
                   : 'text-[#0B172F] hover:bg-slate-100'
               }`}
             >
@@ -1143,31 +1260,31 @@ export function AcademyDetailPage() {
                   </div>
 
                   {/* Warm Peach 3-Column Summary Grid */}
-                  <div className="bg-[#FFF4EC] border border-[#FDE2CE] rounded-xl p-3 grid grid-cols-3 gap-2.5">
+                  <div className="bg-[#FFF4EC] border border-[#FDE2CE] rounded-xl p-2.5 sm:p-3 grid grid-cols-3 gap-1.5 sm:gap-2.5">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1 text-[11px] font-extrabold text-[#0B172F]">
-                        <BarChart2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
-                        <span className="truncate">{isHi ? 'स्तर' : 'Levels'}</span>
+                      <div className="flex items-center gap-1 text-[10.5px] sm:text-[11px] font-extrabold text-[#0B172F] whitespace-nowrap">
+                        <BarChart2 className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FF6B00] shrink-0" />
+                        <span>{isHi ? 'स्तर' : 'Levels'}</span>
                       </div>
                       <p className="text-[11px] text-slate-700 leading-snug mt-1 break-words">
                         {sp.skillLevels?.length ? sp.skillLevels.join(', ') : isHi ? 'सभी स्तर' : 'All Levels'}
                       </p>
                     </div>
 
-                    <div className="min-w-0 border-l border-[#F6D5BC] pl-2.5">
-                      <div className="flex items-center gap-1 text-[11px] font-extrabold text-[#0B172F]">
-                        <Users className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
-                        <span className="truncate">{isHi ? 'आयु वर्ग' : 'Age Groups'}</span>
+                    <div className="min-w-0 border-l border-[#F6D5BC] pl-2 sm:pl-2.5">
+                      <div className="flex items-center gap-1 text-[10.5px] sm:text-[11px] font-extrabold text-[#0B172F] whitespace-nowrap">
+                        <Users className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FF6B00] shrink-0" />
+                        <span>{isHi ? 'आयु वर्ग' : 'Age Groups'}</span>
                       </div>
                       <p className="text-[11px] text-slate-700 leading-snug mt-1 break-words">
                         {sp.ageGroups?.length ? sp.ageGroups.join(', ') : isHi ? 'सभी आयु' : 'Open Age'}
                       </p>
                     </div>
 
-                    <div className="min-w-0 border-l border-[#F6D5BC] pl-2.5">
-                      <div className="flex items-center gap-1 text-[11px] font-extrabold text-[#0B172F]">
-                        <Calendar className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
-                        <span className="truncate">{isHi ? 'बैच' : 'Batches'}</span>
+                    <div className="min-w-0 border-l border-[#F6D5BC] pl-2 sm:pl-2.5">
+                      <div className="flex items-center gap-1 text-[10.5px] sm:text-[11px] font-extrabold text-[#0B172F] whitespace-nowrap">
+                        <Calendar className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#FF6B00] shrink-0" />
+                        <span>{isHi ? 'बैच' : 'Batches'}</span>
                       </div>
                       <p className="text-[11px] text-slate-700 leading-snug mt-1 break-words">
                         {cleanBatches.length ? cleanBatches.join(', ') : isHi ? 'उपलब्ध' : 'Available'}
@@ -1185,33 +1302,57 @@ export function AcademyDetailPage() {
                     </div>
                   )}
 
-                  {/* Amber Fee Strip */}
-                  <div className="bg-[#FFF7E6] border border-[#FDE6B8] rounded-xl px-3 py-2 text-xs font-bold text-[#A14D07] flex items-start gap-2">
-                    <Coins className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <div className="min-w-0 space-y-0.5">
-                      <div>{feeStripText}</div>
-                      {hasCustomSportFee && sp.feeMode !== 'contact' && (sp.admissionFee != null || sp.quarterlyFee != null || sp.annualFee != null) && (
-                        <div className="text-[11px] font-semibold text-amber-900/80 flex flex-wrap gap-x-2.5 tabular-nums">
-                          {sp.admissionFee != null && (
-                            <span>
-                              {isHi ? 'प्रवेश:' : 'Adm:'} ₹{sp.admissionFee.toLocaleString('en-IN')}
-                            </span>
+                  {/* Amber Fee Strip (clickable to generate draft fee request in Enquiry chat) */}
+                  {(() => {
+                    const isContactFee =
+                      sp.feeMode === 'contact' ||
+                      (!hasCustomSportFee && (!f || f.feeDisplayMode === 'contact')) ||
+                      (!hasCustomSportFee && f?.monthlyFee == null);
+                    const inner = (
+                      <>
+                        <Coins className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1 space-y-0.5">
+                          <div>{feeStripText}</div>
+                          {hasCustomSportFee && sp.feeMode !== 'contact' && (sp.admissionFee != null || sp.quarterlyFee != null || sp.annualFee != null) && (
+                            <div className="text-[11px] font-semibold text-amber-900/80 flex flex-wrap gap-x-2.5 tabular-nums">
+                              {sp.admissionFee != null && (
+                                <span>
+                                  {isHi ? 'प्रवेश:' : 'Adm:'} ₹{sp.admissionFee.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                              {sp.quarterlyFee != null && (
+                                <span>
+                                  {isHi ? 'त्रैमासिक:' : 'Qtr:'} ₹{sp.quarterlyFee.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                              {sp.annualFee != null && (
+                                <span>
+                                  {isHi ? 'वार्षिक:' : 'Annual:'} ₹{sp.annualFee.toLocaleString('en-IN')}
+                                </span>
+                              )}
+                            </div>
                           )}
-                          {sp.quarterlyFee != null && (
-                            <span>
-                              {isHi ? 'त्रैमासिक:' : 'Qtr:'} ₹{sp.quarterlyFee.toLocaleString('en-IN')}
-                            </span>
-                          )}
-                          {sp.annualFee != null && (
-                            <span>
-                              {isHi ? 'वार्षिक:' : 'Annual:'} ₹{sp.annualFee.toLocaleString('en-IN')}
-                            </span>
-                          )}
+                          {sp.feeNotes && <div className="text-[11px] font-normal text-amber-900/75">{sp.feeNotes}</div>}
                         </div>
-                      )}
-                      {sp.feeNotes && <div className="text-[11px] font-normal text-amber-900/75">{sp.feeNotes}</div>}
-                    </div>
-                  </div>
+                        {isContactFee && (
+                          <ChevronRight className="w-4 h-4 text-amber-700 shrink-0 self-center" />
+                        )}
+                      </>
+                    );
+                    return isContactFee ? (
+                      <button
+                        type="button"
+                        onClick={() => openFeeEnquiry(sp.sportName)}
+                        className="w-full text-left bg-[#FFF7E6] hover:bg-[#FFEFCE] border border-[#FDE6B8] rounded-xl px-3 py-2.5 text-xs font-bold text-[#A14D07] flex items-start gap-2 transition-colors active:scale-[0.99]"
+                      >
+                        {inner}
+                      </button>
+                    ) : (
+                      <div className="bg-[#FFF7E6] border border-[#FDE6B8] rounded-xl px-3 py-2 text-xs font-bold text-[#A14D07] flex items-start gap-2">
+                        {inner}
+                      </div>
+                    );
+                  })()}
 
                   {academy.approvalStatus === 'APPROVED' && (
                     <button
@@ -1444,11 +1585,19 @@ export function AcademyDetailPage() {
           </dl>
         ) : (
           gameWiseSports.length === 0 && (
-            <p className="text-sm text-slate-600 px-1">
-              {isHi
-                ? 'विस्तृत बैच और मौसमी फीस के लिए सीधे अकादमी से संपर्क करें।'
-                : 'Contact academy directly for detailed batch and seasonal fees.'}
-            </p>
+            <button
+              type="button"
+              onClick={() => openFeeEnquiry()}
+              className="w-full text-left bg-[#F4F5FF] hover:bg-[#ECEEFF] border border-[#E0E4FF] rounded-xl p-3.5 flex items-center gap-3 transition-colors active:scale-[0.99]"
+            >
+              <ReceiptText className="w-5 h-5 text-indigo-600 shrink-0" />
+              <span className="min-w-0 flex-1 text-sm font-semibold text-[#0B172F]">
+                {isHi
+                  ? 'विस्तृत बैच और मौसमी फीस के लिए सीधे अकादमी से संपर्क करें।'
+                  : 'Contact academy directly for detailed batch and seasonal fees.'}
+              </span>
+              <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+            </button>
           )
         )}
 
@@ -1463,14 +1612,16 @@ export function AcademyDetailPage() {
                   key={`fee-${idx}`}
                   type="button"
                   onClick={() => {
-                    if (academy.approvalStatus === 'APPROVED') {
+                    if (sp.feeMode === 'contact') {
+                      openFeeEnquiry(sp.sportName);
+                    } else if (academy.approvalStatus === 'APPROVED') {
                       setTrialDefaultSport(sp.sportName);
                       setTrialOpen(true);
                     } else {
-                      openEnquiryDrawer();
+                      openFeeEnquiry(sp.sportName);
                     }
                   }}
-                  className="w-full text-left bg-[#F4F5FF] hover:bg-[#ECEEFF] border border-[#E0E4FF] rounded-xl p-3.5 flex items-center gap-3 transition-colors"
+                  className="w-full text-left bg-[#F4F5FF] hover:bg-[#ECEEFF] border border-[#E0E4FF] rounded-xl p-3.5 flex items-center gap-3 transition-colors active:scale-[0.99]"
                 >
                   <ReceiptText className="w-5 h-5 text-indigo-600 shrink-0" />
                   <div className="min-w-0 flex-1">
@@ -1723,6 +1874,7 @@ export function AcademyDetailPage() {
 
             <form onSubmit={handleSendChat} className="pt-3 mt-3 border-t border-slate-200 flex gap-2">
               <input
+                ref={chatInputRef}
                 type="text"
                 value={messageInput}
                 onChange={(e) => setMessageInput(e.target.value)}
