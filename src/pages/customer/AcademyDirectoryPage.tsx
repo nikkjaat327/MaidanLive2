@@ -374,9 +374,9 @@ export function AcademyDirectoryPage() {
     : "bg-white border-slate-200 text-slate-800 placeholder:text-slate-400";
 
   return (
-    <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-4 sm:space-y-5">
+    <div className="relative w-full mx-auto px-3 sm:px-5 lg:px-8 pt-2 sm:pt-3 pb-24 space-y-3.5 sm:space-y-4">
       {/* HERO BANNER */}
-      <section className="relative -mx-3 sm:mx-0 sm:rounded-2xl overflow-hidden bg-[#0B1020] min-h-[215px] sm:min-h-[245px] flex items-center shadow-lg">
+      <section className="relative rounded-[22px] overflow-hidden bg-[#071126] min-h-[250px] sm:min-h-[270px] flex items-center shadow-lg shadow-slate-950/15">
         <img
           src={academiesBuildingHero}
           alt={
@@ -392,74 +392,85 @@ export function AcademyDirectoryPage() {
           className="absolute inset-0 pointer-events-none"
           style={{
             background:
-              "linear-gradient(90deg, rgba(11,16,32,0.97) 0%, rgba(11,16,32,0.90) 38%, rgba(11,16,32,0.48) 62%, rgba(11,16,32,0.08) 100%)",
+              "linear-gradient(100deg, rgba(7,17,38,0.97) 0%, rgba(7,17,38,0.88) 42%, rgba(7,17,38,0.42) 70%, rgba(7,17,38,0.12) 100%)",
+          }}
+        />
+        <div
+          aria-hidden="true"
+          className="absolute -bottom-8 -right-8 w-44 h-44 pointer-events-none opacity-85"
+          style={{
+            background:
+              "linear-gradient(135deg, transparent 42%, rgba(255,107,0,0.45) 68%, rgba(255,122,0,0.95) 100%)",
+            clipPath: "polygon(100% 18%, 100% 100%, 15% 100%)",
           }}
         />
 
-        <div className="relative z-10 w-full p-4 sm:p-7 space-y-2.5 sm:space-y-3">
-          <div className="flex items-start justify-between gap-3">
-            <div className="max-w-lg space-y-2">
-              <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.14em] text-emerald-400">
-                <Building2 className="w-3.5 h-3.5" />
+        <div className="relative z-10 w-full p-4 sm:p-7 space-y-3.5">
+          <div className="space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-1.5 text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.14em] text-emerald-400">
+                <GraduationCap className="w-4 h-4 shrink-0" />
                 <span>{isHi ? "प्रशिक्षण केंद्र" : "Training Centers"}</span>
               </div>
 
-              <h1 className="font-display text-2xl sm:text-4xl font-extrabold tracking-tight text-white leading-[1.1] text-balance">
+              {(ownedSummary.ownedCount > 0 || myAcademies.length > 0) && (
+                <Link
+                  to="/my-academy"
+                  className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-extrabold shadow-md shadow-emerald-950/35 whitespace-nowrap shrink-0 active:scale-95 transition-all"
+                >
+                  <Building2 className="w-4 h-4 shrink-0" />
+                  <span>{isHi ? "मेरी अकादमी" : "My Academy"}</span>
+                  {ownedSummary.unreadEnquiries > 0 && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-white text-emerald-700 text-[10px] font-extrabold tabular-nums leading-none">
+                      {ownedSummary.unreadEnquiries}
+                    </span>
+                  )}
+                </Link>
+              )}
+            </div>
+
+            <div className="max-w-lg space-y-2">
+              <h1 className="font-display text-[28px] sm:text-4xl font-extrabold italic tracking-tight text-white leading-[1.05] text-balance">
                 {isHi ? (
                   <>
-                    स्पोर्ट्स अकादमी{" "}
-                    <span className="text-[#FF6B00]">निर्देशिका</span>
+                    स्पोर्ट्स अकादमी
+                    <span className="block text-[#FF7A00]">निर्देशिका</span>
                   </>
                 ) : (
                   <>
-                    Sports Academy{" "}
-                    <span className="text-[#FF6B00]">Directory</span>
+                    Sports Academy
+                    <span className="block text-[#FF7A00]">Directory</span>
                   </>
                 )}
               </h1>
 
-              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed max-w-xs sm:max-w-md">
+              <p className="text-[12.5px] sm:text-sm text-slate-200/95 leading-snug max-w-[290px] sm:max-w-md">
                 {isHi
                   ? "भारत भर की सत्यापित खेल अकादमियां — खेल, हॉस्टल, बैच और सुविधाओं के आधार पर खोजें व सीधे पूछताछ करें।"
-                  : "Verified sports academies across India — filter by sport, hostel, batches, facilities, and enquire directly."}
+                  : "Find verified sports academies across India — filter by sport, hostel, batches, facilities, and enquire directly."}
               </p>
             </div>
-
-            {ownedSummary.ownedCount > 0 && myAcademies.length === 0 && (
-              <Link
-                to="/my-academy"
-                className="inline-flex items-center gap-1.5 min-h-[38px] px-3.5 py-1.5 rounded-full bg-emerald-500 hover:bg-emerald-600 text-white text-xs font-bold shadow-md shadow-emerald-600/25 whitespace-nowrap shrink-0 active:scale-95 transition-all"
-              >
-                <Building2 className="w-3.5 h-3.5 shrink-0" />
-                <span>{isHi ? "मेरी अकादमी" : "My Academy"}</span>
-                {ownedSummary.unreadEnquiries > 0 && (
-                  <span className="px-1.5 py-0.5 rounded-full bg-white text-emerald-800 text-[10px] font-bold tabular-nums leading-none">
-                    {ownedSummary.unreadEnquiries}
-                  </span>
-                )}
-              </Link>
-            )}
           </div>
 
-          {/* 4 Glassmorphic Highlight Badges */}
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 pt-1 max-w-xl">
-            <div className="rounded-xl bg-[#0F172A]/75 backdrop-blur-md border border-white/15 px-2.5 py-2 inline-flex items-center gap-2 text-[11px] font-bold text-white min-w-0">
+          {/* 2x2 Frosted Highlight Grid */}
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 sm:gap-2.5 pt-1 max-w-2xl">
+            <div className="rounded-xl bg-[#0B162C]/80 backdrop-blur-md border border-white/20 px-3 py-2.5 inline-flex items-center gap-2 text-[11.5px] sm:text-xs font-bold text-white min-w-0">
               <ShieldCheck className="w-4 h-4 text-[#FF8A33] shrink-0" />
               <span className="truncate">{isHi ? "सत्यापित" : "Verified"}</span>
             </div>
-            <div className="rounded-xl bg-[#0F172A]/75 backdrop-blur-md border border-white/15 px-2.5 py-2 inline-flex items-center gap-2 text-[11px] font-bold text-white min-w-0">
+            <div className="rounded-xl bg-[#0B162C]/80 backdrop-blur-md border border-white/20 px-3 py-2.5 inline-flex items-center gap-2 text-[11.5px] sm:text-xs font-bold text-white min-w-0">
               <GraduationCap className="w-4 h-4 text-[#FF8A33] shrink-0" />
               <span className="truncate leading-tight">
                 {isHi ? "प्रो प्रशिक्षण" : "Professional Training"}
               </span>
             </div>
-            <div className="rounded-xl bg-[#0F172A]/75 backdrop-blur-md border border-white/15 px-2.5 py-2 inline-flex items-center gap-2 text-[11px] font-bold text-white min-w-0">
+            <div className="rounded-xl bg-[#0B162C]/80 backdrop-blur-md border border-white/20 px-3 py-2.5 inline-flex items-center gap-2 text-[11.5px] sm:text-xs font-bold text-white min-w-0">
               <BedDouble className="w-4 h-4 text-[#FF8A33] shrink-0" />
               <span className="truncate leading-tight">
                 {isHi ? "हॉस्टल सुविधा" : "Hostel Facility"}
               </span>
             </div>
-            <div className="rounded-xl bg-[#0F172A]/75 backdrop-blur-md border border-white/15 px-2.5 py-2 inline-flex items-center gap-2 text-[11px] font-bold text-white min-w-0">
+            <div className="rounded-xl bg-[#0B162C]/80 backdrop-blur-md border border-white/20 px-3 py-2.5 inline-flex items-center gap-2 text-[11.5px] sm:text-xs font-bold text-white min-w-0">
               <Users className="w-4 h-4 text-[#FF8A33] shrink-0" />
               <span className="truncate leading-tight">
                 {isHi ? "प्रमाणित कोच" : "Certified Coaches"}
@@ -469,203 +480,6 @@ export function AcademyDirectoryPage() {
         </div>
       </section>
 
-      {/* MY ACADEMY / MY ACADEMIES TOP SECTION */}
-      {myAcademies.length > 0 && (
-        <section
-          aria-label={isHi ? "मेरी अकादमी" : "My Academy"}
-          className={`rounded-3xl border overflow-hidden shadow-sm ${
-            isDarkArena
-              ? "bg-[#111827] border-[#FF6B00]/35"
-              : "bg-white border-slate-200/90"
-          }`}
-        >
-          {/* Dark Navy Command Header matching Team Command Center */}
-          <div className="bg-gradient-to-r from-[#0B1020] via-[#0F172A] to-[#172036] px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-2.5">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <div className="w-9 h-9 rounded-xl bg-[#FF6B00]/20 border border-[#FF6B00]/35 text-[#FF8A33] flex items-center justify-center shrink-0">
-                <Building2 className="w-4.5 h-4.5" />
-              </div>
-              <div className="min-w-0">
-                <h2 className="font-display text-base sm:text-lg font-extrabold text-white leading-tight truncate">
-                  {myAcademies.length === 1
-                    ? isHi
-                      ? "मेरी अकादमी"
-                      : "My Academy"
-                    : isHi
-                    ? `मेरी अकादमियां (${myAcademies.length})`
-                    : `My Academies (${myAcademies.length})`}
-                </h2>
-                <p className="text-[11px] text-slate-300 truncate">
-                  {isHi
-                    ? "अपनी अकादमी, बैच और पूछताछ प्रबंधित करें"
-                    : "Manage your academy profile, batches & enquiries"}
-                </p>
-              </div>
-            </div>
-
-            <Link
-              to="/my-academy"
-              className="min-h-[34px] px-3.5 rounded-full bg-white/10 hover:bg-white/18 border border-white/15 text-white text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition active:scale-95"
-            >
-              <span>{isHi ? "डैशबोर्ड" : "Dashboard"}</span>
-              {ownedSummary.unreadEnquiries > 0 && (
-                <span className="px-1.5 py-0.5 rounded-full bg-[#FF6B00] text-white text-[10px] font-extrabold tabular-nums leading-none">
-                  {ownedSummary.unreadEnquiries}
-                </span>
-              )}
-              <ArrowRight className="w-3.5 h-3.5 text-[#FF8A33]" />
-            </Link>
-          </div>
-
-          <div
-            className={`p-3.5 sm:p-4 grid gap-3 ${
-              myAcademies.length > 1 ? "grid-cols-1 lg:grid-cols-2" : "grid-cols-1"
-            }`}
-          >
-            {myAcademies.map((ac) => {
-              const coverSrc = resolveApiMediaUrl(
-                ac.coverImageUrl || ac.images?.[0]?.url || ac.logoUrl || "",
-              );
-              const isApproved = ac.approvalStatus === "APPROVED";
-              const isRejected =
-                ac.approvalStatus === "REJECTED" ||
-                ac.approvalStatus === "SUSPENDED";
-              const statusLabel = isHi
-                ? isApproved
-                  ? "सत्यापित"
-                  : isRejected
-                  ? ac.approvalStatus.replace(/_/g, " ")
-                  : "समीक्षाधीन"
-                : ac.approvalStatus.replace(/_/g, " ");
-
-              return (
-                <article
-                  key={ac.id}
-                  className={`rounded-2xl border p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center gap-3 transition ${
-                    isDarkArena
-                      ? "bg-white/[0.03] border-white/10 hover:border-[#FF6B00]/50"
-                      : "bg-slate-50/80 border-slate-200/80 hover:border-[#FF6B00]/45"
-                  }`}
-                >
-                  <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <Link
-                      to={isApproved ? `/academies/${ac.id}` : "/my-academy"}
-                      className={`w-[72px] h-[72px] sm:w-[80px] sm:h-[80px] rounded-xl overflow-hidden border bg-[#0B1020] shrink-0 ${
-                        isDarkArena ? "border-white/10" : "border-slate-200/70"
-                      }`}
-                    >
-                      <ImagePlaceholder
-                        src={coverSrc}
-                        alt={ac.name}
-                        variant="tournament"
-                        className="w-full h-full object-cover"
-                      />
-                    </Link>
-
-                    <div className="min-w-0 flex-1 space-y-1.5">
-                      <div className="flex items-center gap-1.5 min-w-0">
-                        <h3
-                          className={`font-display text-[15px] sm:text-base font-extrabold truncate ${
-                            isDarkArena ? "text-white" : "text-[#0B172F]"
-                          }`}
-                        >
-                          {ac.name}
-                        </h3>
-                        {isApproved && (
-                          <BadgeCheck className="w-4 h-4 text-[#FF6B00] shrink-0 fill-[#FF6B00]/15" />
-                        )}
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] font-bold">
-                        <span
-                          className={`px-2 py-0.5 rounded-md border uppercase tracking-wide ${
-                            isApproved
-                              ? isDarkArena
-                                ? "bg-emerald-500/15 border-emerald-400/30 text-emerald-300"
-                                : "bg-emerald-50 border-emerald-200 text-emerald-700"
-                              : isRejected
-                              ? isDarkArena
-                                ? "bg-red-500/15 border-red-400/30 text-red-300"
-                                : "bg-red-50 border-red-200 text-red-700"
-                              : isDarkArena
-                              ? "bg-amber-500/15 border-amber-400/30 text-amber-300"
-                              : "bg-amber-50 border-amber-200 text-amber-700"
-                          }`}
-                        >
-                          {statusLabel}
-                        </span>
-                        <span
-                          className={`px-2 py-0.5 rounded-md border ${
-                            ac.admissionOpen
-                              ? isDarkArena
-                                ? "bg-sky-500/15 border-sky-400/30 text-sky-300"
-                                : "bg-sky-50 border-sky-200 text-sky-700"
-                              : isDarkArena
-                              ? "bg-white/5 border-white/10 text-slate-400"
-                              : "bg-slate-100 border-slate-200 text-slate-500"
-                          }`}
-                        >
-                          {ac.admissionOpen
-                            ? isHi
-                              ? "प्रवेश खुले"
-                              : "Admissions Open"
-                            : isHi
-                            ? "प्रवेश बंद"
-                            : "Admissions Closed"}
-                        </span>
-                      </div>
-
-                      <p
-                        className={`inline-flex items-center gap-1 text-xs truncate max-w-full ${
-                          isDarkArena ? "text-slate-400" : "text-slate-500"
-                        }`}
-                      >
-                        <MapPin className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">
-                          {[ac.city, ac.state].filter(Boolean).join(", ")}
-                        </span>
-                        {(ac.sports || []).length > 0 && (
-                          <span className="shrink-0">
-                            · {(ac.sports || []).slice(0, 2).map((s) => s.sportName).join(", ")}
-                          </span>
-                        )}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0 sm:pl-2">
-                    <Link
-                      to="/my-academy"
-                      className="flex-1 sm:flex-none min-h-[38px] px-4 rounded-xl bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-sm shadow-orange-500/20 transition active:scale-95 whitespace-nowrap"
-                    >
-                      <span>{isHi ? "प्रबंधित करें" : "Manage"}</span>
-                      {myAcademies.length === 1 &&
-                        ownedSummary.unreadEnquiries > 0 && (
-                          <span className="px-1.5 py-0.5 rounded-full bg-white text-[#EA580C] text-[10px] font-black tabular-nums leading-none">
-                            {ownedSummary.unreadEnquiries}
-                          </span>
-                        )}
-                    </Link>
-                    {isApproved && (
-                      <Link
-                        to={`/academies/${ac.id}`}
-                        className={`flex-1 sm:flex-none min-h-[38px] px-3.5 rounded-xl border text-xs font-bold inline-flex items-center justify-center gap-1 transition active:scale-95 whitespace-nowrap ${
-                          isDarkArena
-                            ? "border-white/15 bg-white/5 text-slate-200 hover:bg-white/10"
-                            : "border-slate-200 bg-white text-slate-700 hover:border-[#FF6B00]/50 hover:text-[#EA580C]"
-                        }`}
-                      >
-                        <span>{isHi ? "देखें" : "View"}</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </Link>
-                    )}
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </section>
-      )}
 
       {/* SEARCH BAR + SOLID ORANGE FILTER BUTTON */}
       <div className="flex items-center gap-2.5">

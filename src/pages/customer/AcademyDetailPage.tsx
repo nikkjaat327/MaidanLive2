@@ -1,38 +1,54 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import QRCode from 'qrcode';
 import {
   Award,
+  BadgeCheck,
+  BarChart2,
   BedDouble,
   Bookmark,
   Building2,
   Calendar,
+  Car,
   Check,
   CheckCircle2,
+  ChevronRight,
   Clock,
+  Coins,
   Copy,
-  ExternalLink,
+  Dumbbell,
   Eye,
   Flag,
   Globe,
+  GraduationCap,
+  HeartPulse,
   IndianRupee,
+  Info,
   Mail,
   MapPin,
   Maximize2,
   MessageCircle,
+  Navigation,
   Phone,
+  ReceiptText,
   Send,
   Share2,
   ShieldAlert,
   ShieldCheck,
+  Shirt,
+  Trees,
+  Trophy,
   UserPlus,
   Users,
-  X,
+  Utensils,
+  Waves,
+  Bus,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   AcademyEnquiryMessage,
   AcademyEnquiryThread,
+  AcademyFacilities,
   AcademyMembershipData,
 } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
@@ -148,6 +164,10 @@ export function AcademyDetailPage() {
   const [trialOpen, setTrialOpen] = useState(false);
   const [trialDefaultSport, setTrialDefaultSport] = useState<string | undefined>(undefined);
   const [bookedTrialThread, setBookedTrialThread] = useState<AcademyEnquiryThread | null>(null);
+  const [activeSectionTab, setActiveSectionTab] = useState<
+    'programs' | 'roster' | 'fees' | 'facilities' | 'about'
+  >('programs');
+  const [showAllRoster, setShowAllRoster] = useState(false);
 
   const loadConnectionsState = useCallback(async () => {
     if (!id) return;
@@ -335,6 +355,43 @@ export function AcademyDetailPage() {
     window.addEventListener('maidanlive:enquiry-message', onIncomingEnquiry);
     return () => window.removeEventListener('maidanlive:enquiry-message', onIncomingEnquiry);
   }, [id]);
+
+  // Keep sticky section tab synced with scroll position
+  useEffect(() => {
+    if (!academy) return;
+    const ids: Array<'programs' | 'roster' | 'fees' | 'facilities' | 'about'> = [
+      'programs',
+      'roster',
+      'fees',
+      'facilities',
+      'about',
+    ];
+    const els = ids
+      .map((sectionId) => ({ sectionId, el: document.getElementById(`academy-${sectionId}`) }))
+      .filter((item): item is { sectionId: 'programs' | 'roster' | 'fees' | 'facilities' | 'about'; el: HTMLElement } => Boolean(item.el));
+    if (els.length === 0 || typeof IntersectionObserver === 'undefined') return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+        if (visible.length > 0) {
+          const matched = visible[0].target.id.replace('academy-', '') as
+            | 'programs'
+            | 'roster'
+            | 'fees'
+            | 'facilities'
+            | 'about';
+          setActiveSectionTab(matched);
+        }
+      },
+      { rootMargin: '-120px 0px -55% 0px', threshold: 0.05 }
+    );
+
+    els.forEach(({ el }) => observer.observe(el));
+    return () => observer.disconnect();
+  }, [academy]);
 
   useEffect(() => {
     if (chatOpen) {
@@ -535,9 +592,75 @@ export function AcademyDetailPage() {
   }
 
   const f = academy.feeDetails;
+  const heroAvatarUrl = academy.logoUrl || gallery[0]?.url || academy.coverImageUrl || '';
+  const tagline = academy.description
+    ? academy.description.length > 90
+      ? `${academy.description.slice(0, 90).trim()}…`
+      : academy.description
+    : isHi
+      ? 'MaidanLive पर पंजीकृत खेल प्रशिक्षण अकादमी।'
+      : 'Registered sports training academy on MaidanLive.';
+  const aboutText =
+    academy.description ||
+    (isHi
+      ? `${academy.name} एक पेशेवर खेल प्रशिक्षण केंद्र है जो अनुशासन, कौशल और खेल भावना के विकास के लिए समर्पित है।`
+      : `${academy.name} is a professional sports training center dedicated to building discipline, skills, and sportsmanship. We offer structured coaching, modern facilities, and a safe environment for young athletes to grow and compete.`);
+
+  const scrollToSection = (section: 'programs' | 'roster' | 'fees' | 'facilities' | 'about') => {
+    setActiveSectionTab(section);
+    const el = document.getElementById(`academy-${section}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
+  const facilityItems: Array<{
+    key: keyof AcademyFacilities;
+    label: string;
+    labelHi: string;
+    icon: ComponentType<{ className?: string }>;
+  }> = [
+    { key: 'outdoorGround', label: 'Outdoor Ground', labelHi: 'आउटडोर ग्राउंड', icon: Trees },
+    { key: 'indoorTrainingArea', label: 'Indoor Hall', labelHi: 'इंडोर हॉल', icon: Building2 },
+    { key: 'gymFitnessArea', label: 'Gym & Fitness', labelHi: 'जिम और फ़िटनेस', icon: Dumbbell },
+    { key: 'swimmingPool', label: 'Swimming Pool', labelHi: 'स्विमिंग पूल', icon: Waves },
+    { key: 'hostelAvailable', label: 'Hostel', labelHi: 'हॉस्टल', icon: BedDouble },
+    { key: 'foodAvailable', label: 'Food / Mess', labelHi: 'भोजन / मेस', icon: Utensils },
+    { key: 'transportAvailable', label: 'Transport', labelHi: 'परिवहन', icon: Bus },
+    { key: 'medicalFirstAid', label: 'Medical / First Aid', labelHi: 'प्राथमिक चिकित्सा', icon: HeartPulse },
+    { key: 'equipmentProvided', label: 'Equipment Provided', labelHi: 'प्रशिक्षण उपकरण', icon: Trophy },
+    { key: 'changingRooms', label: 'Changing Rooms', labelHi: 'चेंजिंग रूम', icon: Shirt },
+    { key: 'parkingAvailable', label: 'Parking', labelHi: 'पार्किंग', icon: Car },
+  ];
+  const activeFacilities = facilityItems.filter((item) =>
+    Boolean(academy.facilities?.[item.key])
+  );
+  const visibleRoster = showAllRoster ? publicMembers : publicMembers.slice(0, 4);
+  const sectionTabs: Array<{
+    id: 'programs' | 'roster' | 'fees' | 'facilities' | 'about';
+    label: string;
+    icon: ComponentType<{ className?: string }>;
+  }> = [
+    { id: 'programs', label: isHi ? 'प्रोग्राम' : 'Programs', icon: Trophy },
+    { id: 'roster', label: isHi ? 'रोस्टर' : 'Roster', icon: Users },
+    { id: 'fees', label: isHi ? 'फीस' : 'Fees', icon: IndianRupee },
+    { id: 'facilities', label: isHi ? 'सुविधाएं' : 'Facilities', icon: Building2 },
+    { id: 'about', label: isHi ? 'परिचय' : 'About', icon: Info },
+  ];
+  const gameWiseSports = (academy.sports || []).filter(
+    (sp) => sp.feeMode && sp.feeMode !== 'inherit'
+  );
+  const hasGeneralFees = Boolean(
+    f &&
+      f.feeDisplayMode !== 'contact' &&
+      (f.monthlyFee != null ||
+        f.quarterlyFee != null ||
+        f.annualFee != null ||
+        f.admissionFee != null)
+  );
 
   return (
-    <div className="w-full mx-auto px-4 sm:px-6 lg:px-[2em] py-6 sm:py-8 space-y-6">
+    <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 py-3 sm:py-6 space-y-4 sm:space-y-5 pb-12">
       <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
       <FeedbackBanner type="success" message={success} onDismiss={() => setSuccess(null)} />
 
@@ -560,63 +683,143 @@ export function AcademyDetailPage() {
         </div>
       )}
 
-      {/* Hero Gallery + Key Identity */}
-      <div className="grid grid-cols-1 lg:grid-cols-[1.35fr_1fr] gap-6">
+      {/* Hero Banner + Overlapping Portrait + Identity + Action Tiles */}
+      <section className="bg-white border border-slate-200/85 rounded-[22px] overflow-hidden shadow-xs">
         <div
-          className="space-y-3"
+          className="relative aspect-[2.35/1] sm:aspect-[16/6] bg-slate-900 overflow-hidden"
           onMouseEnter={() => setGalleryPaused(true)}
           onMouseLeave={() => setGalleryPaused(false)}
           onTouchStart={() => setGalleryPaused(true)}
           onTouchEnd={() => setGalleryPaused(false)}
         >
-          <div className="relative aspect-video rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 group">
-            {gallery.length > 0 ? (
-              <>
-                <MediaGalleryCarousel
-                  items={gallery.map((img, i) => ({
-                    type: 'image' as const,
-                    url: img.url,
-                    caption: `${academy.name} photo ${i + 1}`,
-                  }))}
-                  activeIndex={activeImgIdx}
-                  onIndexChange={setActiveImgIdx}
-                  title={academy.name}
-                  variant="academy"
-                  imageVariant="academy"
-                  containerClassName="w-full h-full"
-                  slideClassName="w-full h-full"
-                  imageClassName="w-full h-full object-cover"
-                  imageMaxWidth={1080}
-                  showCounterBadge
-                  counterBadgePositionClassName="top-3 left-3"
-                  onImageTap={(i) => setLightboxIdx(i)}
-                />
+          {gallery.length > 0 ? (
+            <>
+              <MediaGalleryCarousel
+                items={gallery.map((img, i) => ({
+                  type: 'image' as const,
+                  url: img.url,
+                  caption: `${academy.name} photo ${i + 1}`,
+                }))}
+                activeIndex={activeImgIdx}
+                onIndexChange={setActiveImgIdx}
+                title={academy.name}
+                variant="academy"
+                imageVariant="academy"
+                containerClassName="w-full h-full"
+                slideClassName="w-full h-full"
+                imageClassName="w-full h-full object-cover"
+                imageMaxWidth={1080}
+                showCounterBadge={gallery.length > 1}
+                counterBadgePositionClassName="top-3 left-3"
+                onImageTap={(i) => setLightboxIdx(i)}
+              />
 
-                <button
-                  type="button"
-                  onClick={() => setLightboxIdx(activeImgIdx)}
-                  aria-label="Open image in full size"
-                  className="absolute top-3 right-3 z-10 px-2.5 py-1.5 rounded-lg bg-slate-950/75 hover:bg-slate-950 text-white text-xs font-semibold inline-flex items-center gap-1.5 backdrop-blur-xs transition-opacity"
-                >
-                  <Maximize2 className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Full Size</span>
-                </button>
-              </>
-            ) : (
-              <div className="w-full h-full flex items-center justify-center text-white/30">
-                <Building2 className="w-16 h-16" />
+              <button
+                type="button"
+                onClick={() => setLightboxIdx(activeImgIdx)}
+                aria-label="Open image in full size"
+                className="absolute top-3 right-3 z-10 w-9 h-9 rounded-xl bg-slate-950/60 hover:bg-slate-950/80 text-white inline-flex items-center justify-center backdrop-blur-xs transition-colors"
+              >
+                <Maximize2 className="w-4 h-4" />
+              </button>
+            </>
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-[#0B172F] via-[#13294B] to-[#0B6E4F] flex items-center justify-center text-white/30">
+              <Building2 className="w-14 h-14" />
+            </div>
+          )}
+        </div>
+
+        <div className="px-3.5 sm:px-6 pb-4 sm:pb-5 space-y-3.5">
+          {/* Overlapping Square Portrait + Title & Status Chips */}
+          <div className="flex items-start gap-3 sm:gap-4">
+            <div className="relative -mt-11 sm:-mt-14 w-[92px] h-[92px] sm:w-[116px] sm:h-[116px] rounded-2xl border-4 border-white shadow-md bg-slate-900 overflow-hidden shrink-0 z-10">
+              {heroAvatarUrl ? (
+                <AppImage
+                  src={heroAvatarUrl}
+                  name={academy.name}
+                  alt={academy.name}
+                  variant="academy"
+                  maxWidth={280}
+                  showSkeleton={false}
+                  className="w-full h-full"
+                  imgClassName="w-full h-full object-cover object-top"
+                  fallbackClassName="bg-slate-900 text-white/60"
+                />
+              ) : (
+                <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#0B172F] to-[#1E3A5F] text-white/80">
+                  <Building2 className="w-9 h-9" />
+                </div>
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1 pt-2 sm:pt-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h1 className="font-display text-lg sm:text-2xl font-extrabold text-[#0B172F] leading-tight truncate">
+                    {academy.name}
+                  </h1>
+                  {academy.approvalStatus === 'APPROVED' && (
+                    <BadgeCheck className="w-5 h-5 text-white fill-blue-500 shrink-0" />
+                  )}
+                </div>
+                {typeof academy.viewsCount === 'number' && (
+                  <span className="inline-flex items-center gap-1 text-[11px] sm:text-xs font-medium text-slate-600 shrink-0 pt-0.5 tabular-nums whitespace-nowrap">
+                    <Eye className="w-3.5 h-3.5 text-slate-500" />
+                    {academy.viewsCount} {isHi ? 'व्यूज़' : 'views'}
+                  </span>
+                )}
               </div>
-            )}
+
+              <p className="text-xs sm:text-sm text-slate-600 line-clamp-2 mt-0.5">
+                {tagline}
+              </p>
+
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 mt-2">
+                <span
+                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-bold border ${
+                    academy.admissionOpen
+                      ? 'bg-emerald-50 border-emerald-200/80 text-emerald-700'
+                      : 'bg-slate-100 border-slate-200 text-slate-600'
+                  }`}
+                >
+                  <GraduationCap className="w-3.5 h-3.5" />
+                  {academy.admissionOpen
+                    ? isHi
+                      ? 'प्रवेश खुले'
+                      : 'Admissions Open'
+                    : isHi
+                      ? 'प्रवेश बंद'
+                      : 'Admissions Closed'}
+                </span>
+
+                {academy.approvalStatus === 'APPROVED' ? (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200/80 text-[11px] sm:text-xs font-bold">
+                    <ShieldCheck className="w-3.5 h-3.5 text-amber-600" />
+                    {isHi ? 'सत्यापित अकादमी' : 'Verified Academy'}
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[11px] sm:text-xs font-bold">
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    {isHi ? 'सत्यापन लंबित' : 'Under Review'}
+                  </span>
+                )}
+              </div>
+            </div>
           </div>
+
+          {/* Thumbnail strip if multiple photos */}
           {gallery.length > 1 && (
-            <div data-no-swipe="true" className="flex gap-2 overflow-x-auto pb-1">
+            <div data-no-swipe="true" className="flex gap-2 overflow-x-auto pb-0.5 no-scrollbar">
               {gallery.map((img, i) => (
                 <button
                   key={i}
                   type="button"
                   onClick={() => scrollToSlide(i)}
-                  className={`w-24 sm:w-28 shrink-0 aspect-video rounded-lg overflow-hidden border-2 transition-all ${
-                    activeImgIdx === i ? 'border-[#EA580C] scale-[1.02]' : 'border-transparent opacity-75 hover:opacity-100'
+                  className={`w-16 sm:w-20 shrink-0 aspect-video rounded-lg overflow-hidden border-2 transition-all ${
+                    activeImgIdx === i
+                      ? 'border-[#FF6B00] opacity-100'
+                      : 'border-transparent opacity-70 hover:opacity-100'
                   }`}
                 >
                   <AppImage
@@ -624,7 +827,7 @@ export function AcademyDetailPage() {
                     alt={`${academy.name} ${i + 1}`}
                     variant="academy"
                     fallbackMode="icon"
-                    maxWidth={240}
+                    maxWidth={200}
                     showSkeleton={false}
                     className="w-full h-full"
                     imgClassName="w-full h-full object-cover"
@@ -634,195 +837,147 @@ export function AcademyDetailPage() {
               ))}
             </div>
           )}
-        </div>
 
-        <div className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 flex flex-col justify-between gap-4">
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center gap-2">
-              <span
-                className={`px-3 py-1 rounded-full text-xs font-bold ${
-                  academy.admissionOpen
-                    ? 'bg-emerald-100 text-emerald-800'
-                    : 'bg-slate-200 text-slate-700'
-                }`}
-              >
-                {academy.admissionOpen
-                  ? isHi
-                    ? 'प्रवेश खुले'
-                    : 'Admissions Open'
-                  : isHi
-                    ? 'प्रवेश बंद'
-                    : 'Admissions Closed'}
+          {/* Contact Stack */}
+          <div className="space-y-1.5 text-xs sm:text-sm text-slate-700 pt-0.5">
+            <a
+              href={buildAcademyMapUrl(academy)}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={isHi ? 'Google Maps में स्थान खोलें' : 'Open academy location in Google Maps'}
+              className="flex items-start gap-2 hover:text-[#EA580C] transition-colors"
+            >
+              <MapPin className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+              <span className="leading-snug">
+                {[academy.fullAddress, academy.city, academy.state, academy.country]
+                  .filter(Boolean)
+                  .join(', ')}
               </span>
-              {academy.approvalStatus === 'APPROVED' ? (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-xs font-semibold">
-                  <ShieldCheck className="w-3.5 h-3.5" />
-                  {isHi ? 'सत्यापित अकादमी' : 'Verified Academy'}
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-xs font-semibold">
-                  <ShieldAlert className="w-3.5 h-3.5" />
-                  {isHi ? 'सत्यापन लंबित' : 'Unverified · Verification Pending'}
-                </span>
-              )}
-              {typeof academy.viewsCount === 'number' && (
-                <span className="inline-flex items-center gap-1 text-xs text-slate-500 ml-auto tabular-nums">
-                  <Eye className="w-3.5 h-3.5" />
-                  {academy.viewsCount} {isHi ? 'व्यूज़' : 'views'}
-                </span>
-              )}
-            </div>
+            </a>
 
-            <h1 className="font-display text-2xl sm:text-3xl font-extrabold text-slate-900">
-              {academy.name}
-            </h1>
-
-            <p className="text-sm text-slate-600 leading-relaxed">
-              {academy.description ||
-                (isHi ? 'MaidanLive पर पंजीकृत खेल प्रशिक्षण अकादमी।' : 'Registered sports training academy on MaidanLive.')}
-            </p>
-
-            <div className="space-y-2 pt-2 text-sm text-slate-700">
-              <div className="flex items-start gap-2">
-                <MapPin className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                <a
-                  href={buildAcademyMapUrl(academy)}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={isHi ? 'Google Maps में स्थान खोलें' : 'Open academy location in Google Maps'}
-                  className="text-slate-700 hover:text-[#EA580C] hover:underline inline-flex items-center gap-1 flex-wrap"
-                >
-                  <span>
-                    {academy.fullAddress}, {academy.city}, {academy.state}, {academy.country}
-                  </span>
-                  <ExternalLink className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                </a>
-              </div>
-              <div className="flex items-center gap-2">
-                <Phone className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="font-mono tabular-nums">{academy.contactMobile}</span>
-              </div>
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <a
+                href={`tel:${academy.contactMobile}`}
+                className="inline-flex items-center gap-1.5 hover:text-[#EA580C] font-medium tabular-nums"
+              >
+                <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                <span>{academy.contactMobile}</span>
+              </a>
               {academy.contactEmail && (
-                <div className="flex items-center gap-2">
-                  <Mail className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span>{academy.contactEmail}</span>
-                </div>
+                <>
+                  <span className="text-slate-300">|</span>
+                  <a
+                    href={`mailto:${academy.contactEmail}`}
+                    className="inline-flex items-center gap-1.5 hover:text-[#EA580C] break-all"
+                  >
+                    <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                    <span>{academy.contactEmail}</span>
+                  </a>
+                </>
               )}
               {academy.websiteUrl && (
-                <div className="flex items-center gap-2">
-                  <Globe className="w-4 h-4 text-emerald-600 shrink-0" />
+                <>
+                  <span className="text-slate-300">|</span>
                   <a
                     href={academy.websiteUrl}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="text-emerald-700 hover:underline truncate"
+                    className="inline-flex items-center gap-1.5 text-emerald-700 hover:underline truncate max-w-full"
                   >
-                    {academy.websiteUrl}
+                    <Globe className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{academy.websiteUrl}</span>
                   </a>
-                </div>
+                </>
               )}
             </div>
           </div>
 
-          <div className="pt-3 border-t border-slate-100">
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={handleBookmark}
-                aria-label={bookmarked ? (isHi ? 'सहेजा गया' : 'Saved') : isHi ? 'सहेजें' : 'Save'}
-                title={bookmarked ? (isHi ? 'सहेजा गया' : 'Saved') : isHi ? 'सहेजें' : 'Save'}
-                className={`w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl border flex items-center justify-center transition-colors ${
-                  bookmarked
-                    ? 'bg-amber-50 border-amber-300 text-amber-800'
-                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Bookmark className={`w-4 h-4 ${bookmarked ? 'fill-current' : ''}`} />
-              </button>
+          {/* 5-Tile Action Bar */}
+          <div className="grid grid-cols-5 gap-2 pt-1">
+            <button
+              type="button"
+              onClick={handleBookmark}
+              className={`min-h-[58px] rounded-xl border flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold transition-colors ${
+                bookmarked
+                  ? 'bg-amber-50 border-amber-300 text-amber-800'
+                  : 'bg-white border-slate-200/90 text-[#0B172F] hover:bg-slate-50'
+              }`}
+            >
+              <Bookmark className={`w-4 h-4 ${bookmarked ? 'fill-current' : ''}`} />
+              <span className="truncate max-w-full">{bookmarked ? (isHi ? 'सहेजा' : 'Saved') : isHi ? 'सहेजें' : 'Save'}</span>
+            </button>
 
+            <button
+              type="button"
+              onClick={() => {
+                setCopied(false);
+                setShareOpen(true);
+              }}
+              className="min-h-[58px] rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-[#0B172F] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold transition-colors"
+            >
+              <Share2 className="w-4 h-4" />
+              <span className="truncate max-w-full">{isHi ? 'शेयर' : 'Share'}</span>
+            </button>
+
+            <a
+              href={buildAcademyMapUrl(academy)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[58px] rounded-xl border border-slate-200/90 bg-white hover:bg-slate-50 text-[#0B172F] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold transition-colors"
+            >
+              <Navigation className="w-4 h-4 text-[#FF6B00]" />
+              <span className="truncate max-w-full">{isHi ? 'दिशा' : 'Directions'}</span>
+            </a>
+
+            <button
+              type="button"
+              onClick={() => setReportOpen(true)}
+              className="min-h-[58px] rounded-xl border border-slate-200/90 bg-white hover:bg-red-50/60 hover:text-red-600 text-[#0B172F] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-semibold transition-colors"
+            >
+              <Flag className="w-4 h-4" />
+              <span className="truncate max-w-full">{isHi ? 'रिपोर्ट' : 'Report'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => openEnquiryDrawer()}
+              className="min-h-[58px] rounded-xl border border-orange-200 bg-[#FFF3EB] hover:bg-orange-100 text-[#EA580C] flex flex-col items-center justify-center gap-1 px-1 text-[11px] font-bold transition-colors"
+            >
+              <MessageCircle className="w-4 h-4" />
+              <span className="truncate max-w-full">{isHi ? 'पूछताछ' : 'Enquiry'}</span>
+            </button>
+          </div>
+
+          {/* Primary Full-Width Book Trial & Membership Status */}
+          {academy.approvalStatus === 'APPROVED' && (
+            <div className="space-y-2.5 pt-1">
               <button
                 type="button"
                 onClick={() => {
-                  setCopied(false);
-                  setShareOpen(true);
+                  setTrialDefaultSport(academy.sports?.[0]?.sportName);
+                  setTrialOpen(true);
                 }}
-                aria-label={isHi ? 'शेयर और QR' : 'Share & QR'}
-                title={isHi ? 'शेयर और QR' : 'Share & QR'}
-                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-white border border-slate-200 text-slate-700 hover:bg-slate-50 flex items-center justify-center transition-colors"
+                className="w-full min-h-[48px] rounded-full bg-[#0B6E4F] hover:bg-[#095a41] text-white text-sm sm:text-base font-extrabold inline-flex items-center justify-center gap-2 shadow-sm transition-colors"
               >
-                <Share2 className="w-4 h-4" />
+                <Calendar className="w-4 h-4" />
+                <span>{isHi ? 'ट्रायल बुक करें' : 'Book Trial'}</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => setChatShareOpen(true)}
-                aria-label={isHi ? 'चैट में भेजें' : 'Send in Chat'}
-                title={isHi ? 'चैट में भेजें' : 'Send in Chat'}
-                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-orange-50 border border-orange-200 text-[#EA580C] hover:bg-orange-100 flex items-center justify-center transition-colors"
-              >
-                <Send className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setReportOpen(true)}
-                aria-label={isHi ? 'रिपोर्ट' : 'Report'}
-                title={isHi ? 'रिपोर्ट' : 'Report'}
-                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-white border border-slate-200 text-slate-600 hover:text-red-600 hover:bg-red-50/50 flex items-center justify-center transition-colors"
-              >
-                <Flag className="w-4 h-4" />
-              </button>
-
-              <button
-                type="button"
-                onClick={() => openEnquiryDrawer()}
-                aria-label={isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire'}
-                title={isHi ? 'प्रवेश के बारे में पूछें' : 'Enquire'}
-                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white flex items-center justify-center shadow-sm transition-colors"
-              >
-                <MessageCircle className="w-4 h-4" />
-              </button>
-
-              <a
-                href={buildAcademyMapUrl(academy)}
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label={isHi ? 'मानचित्र में खोलें' : 'Open in Maps'}
-                title={isHi ? 'मानचित्र में खोलें' : 'Open in Maps'}
-                className="w-11 h-11 min-h-[44px] min-w-[44px] rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 flex items-center justify-center transition-colors"
-              >
-                <MapPin className="w-4 h-4" />
-              </a>
-
-              {academy.approvalStatus === 'APPROVED' && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTrialDefaultSport(academy.sports?.[0]?.sportName);
-                    setTrialOpen(true);
-                  }}
-                  className="min-h-[44px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors shadow-sm"
-                >
-                  <Calendar className="w-4 h-4" />
-                  <span>{isHi ? 'ट्रायल बुक करें' : 'Book Trial'}</span>
-                </button>
-              )}
-
-              {academy.approvalStatus === 'APPROVED' && (
-                viewerConnStatus === 'ACTIVE' ? (
-                  <span className="min-h-[44px] px-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold inline-flex items-center gap-1.5">
+              <div className="flex justify-center">
+                {viewerConnStatus === 'ACTIVE' ? (
+                  <span className="min-h-[36px] px-5 rounded-full bg-[#E9F9F0] border border-[#C6EED8] text-[#0B6E4F] text-xs sm:text-sm font-bold inline-flex items-center gap-1.5">
                     <CheckCircle2 className="w-4 h-4" />
-                    <span>{isHi ? 'जुड़े हुए' : 'Connected Member'}</span>
+                    <span>{isHi ? 'जुड़े हुए सदस्य' : 'Connected Member'}</span>
                   </span>
                 ) : viewerConnStatus === 'PENDING_OUTGOING' ? (
-                  <span className="min-h-[44px] px-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-bold inline-flex items-center gap-1.5">
+                  <span className="min-h-[36px] px-5 rounded-full bg-amber-50 border border-amber-200 text-amber-900 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5">
                     <Clock className="w-4 h-4" />
                     <span>{isHi ? 'अनुरोध लंबित' : 'Join Request Pending'}</span>
                   </span>
                 ) : viewerConnStatus === 'PENDING_INCOMING' ? (
                   <Link
                     to="/my-player-id?tab=academies"
-                    className="min-h-[44px] px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold inline-flex items-center gap-1.5"
+                    className="min-h-[40px] px-5 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 shadow-xs"
                   >
                     <UserPlus className="w-4 h-4" />
                     <span>{isHi ? 'निमंत्रण स्वीकार करें' : 'Accept Academy Invite'}</span>
@@ -831,17 +986,43 @@ export function AcademyDetailPage() {
                   <button
                     type="button"
                     onClick={handleOpenJoinAcademy}
-                    className="min-h-[44px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold inline-flex items-center gap-1.5 transition-colors"
+                    className="min-h-[40px] px-5 rounded-full bg-[#0B172F] hover:bg-slate-800 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors shadow-xs"
                   >
                     <UserPlus className="w-4 h-4" />
                     <span>{isHi ? 'अकादमी से जुड़ें' : 'Join Academy'}</span>
                   </button>
-                )
-              )}
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
-      </div>
+      </section>
+
+      {/* Sticky Section Tab Strip */}
+      <nav
+        aria-label={isHi ? 'अकादमी अनुभाग' : 'Academy sections'}
+        className="sticky top-[56px] z-20 bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-full p-1.5 shadow-sm flex items-center gap-1 overflow-x-auto no-scrollbar"
+      >
+        {sectionTabs.map((tab) => {
+          const TabIcon = tab.icon;
+          const active = activeSectionTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => scrollToSection(tab.id)}
+              className={`shrink-0 flex-1 min-w-fit min-h-[38px] px-3.5 rounded-full text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors ${
+                active
+                  ? 'bg-[#FF6B00] text-white shadow-xs'
+                  : 'text-[#0B172F] hover:bg-slate-100'
+              }`}
+            >
+              <TabIcon className="w-4 h-4 shrink-0" />
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       <Modal
         open={joinOpen}
@@ -897,438 +1078,560 @@ export function AcademyDetailPage() {
         </form>
       </Modal>
 
-      {/* Programs, Fees, Hostel & Facilities Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        <div className="lg:col-span-2 space-y-6">
-          {/* Sports Programs */}
-          <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-            <h2 className="font-display text-lg font-bold text-slate-900">
-              {isHi
-                ? `खेल प्रोग्राम (${academy.sports?.length || 0})`
-                : `Sports Programs (${academy.sports?.length || 0})`}
-            </h2>
-            {!academy.sports || academy.sports.length === 0 ? (
-              <p className="text-sm text-slate-500">
-                {isHi
-                  ? 'बैच समय और खेलों की जानकारी के लिए एडमिशन पूछताछ द्वारा अकादमी से संपर्क करें।'
-                  : 'Contact academy via Admission Enquiry for batch timings and sports offered.'}
-              </p>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {academy.sports.map((sp, i) => {
-                  const batchOut: string[] = [];
-                  for (const gb of sp.genderBatches || []) {
-                    const s = String(gb || '').trim();
-                    if (s === 'Mixed' || s === 'All') batchOut.push('Boys', 'Girls');
-                    else if (s) batchOut.push(s);
-                  }
-                  const cleanBatches = Array.from(new Set(batchOut));
-                  const hasCustomSportFee = sp.feeMode && sp.feeMode !== 'inherit';
-                  return (
-                    <div key={i} className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2">
-                      <div className="flex items-start justify-between gap-2">
-                        <h3 className="font-display font-bold text-slate-900">{sp.sportName}</h3>
-                        {hasCustomSportFee && sp.feeMode !== 'contact' && sp.monthlyFee != null && (
-                          <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[11px] font-bold tabular-nums">
-                            {sp.feeMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹
-                            {sp.monthlyFee.toLocaleString('en-IN')}
-                            {isHi ? '/माह' : '/mo'}
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-xs text-slate-600 space-y-1">
-                        {sp.skillLevels?.length > 0 && (
-                          <div>
-                            {isHi ? 'स्तर:' : 'Levels:'} <strong>{sp.skillLevels.join(', ')}</strong>
-                          </div>
-                        )}
-                        {sp.ageGroups?.length > 0 && (
-                          <div>
-                            {isHi ? 'आयु वर्ग:' : 'Age Groups:'} <strong>{sp.ageGroups.join(', ')}</strong>
-                          </div>
-                        )}
-                        {cleanBatches.length > 0 && (
-                          <div>
-                            {isHi ? 'बैच:' : 'Batches:'} <strong>{cleanBatches.join(', ')}</strong>
-                          </div>
-                        )}
-                        {(sp.trainingDays || sp.trainingTimings) && (
-                          <div>
-                            {isHi ? 'समय:' : 'Schedule:'}{' '}
-                            {[sp.trainingDays, sp.trainingTimings].filter(Boolean).join(' · ')}
-                          </div>
-                        )}
-                        {hasCustomSportFee && (
-                          <div className="pt-1.5 mt-1.5 border-t border-slate-200/80 text-[11px] text-slate-700 space-y-0.5">
-                            {sp.feeMode === 'contact' ? (
-                              <div className="font-semibold text-amber-800">
-                                {isHi
-                                  ? `फीस: ${sp.sportName} बैच फीस के लिए संपर्क करें`
-                                  : `Fee: Contact academy for ${sp.sportName} batch fees`}
-                              </div>
-                            ) : (
-                              <div className="flex flex-wrap gap-x-3 gap-y-0.5 tabular-nums">
-                                {sp.admissionFee != null && (
-                                  <span>
-                                    {isHi ? 'प्रवेश:' : 'Admission:'}{' '}
-                                    <strong>₹{sp.admissionFee.toLocaleString('en-IN')}</strong>
-                                  </span>
-                                )}
-                                {sp.monthlyFee != null && (
-                                  <span>
-                                    {isHi ? 'मासिक:' : 'Monthly:'}{' '}
-                                    <strong>₹{sp.monthlyFee.toLocaleString('en-IN')}</strong>
-                                  </span>
-                                )}
-                                {sp.quarterlyFee != null && (
-                                  <span>
-                                    {isHi ? 'त्रैमासिक:' : 'Quarterly:'}{' '}
-                                    <strong>₹{sp.quarterlyFee.toLocaleString('en-IN')}</strong>
-                                  </span>
-                                )}
-                                {sp.annualFee != null && (
-                                  <span>
-                                    {isHi ? 'वार्षिक:' : 'Annual:'}{' '}
-                                    <strong>₹{sp.annualFee.toLocaleString('en-IN')}</strong>
-                                  </span>
-                                )}
-                              </div>
-                            )}
-                            {sp.feeNotes && <div className="text-slate-500">{sp.feeNotes}</div>}
-                          </div>
-                        )}
-                      </div>
-                      {academy.approvalStatus === 'APPROVED' && (
-                        <div className="pt-2">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setTrialDefaultSport(sp.sportName);
-                              setTrialOpen(true);
-                            }}
-                            className="w-full min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 rounded-lg bg-white hover:bg-orange-50 border border-slate-300 hover:border-[#EA580C]/40 text-xs font-bold text-slate-800 hover:text-[#EA580C] transition-colors"
-                          >
-                            <Calendar className="w-3.5 h-3.5" />
-                            <span>
-                              {isHi ? `${sp.sportName} ट्रायल बुक करें` : `Book ${sp.sportName} Trial`}
-                            </span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* Coaches */}
-          {academy.coaches && academy.coaches.length > 0 && (
-            <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-              <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-                <Users className="w-5 h-5 text-emerald-600" />
-                {isHi ? `कोचिंग स्टाफ (${academy.coaches.length})` : `Coaching Staff (${academy.coaches.length})`}
-              </h2>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {academy.coaches.map((c, idx) => (
-                  <div key={idx} className="bg-slate-50 border border-slate-200 rounded-xl p-4 flex items-start gap-3">
-                    <AppImage
-                      src={c.photoUrl}
-                      name={c.name}
-                      alt={c.name}
-                      variant="avatar"
-                      maxWidth={160}
-                      showSkeleton={false}
-                      className="w-12 h-12 rounded-xl border border-slate-200 shrink-0 text-sm font-bold"
-                      fallbackClassName="bg-emerald-100 text-emerald-800"
-                    />
-                    <div className="min-w-0 flex-1 space-y-1">
-                      <div className="font-bold text-slate-900 truncate">{c.name}</div>
-                      <div className="text-xs font-semibold text-emerald-700">
-                        {[c.role || 'Coach', c.sportName].filter(Boolean).join(' · ')}
-                      </div>
-                      {(c.experienceYears != null || c.qualifications) && (
-                        <div className="text-xs text-slate-500">
-                          {[
-                            c.experienceYears != null ? `${c.experienceYears}+ yrs exp` : '',
-                            c.qualifications || '',
-                          ]
-                            .filter(Boolean)
-                            .join(' · ')}
-                        </div>
-                      )}
-                      {c.achievements && (
-                        <div className="pt-1 flex items-start gap-1.5 text-xs text-amber-800 font-medium">
-                          <Award className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
-                          <span>{c.achievements}</span>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* Connected Players & Verified Athletes */}
-          {publicMembers.length > 0 && (
-            <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
-                  <span>
-                    {isHi
-                      ? `सत्यापित खिलाड़ी व सदस्य (${publicMembers.length})`
-                      : `Verified Athletes & Roster (${publicMembers.length})`}
-                  </span>
-                </h2>
-                <span className="text-xs font-semibold text-emerald-700 tabular-nums">
-                  {publicMembers.filter((m) => m.isVerifiedPlayer).length}{' '}
-                  {isHi ? 'सत्यापित Player ID' : 'Verified Player IDs'}
-                </span>
-              </div>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {publicMembers.map((m) => {
-                  const playerHref = m.uniquePlayerId
-                    ? `/players/id/${encodeURIComponent(m.uniquePlayerId)}`
-                    : m.playerProfileId
-                      ? `/players/id/${encodeURIComponent(m.playerProfileId)}`
-                      : null;
-                  const inner = (
-                    <div className="bg-slate-50 border border-slate-200 rounded-xl p-3.5 flex items-center gap-3 hover:border-emerald-300 transition-colors">
-                      <AppImage
-                        src={m.profilePhotoUrl}
-                        name={m.fullName || 'Member'}
-                        alt={m.fullName || 'Member'}
-                        variant="avatar"
-                        maxWidth={120}
-                        showSkeleton={false}
-                        className="w-11 h-11 rounded-xl border border-slate-200 shrink-0 text-xs font-bold"
-                        fallbackClassName="bg-emerald-100 text-emerald-800"
-                      />
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold text-sm text-slate-900 truncate">
-                            {m.fullName}
-                          </span>
-                          {m.isVerifiedPlayer && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                          )}
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 mt-0.5">
-                          <span className="font-semibold text-slate-700">
-                            {m.roleInAcademy}
-                          </span>
-                          {m.uniquePlayerId && (
-                            <span className="font-mono font-semibold text-emerald-700">
-                              · {m.uniquePlayerId}
-                            </span>
-                          )}
-                          {m.joinedAt && (
-                            <span>
-                              · {new Date(m.joinedAt).toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                  return playerHref ? (
-                    <Link key={m.id} to={playerHref} className="block">
-                      {inner}
-                    </Link>
-                  ) : (
-                    <div key={m.id}>{inner}</div>
-                  );
-                })}
-              </div>
-            </section>
-          )}
+      {/* Sports Programs Section */}
+      <section id="academy-programs" className="scroll-mt-32 space-y-3">
+        <div className="flex items-center gap-2 px-0.5">
+          <span className="w-1 h-5 rounded-full bg-[#FF6B00] shrink-0" aria-hidden="true" />
+          <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#0B172F]">
+            {isHi
+              ? `खेल प्रोग्राम (${academy.sports?.length || 0})`
+              : `Sports Programs (${academy.sports?.length || 0})`}
+          </h2>
         </div>
 
-        {/* Right Column: Fees, Facilities & Conditional Hostel */}
-        <div className="space-y-6">
-          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            <h2 className="font-display text-lg font-bold text-slate-900 flex items-center gap-2">
-              <IndianRupee className="w-5 h-5 text-emerald-600" />
-              {isHi ? 'शुल्क संरचना' : 'Fee Structure'}
-            </h2>
-            {!f || f.feeDisplayMode === 'contact' ? (
-              <p className="text-sm text-slate-600">
-                {isHi
-                  ? 'विस्तृत बैच और मौसमी फीस के लिए सीधे अकादमी से संपर्क करें।'
-                  : 'Contact academy directly for detailed batch and seasonal fees.'}
-              </p>
-            ) : (
-              <dl className="space-y-2 text-sm">
-                {f.monthlyFee !== null && f.monthlyFee !== undefined && (
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">{isHi ? 'मासिक शुल्क' : 'Monthly Fee'}</dt>
-                    <dd className="font-bold text-slate-900 tabular-nums">
-                      {f.feeDisplayMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹
-                      {f.monthlyFee.toLocaleString('en-IN')}
-                    </dd>
+        {!academy.sports || academy.sports.length === 0 ? (
+          <div className="bg-white border border-slate-200/85 rounded-2xl p-5 text-sm text-slate-600 shadow-xs">
+            {isHi
+              ? 'बैच समय और खेलों की जानकारी के लिए एडमिशन पूछताछ द्वारा अकादमी से संपर्क करें।'
+              : 'Contact academy via Admission Enquiry for batch timings and sports offered.'}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {academy.sports.map((sp, i) => {
+              const batchOut: string[] = [];
+              for (const gb of sp.genderBatches || []) {
+                const s = String(gb || '').trim();
+                if (s === 'Mixed' || s === 'All') batchOut.push('Boys', 'Girls');
+                else if (s) batchOut.push(s);
+              }
+              const cleanBatches = Array.from(new Set(batchOut));
+              const hasCustomSportFee = sp.feeMode && sp.feeMode !== 'inherit';
+              const feeStripText =
+                sp.feeMode === 'contact' || (!hasCustomSportFee && (!f || f.feeDisplayMode === 'contact'))
+                  ? isHi
+                    ? `फीस: ${sp.sportName} बैच फीस के लिए अकादमी से संपर्क करें`
+                    : `Fee: Contact academy for ${sp.sportName} batch fees`
+                  : hasCustomSportFee && sp.monthlyFee != null
+                    ? `${isHi ? 'फीस:' : 'Fee:'} ${sp.feeMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹${sp.monthlyFee.toLocaleString('en-IN')}${isHi ? '/माह' : '/mo'}`
+                    : f?.monthlyFee != null
+                      ? `${isHi ? 'फीस:' : 'Fee:'} ${f.feeDisplayMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹${f.monthlyFee.toLocaleString('en-IN')}${isHi ? '/माह' : '/mo'}`
+                      : isHi
+                        ? `फीस: ${sp.sportName} बैच फीस के लिए संपर्क करें`
+                        : `Fee: Contact academy for ${sp.sportName} batch fees`;
+
+              return (
+                <div
+                  key={i}
+                  className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="w-8 h-8 rounded-xl bg-orange-50 border border-orange-100 inline-flex items-center justify-center shrink-0">
+                        <Trophy className="w-4 h-4 text-[#FF6B00]" />
+                      </span>
+                      <h3 className="font-display text-lg font-extrabold text-[#0B172F] truncate">
+                        {sp.sportName}
+                      </h3>
+                    </div>
+                    <span className="shrink-0 px-2.5 py-1 rounded-full bg-orange-50 border border-orange-100 text-[#EA580C] text-[11px] font-bold">
+                      {hasCustomSportFee && sp.feeMode !== 'contact' && sp.monthlyFee != null
+                        ? `${sp.feeMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹${sp.monthlyFee.toLocaleString('en-IN')}${isHi ? '/माह' : '/mo'}`
+                        : isHi
+                          ? '1 प्रोग्राम'
+                          : '1 Program'}
+                    </span>
                   </div>
-                )}
-                {f.quarterlyFee !== null && f.quarterlyFee !== undefined && (
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">{isHi ? 'त्रैमासिक शुल्क' : 'Quarterly Fee'}</dt>
-                    <dd className="font-bold text-slate-900 tabular-nums">
-                      ₹{f.quarterlyFee.toLocaleString('en-IN')}
-                    </dd>
+
+                  {/* Warm Peach 3-Column Summary Grid */}
+                  <div className="bg-[#FFF4EC] border border-[#FDE2CE] rounded-xl p-3 grid grid-cols-3 gap-2.5">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 text-[11px] font-extrabold text-[#0B172F]">
+                        <BarChart2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                        <span className="truncate">{isHi ? 'स्तर' : 'Levels'}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-700 leading-snug mt-1 break-words">
+                        {sp.skillLevels?.length ? sp.skillLevels.join(', ') : isHi ? 'सभी स्तर' : 'All Levels'}
+                      </p>
+                    </div>
+
+                    <div className="min-w-0 border-l border-[#F6D5BC] pl-2.5">
+                      <div className="flex items-center gap-1 text-[11px] font-extrabold text-[#0B172F]">
+                        <Users className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                        <span className="truncate">{isHi ? 'आयु वर्ग' : 'Age Groups'}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-700 leading-snug mt-1 break-words">
+                        {sp.ageGroups?.length ? sp.ageGroups.join(', ') : isHi ? 'सभी आयु' : 'Open Age'}
+                      </p>
+                    </div>
+
+                    <div className="min-w-0 border-l border-[#F6D5BC] pl-2.5">
+                      <div className="flex items-center gap-1 text-[11px] font-extrabold text-[#0B172F]">
+                        <Calendar className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                        <span className="truncate">{isHi ? 'बैच' : 'Batches'}</span>
+                      </div>
+                      <p className="text-[11px] text-slate-700 leading-snug mt-1 break-words">
+                        {cleanBatches.length ? cleanBatches.join(', ') : isHi ? 'उपलब्ध' : 'Available'}
+                      </p>
+                    </div>
                   </div>
-                )}
-                {f.annualFee !== null && f.annualFee !== undefined && (
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">{isHi ? 'वार्षिक शुल्क' : 'Annual Fee'}</dt>
-                    <dd className="font-bold text-slate-900 tabular-nums">
-                      ₹{f.annualFee.toLocaleString('en-IN')}
-                    </dd>
-                  </div>
-                )}
-                {f.admissionFee !== null && f.admissionFee !== undefined && (
-                  <div className="flex justify-between">
-                    <dt className="text-slate-500">{isHi ? 'प्रवेश शुल्क' : 'Admission Fee'}</dt>
-                    <dd className="font-bold text-slate-900 tabular-nums">
-                      ₹{f.admissionFee.toLocaleString('en-IN')}
-                    </dd>
-                  </div>
-                )}
-              </dl>
-            )}
-            {(academy.sports || []).some((sp) => sp.feeMode && sp.feeMode !== 'inherit') && (
-              <div className="pt-2 border-t border-slate-100 space-y-2">
-                <div className="text-xs font-bold text-slate-800 uppercase tracking-wide">
-                  {isHi ? 'खेल अनुसार शुल्क' : 'Game-Wise Fees'}
-                </div>
-                {(academy.sports || [])
-                  .filter((sp) => sp.feeMode && sp.feeMode !== 'inherit')
-                  .map((sp, idx) => (
-                    <div key={`fee-${idx}`} className="bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs space-y-1">
-                      <div className="font-bold text-slate-900">{sp.sportName}</div>
-                      {sp.feeMode === 'contact' ? (
-                        <div className="text-slate-600">
-                          {isHi ? `${sp.sportName} फीस के लिए संपर्क करें` : `Contact academy for ${sp.sportName} fee`}
-                        </div>
-                      ) : (
-                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-slate-700 tabular-nums">
+
+                  {(sp.trainingDays || sp.trainingTimings) && (
+                    <div className="flex items-start gap-2 text-xs text-slate-700">
+                      <Clock className="w-4 h-4 text-[#0B172F] shrink-0 mt-0.5" />
+                      <span>
+                        <strong className="text-[#0B172F]">{isHi ? 'समय:' : 'Schedule:'}</strong>{' '}
+                        {[sp.trainingDays, sp.trainingTimings].filter(Boolean).join(' • ')}
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Amber Fee Strip */}
+                  <div className="bg-[#FFF7E6] border border-[#FDE6B8] rounded-xl px-3 py-2 text-xs font-bold text-[#A14D07] flex items-start gap-2">
+                    <Coins className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                    <div className="min-w-0 space-y-0.5">
+                      <div>{feeStripText}</div>
+                      {hasCustomSportFee && sp.feeMode !== 'contact' && (sp.admissionFee != null || sp.quarterlyFee != null || sp.annualFee != null) && (
+                        <div className="text-[11px] font-semibold text-amber-900/80 flex flex-wrap gap-x-2.5 tabular-nums">
                           {sp.admissionFee != null && (
                             <span>
                               {isHi ? 'प्रवेश:' : 'Adm:'} ₹{sp.admissionFee.toLocaleString('en-IN')}
                             </span>
                           )}
-                          {sp.monthlyFee != null && (
-                            <span className="font-semibold text-emerald-800">
-                              {sp.feeMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹
-                              {sp.monthlyFee.toLocaleString('en-IN')}
-                              {isHi ? '/माह' : '/mo'}
-                            </span>
-                          )}
                           {sp.quarterlyFee != null && (
                             <span>
-                              ₹{sp.quarterlyFee.toLocaleString('en-IN')}
-                              {isHi ? '/तिमाही' : '/qtr'}
+                              {isHi ? 'त्रैमासिक:' : 'Qtr:'} ₹{sp.quarterlyFee.toLocaleString('en-IN')}
                             </span>
                           )}
                           {sp.annualFee != null && (
                             <span>
-                              ₹{sp.annualFee.toLocaleString('en-IN')}
-                              {isHi ? '/वर्ष' : '/yr'}
+                              {isHi ? 'वार्षिक:' : 'Annual:'} ₹{sp.annualFee.toLocaleString('en-IN')}
                             </span>
                           )}
                         </div>
                       )}
-                      {sp.feeNotes && <div className="text-[11px] text-slate-500">{sp.feeNotes}</div>}
+                      {sp.feeNotes && <div className="text-[11px] font-normal text-amber-900/75">{sp.feeNotes}</div>}
                     </div>
-                  ))}
-              </div>
-            )}
-            {(f?.trialClassAvailable || f?.freeTrialAvailable) && (
-              <div className="text-xs font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2">
-                {f.freeTrialAvailable
-                  ? isHi
-                    ? 'निःशुल्क ट्रायल क्लास उपलब्ध'
-                    : 'Free Trial Class Available'
-                  : isHi
-                    ? 'ट्रायल सत्र उपलब्ध'
-                    : 'Trial Sessions Available'}
-              </div>
-            )}
-            {f?.scholarshipInfo && (
-              <p className="text-xs text-slate-600">
-                {isHi ? 'छात्रवृत्ति:' : 'Scholarship:'} {f.scholarshipInfo}
-              </p>
-            )}
-          </section>
+                  </div>
 
-          <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3">
-            <h2 className="font-display text-lg font-bold text-slate-900">
-              {isHi ? 'सुविधाएं' : 'Facilities'}
-            </h2>
-            <div className="flex flex-wrap gap-2 text-xs">
-              {[
-                ['outdoorGround', 'Outdoor Ground', 'आउटडोर ग्राउंड'],
-                ['indoorTrainingArea', 'Indoor Hall', 'इंडोर हॉल'],
-                ['gymFitnessArea', 'Gym & Fitness', 'जिम और फ़िटनेस'],
-                ['swimmingPool', 'Swimming Pool', 'स्विमिंग पूल'],
-                ['hostelAvailable', 'Hostel', 'हॉस्टल'],
-                ['foodAvailable', 'Food / Mess', 'भोजन / मेस'],
-                ['transportAvailable', 'Transport', 'परिवहन'],
-                ['medicalFirstAid', 'Medical / First Aid', 'प्राथमिक चिकित्सा'],
-                ['equipmentProvided', 'Equipment Provided', 'प्रशिक्षण उपकरण'],
-                ['changingRooms', 'Changing Rooms', 'चेंजिंग रूम'],
-                ['parkingAvailable', 'Parking', 'पार्किंग'],
-              ]
-                .filter(([key]) => Boolean((academy.facilities as any)?.[key]))
-                .map(([, label, labelHi]) => (
-                  <span
-                    key={label}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-semibold"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" />
-                    {isHi ? labelHi : label}
-                  </span>
-                ))}
-            </div>
-
-            {academy.facilities?.hostelAvailable && academy.hostelDetails && (
-              <div className="mt-3 bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-1.5 text-xs text-sky-950">
-                <div className="font-bold flex items-center gap-1.5">
-                  <BedDouble className="w-4 h-4 text-sky-700" />
-                  {isHi ? 'आवासीय हॉस्टल विवरण' : 'Residential Hostel Details'}
+                  {academy.approvalStatus === 'APPROVED' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrialDefaultSport(sp.sportName);
+                        setTrialOpen(true);
+                      }}
+                      className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3 rounded-xl bg-white hover:bg-orange-50 border border-[#FF6B00] text-sm font-extrabold text-[#EA580C] transition-colors"
+                    >
+                      <Calendar className="w-4 h-4" />
+                      <span>
+                        {isHi ? `${sp.sportName} ट्रायल बुक करें` : `Book ${sp.sportName} Trial`}
+                      </span>
+                    </button>
+                  )}
                 </div>
-                {academy.hostelDetails.separateBoysGirls && (
-                  <div>
-                    {isHi ? 'लड़कों व लड़कियों के लिए अलग हॉस्टल ब्लॉक' : 'Separate Boys & Girls Hostel Blocks'}
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Coaching Staff (shown when configured) */}
+      {academy.coaches && academy.coaches.length > 0 && (
+        <section className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs">
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0B172F] flex items-center gap-2">
+            <Users className="w-5 h-5 text-[#FF6B00]" />
+            {isHi ? `कोचिंग स्टाफ (${academy.coaches.length})` : `Coaching Staff (${academy.coaches.length})`}
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {academy.coaches.map((c, idx) => (
+              <div key={idx} className="bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 flex items-start gap-3">
+                <AppImage
+                  src={c.photoUrl}
+                  name={c.name}
+                  alt={c.name}
+                  variant="avatar"
+                  maxWidth={160}
+                  showSkeleton={false}
+                  className="w-12 h-12 rounded-xl border border-slate-200 shrink-0 text-sm font-bold"
+                  imgClassName="w-full h-full object-cover object-top"
+                  fallbackClassName="bg-emerald-100 text-emerald-800"
+                />
+                <div className="min-w-0 flex-1 space-y-0.5">
+                  <div className="font-bold text-sm text-[#0B172F] truncate">{c.name}</div>
+                  <div className="text-xs font-semibold text-emerald-700">
+                    {[c.role || 'Coach', c.sportName].filter(Boolean).join(' · ')}
                   </div>
-                )}
-                {academy.hostelDetails.hostelFee !== null && academy.hostelDetails.hostelFee !== undefined && (
-                  <div>
-                    {isHi ? 'हॉस्टल शुल्क:' : 'Hostel Fee:'} ₹
-                    {academy.hostelDetails.hostelFee.toLocaleString('en-IN')}
-                    {isHi ? '/माह' : '/mo'}
+                  {(c.experienceYears != null || c.qualifications) && (
+                    <div className="text-xs text-slate-500">
+                      {[
+                        c.experienceYears != null ? `${c.experienceYears}+ yrs exp` : '',
+                        c.qualifications || '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                  )}
+                  {c.achievements && (
+                    <div className="pt-0.5 flex items-start gap-1.5 text-xs text-amber-800 font-medium">
+                      <Award className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600" />
+                      <span>{c.achievements}</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Verified Athletes & Roster Section */}
+      <section
+        id="academy-roster"
+        className="scroll-mt-32 bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0B172F] flex items-center gap-2 min-w-0">
+            <ShieldCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span className="truncate">
+              {isHi
+                ? `सत्यापित खिलाड़ी व रोस्टर (${publicMembers.length})`
+                : `Verified Athletes & Roster (${publicMembers.length})`}
+            </span>
+          </h2>
+          {publicMembers.length > 4 && (
+            <button
+              type="button"
+              onClick={() => setShowAllRoster((prev) => !prev)}
+              className="shrink-0 text-xs sm:text-sm font-bold text-[#EA580C] hover:text-orange-700 inline-flex items-center gap-1"
+            >
+              <span>{showAllRoster ? (isHi ? 'कम देखें' : 'Show Less') : isHi ? 'सभी देखें' : 'View All'}</span>
+              <span aria-hidden="true">→</span>
+            </button>
+          )}
+        </div>
+
+        {publicMembers.length === 0 ? (
+          <div className="rounded-xl border border-slate-200/80 bg-slate-50 px-4 py-5 text-center text-xs sm:text-sm text-slate-500">
+            {isHi
+              ? 'अभी कोई सत्यापित सदस्य सार्वजनिक रोस्टर में नहीं जुड़ा है।'
+              : 'No verified athletes linked to this academy roster yet.'}
+          </div>
+        ) : (
+          <div className="rounded-xl border border-slate-200/85 divide-y divide-slate-100 overflow-hidden">
+            {visibleRoster.map((m) => {
+              const playerHref = m.uniquePlayerId
+                ? `/players/id/${encodeURIComponent(m.uniquePlayerId)}`
+                : m.playerProfileId
+                  ? `/players/id/${encodeURIComponent(m.playerProfileId)}`
+                  : null;
+              const row = (
+                <div className="p-3 sm:p-3.5 flex items-center gap-3 hover:bg-slate-50/90 transition-colors">
+                  <AppImage
+                    src={m.profilePhotoUrl}
+                    name={m.fullName || 'Member'}
+                    alt={m.fullName || 'Member'}
+                    variant="avatar"
+                    maxWidth={140}
+                    showSkeleton={false}
+                    className="w-12 h-12 rounded-xl border border-slate-200/80 shrink-0 text-xs font-bold overflow-hidden"
+                    imgClassName="w-full h-full object-cover object-top"
+                    fallbackClassName="bg-emerald-100 text-emerald-800"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <span className="font-extrabold text-sm sm:text-[15px] text-[#0B172F] truncate">
+                        {m.fullName}
+                      </span>
+                      {m.isVerifiedPlayer && (
+                        <CheckCircle2 className="w-4 h-4 text-white fill-emerald-600 shrink-0" />
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] sm:text-xs text-slate-600 mt-0.5">
+                      <span className="font-semibold uppercase tracking-wide text-slate-600">
+                        {m.roleInAcademy}
+                      </span>
+                      {m.uniquePlayerId && (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <span className="font-mono font-bold text-[#0B6E4F]">
+                            {m.uniquePlayerId}
+                          </span>
+                        </>
+                      )}
+                      {m.joinedAt && (
+                        <>
+                          <span className="text-slate-300">•</span>
+                          <span>
+                            {new Date(m.joinedAt).toLocaleDateString('en-IN', {
+                              month: 'short',
+                              year: 'numeric',
+                            })}
+                          </span>
+                        </>
+                      )}
+                    </div>
                   </div>
-                )}
-                {academy.hostelDetails.foodCharges !== null && academy.hostelDetails.foodCharges !== undefined && (
-                  <div>
-                    {isHi ? 'मेस शुल्क:' : 'Mess Charges:'} ₹
-                    {academy.hostelDetails.foodCharges.toLocaleString('en-IN')}
-                    {isHi ? '/माह' : '/mo'}
-                  </div>
-                )}
-                {academy.hostelDetails.roomSharingInfo && (
-                  <div>
-                    {isHi ? 'कमरे:' : 'Rooms:'} {academy.hostelDetails.roomSharingInfo}
-                  </div>
-                )}
-                {academy.hostelDetails.detailsText && (
-                  <p className="text-sky-900/90 pt-1">{academy.hostelDetails.detailsText}</p>
-                )}
+                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                </div>
+              );
+              return playerHref ? (
+                <Link key={m.id} to={playerHref} className="block">
+                  {row}
+                </Link>
+              ) : (
+                <div key={m.id}>{row}</div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* Fee Structure Section (Soft Lavender Header) */}
+      <section
+        id="academy-fees"
+        className="scroll-mt-32 bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs"
+      >
+        <div className="bg-[#EEF0FF] rounded-xl px-3.5 py-2.5 flex items-center gap-2">
+          <IndianRupee className="w-5 h-5 text-[#0B6E4F] shrink-0" />
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0B172F]">
+            {isHi ? 'शुल्क संरचना' : 'Fee Structure'}
+          </h2>
+        </div>
+
+        {hasGeneralFees && f ? (
+          <dl className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs sm:text-sm">
+            {f.monthlyFee != null && (
+              <div className="rounded-xl bg-[#F4F5FF] border border-[#E0E4FF] p-3">
+                <dt className="text-[11px] font-semibold text-slate-500">
+                  {isHi ? 'मासिक शुल्क' : 'Monthly Fee'}
+                </dt>
+                <dd className="font-extrabold text-[#0B172F] tabular-nums mt-0.5">
+                  {f.feeDisplayMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹
+                  {f.monthlyFee.toLocaleString('en-IN')}
+                </dd>
               </div>
             )}
-          </section>
+            {f.quarterlyFee != null && (
+              <div className="rounded-xl bg-[#F4F5FF] border border-[#E0E4FF] p-3">
+                <dt className="text-[11px] font-semibold text-slate-500">
+                  {isHi ? 'त्रैमासिक' : 'Quarterly'}
+                </dt>
+                <dd className="font-extrabold text-[#0B172F] tabular-nums mt-0.5">
+                  ₹{f.quarterlyFee.toLocaleString('en-IN')}
+                </dd>
+              </div>
+            )}
+            {f.annualFee != null && (
+              <div className="rounded-xl bg-[#F4F5FF] border border-[#E0E4FF] p-3">
+                <dt className="text-[11px] font-semibold text-slate-500">
+                  {isHi ? 'वार्षिक शुल्क' : 'Annual Fee'}
+                </dt>
+                <dd className="font-extrabold text-[#0B172F] tabular-nums mt-0.5">
+                  ₹{f.annualFee.toLocaleString('en-IN')}
+                </dd>
+              </div>
+            )}
+            {f.admissionFee != null && (
+              <div className="rounded-xl bg-[#F4F5FF] border border-[#E0E4FF] p-3">
+                <dt className="text-[11px] font-semibold text-slate-500">
+                  {isHi ? 'प्रवेश शुल्क' : 'Admission'}
+                </dt>
+                <dd className="font-extrabold text-[#0B172F] tabular-nums mt-0.5">
+                  ₹{f.admissionFee.toLocaleString('en-IN')}
+                </dd>
+              </div>
+            )}
+          </dl>
+        ) : (
+          gameWiseSports.length === 0 && (
+            <p className="text-sm text-slate-600 px-1">
+              {isHi
+                ? 'विस्तृत बैच और मौसमी फीस के लिए सीधे अकादमी से संपर्क करें।'
+                : 'Contact academy directly for detailed batch and seasonal fees.'}
+            </p>
+          )
+        )}
+
+        {gameWiseSports.length > 0 && (
+          <div className="space-y-2">
+            <div className="text-xs font-extrabold text-[#0B172F] px-0.5">
+              {isHi ? 'खेल अनुसार शुल्क' : 'Game-Wise Fees'}
+            </div>
+            <div className="space-y-2">
+              {gameWiseSports.map((sp, idx) => (
+                <button
+                  key={`fee-${idx}`}
+                  type="button"
+                  onClick={() => {
+                    if (academy.approvalStatus === 'APPROVED') {
+                      setTrialDefaultSport(sp.sportName);
+                      setTrialOpen(true);
+                    } else {
+                      openEnquiryDrawer();
+                    }
+                  }}
+                  className="w-full text-left bg-[#F4F5FF] hover:bg-[#ECEEFF] border border-[#E0E4FF] rounded-xl p-3.5 flex items-center gap-3 transition-colors"
+                >
+                  <ReceiptText className="w-5 h-5 text-indigo-600 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="font-extrabold text-sm text-[#0B172F] truncate">
+                      {sp.sportName}
+                    </div>
+                    {sp.feeMode === 'contact' ? (
+                      <div className="text-xs text-slate-600 mt-0.5">
+                        {isHi
+                          ? `${sp.sportName} फीस के लिए अकादमी से संपर्क करें`
+                          : `Contact academy for ${sp.sportName} fee`}
+                      </div>
+                    ) : (
+                      <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 text-xs text-slate-700 mt-0.5 tabular-nums">
+                        {sp.admissionFee != null && (
+                          <span>
+                            {isHi ? 'प्रवेश:' : 'Adm:'} ₹{sp.admissionFee.toLocaleString('en-IN')}
+                          </span>
+                        )}
+                        {sp.monthlyFee != null && (
+                          <span className="font-bold text-[#0B6E4F]">
+                            {sp.feeMode === 'starting' ? (isHi ? 'शुरुआत ' : 'From ') : ''}₹
+                            {sp.monthlyFee.toLocaleString('en-IN')}
+                            {isHi ? '/माह' : '/mo'}
+                          </span>
+                        )}
+                        {sp.quarterlyFee != null && (
+                          <span>
+                            ₹{sp.quarterlyFee.toLocaleString('en-IN')}
+                            {isHi ? '/तिमाही' : '/qtr'}
+                          </span>
+                        )}
+                        {sp.annualFee != null && (
+                          <span>
+                            ₹{sp.annualFee.toLocaleString('en-IN')}
+                            {isHi ? '/वर्ष' : '/yr'}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    {sp.feeNotes && <div className="text-[11px] text-slate-500 mt-0.5">{sp.feeNotes}</div>}
+                  </div>
+                  <ChevronRight className="w-4 h-4 text-slate-500 shrink-0" />
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {(f?.trialClassAvailable || f?.freeTrialAvailable) && (
+          <div className="text-xs font-bold text-[#0B6E4F] bg-[#E9F9F0] border border-[#C6EED8] rounded-xl px-3 py-2 inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-4 h-4 shrink-0" />
+            <span>
+              {f.freeTrialAvailable
+                ? isHi
+                  ? 'निःशुल्क ट्रायल क्लास उपलब्ध'
+                  : 'Free Trial Class Available'
+                : isHi
+                  ? 'ट्रायल सत्र उपलब्ध'
+                  : 'Trial Sessions Available'}
+            </span>
+          </div>
+        )}
+        {f?.scholarshipInfo && (
+          <p className="text-xs text-slate-600 px-0.5">
+            <strong>{isHi ? 'छात्रवृत्ति:' : 'Scholarship:'}</strong> {f.scholarshipInfo}
+          </p>
+        )}
+      </section>
+
+      {/* Facilities Section (Soft Mint Header) */}
+      <section
+        id="academy-facilities"
+        className="scroll-mt-32 bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-3 shadow-xs"
+      >
+        <div className="bg-[#E9F9F0] rounded-xl px-3.5 py-2.5 flex items-center gap-2">
+          <Building2 className="w-5 h-5 text-[#0B6E4F] shrink-0" />
+          <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0B172F]">
+            {isHi ? 'सुविधाएं' : 'Facilities'}
+          </h2>
         </div>
-      </div>
+
+        {activeFacilities.length === 0 ? (
+          <p className="text-sm text-slate-600 px-1">
+            {isHi
+              ? 'सुविधाओं की जानकारी के लिए अकादमी से संपर्क करें।'
+              : 'Contact academy for facility details.'}
+          </p>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+            {activeFacilities.map((fac) => {
+              const FacIcon = fac.icon;
+              return (
+                <div
+                  key={fac.key}
+                  className="relative rounded-xl border border-[#C6EED8] bg-white px-3 py-3 flex items-center gap-2 min-h-[48px]"
+                >
+                  <FacIcon className="w-4 h-4 text-[#0B6E4F] shrink-0" />
+                  <span className="text-xs font-bold text-[#0B172F] leading-tight pr-2">
+                    {isHi ? fac.labelHi : fac.label}
+                  </span>
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 bg-white rounded-full absolute -bottom-1 -right-1" />
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {academy.facilities?.hostelAvailable && academy.hostelDetails && (
+          <div className="mt-2 bg-sky-50 border border-sky-200 rounded-xl p-3.5 space-y-1.5 text-xs text-sky-950">
+            <div className="font-bold flex items-center gap-1.5">
+              <BedDouble className="w-4 h-4 text-sky-700" />
+              {isHi ? 'आवासीय हॉस्टल विवरण' : 'Residential Hostel Details'}
+            </div>
+            {academy.hostelDetails.separateBoysGirls && (
+              <div>
+                {isHi ? 'लड़कों व लड़कियों के लिए अलग हॉस्टल ब्लॉक' : 'Separate Boys & Girls Hostel Blocks'}
+              </div>
+            )}
+            {academy.hostelDetails.hostelFee !== null && academy.hostelDetails.hostelFee !== undefined && (
+              <div>
+                {isHi ? 'हॉस्टल शुल्क:' : 'Hostel Fee:'} ₹
+                {academy.hostelDetails.hostelFee.toLocaleString('en-IN')}
+                {isHi ? '/माह' : '/mo'}
+              </div>
+            )}
+            {academy.hostelDetails.foodCharges !== null && academy.hostelDetails.foodCharges !== undefined && (
+              <div>
+                {isHi ? 'मेस शुल्क:' : 'Mess Charges:'} ₹
+                {academy.hostelDetails.foodCharges.toLocaleString('en-IN')}
+                {isHi ? '/माह' : '/mo'}
+              </div>
+            )}
+            {academy.hostelDetails.roomSharingInfo && (
+              <div>
+                {isHi ? 'कमरे:' : 'Rooms:'} {academy.hostelDetails.roomSharingInfo}
+              </div>
+            )}
+            {academy.hostelDetails.detailsText && (
+              <p className="text-sky-900/90 pt-1">{academy.hostelDetails.detailsText}</p>
+            )}
+          </div>
+        )}
+      </section>
+
+      {/* About Academy Section */}
+      <section
+        id="academy-about"
+        className="scroll-mt-32 bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 space-y-2.5 shadow-xs"
+      >
+        <h2 className="font-display text-base sm:text-lg font-extrabold text-[#0B172F] flex items-center gap-2">
+          <Info className="w-5 h-5 text-[#0B172F] shrink-0" />
+          <span>{isHi ? 'अकादमी के बारे में' : 'About Academy'}</span>
+        </h2>
+        <p className="text-sm text-slate-700 leading-relaxed whitespace-pre-line">{aboutText}</p>
+        {academy.establishmentYear && (
+          <p className="text-xs font-semibold text-slate-500 pt-1">
+            {isHi ? 'स्थापना वर्ष:' : 'Established:'} {academy.establishmentYear}
+          </p>
+        )}
+      </section>
 
       {/* Real-Time Admission Enquiry Chat Modal */}
       <Modal
@@ -1472,6 +1775,17 @@ export function AcademyDetailPage() {
               : isHi
                 ? 'अकादमी लिंक कॉपी करें'
                 : 'Copy Public Academy Link'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setShareOpen(false);
+              setChatShareOpen(true);
+            }}
+            className="w-full min-h-[42px] px-4 py-2 rounded-lg bg-orange-50 hover:bg-orange-100 border border-orange-200 text-[#EA580C] text-sm font-bold flex items-center justify-center gap-2"
+          >
+            <Send className="w-4 h-4" />
+            <span>{isHi ? 'चैट में भेजें' : 'Send in Chat'}</span>
           </button>
         </div>
       </Modal>
