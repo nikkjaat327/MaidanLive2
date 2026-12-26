@@ -11,7 +11,6 @@ import {
   Flag,
   Heart,
   ImagePlus,
-  Images,
   Layers,
   LayoutGrid,
   LayoutList,
@@ -1701,40 +1700,148 @@ export function UserProfilePage() {
             )
           ) : posts.length === 0 ? (
             <div
-              className={`border rounded-[24px] px-6 py-12 text-center space-y-3.5 shadow-[0_4px_16px_rgba(15,23,42,0.04)] ${
+              className={`border rounded-[24px] px-6 py-9 sm:py-11 text-center shadow-[0_4px_18px_rgba(15,23,42,0.05)] ${
                 isDarkArena ? 'bg-[#0F172A] border-slate-800' : 'bg-white border-slate-200/80'
               }`}
             >
-              <div className="w-16 h-16 rounded-[22px] bg-[#FFF2E5] mx-auto flex items-center justify-center">
-                <Images className="w-8 h-8 text-[#FF6B00]" />
-              </div>
-              <div className="space-y-1">
-                <h3
-                  className={`font-display text-base font-extrabold ${
-                    isDarkArena ? 'text-white' : 'text-slate-900'
-                  }`}
+              <div className="mx-auto w-[132px] h-[92px] flex items-center justify-center mb-2.5 select-none">
+                <svg
+                  viewBox="0 0 140 96"
+                  fill="none"
+                  xmlns="http://www.w3.org/2000/svg"
+                  className="w-full h-full overflow-visible"
+                  aria-hidden="true"
                 >
-                  No sports updates yet
-                </h3>
-                <p className="text-xs sm:text-sm text-slate-500 max-w-xs mx-auto">
-                  {profile.isSelf
-                    ? 'Share match photos, victories, and updates with the sports community.'
-                    : 'No sports updates shared yet.'}
-                </p>
+                  <defs>
+                    <clipPath id="empty-posts-inner-photo">
+                      <rect x="46" y="30" width="46" height="36" rx="4" />
+                    </clipPath>
+                  </defs>
+                  {/* Soft warm peach oval backdrop */}
+                  <ellipse
+                    cx="63"
+                    cy="52"
+                    rx="48"
+                    ry="33"
+                    transform="rotate(-11 63 52)"
+                    fill={isDarkArena ? 'rgba(255, 107, 0, 0.14)' : '#FBEFE4'}
+                  />
+                  {/* Back tilted photo frame */}
+                  <g transform="translate(53 51) rotate(-20)">
+                    <rect
+                      x="-22"
+                      y="-20"
+                      width="44"
+                      height="38"
+                      rx="6"
+                      fill={isDarkArena ? '#1E293B' : '#FFFFFF'}
+                      stroke={isDarkArena ? '#94A3B8' : '#5E6C80'}
+                      strokeWidth="2.1"
+                    />
+                    <rect
+                      x="-17"
+                      y="-15"
+                      width="34"
+                      height="28"
+                      rx="3"
+                      fill={isDarkArena ? '#0F172A' : '#E8EDF3'}
+                    />
+                  </g>
+                  {/* Front photo frame with mountains and orange sun */}
+                  <g transform="translate(69 48) rotate(-5)">
+                    <rect
+                      x="-29"
+                      y="-24"
+                      width="58"
+                      height="48"
+                      rx="7"
+                      fill={isDarkArena ? '#1E293B' : '#FFFFFF'}
+                      stroke={isDarkArena ? '#CBD5E1' : '#526074'}
+                      strokeWidth="2.4"
+                    />
+                    <g transform="translate(-69 -48)">
+                      <rect
+                        x="46"
+                        y="30"
+                        width="46"
+                        height="36"
+                        rx="4"
+                        fill={isDarkArena ? '#0F172A' : '#F4F6FA'}
+                      />
+                      <g clipPath="url(#empty-posts-inner-photo)">
+                        {/* Bright orange sun dot */}
+                        <circle cx="80" cy="41" r="4.5" fill="#FF6B00" />
+                        {/* Layered slate mountains */}
+                        <path
+                          d="M44 68L61 44C62.2 42.3 64.8 42.3 66 44L76 58L82 50C83.2 48.5 85.4 48.6 86.5 50.1L95 68H44Z"
+                          fill={isDarkArena ? '#64748B' : '#6A788C'}
+                        />
+                      </g>
+                    </g>
+                  </g>
+                  {/* Three orange burst lines at top-right */}
+                  <path
+                    d="M99 17L102 8"
+                    stroke="#FF6B00"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M106 23L114 16"
+                    stroke="#FF6B00"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                  <path
+                    d="M111 32L120 30"
+                    stroke="#FF6B00"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                  />
+                </svg>
               </div>
-              {profile.isSelf && (
+              <h3
+                className={`font-display text-[19px] sm:text-[20px] font-extrabold tracking-tight ${
+                  isDarkArena ? 'text-white' : 'text-[#0F172A]'
+                }`}
+              >
+                No sports updates yet
+              </h3>
+              <p
+                className={`mt-1 text-[13.5px] sm:text-sm max-w-xs mx-auto ${
+                  isDarkArena ? 'text-slate-400' : 'text-[#64748B]'
+                }`}
+              >
+                {profile.isSelf
+                  ? "You haven't shared any posts yet."
+                  : `${profile.name} hasn't shared any posts yet.`}
+              </p>
+              <div className="mt-4">
                 <button
                   type="button"
                   onClick={() => {
+                    if (!customerUser) {
+                      navigate('/login');
+                      return;
+                    }
                     setEditingPost(null);
                     setCreatingPostOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full border-2 border-[#FF6B00] text-[#EA580C] hover:bg-orange-50 text-xs sm:text-sm font-bold active:scale-[.97] transition-all cursor-pointer"
+                  className={`inline-flex items-center justify-center gap-2 min-w-[235px] px-6 py-2.5 rounded-full border-[1.5px] text-[14px] font-bold tracking-tight active:scale-[.97] transition-all cursor-pointer ${
+                    isDarkArena
+                      ? 'border-[#FF6B00] bg-transparent hover:bg-[#FF6B00]/10 text-[#FF8A3D]'
+                      : 'border-[#F97316] bg-white hover:bg-orange-50 text-[#EA580C]'
+                  }`}
                 >
-                  <PlusCircle className="w-4 h-4" />
+                  <PlusCircle
+                    className={`w-[18px] h-[18px] shrink-0 ${
+                      isDarkArena ? 'text-[#FF8A3D]' : 'text-[#F97316]'
+                    }`}
+                    strokeWidth={2}
+                  />
                   <span>Create Your First Post</span>
                 </button>
-              )}
+              </div>
             </div>
           ) : viewMode === 'grid' ? (
             <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
@@ -2198,10 +2305,12 @@ export function UserProfilePage() {
         }}
         onSaved={(saved, mode) => {
           if (mode === 'create') {
-            setPosts((prev) => [saved, ...prev]);
-            setProfile((prev) =>
-              prev ? { ...prev, postsCount: prev.postsCount + 1 } : prev
-            );
+            if (profile?.isSelf) {
+              setPosts((prev) => [saved, ...prev]);
+              setProfile((prev) =>
+                prev ? { ...prev, postsCount: prev.postsCount + 1 } : prev
+              );
+            }
             showToast('Post published.');
           } else {
             setPosts((prev) => prev.map((p) => (p.id === saved.id ? saved : p)));
