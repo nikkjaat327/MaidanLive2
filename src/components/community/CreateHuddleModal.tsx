@@ -774,25 +774,6 @@ export function CreateHuddleModal({
       if (prev.some((m) => m.key === candidate.key)) return prev;
       return [...prev, candidate];
     });
-    const displayTag = candidate.username ? `@${candidate.username}` : `@${candidate.name.replace(/\s+/g, '')}`;
-    setOverlays((prev) => {
-      if (prev.some((o) => o.mentionKey === candidate.key)) return prev;
-      const offset = (prev.filter((o) => o.kind === 'mention').length % 4) * 7;
-      return [
-        ...prev,
-        {
-          id: `m_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          kind: 'mention',
-          mentionKey: candidate.key,
-          text: displayTag,
-          x: 50,
-          y: Math.min(72, 34 + offset),
-          scale: 1,
-          color: '#FFFFFF',
-          style: 'box',
-        },
-      ];
-    });
     setMentionPromptOpen(false);
     setMentionQuery('');
     showMentionNotice(candidate.name);
@@ -1062,9 +1043,7 @@ export function CreateHuddleModal({
 
   async function bakeComposedPhotoFile(): Promise<File | null> {
     if (!pendingPreviewUrl || (!pendingFile && !reshareSource)) return pendingFile;
-    const visibleOverlays = hideMentionsForOthers
-      ? overlays.filter((o) => o.kind !== 'mention')
-      : overlays;
+    const visibleOverlays = overlays.filter((o) => o.kind !== 'mention');
     const hasVisualEdits =
       photoZoom !== 1 ||
       photoPan.x !== 0 ||
@@ -1241,7 +1220,7 @@ export function CreateHuddleModal({
         const tw = ctx.measureText(badgeText).width;
         const bw = tw + 52;
         const bh = 74;
-        const bx = outW - layout.attribution.right - bw;
+        const bx = layout.attribution.left;
         const by = layout.attribution.top;
         ctx.fillStyle = 'rgba(0,0,0,0.68)';
         ctx.beginPath();
@@ -1310,9 +1289,7 @@ export function CreateHuddleModal({
     try {
       setSubmitting(true);
       setError(null);
-      const visibleOverlaysForBake = hideMentionsForOthers
-        ? overlays.filter((o) => o.kind !== 'mention')
-        : overlays;
+      const visibleOverlaysForBake = overlays.filter((o) => o.kind !== 'mention');
       const hasDestructivePhotoEdits =
         filterKey !== 'normal' ||
         effectKey !== 'none' ||
@@ -1426,9 +1403,7 @@ export function CreateHuddleModal({
   const fillLeft = Math.min(zeroPct, valPct);
   const fillWidth = Math.abs(valPct - zeroPct);
 
-  const visibleOverlays = hideMentionsForOthers
-    ? overlays.filter((o) => o.kind !== 'mention')
-    : overlays;
+  const visibleOverlays = overlays.filter((o) => o.kind !== 'mention');
 
   const editorTabs: Array<{ key: StoryTab; label: string; icon: typeof Sparkles }> = [
     { key: 'filters', label: 'Filters', icon: Sparkles },
@@ -1779,16 +1754,16 @@ export function CreateHuddleModal({
                     </div>
 
                     {/* LAYER 2: PERMANENT NON-DELETABLE Creator Attribution Pill
-                        Tracks media top-right corner when inside bounds; anchors safely to screen top-right when enlarged/panned out */}
+                        Tracks media top-left corner when inside bounds; anchors safely to screen top-left when enlarged/panned out */}
                     <div
                       aria-label={`Original creator ${creatorTag}`}
                       style={{
                         top: `${layout.attribution.top}px`,
-                        right: `${layout.attribution.right}px`,
+                        left: `${layout.attribution.left}px`,
                       }}
-                      className="pointer-events-none absolute z-[35] px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/25 text-white text-[11.5px] font-extrabold tracking-tight shadow-lg flex items-center gap-1 whitespace-nowrap transition-[top,right] duration-75"
+                      className="pointer-events-none absolute z-[35] px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/25 text-white text-[11.5px] font-extrabold tracking-tight shadow-lg flex items-center gap-1 whitespace-nowrap max-w-[65%] truncate transition-[top,left] duration-75"
                     >
-                      <span>{creatorTag}</span>
+                      <span className="truncate">{creatorTag}</span>
                     </div>
                   </>
                 );

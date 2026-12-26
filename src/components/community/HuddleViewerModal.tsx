@@ -529,7 +529,8 @@ export function HuddleViewerModal({
     if (e.pointerType === 'mouse' && e.button !== 0) return;
 
     const targetEl = e.target as HTMLElement | null;
-    if (targetEl?.closest('button, a, input, textarea')) {
+    const interactiveEl = targetEl?.closest('button, a, input, textarea');
+    if (interactiveEl && !interactiveEl.hasAttribute('data-story-nav')) {
       return;
     }
 
@@ -594,6 +595,16 @@ export function HuddleViewerModal({
       dragRafRef.current = null;
     }
 
+    const elapsedMs = performance.now() - g.startTime;
+    if (g.lock === 'none' && elapsedMs >= 200) {
+      // Long-press hold released: resume story without triggering prev/next tap navigation
+      suppressClickRef.current = true;
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 120);
+      return;
+    }
+
     if (g.lock === 'down') {
       try {
         if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -602,7 +613,7 @@ export function HuddleViewerModal({
       } catch {
         // Ignore
       }
-      const elapsed = Math.max(1, performance.now() - g.startTime);
+      const elapsed = Math.max(1, elapsedMs);
       const velocity = g.lastDy / elapsed;
       if (!cancelled && (g.lastDy >= 90 || (g.lastDy >= 35 && velocity >= 0.4))) {
         triggerSlideDownDismiss();
@@ -716,9 +727,11 @@ export function HuddleViewerModal({
     currentItem.mediaType !== 'text' &&
     (!mediaReady || (currentItem.mediaType === 'video' && videoBuffering && !isTimerStopped));
 
+  const hasMentionedUsers =
+    Array.isArray(currentItem.mentionedUsers) && currentItem.mentionedUsers.length > 0;
   const visibleMentionedUsers =
-    currentItem.showMentionedPeople !== false && Array.isArray(currentItem.mentionedUsers)
-      ? currentItem.mentionedUsers
+    hasMentionedUsers && (Boolean(currentGroup.isOwn) || currentItem.showMentionedPeople !== false)
+      ? currentItem.mentionedUsers || []
       : [];
 
   const reshareCreator = currentItem.sharedFromHuddle || null;
@@ -744,7 +757,7 @@ export function HuddleViewerModal({
           mediaHeight: currentItem.mediaHeight,
           aspectRatio: currentItem.aspectRatio,
           transform: currentItem.reshareTransform,
-          safeTop: 68,
+          safeTop: 74,
           safeBottom: 92,
           safeSide: 14,
           badgeInset: 10,
@@ -777,6 +790,14 @@ export function HuddleViewerModal({
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointerGesture(e, false)}
         onPointerCancel={(e) => finishPointerGesture(e, true)}
+        onPointerLeave={(e) => {
+          if (gestureRef.current?.lock !== 'down') {
+            finishPointerGesture(e, true);
+          }
+        }}
+        onContextMenu={(e) => {
+          if (!anySheetOpen) e.preventDefault();
+        }}
         onClickCapture={(e) => {
           if (suppressClickRef.current) {
             e.preventDefault();
@@ -860,7 +881,7 @@ export function HuddleViewerModal({
                 <p className="text-[11px] text-white/70">
                   {formatHuddleTime(currentItem.createdAt)}
                   {currentItem.sportType ? ` · ${currentItem.sportType}` : ''}
-                  {timerStoppedByButton ? ' · Paused' : ''}
+                  {timerStoppedByButton || paused ? ' · Paused' : ''}
                 </p>
               </div>
             </Link>
@@ -1037,7 +1058,7 @@ export function HuddleViewerModal({
                 )}
               </div>
 
-              {/* Layer 2: Permanent coordinated attribution badge (clickable to creator profile) */}
+              {/* Layer 2: Permanent coordinated attribution badge at top-left (clickable to creator profile) */}
               {reshareCreatorLabel &&
                 (reshareCreatorHref ? (
                   <Link
@@ -1049,20 +1070,22 @@ export function HuddleViewerModal({
                     }}
                     style={{
                       top: `${reshareLayout.attribution.top}px`,
-                      right: `${reshareLayout.attribution.right}px`,
+                      left: `${reshareLayout.attribution.left}px`,
                     }}
                     className="absolute z-[22] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 hover:bg-black/85 backdrop-blur-md border border-white/25 text-white text-[11px] font-bold shadow-[0_4px_14px_rgba(0,0,0,0.4)] max-w-[65%] truncate transition"
                   >
+                    <AtSign className="w-3 h-3 text-[#FF6B00] shrink-0" />
                     <span className="truncate">{reshareCreatorLabel}</span>
                   </Link>
                 ) : (
                   <span
                     style={{
                       top: `${reshareLayout.attribution.top}px`,
-                      right: `${reshareLayout.attribution.right}px`,
+                      left: `${reshareLayout.attribution.left}px`,
                     }}
                     className="absolute z-[22] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/25 text-white text-[11px] font-bold shadow-[0_4px_14px_rgba(0,0,0,0.4)] max-w-[65%] truncate pointer-events-none"
                   >
+                    <AtSign className="w-3 h-3 text-[#FF6B00] shrink-0" />
                     <span className="truncate">{reshareCreatorLabel}</span>
                   </span>
                 ))}
@@ -1192,7 +1215,30 @@ export function HuddleViewerModal({
           </button>
         </div>
 
-        {/* Floating @ button over story media when mentions are visible */}
+        {/* Top-left clickable mentioner/original creator attribution for baked reshared Huddles */}
+        {currentItem.sharedFromHuddle && !hasReshareCardLayout && reshareCreatorLabel && (
+          reshareCreatorHref ? (
+            <Link
+              to={reshareCreatorHref}
+              onClick={(e) => {
+                e.stopPropagation();
+                setTimerStoppedByButton(true);
+                onClose();
+              }}
+              className="absolute top-[74px] left-3 z-[22] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/65 hover:bg-black/85 border border-white/25 text-[11px] font-bold text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] max-w-[68%] truncate transition"
+            >
+              <AtSign className="w-3 h-3 text-[#FF6B00] shrink-0" />
+              <span className="truncate">{reshareCreatorLabel}</span>
+            </Link>
+          ) : (
+            <span className="absolute top-[74px] left-3 z-[22] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/65 border border-white/25 text-[11px] font-bold text-white backdrop-blur-md shadow-[0_4px_14px_rgba(0,0,0,0.4)] max-w-[68%] truncate pointer-events-none">
+              <AtSign className="w-3 h-3 text-[#FF6B00] shrink-0" />
+              <span className="truncate">{reshareCreatorLabel}</span>
+            </span>
+          )
+        )}
+
+        {/* Floating @ button over story media (always visible to owner when mentions exist, visible to others when enabled) */}
         {visibleMentionedUsers.length > 0 && (
           <button
             type="button"
@@ -1209,29 +1255,6 @@ export function HuddleViewerModal({
 
         {/* Bottom Caption, Shared Creator Attribution, Viewer Count & Share Button */}
         <div className="absolute bottom-0 left-0 right-0 z-20 p-4 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] bg-gradient-to-t from-black/85 via-black/45 to-transparent text-white space-y-2.5">
-          {currentItem.sharedFromHuddle && !hasReshareCardLayout && reshareCreatorLabel && (
-            <div className="flex items-center flex-wrap gap-2">
-              {reshareCreatorHref ? (
-                <Link
-                  to={reshareCreatorHref}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    setTimerStoppedByButton(true);
-                    onClose();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 hover:bg-black/80 border border-white/25 text-xs text-white backdrop-blur-xs"
-                >
-                  <AtSign className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
-                  <span className="font-mono font-bold truncate">{reshareCreatorLabel}</span>
-                </Link>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 border border-white/25 text-xs text-white backdrop-blur-xs">
-                  <AtSign className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
-                  <span className="font-mono font-bold truncate">{reshareCreatorLabel}</span>
-                </span>
-              )}
-            </div>
-          )}
           {currentItem.sharedFromReel && (
             <div className="flex items-center flex-wrap gap-2">
               <Link
@@ -1406,9 +1429,20 @@ export function HuddleViewerModal({
                   isDarkArena ? 'border-white/[0.08]' : 'border-slate-100'
                 }`}
               >
-                <h3 className="font-display text-lg font-extrabold tracking-tight">
-                  Mentioned People
-                </h3>
+                <div className="min-w-0">
+                  <h3 className="font-display text-lg font-extrabold tracking-tight">
+                    Mentioned People
+                  </h3>
+                  {currentGroup.isOwn && currentItem.showMentionedPeople === false && (
+                    <p
+                      className={`text-[11px] font-medium ${
+                        isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Hidden from other viewers
+                    </p>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={() => setMentionsOpen(false)}

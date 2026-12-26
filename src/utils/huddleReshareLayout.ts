@@ -17,6 +17,7 @@ export interface ReshareMediaRect {
 
 export interface ReshareAttributionPos {
   top: number;
+  left: number;
   right: number;
   isAnchoredToSafeCorner: boolean;
 }
@@ -76,20 +77,24 @@ export function computeReshareLayerLayout(params: {
   const right = left + width;
   const bottom = top + height;
 
-  // Desired badge placement: inside top-right corner of the media preview
+  // Desired badge placement: inside top-left corner of the media preview
   const desiredTop = top + badgeInset;
+  const desiredLeft = left + badgeInset;
   const desiredRight = stageW - right + badgeInset;
 
   const minTop = safeTop;
   const maxTop = Math.max(safeTop, stageH - safeBottom - 36);
+  const minLeft = safeSide;
+  const maxLeft = Math.max(safeSide, stageW - safeSide - 110);
   const minRight = safeSide;
   const maxRight = Math.max(safeSide, stageW - safeSide - 110);
 
   const clampedTop = Math.min(maxTop, Math.max(minTop, desiredTop));
+  const clampedLeft = Math.min(maxLeft, Math.max(minLeft, desiredLeft));
   const clampedRight = Math.min(maxRight, Math.max(minRight, desiredRight));
 
   const isAnchoredToSafeCorner =
-    desiredTop < minTop || desiredRight < minRight || desiredTop > maxTop || desiredRight > maxRight;
+    desiredTop < minTop || desiredLeft < minLeft || desiredTop > maxTop || desiredLeft > maxLeft;
 
   return {
     rect: {
@@ -104,6 +109,7 @@ export function computeReshareLayerLayout(params: {
     },
     attribution: {
       top: clampedTop,
+      left: clampedLeft,
       right: clampedRight,
       isAnchoredToSafeCorner,
     },

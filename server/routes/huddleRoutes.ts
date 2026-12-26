@@ -325,6 +325,13 @@ async function sendHuddleMentionChatMessages(params: {
 
   for (const targetUserId of recipientUserIds) {
     try {
+      const targetEntry = mentionedEntries.find((m) => m.userId && String(m.userId) === targetUserId);
+      const perRecipientPayload = {
+        ...sharedPayload,
+        mentionedUserId: targetUserId,
+        mentionedUsername: String(targetEntry?.username || '').trim(),
+        mentionedName: String(targetEntry?.name || '').trim(),
+      };
       const participantKey = makeDmParticipantKey(authorId, targetUserId);
       let conv: any = await DirectConversation.findOne({ participantKey });
       const now = new Date();
@@ -376,7 +383,7 @@ async function sendHuddleMentionChatMessages(params: {
         recipientUserId: new mongoose.Types.ObjectId(targetUserId),
         messageType: 'huddle_mention',
         text: mentionText,
-        sharedPayload,
+        sharedPayload: perRecipientPayload,
         reactions: [],
         deletedForUserIds: [],
         deliveredByUser: { [authorId]: nowIso },
@@ -418,7 +425,7 @@ async function sendHuddleMentionChatMessages(params: {
         mediaUrl: '',
         thumbnailUrl: '',
         durationSeconds: null,
-        sharedPayload,
+        sharedPayload: perRecipientPayload,
         replyTo: null,
         reactions: [],
         deliveredByUser: createdMsg.deliveredByUser || {},

@@ -2806,7 +2806,10 @@ export function MessagesPage() {
 
                   const previewText = conv.isGroupInvitePending
                     ? `Invited by ${conv.group?.invitedBy?.name || 'a member'} · Tap to accept`
-                    : conv.lastMessageText ||
+                    : conv.lastMessageType === 'huddle_mention' &&
+                        conv.lastMessageSenderId === customerUser.id
+                      ? `You mentioned @${conv.peer?.username || conv.peer?.name || 'user'} in your Huddle`
+                      : conv.lastMessageText ||
                       (conv.lastMessageType === 'video'
                         ? 'Video'
                         : conv.lastMessageType === 'image'
@@ -4148,6 +4151,20 @@ export function MessagesPage() {
                               huddleMentionPayload.expiresAt &&
                                 new Date(huddleMentionPayload.expiresAt).getTime() <= Date.now()
                             );
+                            const isMentionSender =
+                              isMine || huddleMentionPayload.authorUserId === customerUser?.id;
+                            const targetMentionHandle =
+                              huddleMentionPayload.mentionedUsername ||
+                              huddleMentionPayload.mentionedName ||
+                              activeConv?.peer?.username ||
+                              activeConv?.peer?.name ||
+                              'user';
+                            const formattedMentionHandle = mentionHandle.startsWith('@')
+                              ? mentionHandle
+                              : `@${mentionHandle}`;
+                            const formattedTargetHandle = targetMentionHandle.startsWith('@')
+                              ? targetMentionHandle
+                              : `@${targetMentionHandle}`;
                             const isLoadingReshare = loadingReshareHuddleId === huddleMentionPayload.huddleId;
                             return (
                               <div className="p-3 w-[236px] sm:w-[260px] space-y-2.5">
@@ -4160,10 +4177,22 @@ export function MessagesPage() {
                                       isMine || isDarkArena ? 'text-slate-100' : 'text-slate-800'
                                     }`}
                                   >
-                                    <span className="font-extrabold text-[#FF6B00]">
-                                      {mentionHandle.startsWith('@') ? mentionHandle : `@${mentionHandle}`}
-                                    </span>{' '}
-                                    mentioned you in their Huddle
+                                    {isMentionSender ? (
+                                      <>
+                                        You mentioned{' '}
+                                        <span className="font-extrabold text-[#FF6B00]">
+                                          {formattedTargetHandle}
+                                        </span>{' '}
+                                        in your Huddle
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="font-extrabold text-[#FF6B00]">
+                                          {formattedMentionHandle}
+                                        </span>{' '}
+                                        mentioned you in their Huddle
+                                      </>
+                                    )}
                                   </p>
                                 </div>
 
@@ -4254,23 +4283,25 @@ export function MessagesPage() {
                                   </button>
                                 </div>
 
-                                <button
-                                  type="button"
-                                  disabled={isLoadingReshare}
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    if (suppressNextClickRef.current) return;
-                                    handleAddMentionToHuddle(huddleMentionPayload.huddleId);
-                                  }}
-                                  className="w-full py-2.5 px-4 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-65 text-white text-[12.5px] font-extrabold shadow-[0_6px_18px_rgba(255,107,0,0.34)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
-                                >
-                                  {isLoadingReshare ? (
-                                    <Loader2 className="w-4 h-4 animate-spin" />
-                                  ) : (
-                                    <CopyPlus className="w-4 h-4" />
-                                  )}
-                                  <span>Add to your Huddle</span>
-                                </button>
+                                {!isMentionSender && (
+                                  <button
+                                    type="button"
+                                    disabled={isLoadingReshare}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      if (suppressNextClickRef.current) return;
+                                      handleAddMentionToHuddle(huddleMentionPayload.huddleId);
+                                    }}
+                                    className="w-full py-2.5 px-4 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-65 text-white text-[12.5px] font-extrabold shadow-[0_6px_18px_rgba(255,107,0,0.34)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                                  >
+                                    {isLoadingReshare ? (
+                                      <Loader2 className="w-4 h-4 animate-spin" />
+                                    ) : (
+                                      <CopyPlus className="w-4 h-4" />
+                                    )}
+                                    <span>Add to your Huddle</span>
+                                  </button>
+                                )}
                               </div>
                             );
                           })()}

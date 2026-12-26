@@ -1411,6 +1411,9 @@ export interface HuddleMentionPayload {
   aspectRatio?: string;
   createdAt?: string;
   expiresAt: string;
+  mentionedUserId?: string;
+  mentionedUsername?: string;
+  mentionedName?: string;
 }
 
 export interface SharedPostPayload {
