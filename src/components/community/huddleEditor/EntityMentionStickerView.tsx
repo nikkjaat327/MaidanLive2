@@ -1,7 +1,7 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Shield, GraduationCap, Trophy, BadgeCheck } from 'lucide-react';
 import type { EntityMentionStyleVariant } from './types';
-import { AppImage } from '../../common/AppImage';
+import { resolveApiMediaUrl } from '../../../services/api/httpClient';
 
 interface EntityMentionStickerViewProps {
   entityType: 'team' | 'academy' | 'tournament';
@@ -56,10 +56,12 @@ export const EntityMentionStickerView: React.FC<EntityMentionStickerViewProps> =
   onPress,
   className = '',
 }) => {
+  const [imgError, setImgError] = useState(false);
   const styles = getEntityMentionStyleClasses(styleVariant);
   const Wrapper: React.ElementType = onPress ? 'button' : 'div';
   const Icon =
     entityType === 'team' ? Shield : entityType === 'academy' ? GraduationCap : Trophy;
+  const resolvedLogo = logoUrl && !imgError ? resolveApiMediaUrl(logoUrl) : '';
 
   return (
     <Wrapper
@@ -67,12 +69,12 @@ export const EntityMentionStickerView: React.FC<EntityMentionStickerViewProps> =
       className={`inline-flex max-w-[260px] items-center gap-2 rounded-full pl-2 pr-3.5 py-1.5 transition-transform active:scale-95 ${styles.container} ${className}`}
     >
       <div className="flex h-6 w-6 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/15">
-        {logoUrl ? (
-          <AppImage
-            src={logoUrl}
+        {resolvedLogo ? (
+          <img
+            src={resolvedLogo}
             alt={name}
+            onError={() => setImgError(true)}
             className="h-full w-full object-cover"
-            fallback={<Icon className={`h-3.5 w-3.5 ${styles.prefix}`} />}
           />
         ) : (
           <Icon className={`h-3.5 w-3.5 ${styles.prefix}`} />

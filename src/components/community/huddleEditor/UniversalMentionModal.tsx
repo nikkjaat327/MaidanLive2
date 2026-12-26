@@ -188,8 +188,17 @@ export const UniversalMentionModal: React.FC<UniversalMentionModalProps> = ({
                       <AppImage
                         src={item.avatarUrl}
                         alt={item.name}
+                        variant={
+                          item.entityType === 'team'
+                            ? 'team'
+                            : item.entityType === 'academy'
+                              ? 'academy'
+                              : item.entityType === 'tournament'
+                                ? 'tournament'
+                                : 'avatar'
+                        }
+                        fallbackMode="icon"
                         className="h-full w-full object-cover"
-                        fallback={<div className="flex h-full w-full items-center justify-center">{renderFallbackIcon(item.entityType)}</div>}
                       />
                     ) : (
                       renderFallbackIcon(item.entityType)

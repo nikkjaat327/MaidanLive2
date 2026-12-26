@@ -399,6 +399,17 @@ describe('Advanced Sports Huddle Ecosystem', () => {
     assert.ok(otherItem, 'outsider should see public huddle');
     assert.deepEqual(otherItem.mentionedUsers, [], 'hidden user mentions must be stripped for non-owners');
     assert.equal(otherItem.entityMentions.length, 3, 'entity mentions remain visible on canvas');
+
+    // Single-huddle fetch (deep link / shared DM) as another user AND as guest
+    const singleOther = await apiJson('GET', `/community/huddles/${createdHuddleId}`, outsiderToken);
+    assert.equal(singleOther.status, 200);
+    assert.deepEqual(singleOther.json.huddle.mentionedUsers, []);
+    assert.equal(singleOther.json.huddle.entityMentions.length, 3);
+
+    const singleGuest = await apiJson('GET', `/community/huddles/${createdHuddleId}`);
+    assert.equal(singleGuest.status, 200);
+    assert.deepEqual(singleGuest.json.huddle.mentionedUsers, []);
+    assert.equal(singleGuest.json.huddle.entityMentions.length, 3);
   });
 
   it('supports real-time poll voting (idempotent update) and question replies', async () => {

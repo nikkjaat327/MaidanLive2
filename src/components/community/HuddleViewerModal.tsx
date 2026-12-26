@@ -4,15 +4,19 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import {
   AtSign,
+  BadgeCheck,
   ChevronLeft,
   ChevronRight,
   Eye,
   Film,
+  GraduationCap,
   Loader2,
   Pause,
   Play,
   Send,
+  Shield,
   Trash2,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
@@ -210,16 +214,16 @@ export function HuddleViewerModal({
     }
   }, [open, initialGroupIndex, initialItemId, groups]);
 
-  // Keep viewsCount / viewedByMe synced into stable sessionGroups WITHOUT dropping items
-  // during background refetches (deletions are removed explicitly in handleDeleteCurrent).
+  // Keep viewsCount / viewedByMe / entityMentions / interactiveStickers synced into stable sessionGroups
+  // WITHOUT dropping items during background refetches (deletions are removed explicitly in handleDeleteCurrent).
   useEffect(() => {
     if (!open || !wasOpenRef.current || groups.length === 0) return;
     setSessionGroups((prev) => {
       if (prev.length === 0) return groups.map((g) => ({ ...g, items: [...g.items] }));
-      const latestItemMap = new Map<string, { viewsCount: number; viewedByMe?: boolean }>();
+      const latestItemMap = new Map<string, (typeof groups)[number]['items'][number]>();
       for (const g of groups) {
         for (const it of g.items) {
-          latestItemMap.set(it.id, { viewsCount: it.viewsCount, viewedByMe: it.viewedByMe });
+          latestItemMap.set(it.id, it);
         }
       }
       let changed = false;
@@ -229,9 +233,28 @@ export function HuddleViewerModal({
           if (!latest) return it;
           const nextViews = latest.viewsCount;
           const nextViewed = latest.viewedByMe ?? it.viewedByMe;
-          if (nextViews === it.viewsCount && nextViewed === it.viewedByMe) return it;
+          const nextEntityLen = Array.isArray(latest.entityMentions) ? latest.entityMentions.length : 0;
+          const prevEntityLen = Array.isArray(it.entityMentions) ? it.entityMentions.length : 0;
+          const nextStickerLen = Array.isArray(latest.interactiveStickers) ? latest.interactiveStickers.length : 0;
+          const prevStickerLen = Array.isArray(it.interactiveStickers) ? it.interactiveStickers.length : 0;
+          const entityChanged = nextEntityLen !== prevEntityLen;
+          const stickerChanged = nextStickerLen !== prevStickerLen;
+          if (
+            nextViews === it.viewsCount &&
+            nextViewed === it.viewedByMe &&
+            !entityChanged &&
+            !stickerChanged
+          ) {
+            return it;
+          }
           changed = true;
-          return { ...it, viewsCount: nextViews, viewedByMe: nextViewed };
+          return {
+            ...it,
+            viewsCount: nextViews,
+            viewedByMe: nextViewed,
+            entityMentions: entityChanged ? latest.entityMentions : it.entityMentions,
+            interactiveStickers: stickerChanged ? latest.interactiveStickers : it.interactiveStickers,
+          };
         });
         return { ...g, items: updatedItems };
       });
@@ -744,6 +767,11 @@ export function HuddleViewerModal({
     hasMentionedUsers && (Boolean(currentGroup.isOwn) || currentItem.showMentionedPeople !== false)
       ? currentItem.mentionedUsers || []
       : [];
+  const visibleEntityMentions = Array.isArray(currentItem.entityMentions)
+    ? currentItem.entityMentions.filter((em) => em && em.entityId && em.name)
+    : [];
+  const hasAnyVisibleMentions =
+    visibleMentionedUsers.length > 0 || visibleEntityMentions.length > 0;
 
   const reshareCreator = currentItem.sharedFromHuddle || null;
   const reshareCreatorHref = reshareCreator
@@ -1227,6 +1255,7 @@ export function HuddleViewerModal({
 
           {/* Interactive Sports Ecosystem Overlays (entity mentions, live scores, stats, polls, predictions, Q&A, CTAs) */}
           <HuddleInteractiveOverlays
+            key={currentItem.id}
             huddle={currentItem}
             isLoggedIn={Boolean(customerUser)}
             onNavigate={navigateFromViewer}
@@ -1257,15 +1286,15 @@ export function HuddleViewerModal({
           )
         )}
 
-        {/* Floating @ button over story media (always visible to owner when mentions exist, visible to others when enabled) */}
-        {visibleMentionedUsers.length > 0 && (
+        {/* Floating @ button over story media (teams/academies/tournaments always visible; people gated by privacy toggle) */}
+        {hasAnyVisibleMentions && (
           <button
             type="button"
             onClick={(e) => {
               e.stopPropagation();
               openMentionsSheet();
             }}
-            aria-label="View mentioned people"
+            aria-label="View mentions"
             className="absolute bottom-[74px] right-4 z-[25] w-11 h-11 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] active:scale-95 text-white border-2 border-white/90 shadow-[0_6px_22px_rgba(255,107,0,0.48)] flex items-center justify-center transition cursor-pointer"
           >
             <AtSign className="w-5 h-5 stroke-[2.6]" />
@@ -1416,8 +1445,8 @@ export function HuddleViewerModal({
           </div>
         )}
 
-        {/* Mentioned People Bottom Sheet */}
-        {mentionsOpen && visibleMentionedUsers.length > 0 && (
+        {/* Mentions Bottom Sheet (Teams/Academies/Tournaments always visible; People gated by showMentionedPeople) */}
+        {mentionsOpen && hasAnyVisibleMentions && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
             onPointerMove={(e) => e.stopPropagation()}
@@ -1430,7 +1459,7 @@ export function HuddleViewerModal({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className={`w-full rounded-t-3xl max-h-[58%] flex flex-col border-t shadow-2xl pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] ${
+              className={`w-full rounded-t-3xl max-h-[62%] flex flex-col border-t shadow-2xl pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] ${
                 isDarkArena
                   ? 'bg-[#0F1623] text-white border-white/10'
                   : 'bg-white text-slate-900 border-slate-200'
@@ -1450,22 +1479,24 @@ export function HuddleViewerModal({
               >
                 <div className="min-w-0">
                   <h3 className="font-display text-lg font-extrabold tracking-tight">
-                    Mentioned People
+                    {visibleEntityMentions.length > 0 ? 'Mentions' : 'Mentioned People'}
                   </h3>
-                  {currentGroup.isOwn && currentItem.showMentionedPeople === false && (
-                    <p
-                      className={`text-[11px] font-medium ${
-                        isDarkArena ? 'text-slate-400' : 'text-slate-500'
-                      }`}
-                    >
-                      Hidden from other viewers
-                    </p>
-                  )}
+                  {currentGroup.isOwn &&
+                    visibleMentionedUsers.length > 0 &&
+                    currentItem.showMentionedPeople === false && (
+                      <p
+                        className={`text-[11px] font-medium ${
+                          isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                        }`}
+                      >
+                        People hidden from other viewers · Teams, Academies &amp; Tournaments stay visible
+                      </p>
+                    )}
                 </div>
                 <button
                   type="button"
                   onClick={() => setMentionsOpen(false)}
-                  aria-label="Close Mentioned People"
+                  aria-label="Close Mentions"
                   className={`p-1.5 rounded-full transition cursor-pointer ${
                     isDarkArena
                       ? 'text-slate-400 hover:bg-white/10 hover:text-white'
@@ -1475,79 +1506,178 @@ export function HuddleViewerModal({
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-2 space-y-1">
-                {visibleMentionedUsers.map((person) => {
-                  const targetHref = person.username
-                    ? `/u/${encodeURIComponent(person.username)}`
-                    : person.userId
-                      ? `/users/${encodeURIComponent(person.userId)}`
-                      : person.playerProfileId
-                        ? `/players/${encodeURIComponent(person.playerProfileId)}`
-                        : null;
-                  const rowInner = (
-                    <>
-                      <div className="flex items-center gap-3 min-w-0">
-                        <AppImage
-                          src={person.avatarUrl}
-                          name={person.name}
-                          alt={person.name}
-                          variant="avatar"
-                          maxWidth={112}
-                          showSkeleton={false}
-                          className={`w-11 h-11 rounded-full shrink-0 text-sm font-bold border ${
-                            isDarkArena ? 'border-white/15' : 'border-slate-200'
-                          }`}
-                          fallbackClassName="bg-[#FF6B00] text-white"
-                        />
-                        <div className="min-w-0">
-                          <p
-                            className={`text-sm font-bold truncate ${
-                              isDarkArena ? 'text-white' : 'text-slate-900'
-                            }`}
-                          >
-                            {person.username || person.name}
-                          </p>
-                          <p
-                            className={`text-xs truncate ${
-                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
-                            }`}
-                          >
-                            {person.name}
-                          </p>
-                        </div>
-                      </div>
-                      <ChevronRight
-                        className={`w-4 h-4 shrink-0 ${
-                          isDarkArena ? 'text-slate-400' : 'text-slate-400'
+              <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-2 space-y-2">
+                {visibleEntityMentions.length > 0 && (
+                  <div className="space-y-1">
+                    {visibleMentionedUsers.length > 0 && (
+                      <p
+                        className={`px-2.5 pt-1 text-[10px] font-black uppercase tracking-wider ${
+                          isDarkArena ? 'text-slate-400' : 'text-slate-500'
                         }`}
-                      />
-                    </>
-                  );
+                      >
+                        Teams, Academies &amp; Tournaments
+                      </p>
+                    )}
+                    {visibleEntityMentions.map((em, idx) => {
+                      const targetHref =
+                        em.entityType === 'team'
+                          ? `/teams/${encodeURIComponent(em.entityId)}`
+                          : em.entityType === 'academy'
+                            ? `/academies/${encodeURIComponent(em.entityId)}`
+                            : `/tournaments/${encodeURIComponent(em.entityId)}`;
+                      const Icon =
+                        em.entityType === 'team'
+                          ? Shield
+                          : em.entityType === 'academy'
+                            ? GraduationCap
+                            : Trophy;
+                      const typeLabel =
+                        em.entityType === 'team'
+                          ? 'Team'
+                          : em.entityType === 'academy'
+                            ? 'Academy'
+                            : 'Tournament';
+                      return (
+                        <button
+                          key={`${em.entityType}:${em.entityId}:${idx}`}
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigateFromViewer(targetHref);
+                          }}
+                          className={`w-full text-left flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl transition cursor-pointer ${
+                            isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <AppImage
+                              src={em.logoUrl}
+                              name={em.name}
+                              alt={em.name}
+                              variant={
+                                em.entityType === 'team'
+                                  ? 'team'
+                                  : em.entityType === 'academy'
+                                    ? 'academy'
+                                    : 'tournament'
+                              }
+                              fallbackMode="icon"
+                              maxWidth={112}
+                              showSkeleton={false}
+                              className={`w-11 h-11 rounded-full shrink-0 text-sm font-bold border ${
+                                isDarkArena ? 'border-white/15' : 'border-slate-200'
+                              }`}
+                              fallbackClassName="bg-[#FF6B00]/15 text-[#FF6B00]"
+                            />
+                            <div className="min-w-0">
+                              <p
+                                className={`text-sm font-bold truncate flex items-center gap-1 ${
+                                  isDarkArena ? 'text-white' : 'text-slate-900'
+                                }`}
+                              >
+                                <span className="truncate">{em.name}</span>
+                                {em.isVerified && (
+                                  <BadgeCheck className="w-3.5 h-3.5 shrink-0 text-[#0095F6]" />
+                                )}
+                              </p>
+                              <p
+                                className={`text-xs truncate flex items-center gap-1 ${
+                                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                <Icon className="w-3 h-3 text-[#FF6B00] shrink-0" />
+                                <span>{em.subtitle || typeLabel}</span>
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
-                  return targetHref ? (
-                    <Link
-                      key={person.id}
-                      to={targetHref}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        setTimerStoppedByButton(true);
-                        onClose();
-                      }}
-                      className={`flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl transition ${
-                        isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
-                      }`}
-                    >
-                      {rowInner}
-                    </Link>
-                  ) : (
-                    <div
-                      key={person.id}
-                      className="flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl"
-                    >
-                      {rowInner}
-                    </div>
-                  );
-                })}
+                {visibleMentionedUsers.length > 0 && (
+                  <div className="space-y-1">
+                    {visibleEntityMentions.length > 0 && (
+                      <p
+                        className={`px-2.5 pt-1 text-[10px] font-black uppercase tracking-wider ${
+                          isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                        }`}
+                      >
+                        People
+                      </p>
+                    )}
+                    {visibleMentionedUsers.map((person) => {
+                      const targetHref = person.username
+                        ? `/u/${encodeURIComponent(person.username)}`
+                        : person.userId
+                          ? `/users/${encodeURIComponent(person.userId)}`
+                          : person.playerProfileId
+                            ? `/players/${encodeURIComponent(person.playerProfileId)}`
+                            : null;
+                      const rowInner = (
+                        <>
+                          <div className="flex items-center gap-3 min-w-0">
+                            <AppImage
+                              src={person.avatarUrl}
+                              name={person.name}
+                              alt={person.name}
+                              variant="avatar"
+                              maxWidth={112}
+                              showSkeleton={false}
+                              className={`w-11 h-11 rounded-full shrink-0 text-sm font-bold border ${
+                                isDarkArena ? 'border-white/15' : 'border-slate-200'
+                              }`}
+                              fallbackClassName="bg-[#FF6B00] text-white"
+                            />
+                            <div className="min-w-0">
+                              <p
+                                className={`text-sm font-bold truncate ${
+                                  isDarkArena ? 'text-white' : 'text-slate-900'
+                                }`}
+                              >
+                                {person.username || person.name}
+                              </p>
+                              <p
+                                className={`text-xs truncate ${
+                                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                                }`}
+                              >
+                                {person.name}
+                              </p>
+                            </div>
+                          </div>
+                          <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
+                        </>
+                      );
+
+                      return targetHref ? (
+                        <Link
+                          key={person.id}
+                          to={targetHref}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setTimerStoppedByButton(true);
+                            onClose();
+                          }}
+                          className={`flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl transition ${
+                            isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
+                          }`}
+                        >
+                          {rowInner}
+                        </Link>
+                      ) : (
+                        <div
+                          key={person.id}
+                          className="flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl"
+                        >
+                          {rowInner}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           </div>

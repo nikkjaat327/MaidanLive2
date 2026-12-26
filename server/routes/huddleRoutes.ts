@@ -116,20 +116,28 @@ function serializeHuddleItem(h: any, viewedByMe: boolean, viewerId = '') {
     showMentionedPeople,
     mentionedUsers: exposedMentions,
     entityMentions: Array.isArray(h.entityMentions)
-      ? h.entityMentions.map((em: any) => ({
-          entityType: em.entityType,
-          entityId: em.entityId ? String(em.entityId) : '',
-          name: em.name || '',
-          logoUrl: em.logoUrl || '',
-          subtitle: em.subtitle || '',
-          sportType: em.sportType || '',
-          isVerified: Boolean(em.isVerified),
-          x: typeof em.x === 'number' ? em.x : 50,
-          y: typeof em.y === 'number' ? em.y : 58,
-          scale: typeof em.scale === 'number' ? em.scale : 1,
-          rotation: typeof em.rotation === 'number' ? em.rotation : 0,
-          styleVariant: em.styleVariant || 'glass-dark',
-        }))
+      ? h.entityMentions
+          .filter((em: any) => em && (em.entityId || em.id) && ['team', 'academy', 'tournament'].includes(String(em.entityType || '').toLowerCase()))
+          .map((em: any) => {
+            const xNum = Number(em.x);
+            const yNum = Number(em.y);
+            const scaleNum = Number(em.scale);
+            const rotNum = Number(em.rotation);
+            return {
+              entityType: String(em.entityType).toLowerCase() as 'team' | 'academy' | 'tournament',
+              entityId: String(em.entityId || em.id),
+              name: em.name || '',
+              logoUrl: em.logoUrl || '',
+              subtitle: em.subtitle || '',
+              sportType: em.sportType || '',
+              isVerified: Boolean(em.isVerified),
+              x: Number.isFinite(xNum) ? xNum : 50,
+              y: Number.isFinite(yNum) ? yNum : 58,
+              scale: Number.isFinite(scaleNum) && scaleNum > 0 ? scaleNum : 1,
+              rotation: Number.isFinite(rotNum) ? rotNum : 0,
+              styleVariant: em.styleVariant || 'glass-dark',
+            };
+          })
       : [],
     interactiveStickers: Array.isArray(h.interactiveStickers) ? h.interactiveStickers : [],
     replayGroupId: h.replayGroupId || '',

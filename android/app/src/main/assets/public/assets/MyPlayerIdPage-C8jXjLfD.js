@@ -1,0 +1,1258 @@
+import { a as __toESM } from "./rolldown-runtime-IU03mCrw.js";
+import { $i as require_react, At as Plus, D as Trophy, Fi as Award, Ir as Copy, It as Phone, Ni as Ban, Nn as Layers, Nr as CreditCard, O as TriangleAlert, P as Timer, Pi as BadgeCheck, Rt as Pencil, Si as Briefcase, Un as IdCard, Wr as Clock, Xr as CircleX, at as Shield, bn as Lock, h as Users, hi as Calendar, hn as Mail, j as Trash2, li as Check, lt as Share2, mn as MapPin, mt as Send, oi as ChevronRight, ot as ShieldCheck, ri as CircleCheck, vi as CalendarDays, vn as LogOut, wt as RefreshCw, xi as Building2, y as UserPlus, zi as ArrowRight } from "./icons-vendor-BrH_wgPl.js";
+import { f as useSearchParams, r as Link, t as require_jsx_runtime, u as useNavigate } from "./react-vendor-jU9SdhP0.js";
+import { n as useQueryClient } from "./QueryClientProvider-DWxwSZOq.js";
+import { t as profile_stadium_banner_1797852696116_default } from "./profile_stadium_banner_1797852696116-DsGV8oZJ.js";
+import { n as SportCardBackdrop, t as SharePlayerProfileModal } from "./SharePlayerProfileModal-K5p9cmUj.js";
+import { E as ShareContentModal, Mt as academyService, a as buildPlayerRegistrationRedirectPath, at as useMyPlayerProfileQuery, c as isPlayerIdRequiredApiError, d as Modal, dt as playerProfileService, jt as FeedbackBanner, lt as useVerifiedPlayerDetailQuery } from "./index-DPk2Ckn0.js";
+import { p as extractApiError, y as resolveApiMediaUrl } from "./httpClient-DDeKIgOY.js";
+import { c as useScrollRestoration, t as useAuth } from "./useAuth-GOldhoGN.js";
+import { r as queryKeys } from "./queryKeys-soaF7rxF.js";
+import { t as useViewerScope } from "./useAuthScope-DJGmB7Di.js";
+import { n as useLanguage } from "./LanguageContext-Db6ZSFJJ.js";
+import { n as useCustomerTheme } from "./CustomerThemeContext-B71lyaxd.js";
+// src/pages/customer/MyPlayerIdPage.tsx
+var import_react = /* @__PURE__ */ __toESM(require_react(), 1);
+var import_jsx_runtime = require_jsx_runtime();
+function getSportBadgeMeta(sportName, isDarkArena = false) {
+	const key = sportName.toLowerCase();
+	if (key.includes("kabaddi")) return isDarkArena ? {
+		bg: "bg-rose-500/20",
+		color: "text-rose-300",
+		glyph: "kabaddi"
+	} : {
+		bg: "bg-rose-50",
+		color: "text-rose-600",
+		glyph: "kabaddi"
+	};
+	if (key.includes("volley")) return isDarkArena ? {
+		bg: "bg-sky-500/20",
+		color: "text-sky-300",
+		glyph: "volleyball"
+	} : {
+		bg: "bg-sky-50",
+		color: "text-sky-600",
+		glyph: "volleyball"
+	};
+	if (key.includes("cricket")) return isDarkArena ? {
+		bg: "bg-emerald-500/20",
+		color: "text-emerald-300",
+		glyph: "cricket"
+	} : {
+		bg: "bg-emerald-50",
+		color: "text-emerald-600",
+		glyph: "cricket"
+	};
+	if (key.includes("football") || key.includes("soccer")) return isDarkArena ? {
+		bg: "bg-amber-500/20",
+		color: "text-amber-300",
+		glyph: "football"
+	} : {
+		bg: "bg-amber-50",
+		color: "text-amber-600",
+		glyph: "football"
+	};
+	return isDarkArena ? {
+		bg: "bg-orange-500/20",
+		color: "text-orange-300",
+		glyph: "generic"
+	} : {
+		bg: "bg-orange-50",
+		color: "text-[#EA580C]",
+		glyph: "generic"
+	};
+}
+function SportRowIcon({ sportName, isDarkArena = false }) {
+	const meta = getSportBadgeMeta(sportName, isDarkArena);
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: `w-11 h-11 rounded-xl shrink-0 flex items-center justify-center ${meta.bg} ${meta.color}`,
+		"aria-hidden": "true",
+		children: meta.glyph === "kabaddi" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+			viewBox: "0 0 28 28",
+			className: "w-6 h-6",
+			fill: "currentColor",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+					cx: "9.5",
+					cy: "7.5",
+					r: "2.3"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+					cx: "18.5",
+					cy: "7.5",
+					r: "2.3"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M5.5 15.5c.8-2.6 2.3-4.2 4.2-4.2 1.2 0 2.3.7 3.2 1.8l1.1 1.3 1.1-1.3c.9-1.1 2-1.8 3.2-1.8 1.9 0 3.4 1.6 4.2 4.2l-1.9.7-.9-2.5-1.1 2.9 1.6 5.9-2.2.6-1.4-4.7-1.4 2.1h-2.4l-1.4-2.1-1.4 4.7-2.2-.6 1.6-5.9-1.1-2.9-.9 2.5-1.9-.7z" })
+			]
+		}) : meta.glyph === "volleyball" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+			viewBox: "0 0 24 24",
+			className: "w-6 h-6",
+			fill: "none",
+			stroke: "currentColor",
+			strokeWidth: "1.9",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+					cx: "12",
+					cy: "12",
+					r: "9"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M12 3a13 13 0 0 1 6 11" }),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M4.2 15.8A13 13 0 0 1 12 3" }),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M19.8 15.8A13 13 0 0 1 4.2 15.8" })
+			]
+		}) : meta.glyph === "cricket" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+			viewBox: "0 0 24 24",
+			className: "w-6 h-6",
+			fill: "none",
+			stroke: "currentColor",
+			strokeWidth: "1.9",
+			strokeLinecap: "round",
+			strokeLinejoin: "round",
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M14.5 3.5l6 6-8.2 8.2-4.5-1.5-1.5-4.5L14.5 3.5z" }),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("path", { d: "M7.8 16.2L3.5 20.5" }),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+					cx: "18.5",
+					cy: "18.5",
+					r: "2",
+					fill: "currentColor",
+					stroke: "none"
+				})
+			]
+		}) : meta.glyph === "football" ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("svg", {
+			viewBox: "0 0 24 24",
+			className: "w-6 h-6",
+			fill: "none",
+			stroke: "currentColor",
+			strokeWidth: "1.9",
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("circle", {
+				cx: "12",
+				cy: "12",
+				r: "9"
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("polygon", {
+				points: "12,7.5 15.5,10 14.2,14 9.8,14 8.5,10",
+				fill: "currentColor",
+				stroke: "none"
+			})]
+		}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trophy, { className: "w-5 h-5" })
+	});
+}
+function MyPlayerIdPage() {
+	const { customerUser } = useAuth();
+	const { t, language } = useLanguage();
+	const isHi = language === "hi";
+	const { isDarkArena } = useCustomerTheme();
+	const { customerScope } = useViewerScope();
+	const navigate = useNavigate();
+	const queryClient = useQueryClient();
+	const myProfileQuery = useMyPlayerProfileQuery(Boolean(customerUser));
+	const data = myProfileQuery.data;
+	const profile = data?.profile ?? null;
+	const sports = data?.sports || [];
+	const achievements = data?.achievements || [];
+	const linkedAcademies = data?.linkedAcademies || [];
+	const publicIdentifier = profile?.approvalStatus === "APPROVED" ? profile.uniquePlayerId || profile.id : "";
+	const publicView = useVerifiedPlayerDetailQuery(publicIdentifier, Boolean(publicIdentifier)).data ?? null;
+	const loading = Boolean(customerUser) && myProfileQuery.isLoading && !data;
+	const [shareOpen, setShareOpen] = (0, import_react.useState)(false);
+	const [chatShareOpen, setChatShareOpen] = (0, import_react.useState)(false);
+	const [savingPrivacy, setSavingPrivacy] = (0, import_react.useState)(false);
+	const [savingAvailability, setSavingAvailability] = (0, import_react.useState)(false);
+	const [availabilityStatus, setAvailabilityStatus] = (0, import_react.useState)("NONE");
+	const [availabilityNote, setAvailabilityNote] = (0, import_react.useState)("");
+	const [requestingDeletion, setRequestingDeletion] = (0, import_react.useState)(false);
+	const [deleteConfirmOpen, setDeleteConfirmOpen] = (0, import_react.useState)(false);
+	const [deletingProfile, setDeletingProfile] = (0, import_react.useState)(false);
+	const [error, setError] = (0, import_react.useState)(null);
+	const [success, setSuccess] = (0, import_react.useState)(null);
+	const [copiedPlayerId, setCopiedPlayerId] = (0, import_react.useState)(false);
+	const [searchParams] = useSearchParams();
+	const focusAcademies = searchParams.get("tab") === "academies";
+	const [connState, setConnState] = (0, import_react.useState)(null);
+	const [connBusy, setConnBusy] = (0, import_react.useState)(false);
+	const [leaveTarget, setLeaveTarget] = (0, import_react.useState)(null);
+	const [leaveReason, setLeaveReason] = (0, import_react.useState)("");
+	const loadMyAcademyConnections = (0, import_react.useCallback)(async () => {
+		if (!customerUser) return;
+		try {
+			const res = await academyService.getMyConnections();
+			setConnState(res);
+		} catch {}
+	}, [customerUser]);
+	(0, import_react.useEffect)(() => {
+		loadMyAcademyConnections();
+	}, [loadMyAcademyConnections]);
+	(0, import_react.useEffect)(() => {
+		if (profile) {
+			setAvailabilityStatus(profile.availabilityStatus || "NONE");
+			setAvailabilityNote(profile.availabilityNote || "");
+		}
+	}, [profile]);
+	const queryError = error || (myProfileQuery.isError ? extractApiError(myProfileQuery.error, isHi ? "मेरी प्लेयर आईडी लोड करने में असमर्थ।" : "Unable to load My Player ID.") : null);
+	useScrollRestoration("my-player-id", { ready: !loading });
+	const loadData = async () => {
+		await queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerProfile(customerScope) });
+		if (publicIdentifier) await queryClient.invalidateQueries({ queryKey: queryKeys.verifiedPlayerDetail(publicIdentifier) });
+	};
+	const cardCls = isDarkArena ? "bg-[#121927] border border-white/10 text-white shadow-[0_2px_10px_rgba(0,0,0,0.3)]" : "bg-white border border-slate-200/85 text-slate-900 shadow-[0_1px_3px_rgba(15,23,42,0.04)]";
+	const subCardCls = isDarkArena ? "bg-white/[0.04] border border-white/10 text-white" : "bg-slate-50/90 border border-slate-200/75 text-slate-900";
+	const headingCls = isDarkArena ? "text-white" : "text-slate-900";
+	const mutedCls = isDarkArena ? "text-slate-400" : "text-slate-500";
+	const bodyCls = isDarkArena ? "text-slate-300" : "text-slate-600";
+	if (!customerUser) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "max-w-xl mx-auto px-4 py-12 text-center space-y-4",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: `${cardCls} rounded-2xl p-7 space-y-4`,
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
+					className: `font-display text-2xl font-bold ${headingCls}`,
+					children: t("auth.signInRequired", isHi ? "साइन इन आवश्यक है" : "Sign in Required")
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: `text-sm ${bodyCls}`,
+					children: isHi ? "अपनी MaidanLive सत्यापित प्लेयर आईडी देखने के लिए साइन इन करें।" : "Sign in to view your MaidanLive Verified Player ID."
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link, {
+					to: "/login",
+					className: "inline-flex px-5 py-2.5 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold",
+					children: t("nav.signIn", isHi ? "साइन इन" : "Sign In")
+				})
+			]
+		})
+	});
+	if (loading) return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "max-w-2xl lg:max-w-3xl mx-auto px-3 sm:px-5 py-5 space-y-3",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `h-64 rounded-3xl animate-pulse ${isDarkArena ? "bg-white/10" : "bg-slate-200"}` }),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `h-40 rounded-2xl animate-pulse ${isDarkArena ? "bg-white/[0.06]" : "bg-slate-100"}` }),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { className: `h-24 rounded-2xl animate-pulse ${isDarkArena ? "bg-white/[0.06]" : "bg-slate-100"}` })
+		]
+	});
+	if (myProfileQuery.isError && !data) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "max-w-2xl mx-auto px-3 sm:px-6 py-10",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: `${cardCls} rounded-2xl p-7 text-center space-y-4`,
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-10 h-10 text-[#F97316] mx-auto" }),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
+					className: `font-display text-xl font-bold ${headingCls}`,
+					children: isHi ? "प्लेयर आईडी लोड नहीं हो सकी" : "Unable to load Player ID"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: `text-sm ${bodyCls}`,
+					children: extractApiError(myProfileQuery.error, isHi ? "नेटवर्क या सर्वर समस्या के कारण डेटा लोड नहीं हो पाया। कृपया पुनः प्रयास करें।" : "A network or server error prevented loading your Player ID. Please try again.")
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+					type: "button",
+					onClick: () => void myProfileQuery.refetch(),
+					className: "inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-bold cursor-pointer",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "w-4 h-4" }), isHi ? "पुनः प्रयास करें" : "Retry"]
+				})
+			]
+		})
+	});
+	if (!profile) return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+		className: "max-w-2xl mx-auto px-3 sm:px-6 py-10",
+		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: `${cardCls} rounded-2xl p-7 text-center space-y-4`,
+			children: [
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-10 h-10 text-emerald-500 mx-auto" }),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h1", {
+					className: `font-display text-2xl font-bold ${headingCls}`,
+					children: isHi ? "आपने अभी खिलाड़ी पंजीकरण नहीं किया है" : "You haven't registered as a player yet"
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: `text-sm ${bodyCls}`,
+					children: isHi ? "अपनी स्थायी सत्यापित MaidanLive प्लेयर आईडी (MLP-XXXXXXX) पाने के लिए खिलाड़ी पंजीकरण पूरा करें।" : "Complete player registration to receive your permanent Verified MaidanLive Player ID (`MLP-XXXXXXX`)."
+				}),
+				/* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Link, {
+					to: "/players/register",
+					className: "inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-sm font-semibold",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserPlus, { className: "w-4 h-4" }), isHi ? "खिलाड़ी के रूप में पंजीकरण करें" : "Register as a Player"]
+				})
+			]
+		})
+	});
+	const handleTogglePrivacy = async (key, value) => {
+		setSavingPrivacy(true);
+		setError(null);
+		try {
+			const updated = await playerProfileService.updatePrivacy({ [key]: value });
+			queryClient.setQueryData(queryKeys.myPlayerProfile(customerScope), (prev) => prev?.profile ? {
+				...prev,
+				profile: {
+					...prev.profile,
+					privacySettings: updated.privacySettings
+				}
+			} : prev);
+			if (publicIdentifier) queryClient.invalidateQueries({ queryKey: queryKeys.verifiedPlayerDetail(publicIdentifier) });
+			setSuccess(isHi ? "प्राइवेसी दृश्यता सेटिंग्स अपडेट हो गईं।" : "Privacy visibility settings updated.");
+		} catch (err) {
+			setError(extractApiError(err, isHi ? "प्राइवेसी सेटिंग्स अपडेट करने में असमर्थ।" : "Unable to update privacy settings."));
+		} finally {
+			setSavingPrivacy(false);
+		}
+	};
+	const handleSaveAvailability = async (nextStatus = availabilityStatus, nextNote = availabilityNote) => {
+		setSavingAvailability(true);
+		setError(null);
+		try {
+			const updated = await playerProfileService.updateMyAvailability({
+				availabilityStatus: nextStatus,
+				availabilityNote: nextNote.trim()
+			});
+			setAvailabilityStatus(updated.availabilityStatus);
+			setAvailabilityNote(updated.availabilityNote || "");
+			queryClient.setQueryData(queryKeys.myPlayerProfile(customerScope), (prev) => prev?.profile ? {
+				...prev,
+				profile: {
+					...prev.profile,
+					availabilityStatus: updated.availabilityStatus,
+					availabilityNote: updated.availabilityNote || ""
+				}
+			} : prev);
+			if (publicIdentifier) queryClient.invalidateQueries({ queryKey: queryKeys.verifiedPlayerDetail(publicIdentifier) });
+			queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot });
+			setSuccess(isHi ? "प्लेयर उपलब्धता स्थिति अपडेट हो गई।" : "Player availability badge updated.");
+		} catch (err) {
+			setError(extractApiError(err, isHi ? "उपलब्धता स्थिति अपडेट करने में असमर्थ।" : "Unable to update availability status."));
+		} finally {
+			setSavingAvailability(false);
+		}
+	};
+	const handleRequestIdentityDeletion = async () => {
+		setRequestingDeletion(true);
+		setError(null);
+		try {
+			const res = await playerProfileService.requestIdentityDeletion();
+			setSuccess(res.message || (isHi ? "पहचान डेटा हटाने का अनुरोध सबमिट हो गया।" : "Identity data deletion request submitted."));
+			await loadData();
+		} catch (err) {
+			setError(extractApiError(err, isHi ? "हटाने का अनुरोध सबमिट करने में असमर्थ।" : "Unable to submit deletion request."));
+		} finally {
+			setRequestingDeletion(false);
+		}
+	};
+	const handleDeletePlayerId = async () => {
+		setDeletingProfile(true);
+		setError(null);
+		try {
+			const res = await playerProfileService.deleteMyProfile();
+			setDeleteConfirmOpen(false);
+			setSuccess(res.message || (isHi ? "आपकी प्लेयर आईडी स्थायी रूप से हटा दी गई है।" : "Your Player ID has been deleted and retired permanently."));
+			window.dispatchEvent(new CustomEvent("maidanlive:profile-summary-changed"));
+			await Promise.all([
+				queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerProfile(customerScope) }),
+				queryClient.invalidateQueries({ queryKey: queryKeys.myPlayerSummary(customerScope) }),
+				queryClient.invalidateQueries({ queryKey: queryKeys.playersRoot })
+			]);
+		} catch (err) {
+			setDeleteConfirmOpen(false);
+			setError(extractApiError(err, isHi ? "अभी प्लेयर आईडी हटाने में असमर्थ।" : "Unable to delete Player ID right now."));
+		} finally {
+			setDeletingProfile(false);
+		}
+	};
+	const handleCopyOwnPlayerId = async () => {
+		const code = profile.uniquePlayerId;
+		if (!code) return;
+		try {
+			await navigator.clipboard.writeText(code);
+			setCopiedPlayerId(true);
+			setTimeout(() => setCopiedPlayerId(false), 1800);
+		} catch {}
+	};
+	const isApproved = profile.approvalStatus === "APPROVED";
+	const avatarUrl = resolveApiMediaUrl(profile.profilePhotoUrl);
+	const locationLine = [
+		profile.city,
+		profile.state,
+		profile.country
+	].filter(Boolean).join(", ");
+	const genderSymbol = profile.gender === "Male" ? "♂" : profile.gender === "Female" ? "♀" : "";
+	const hasAnyAcademySectionData = Boolean(linkedAcademies.length || connState?.memberships?.length || connState?.incomingInvitations?.length || connState?.outgoingRequests?.length);
+	const noteDirty = availabilityNote.trim() !== (profile.availabilityNote || "").trim();
+	sports[0]?.sportName || customerUser?.favoriteSport;
+	const identityStatus = profile.identityVerification?.status || "NOT_SUBMITTED";
+	const retentionStatus = profile.identityVerification?.retentionStatus || "ACTIVE";
+	const hasIdentityDocUploaded = Boolean(profile.identityVerification?.verificationMethod !== "NONE" && (profile.identityVerification?.hasIdentityDoc || profile.identityVerification?.identityDocName));
+	const hasAchievementCertUploaded = achievements.some((ach) => Boolean(ach.proofFileId));
+	const hasAchievementCertVerified = achievements.some((ach) => ach.verificationStatus === "VERIFIED" && Boolean(ach.proofFileId));
+	const hasVerificationBadge = Boolean(identityStatus === "VERIFIED" && hasIdentityDocUploaded && hasAchievementCertVerified);
+	const genderLabel = profile.gender === "Male" ? isHi ? "पुरुष" : "Male" : profile.gender === "Female" ? isHi ? "महिला" : "Female" : profile.gender === "Other" ? isHi ? "अन्य" : "Other" : profile.gender === "Prefer not to say" ? isHi ? "बताना नहीं चाहते" : "Prefer not to say" : profile.gender;
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		className: "max-w-2xl lg:max-w-3xl mx-auto px-0 sm:px-5 pb-8 space-y-3",
+		children: [
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+				className: "relative overflow-hidden sm:rounded-3xl bg-[#0A1426] sm:mt-4 shadow-lg",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+						src: profile_stadium_banner_1797852696116_default,
+						alt: "",
+						"aria-hidden": "true",
+						className: "pointer-events-none absolute inset-x-0 top-0 h-60 sm:h-64 w-full object-cover object-right opacity-85"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						"aria-hidden": "true",
+						className: "pointer-events-none absolute inset-0 bg-gradient-to-r from-[#081224] via-[#0B172E]/82 to-transparent"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						"aria-hidden": "true",
+						className: "pointer-events-none absolute inset-x-0 top-0 h-64 bg-gradient-to-b from-[#081224]/30 via-transparent to-[#0A1426]"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+						"aria-hidden": "true",
+						className: "pointer-events-none absolute -top-10 -right-12 w-64 h-64 rounded-full bg-amber-500/20 blur-3xl"
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "relative px-3.5 pt-4 pb-3.5 sm:px-6 sm:pt-6 sm:pb-5 space-y-3.5 sm:space-y-4",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "max-w-[270px] sm:max-w-md space-y-1",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h1", {
+									className: "font-display text-[25px] sm:text-3xl font-extrabold text-white tracking-tight flex items-center gap-2 leading-tight",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: t("playerId.title", isHi ? "मेरी प्लेयर आईडी" : "My Player ID") }), hasVerificationBadge ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BadgeCheck, {
+										className: "w-6 h-6 sm:w-7 sm:h-7 text-white fill-[#F97316] shrink-0",
+										"aria-label": isHi ? "सत्यापित" : "Verified"
+									}) : null]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: "text-[12px] sm:text-sm text-slate-200/90 leading-snug",
+									children: isHi ? "अपने आधिकारिक खिलाड़ी क्रेडेंशियल, उपलब्धियां और प्राइवेसी सेटिंग्स प्रबंधित करें।" : "Manage your official player credentials, achievements, and privacy visibility."
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2",
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link, {
+										to: "/players/register?step=1",
+										"aria-label": isHi ? "प्लेयर आईडी संपादित करें" : "Edit Player ID",
+										title: isHi ? "प्लेयर आईडी संपादित करें" : "Edit Player ID",
+										className: "w-11 h-9 sm:w-12 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white flex items-center justify-center backdrop-blur-sm transition-colors",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: "w-[17px] h-[17px]" })
+									}),
+									isApproved && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setChatShareOpen(true),
+										"aria-label": isHi ? "चैट में प्लेयर आईडी भेजें" : "Send Player ID in Chat",
+										title: isHi ? "चैट में भेजें" : "Send in Chat",
+										className: "w-11 h-9 sm:w-12 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white flex items-center justify-center backdrop-blur-sm transition-colors cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Send, { className: "w-[17px] h-[17px]" })
+									}),
+									isApproved && publicView && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										onClick: () => setShareOpen(true),
+										"aria-label": isHi ? "प्लेयर कार्ड व QR साझा करें" : "Share Player Card & QR",
+										title: isHi ? "प्लेयर कार्ड व QR साझा करें" : "Share Player Card & QR",
+										className: "w-11 h-9 sm:w-12 sm:h-10 rounded-xl bg-white/10 hover:bg-white/20 border border-white/25 text-white flex items-center justify-center backdrop-blur-sm transition-colors cursor-pointer",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Share2, { className: "w-[17px] h-[17px]" })
+									})
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "relative overflow-hidden rounded-[22px] border border-emerald-400/35 shadow-[0_14px_34px_rgba(0,0,0,0.45)] bg-[#022619]",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SportCardBackdrop, {
+									sports,
+									fallbackSport: customerUser?.favoriteSport
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "relative p-3.5 sm:p-5 space-y-3",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-start gap-3 sm:gap-5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex flex-col items-start gap-2 shrink-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: `w-[82px] h-[82px] sm:w-24 sm:h-24 overflow-hidden flex items-center justify-center ${avatarUrl ? "rounded-full border-2 border-emerald-400/80 shadow-[0_0_20px_rgba(16,185,129,0.4)] bg-emerald-950/60" : "rounded-full border-2 border-white/80 shadow-[0_6px_20px_rgba(234,88,12,0.4)] bg-gradient-to-br from-[#FF8A1F] to-[#EA580C]"}`,
+												children: avatarUrl ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+													src: avatarUrl,
+													alt: profile.fullName,
+													className: "w-full h-full object-cover"
+												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "text-white text-3xl sm:text-4xl font-extrabold select-none leading-none",
+													children: (Array.from((profile.fullName || "P").trim())[0] || "P").toUpperCase()
+												})
+											}), isApproved && profile.uniquePlayerId && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link, {
+												to: `/players/id/${encodeURIComponent(profile.uniquePlayerId)}`,
+												"aria-label": isHi ? "सार्वजनिक प्लेयर कार्ड देखें" : "View Public Player Card",
+												title: isHi ? "सार्वजनिक कार्ड देखें" : "View Public Card",
+												className: "w-12 h-8 sm:h-9 rounded-xl bg-[#07442E]/75 hover:bg-[#0A5A3E]/90 border border-emerald-300/45 text-white flex items-center justify-center backdrop-blur-sm shadow-sm transition-colors",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(IdCard, { className: "w-5 h-5" })
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "min-w-0 flex-1 space-y-1.5",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { children: profile.uniquePlayerId ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													type: "button",
+													onClick: () => void handleCopyOwnPlayerId(),
+													className: "inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#063A27]/80 border border-emerald-400/55 text-white font-mono text-xs sm:text-sm font-bold tabular-nums hover:bg-[#084C33]/90 transition-colors cursor-pointer backdrop-blur-sm",
+													title: isHi ? "प्लेयर आईडी कॉपी करें" : "Copy Player ID",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, { className: "w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-400 shrink-0" }),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: profile.uniquePlayerId }),
+														copiedPlayerId ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-300 shrink-0" }) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5 text-emerald-100/80 shrink-0" })
+													]
+												}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/45 text-amber-200 text-xs font-semibold backdrop-blur-sm",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Clock, { className: "w-3.5 h-3.5" }), isHi ? "स्वीकृति लंबित" : "Pending Approval"]
+												}) }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", { children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+													className: "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#052E1F]/80 border border-emerald-300/25 text-[11px] sm:text-xs font-semibold text-white backdrop-blur-sm",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Briefcase, { className: "w-3.5 h-3.5 text-amber-400 shrink-0" }), hasVerificationBadge ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "text-amber-300 font-bold",
+														children: isHi ? "सत्यापित" : "Verified"
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "text-emerald-100/80",
+														children: isHi ? " / पहचान" : " / Identity"
+													})] }) : !hasIdentityDocUploaded && !hasAchievementCertUploaded ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "ID सक्रिय · दोनों दस्तावेज़ अपलोड करें" : "ID Active · Upload Both Docs" }) : !hasIdentityDocUploaded ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "ID सक्रिय · आधार/ID अपलोड करें" : "ID Active · Upload Aadhaar / ID" }) : !hasAchievementCertUploaded ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "ID सक्रिय · प्रमाणपत्र अपलोड करें" : "ID Active · Upload Certificate" }) : !hasAchievementCertVerified ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "ID सक्रिय · प्रमाणपत्र सत्यापन लंबित" : "ID Active · Certificate Pending" }) : isApproved && identityStatus === "PENDING" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "ID सक्रिय · सत्यापन लंबित" : "ID Active · Verification Pending" }) : isApproved && identityStatus === "REJECTED" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "text-red-200",
+														children: isHi ? "ID सक्रिय · सत्यापन अस्वीकृत" : "ID Active · Verification Rejected"
+													}) : isApproved && identityStatus === "INFO_REQUIRED" ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "text-amber-200",
+														children: isHi ? "ID सक्रिय · जानकारी अपेक्षित" : "ID Active · Info Requested"
+													}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: profile.approvalStatus.replace(/_/g, " ") })]
+												}) }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h2", {
+													className: "font-display text-xl sm:text-2xl font-extrabold text-white tracking-tight leading-tight break-words pt-0.5 drop-shadow-sm inline-flex flex-wrap items-center gap-1.5",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: profile.fullName }), hasVerificationBadge && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(BadgeCheck, {
+														className: "w-5 h-5 sm:w-6 sm:h-6 text-white fill-[#FF6B00] shrink-0",
+														"aria-label": isHi ? "सत्यापित खिलाड़ी" : "Verified Player"
+													})]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+													className: "text-[11px] sm:text-xs text-emerald-50/95 flex flex-wrap items-center gap-x-2 gap-y-0.5",
+													children: [
+														locationLine && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+															className: "inline-flex items-center gap-1 min-w-0",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MapPin, { className: "w-3.5 h-3.5 text-emerald-200 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "truncate max-w-[175px] sm:max-w-none",
+																children: locationLine
+															})]
+														}),
+														locationLine && profile.gender && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "text-emerald-200/50",
+															children: "|"
+														}),
+														profile.gender && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+															className: "inline-flex items-center gap-1 shrink-0",
+															children: [genderSymbol && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "font-semibold",
+																children: genderSymbol
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: genderLabel })]
+														})
+													]
+												})
+											]
+										})]
+									}), (!hasIdentityDocUploaded || !hasAchievementCertUploaded || identityStatus === "NOT_SUBMITTED" || identityStatus === "REJECTED") && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Link, {
+										to: "/players/register?step=3",
+										className: "w-full min-h-[40px] flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-emerald-500/20 border border-emerald-400/55 hover:bg-emerald-500/30 text-white text-xs sm:text-sm font-bold transition-colors backdrop-blur-sm",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-4 h-4 text-emerald-300 shrink-0" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: !hasIdentityDocUploaded || !hasAchievementCertUploaded ? isHi ? "वेरिफिकेशन बैज के लिए दोनों दस्तावेज़ अपलोड करें" : "Upload Both Docs for Verification Badge" : isHi ? "वेरिफाइड बैज के लिए पहचान सत्यापित करें" : "Verify Identity Now for Verified Badge" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ArrowRight, { className: "w-4 h-4 text-emerald-300 shrink-0" })
+										]
+									})]
+								})]
+							})
+						]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "px-3 sm:px-0 space-y-3",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FeedbackBanner, {
+						type: "error",
+						message: queryError,
+						onDismiss: () => setError(null)
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsx)(FeedbackBanner, {
+						type: "success",
+						message: success,
+						onDismiss: () => setSuccess(null)
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						id: "availability-toggle",
+						className: `${cardCls} rounded-2xl p-3.5 sm:p-4 space-y-3`,
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-start gap-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: `w-9 h-9 rounded-xl flex items-center justify-center shrink-0 mt-0.5 ${isDarkArena ? "bg-orange-500/15 text-[#FB923C]" : "bg-orange-50 text-[#EA580C]"}`,
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CalendarDays, { className: "w-[18px] h-[18px]" })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+										className: `font-display text-[16px] sm:text-lg font-extrabold leading-snug ${headingCls}`,
+										children: isHi ? "मैच व ट्रायल उपलब्धता" : "Match & Trial Availability"
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+										className: `text-xs leading-relaxed mt-0.5 ${mutedCls}`,
+										children: isHi ? "स्थानीय कप्तानों, क्लबों और अकादमियों को बताएं कि आप मैच या ट्रायल के लिए उपलब्ध हैं।" : "Let local captains, clubs, and academies see if you are available to join matches or trials."
+									})]
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "grid grid-cols-3 gap-2",
+								children: [
+									{
+										value: "OPEN_TO_JOIN",
+										label: isHi ? "टीम जुड़ने को तैयार" : "Open to Join Team",
+										Icon: Users
+									},
+									{
+										value: "LOOKING_FOR_TRIALS",
+										label: isHi ? "ट्रायल की तलाश" : "Looking for Trials",
+										Icon: Timer
+									},
+									{
+										value: "NONE",
+										label: isHi ? "उपलब्ध नहीं" : "Not Available",
+										Icon: Ban
+									}
+								].map(({ value, label, Icon }) => {
+									const active = availabilityStatus === value;
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										disabled: savingAvailability,
+										onClick: () => {
+											setAvailabilityStatus(value);
+											handleSaveAvailability(value, availabilityNote);
+										},
+										className: `relative min-h-[72px] px-1.5 py-2.5 rounded-xl border flex flex-col items-center justify-center gap-1.5 text-center transition-colors cursor-pointer disabled:opacity-60 ${active ? isDarkArena ? "border-[#FB923C] bg-orange-500/15 text-white" : "border-[#FB923C] bg-[#FFF7ED] text-slate-900 shadow-xs" : isDarkArena ? "border-white/10 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200" : "border-slate-200 bg-white hover:bg-slate-50 text-slate-700"}`,
+										children: [
+											active && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "absolute top-1.5 right-1.5 w-[17px] h-[17px] rounded-full bg-[#F97316] text-white flex items-center justify-center",
+												"aria-hidden": "true",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-2.5 h-2.5 stroke-[3]" })
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { className: `w-5 h-5 shrink-0 ${active ? "text-[#F97316]" : isDarkArena ? "text-slate-300" : "text-slate-600"}` }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `text-[11px] sm:text-xs font-bold leading-tight ${isDarkArena ? "text-white" : "text-slate-900"}`,
+												children: label
+											})
+										]
+									}, value);
+								})
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `flex items-center gap-2 rounded-xl border px-3 min-h-[40px] transition-colors focus-within:border-[#EA580C] ${isDarkArena ? "border-white/10 bg-white/[0.04] focus-within:bg-white/[0.06]" : "border-slate-200 bg-slate-50/70 focus-within:bg-white"}`,
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: `w-4 h-4 shrink-0 ${mutedCls}` }),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+										type: "text",
+										maxLength: 160,
+										value: availabilityNote,
+										onChange: (e) => setAvailabilityNote(e.target.value),
+										onKeyDown: (e) => {
+											if (e.key === "Enter" && noteDirty && !savingAvailability) {
+												e.preventDefault();
+												handleSaveAvailability();
+											}
+										},
+										onBlur: () => {
+											if (noteDirty && !savingAvailability) handleSaveAvailability();
+										},
+										placeholder: isHi ? "वैकल्पिक नोट (जैसे, वीकेंड उपलब्ध · तेज़ गेंदबाज़)" : "Optional note (e.g. Available weekends · Fast bowler)",
+										className: `w-full py-2 text-xs bg-transparent outline-none ${isDarkArena ? "text-white placeholder:text-slate-500" : "text-slate-800 placeholder:text-slate-400"}`
+									}),
+									noteDirty && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										type: "button",
+										disabled: savingAvailability,
+										onMouseDown: (e) => e.preventDefault(),
+										onClick: () => void handleSaveAvailability(),
+										className: "px-2.5 py-1 rounded-lg bg-[#EA580C] hover:bg-[#DC4C04] text-white text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-50",
+										children: savingAvailability ? "..." : isHi ? "सहेजें" : "Save"
+									})
+								]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						className: `${cardCls} rounded-2xl p-3.5 sm:p-4 space-y-2.5`,
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Link, {
+							to: "/players/register?step=2",
+							className: "flex items-center justify-between gap-2 group",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: `font-display text-[16px] sm:text-lg font-extrabold flex items-center gap-2 ${headingCls}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Layers, { className: "w-5 h-5 text-[#F97316] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? `पंजीकृत खेल (${sports.length})` : `Registered Sports (${sports.length})` })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronRight, { className: `w-5 h-5 transition-colors shrink-0 ${isDarkArena ? "text-slate-400 group-hover:text-white" : "text-slate-500 group-hover:text-slate-900"}` })]
+						}), sports.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: `rounded-xl border border-dashed px-3.5 py-4 text-center space-y-2 ${isDarkArena ? "border-white/15 bg-white/[0.03]" : "border-slate-300 bg-slate-50/60"}`,
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: `text-xs font-semibold ${mutedCls}`,
+								children: isHi ? "अभी कोई खेल जोड़ा नहीं गया है।" : "No sports registered yet."
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Link, {
+								to: "/players/register?step=2",
+								className: "inline-flex items-center gap-1 text-xs font-bold text-[#F97316] hover:underline",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5" }), isHi ? "खेल जोड़ें" : "Add Sport"]
+							})]
+						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "space-y-2",
+							children: sports.map((sp, i) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `${subCardCls} rounded-xl px-3 py-2.5 flex items-center justify-between gap-3`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "flex items-center gap-3 min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SportRowIcon, {
+										sportName: sp.sportName,
+										isDarkArena
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "min-w-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: `font-extrabold text-[14.5px] truncate ${headingCls}`,
+											children: sp.sportName
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: `text-xs truncate mt-0.5 ${mutedCls}`,
+											children: [
+												sp.playingRole,
+												sp.playingPosition,
+												sp.battingStyle,
+												sp.bowlingStyle,
+												sp.preferredFoot,
+												sp.experienceLevel
+											].filter(Boolean).join(" · ") || (isHi ? "पंजीकृत खिलाड़ी" : "Registered Athlete")
+										})]
+									})]
+								}), sp.jerseyNumber && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: `font-mono text-xs font-extrabold px-2.5 py-1 rounded-lg tabular-nums shrink-0 ${isDarkArena ? "bg-white/10 text-white" : "bg-slate-200/75 text-slate-800"}`,
+									children: ["#", sp.jerseyNumber]
+								})]
+							}, `${sp.sportName}-${i}`))
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						className: `${cardCls} rounded-2xl p-3.5 sm:p-4 space-y-2.5`,
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center justify-between gap-2",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: `font-display text-[16px] sm:text-lg font-extrabold flex items-center gap-2 ${headingCls}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Award, { className: "w-5 h-5 text-[#F97316] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "मेरी उपलब्धियां व सत्यापन" : "My Achievements & Verification" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link, {
+								to: "/players/register?step=3",
+								"aria-label": isHi ? "उपलब्धि जोड़ें" : "Add Achievement",
+								title: isHi ? "उपलब्धि जोड़ें" : "Add Achievement",
+								className: "w-8 h-8 rounded-lg bg-[#F97316] hover:bg-[#EA580C] text-white flex items-center justify-center shrink-0 transition-colors shadow-xs",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-5 h-5 stroke-[2.5]" })
+							})]
+						}), achievements.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(Link, {
+							to: "/players/register?step=3",
+							className: `rounded-xl border border-dashed px-3.5 py-4 flex items-center justify-center gap-3 transition-colors ${isDarkArena ? "border-white/15 bg-white/[0.03] hover:bg-white/[0.06]" : "border-slate-300 bg-slate-50/60 hover:bg-slate-100/70"}`,
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trophy, { className: `w-8 h-8 shrink-0 stroke-[1.6] ${mutedCls}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: `font-bold text-sm ${headingCls}`,
+									children: isHi ? "अभी कोई उपलब्धि नहीं जोड़ी गई" : "No achievements added yet"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+									className: `text-xs leading-snug mt-0.5 ${mutedCls}`,
+									children: isHi ? "अपनी सार्वजनिक प्रोफ़ाइल पर दिखाने के लिए उपलब्धियां व प्रमाणपत्र जोड़ें।" : "Add your achievements and verified records to showcase on your public profile."
+								})]
+							})]
+						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "space-y-2",
+							children: achievements.map((ach, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `${subCardCls} rounded-xl p-3 space-y-1`,
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center gap-1.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: `inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[11px] font-bold ${isDarkArena ? "bg-amber-500/15 text-amber-300 border-amber-400/30" : "bg-amber-50 text-amber-800 border-amber-200"}`,
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Award, { className: "w-3 h-3" }), ach.level]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: `px-2 py-0.5 rounded-md text-[11px] font-bold ${ach.verificationStatus === "VERIFIED" ? isDarkArena ? "bg-emerald-500/20 text-emerald-300" : "bg-emerald-100 text-emerald-800" : ach.verificationStatus === "REJECTED" ? isDarkArena ? "bg-red-500/20 text-red-300" : "bg-red-100 text-red-800" : isDarkArena ? "bg-amber-500/20 text-amber-300" : "bg-amber-100 text-amber-800"}`,
+											children: (ach.verificationStatus || "PENDING").replace(/_/g, " ")
+										})]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: `font-bold text-sm ${headingCls}`,
+										children: ach.title
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: `text-xs ${mutedCls}`,
+										children: [
+											ach.sportName,
+											" · ",
+											ach.year,
+											" · ",
+											isHi ? "प्रमाण:" : "Proof:",
+											" ",
+											ach.proofFileName
+										]
+									}),
+									ach.verificationRemarks && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: `text-xs mt-1 ${isDarkArena ? "text-amber-300" : "text-amber-800"}`,
+										children: [
+											isHi ? "नोट:" : "Note:",
+											" ",
+											ach.verificationRemarks
+										]
+									})
+								]
+							}, ach.id || idx))
+						})]
+					}),
+					hasAnyAcademySectionData && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						id: "linked-academies-network",
+						className: `${cardCls} rounded-2xl p-3.5 sm:p-4 space-y-3 ${focusAcademies ? "border-emerald-400 ring-2 ring-emerald-500/20" : ""}`,
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: `font-display text-[16px] sm:text-lg font-extrabold flex items-center gap-2 ${headingCls}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Building2, { className: "w-5 h-5 text-[#F97316] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "लिंक्ड अकादमी व नेटवर्क" : "Linked Academies & Network" })]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: `text-xs mt-0.5 ${mutedCls}`,
+								children: connState?.affiliationMode === "SINGLE" ? isHi ? "एकल-अकादमी नीति सक्रिय (एक समय में 1 जुड़ी अकादमी)।" : "Single-academy policy active (1 connected academy at a time)." : isHi ? "अपनी जुड़ी हुई अकादमियों और निमंत्रणों को प्रबंधित करें।" : "Manage linked academy affiliations and invitations."
+							})] }),
+							connState && connState.incomingInvitations.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "space-y-2",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: `text-xs font-bold uppercase tracking-wide ${isDarkArena ? "text-amber-300" : "text-amber-800"}`,
+									children: isHi ? `आए हुए अकादमी निमंत्रण (${connState.incomingInvitations.length})` : `Incoming Academy Invitations (${connState.incomingInvitations.length})`
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "space-y-2",
+									children: connState.incomingInvitations.map((inv) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: `rounded-xl p-3 border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${isDarkArena ? "bg-amber-500/10 border-amber-400/25" : "bg-amber-50/70 border-amber-200"}`,
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "space-y-0.5",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: `font-bold text-sm ${headingCls}`,
+													children: [
+														inv.academy?.name || (isHi ? "खेल अकादमी" : "Sports Academy"),
+														" ",
+														/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+															className: `text-xs font-semibold ${isDarkArena ? "text-amber-300" : "text-amber-800"}`,
+															children: ["· ", isHi ? `${inv.requestedRole} के रूप में आमंत्रित` : `Invited as ${inv.requestedRole}`]
+														})
+													]
+												}),
+												inv.academy && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+													className: `text-xs ${bodyCls}`,
+													children: [inv.academy.city, inv.academy.state].filter(Boolean).join(", ")
+												}),
+												inv.message && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+													className: `text-xs mt-1 ${bodyCls}`,
+													children: [
+														"“",
+														inv.message,
+														"”"
+													]
+												})
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2 shrink-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												disabled: connBusy,
+												onClick: async () => {
+													if (!profile?.approvalStatus || profile.approvalStatus !== "APPROVED" || !profile.uniquePlayerId) {
+														navigate(buildPlayerRegistrationRedirectPath("/my-player-id?tab=academies", "academy-join"));
+														return;
+													}
+													setConnBusy(true);
+													setError(null);
+													try {
+														await academyService.respondToConnectionRequest(inv.id, "ACCEPT");
+														setSuccess(isHi ? `${inv.academy?.name || "अकादमी"} से जुड़ गए!` : `Connected to ${inv.academy?.name || "academy"}!`);
+														await Promise.all([loadMyAcademyConnections(), loadData()]);
+													} catch (err) {
+														if (isPlayerIdRequiredApiError(err)) {
+															navigate(buildPlayerRegistrationRedirectPath("/my-player-id?tab=academies", "academy-join"));
+															return;
+														}
+														setError(extractApiError(err, isHi ? "निमंत्रण स्वीकार करने में असमर्थ।" : "Unable to accept invitation."));
+													} finally {
+														setConnBusy(false);
+													}
+												},
+												className: "min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5" }), isHi ? "स्वीकारें" : "Accept"]
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												disabled: connBusy,
+												onClick: async () => {
+													setConnBusy(true);
+													setError(null);
+													try {
+														await academyService.respondToConnectionRequest(inv.id, "REJECT");
+														setSuccess(isHi ? "निमंत्रण अस्वीकार किया गया।" : "Invitation declined.");
+														await loadMyAcademyConnections();
+													} catch (err) {
+														setError(extractApiError(err, isHi ? "निमंत्रण अस्वीकार करने में असमर्थ।" : "Unable to decline invitation."));
+													} finally {
+														setConnBusy(false);
+													}
+												},
+												className: `min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border text-xs font-semibold disabled:opacity-50 cursor-pointer ${isDarkArena ? "bg-white/5 border-white/15 text-slate-200 hover:bg-white/10" : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"}`,
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleX, { className: "w-3.5 h-3.5" }), isHi ? "अस्वीकारें" : "Decline"]
+											})]
+										})]
+									}, inv.id))
+								})]
+							}),
+							connState && connState.memberships.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "space-y-2",
+								children: connState.memberships.map((m) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: `${subCardCls} rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5`,
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "min-w-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1.5 flex-wrap",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link, {
+													to: `/academies/${m.academyId}`,
+													className: `font-bold text-sm hover:text-[#F97316] hover:underline truncate ${headingCls}`,
+													children: m.academy?.name || (isHi ? "अकादमी" : "Academy")
+												}),
+												m.academy?.isVerified && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: "w-3.5 h-3.5 text-emerald-500 shrink-0" }),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: `px-2 py-0.5 rounded text-[11px] font-bold ${isDarkArena ? "bg-white/10 text-slate-200" : "bg-slate-200/80 text-slate-800"}`,
+													children: m.roleInAcademy
+												})
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: `text-xs mt-0.5 ${mutedCls}`,
+											children: [[m.academy?.city, m.academy?.state].filter(Boolean).join(", "), m.joinedAt ? ` · ${isHi ? "जुड़े:" : "Connected since"} ${new Date(m.joinedAt).toLocaleDateString(isHi ? "hi-IN" : "en-IN", {
+												day: "2-digit",
+												month: "short",
+												year: "numeric"
+											})}` : ""]
+										})]
+									}), !m.isOwner && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										disabled: connBusy,
+										onClick: () => {
+											setLeaveReason("");
+											setLeaveTarget(m);
+										},
+										className: `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-semibold shrink-0 cursor-pointer ${isDarkArena ? "bg-red-500/10 border-red-500/30 hover:bg-red-500/20 text-red-300" : "bg-white border-red-200 hover:bg-red-50 text-red-700"}`,
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LogOut, { className: "w-3.5 h-3.5" }), isHi ? "अकादमी छोड़ें" : "Leave Academy"]
+									})]
+								}, m.id))
+							}),
+							connState && connState.outgoingRequests.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `pt-2 border-t space-y-2 ${isDarkArena ? "border-white/10" : "border-slate-100"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: `text-xs font-bold ${bodyCls}`,
+									children: isHi ? `लंबित अनुरोध (${connState.outgoingRequests.length})` : `Pending Connection Requests (${connState.outgoingRequests.length})`
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "space-y-1.5",
+									children: connState.outgoingRequests.map((reqItem) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: `flex items-center justify-between gap-2 text-xs border rounded-lg px-3 py-2 ${isDarkArena ? "bg-sky-500/10 border-sky-400/25 text-slate-200" : "bg-sky-50/70 border-sky-200 text-slate-800"}`,
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+											className: "font-medium truncate",
+											children: [
+												reqItem.academy?.name || (isHi ? "अकादमी" : "Academy"),
+												" ·",
+												" ",
+												isHi ? "स्वीकृति लंबित" : "Pending approval"
+											]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											disabled: connBusy,
+											onClick: async () => {
+												setConnBusy(true);
+												try {
+													await academyService.cancelConnectionRequest(reqItem.id);
+													setSuccess(isHi ? "अनुरोध रद्द किया गया।" : "Connection request cancelled.");
+													await loadMyAcademyConnections();
+												} catch (err) {
+													setError(extractApiError(err, isHi ? "अनुरोध रद्द करने में असमर्थ।" : "Unable to cancel request."));
+												} finally {
+													setConnBusy(false);
+												}
+											},
+											className: `font-bold hover:underline shrink-0 cursor-pointer ${isDarkArena ? "text-red-300" : "text-red-700"}`,
+											children: isHi ? "रद्द करें" : "Cancel"
+										})]
+									}, reqItem.id))
+								})]
+							}),
+							(!connState || connState.memberships.length === 0) && linkedAcademies.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "flex flex-wrap gap-2",
+								children: linkedAcademies.map((ac) => /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link, {
+									to: `/academies/${ac.id}`,
+									className: `px-3 py-1.5 rounded-lg text-xs font-semibold ${isDarkArena ? "bg-white/[0.06] hover:bg-orange-500/20 text-slate-200" : "bg-slate-100 hover:bg-orange-50 text-slate-800"}`,
+									children: ac.name
+								}, ac.id))
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						className: `${cardCls} rounded-2xl p-3.5 sm:p-4 space-y-3`,
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: `font-display text-[16px] sm:text-lg font-extrabold flex items-center gap-2 ${headingCls}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Shield, { className: "w-5 h-5 text-[#F97316] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "सार्वजनिक प्राइवेसी नियंत्रण" : "Public Privacy Controls" })]
+							}),
+							profile.isMinor && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: `text-xs border rounded-xl px-3 py-2 ${isDarkArena ? "text-sky-200 bg-sky-500/15 border-sky-400/30" : "text-sky-800 bg-sky-50 border-sky-200"}`,
+								children: isHi ? "युवा सुरक्षा: 18 वर्ष से कम आयु में फ़ोन व ईमेल दृश्यता स्वतः बंद रहती है।" : "Youth Protection: Phone and email visibility are locked OFF while under 18."
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "space-y-2.5",
+								children: [
+									{
+										key: "showCity",
+										label: isHi ? "शहर व राज्य सार्वजनिक दिखाएं" : "Show City & State publicly",
+										locked: false,
+										Icon: MapPin
+									},
+									{
+										key: "showEmail",
+										label: isHi ? "ईमेल पता सार्वजनिक दिखाएं" : "Show Email Address publicly",
+										locked: profile.isMinor,
+										Icon: Mail
+									},
+									{
+										key: "showPhone",
+										label: isHi ? "मोबाइल नंबर सार्वजनिक दिखाएं" : "Show Mobile Number publicly",
+										locked: profile.isMinor,
+										Icon: Phone
+									},
+									{
+										key: "showAcademyAffiliations",
+										label: isHi ? "जुड़ी हुई खेल अकादमियां दिखाएं" : "Show Linked Sports Academies",
+										locked: false,
+										Icon: Building2
+									},
+									{
+										key: "allowPublicSearch",
+										label: isHi ? "सार्वजनिक प्लेयर डायरेक्टरी में दिखें" : "Appear in Public Player Directory search",
+										locked: false,
+										Icon: Users
+									}
+								].map(({ key, label, locked, Icon }) => {
+									const checked = locked ? false : Boolean(profile.privacySettings?.[key]);
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-3 py-0.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2.5 min-w-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Icon, { className: `w-[18px] h-[18px] shrink-0 ${locked ? isDarkArena ? "text-slate-600" : "text-slate-300" : isDarkArena ? "text-slate-300" : "text-slate-600"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `text-[13px] sm:text-sm font-semibold truncate ${locked ? isDarkArena ? "text-slate-500" : "text-slate-400" : isDarkArena ? "text-slate-100" : "text-slate-800"}`,
+												children: label
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											role: "switch",
+											"aria-checked": checked,
+											"aria-label": label,
+											disabled: savingPrivacy || locked,
+											onClick: () => void handleTogglePrivacy(key, !checked),
+											className: `relative inline-flex h-[26px] w-[46px] shrink-0 rounded-full transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F97316] focus-visible:ring-offset-1 ${checked ? "bg-[#F97316]" : isDarkArena ? "bg-white/15" : "bg-slate-200"} ${savingPrivacy || locked ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}`,
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												"aria-hidden": "true",
+												className: `pointer-events-none inline-block h-[22px] w-[22px] rounded-full bg-white shadow-sm transform transition-transform duration-200 mt-[2px] ${checked ? "translate-x-[22px]" : "translate-x-[2px]"}`
+											})
+										})]
+									}, key);
+								})
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						className: `${cardCls} rounded-2xl p-3.5 sm:p-4 space-y-3`,
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("h3", {
+								className: `font-display text-[16px] sm:text-lg font-extrabold flex items-center gap-2 ${headingCls}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-5 h-5 text-[#F97316] shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "पहचान सुरक्षा व डेटा संरक्षण" : "Identity Security & Retention" })]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `space-y-2 text-[13px] ${bodyCls}`,
+								children: [
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center gap-2",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(MapPin, { className: `w-4 h-4 shrink-0 ${mutedCls}` }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "विधि:" : "Method:" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `px-2.5 py-0.5 rounded-md font-bold text-xs uppercase tracking-wide ${isDarkArena ? "bg-white/10 text-white" : "bg-slate-100 text-slate-900"}`,
+												children: profile.identityVerification.verificationMethod
+											})
+										]
+									}),
+									profile.identityVerification.aadhaarMasked && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center gap-2",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(CreditCard, { className: `w-4 h-4 shrink-0 ${mutedCls}` }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "मास्क्ड आधार:" : "Masked Aadhaar:" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `px-2.5 py-0.5 rounded-md font-mono font-bold text-xs tabular-nums ${isDarkArena ? "bg-white/10 text-white" : "bg-slate-100 text-slate-900"}`,
+												children: profile.identityVerification.aadhaarMasked
+											})
+										]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center gap-2",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShieldCheck, { className: `w-4 h-4 shrink-0 ${mutedCls}` }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "सत्यापन स्थिति:" : "Verification Status:" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: `inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold uppercase ${identityStatus === "VERIFIED" ? isDarkArena ? "bg-emerald-500/20 text-emerald-300" : "bg-emerald-50 text-emerald-700" : identityStatus === "REJECTED" ? isDarkArena ? "bg-red-500/20 text-red-300" : "bg-red-50 text-red-700" : isDarkArena ? "bg-amber-500/20 text-amber-300" : "bg-amber-50 text-amber-800"}`,
+												children: [identityStatus === "VERIFIED" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CircleCheck, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: identityStatus.replace(/_/g, " ") })]
+											})
+										]
+									}),
+									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex flex-wrap items-center gap-2",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: `w-4 h-4 shrink-0 ${mutedCls}` }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "डेटा स्थिति:" : "Retention Status:" }),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: `inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-xs font-bold uppercase ${retentionStatus === "PURGED" || retentionStatus === "DELETION_REQUESTED" ? isDarkArena ? "bg-amber-500/20 text-amber-300" : "bg-amber-50 text-amber-800" : isDarkArena ? "bg-sky-500/20 text-sky-300" : "bg-sky-50 text-sky-700"}`,
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Calendar, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: retentionStatus.replace(/_/g, " ") })]
+											})
+										]
+									})
+								]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								disabled: requestingDeletion || retentionStatus === "DELETION_REQUESTED" || retentionStatus === "PURGED",
+								onClick: handleRequestIdentityDeletion,
+								className: `w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl border text-xs sm:text-[13px] font-bold transition-colors disabled:opacity-50 cursor-pointer ${isDarkArena ? "bg-white/[0.04] hover:bg-red-500/15 text-red-300 border-red-500/30" : "bg-white hover:bg-red-50 text-red-600 border-red-200"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: retentionStatus === "DELETION_REQUESTED" ? isHi ? "पहचान डेटा हटाने का अनुरोध लंबित है" : "Identity Deletion Requested" : isHi ? "पहचान दस्तावेज़ हटाने / पर्ज का अनुरोध करें" : "Request Identity Document Deletion / Purge" })]
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("section", {
+						className: `rounded-2xl p-3.5 sm:p-4 space-y-3 border ${isDarkArena ? "bg-red-950/35 border-red-500/30" : "bg-[#FFF5F5] border-red-200/85"}`,
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "space-y-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: `flex items-center gap-2 ${isDarkArena ? "text-red-300" : "text-[#991B1B]"}`,
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: `w-5 h-5 shrink-0 ${isDarkArena ? "text-red-400" : "text-[#DC2626]"}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+									className: "font-display text-[16px] sm:text-lg font-extrabold",
+									children: isHi ? "प्लेयर आईडी हटाएं" : "Delete Player ID"
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: `text-xs sm:text-[13px] leading-relaxed ${bodyCls}`,
+								children: isHi ? `अपनी प्लेयर आईडी (${profile.uniquePlayerId || "ड्राफ़्ट"}) स्थायी रूप से हटाएं और पहचान दस्तावेज़ मिटाएं। पुराने मैच स्कोरकार्ड सुरक्षित रहेंगे। सक्रिय टूर्नामेंट कप्तानों को पहले कप्तानी ट्रांसफर करनी होगी।` : `Permanently retire your Player ID (${profile.uniquePlayerId || "draft"}) and remove your identity documents. Historical match scorecards stay preserved. Active tournament captains must transfer captaincy before deleting.`
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setDeleteConfirmOpen(true),
+							className: "w-full min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-bold shadow-xs transition-colors cursor-pointer",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: isHi ? "प्लेयर आईडी हटाएं" : "Delete Player ID" })]
+						})]
+					})
+				]
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Modal, {
+				open: deleteConfirmOpen,
+				onClose: () => !deletingProfile && setDeleteConfirmOpen(false),
+				title: isHi ? "प्लेयर आईडी स्थायी रूप से हटाएं?" : "Delete Player ID Permanently?",
+				subtitle: profile.uniquePlayerId || profile.fullName,
+				maxWidthClass: "max-w-md",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "space-y-4",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+						className: `text-sm leading-relaxed ${bodyCls}`,
+						children: isHi ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+							"यह आपकी खिलाड़ी प्रोफ़ाइल और",
+							" ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+								className: `font-mono ${headingCls}`,
+								children: profile.uniquePlayerId || "आपकी प्लेयर आईडी"
+							}),
+							" ",
+							"को स्थायी रूप से हटा देगा। बाद में फिर पंजीकरण करने पर नई प्लेयर आईडी मिलेगी और पुराने मैच आँकड़े सुरक्षित रहेंगे।"
+						] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [
+							"This will permanently delete your Player Profile and retire",
+							" ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("strong", {
+								className: `font-mono ${headingCls}`,
+								children: profile.uniquePlayerId || "your Player ID"
+							}),
+							". If you register again later, a brand new Player ID will be assigned and past match statistics will remain safely archived."
+						] })
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-center justify-end gap-2.5 pt-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: deletingProfile,
+							onClick: () => setDeleteConfirmOpen(false),
+							className: `min-h-[40px] px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${isDarkArena ? "bg-white/10 hover:bg-white/15 text-slate-200" : "bg-slate-100 hover:bg-slate-200 text-slate-800"}`,
+							children: isHi ? "रद्द करें" : "Cancel"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: deletingProfile,
+							onClick: () => void handleDeletePlayerId(),
+							className: "min-h-[40px] px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer",
+							children: deletingProfile ? isHi ? "हटाया जा रहा है..." : "Deleting..." : isHi ? "प्लेयर आईडी हटाने की पुष्टि करें" : "Confirm Delete Player ID"
+						})]
+					})]
+				})
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(SharePlayerProfileModal, {
+				open: shareOpen,
+				onClose: () => setShareOpen(false),
+				player: publicView ? {
+					...publicView,
+					hasVerificationBadge,
+					isVerifiedPlayer: hasVerificationBadge
+				} : null,
+				ownerDateOfBirth: profile.dateOfBirth
+			}),
+			isApproved && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ShareContentModal, {
+				open: chatShareOpen,
+				onClose: () => setChatShareOpen(false),
+				payload: {
+					mode: "player",
+					playerProfileId: profile.id,
+					uniquePlayerId: profile.uniquePlayerId || profile.id,
+					fullName: profile.fullName
+				}
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Modal, {
+				open: Boolean(leaveTarget),
+				onClose: () => !connBusy && setLeaveTarget(null),
+				title: isHi ? `${leaveTarget?.academy?.name || "अकादमी"} छोड़ें` : `Leave ${leaveTarget?.academy?.name || "Academy"}`,
+				subtitle: isHi ? "आपके पुराने मैच आँकड़े और सत्यापित उपलब्धियां सुरक्षित रहेंगी।" : "Your historical match stats and verified achievements stay safely preserved.",
+				maxWidthClass: "max-w-md",
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+					onSubmit: async (e) => {
+						e.preventDefault();
+						if (!leaveTarget || leaveReason.trim().length < 3) return;
+						setConnBusy(true);
+						setError(null);
+						try {
+							await academyService.leaveAcademy(leaveTarget.academyId, leaveReason.trim());
+							setSuccess(isHi ? `आपने ${leaveTarget.academy?.name || "अकादमी"} छोड़ दी है।` : `You have left ${leaveTarget.academy?.name || "the academy"}.`);
+							setLeaveTarget(null);
+							await Promise.all([loadMyAcademyConnections(), loadData()]);
+						} catch (err) {
+							setError(extractApiError(err, isHi ? "अकादमी छोड़ने में असमर्थ।" : "Unable to leave academy."));
+						} finally {
+							setConnBusy(false);
+						}
+					},
+					className: "space-y-4",
+					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
+						className: `block text-xs font-semibold mb-1 ${isDarkArena ? "text-slate-200" : "text-slate-700"}`,
+						children: isHi ? "छोड़ने का कारण (अनिवार्य) *" : "Reason for Leaving (Required) *"
+					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("textarea", {
+						rows: 3,
+						required: true,
+						minLength: 3,
+						maxLength: 350,
+						value: leaveReason,
+						onChange: (e) => setLeaveReason(e.target.value),
+						placeholder: isHi ? "जैसे, दूसरे शहर जा रहा हूँ / नई क्लब में शामिल..." : "e.g. Moving to another city / joining new club...",
+						className: `w-full px-3 py-2 text-sm border rounded-lg ${isDarkArena ? "bg-white/[0.04] border-white/15 text-white placeholder:text-slate-500" : "bg-white border-slate-300 text-slate-900"}`
+					})] }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex justify-end gap-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: connBusy,
+							onClick: () => setLeaveTarget(null),
+							className: `px-4 py-2 rounded-lg text-xs font-semibold cursor-pointer ${isDarkArena ? "bg-white/10 hover:bg-white/15 text-slate-200" : "bg-slate-100 text-slate-700"}`,
+							children: isHi ? "रद्द करें" : "Cancel"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "submit",
+							disabled: connBusy || leaveReason.trim().length < 3,
+							className: "px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold disabled:opacity-50 cursor-pointer",
+							children: connBusy ? isHi ? "छोड़ा जा रहा है..." : "Leaving..." : isHi ? "अकादमी छोड़ने की पुष्टि करें" : "Confirm Leave Academy"
+						})]
+					})]
+				})
+			})
+		]
+	});
+}
+export { MyPlayerIdPage };

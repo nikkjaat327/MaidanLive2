@@ -3230,13 +3230,18 @@ export function CreateHuddleModal({
                   onClick={() => setHideMentionsForOthers((v) => !v)}
                   className="px-3.5 py-2.5 border-b border-white/10 flex items-center justify-between gap-2 text-left hover:bg-white/5 cursor-pointer"
                 >
-                  <span className="inline-flex items-center gap-2 text-[11px] font-bold">
+                  <span className="inline-flex items-start gap-2 text-[11px] font-bold">
                     {hideMentionsForOthers ? (
-                      <EyeOff className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                      <EyeOff className="w-3.5 h-3.5 text-[#FF6B00] shrink-0 mt-0.5" />
                     ) : (
-                      <Eye className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                      <Eye className="w-3.5 h-3.5 text-[#FF6B00] shrink-0 mt-0.5" />
                     )}
-                    <span>Show Mentioned People to Others</span>
+                    <span className="flex flex-col">
+                      <span>Show Mentioned People to Others</span>
+                      <span className="text-[10px] font-normal text-slate-400">
+                        Teams, Academies &amp; Tournaments stay visible to all
+                      </span>
+                    </span>
                   </span>
                   <span
                     className={`w-9 h-5 rounded-full p-0.5 transition-colors flex items-center shrink-0 ${

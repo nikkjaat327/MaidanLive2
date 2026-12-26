@@ -171,21 +171,30 @@ export const HuddleInteractiveOverlays: React.FC<HuddleInteractiveOverlaysProps>
 
       {/* Clickable Team / Academy / Tournament Entity Mention Stickers */}
       {entityMentions.map((em, idx) => {
+        if (!em || !em.entityId) return null;
         const targetRoute =
           em.entityType === 'team'
             ? `/teams/${em.entityId}`
             : em.entityType === 'academy'
               ? `/academies/${em.entityId}`
               : `/tournaments/${em.entityId}`;
+        const rawX = Number(em.x);
+        const rawY = Number(em.y);
+        const rawScale = Number(em.scale);
+        const rawRot = Number(em.rotation);
+        const safeX = Number.isFinite(rawX) ? Math.max(8, Math.min(92, rawX)) : 50;
+        const safeY = Number.isFinite(rawY) ? Math.max(14, Math.min(84, rawY)) : 58;
+        const safeScale = Number.isFinite(rawScale) && rawScale > 0 ? Math.max(0.5, Math.min(2.2, rawScale)) : 1;
+        const safeRot = Number.isFinite(rawRot) ? rawRot : 0;
         return (
           <div
             key={`${em.entityType}:${em.entityId}:${idx}`}
             onClick={stopBubble}
             onPointerDown={stopBubble}
             style={{
-              left: `${em.x}%`,
-              top: `${em.y}%`,
-              transform: `translate(-50%, -50%) scale(${em.scale || 1}) rotate(${em.rotation || 0}deg)`,
+              left: `${safeX}%`,
+              top: `${safeY}%`,
+              transform: `translate(-50%, -50%) scale(${safeScale}) rotate(${safeRot}deg)`,
             }}
             className="pointer-events-auto absolute"
           >
@@ -194,7 +203,7 @@ export const HuddleInteractiveOverlays: React.FC<HuddleInteractiveOverlaysProps>
               name={em.name}
               logoUrl={em.logoUrl}
               isVerified={em.isVerified}
-              styleVariant={em.styleVariant}
+              styleVariant={em.styleVariant || 'glass-dark'}
               onPress={() => onNavigate(targetRoute)}
             />
           </div>
