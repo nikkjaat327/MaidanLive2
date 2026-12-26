@@ -72,12 +72,33 @@ export interface StoryStickerLayer extends BaseCanvasItem {
   subtitle?: string;
 }
 
+export type StoryMediaShape = 'rounded' | 'square' | 'circle' | 'pill' | 'heart' | 'star';
+
+export const MEDIA_SHAPE_CYCLE: StoryMediaShape[] = [
+  'rounded',
+  'square',
+  'circle',
+  'pill',
+  'heart',
+  'star',
+];
+
+export const MEDIA_SHAPE_LABELS: Record<StoryMediaShape, string> = {
+  rounded: 'Rounded',
+  square: 'Square',
+  circle: 'Circle',
+  pill: 'Pill',
+  heart: 'Heart',
+  star: 'Star',
+};
+
 export interface StoryMediaLayer extends BaseCanvasItem {
   kind: 'media';
   mediaType: 'image' | 'video';
   previewUrl: string;
   file?: File;
   aspectRatio: number; // width / height
+  shape?: StoryMediaShape;
 }
 
 export type StoryLayerItem = StoryTextLayer | StoryStickerLayer | StoryMediaLayer;

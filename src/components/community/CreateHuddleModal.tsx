@@ -7,6 +7,7 @@ import {
   ArrowUp,
   AtSign,
   BadgeCheck,
+  Bookmark,
   Camera,
   Check,
   Download,
@@ -55,6 +56,8 @@ import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 import {
   DEFAULT_STORY_ADJUST,
   FONT_STYLE_OPTIONS,
+  MEDIA_SHAPE_CYCLE,
+  MEDIA_SHAPE_LABELS,
   STORY_ADJUST_ITEMS,
   STORY_EFFECT_PRESETS,
   STORY_FILTER_PRESETS,
@@ -64,6 +67,7 @@ import {
   type StoryFontStyle,
   type StoryLayerItem,
   type StoryMediaLayer,
+  type StoryMediaShape,
   type StoryStickerLayer,
   type StoryTextAlign,
   type StoryTextBgStyle,
@@ -75,6 +79,18 @@ import {
   StoryStickerCardView,
   drawStickerOnCanvas,
 } from './huddleEditor/StoryStickerCardView.tsx';
+import {
+  buildDraftThumbnail,
+  deleteHuddleDraft,
+  listHuddleDrafts,
+  saveHuddleDraft,
+  type SavedHuddleDraft,
+  type SavedHuddleDraftLayer,
+} from './huddleEditor/draftStorage.ts';
+import {
+  getMediaShapeCss,
+  traceMediaShapePath,
+} from './huddleEditor/mediaShapeUtils.ts';
 
 export interface HuddleReshareSource {
   huddleId: string;
@@ -144,8 +160,8 @@ const TEXT_BG_STYLES = [
 ];
 
 const RULER_TICKS = Array.from({ length: 33 }, (_, i) => i);
-const DRAFT_STORAGE_KEY = 'maidanlive_huddle_draft_v1';
 const RECENT_STICKERS_KEY = 'maidanlive_huddle_recent_stickers_v1';
+const LAST_MENTIONS_KEY = 'maidanlive_huddle_last_mentions_v1';
 
 // Liquid frosted glass-drop button styling (translucent, never heavy solid black)
 const DROPLET_BTN =
@@ -203,36 +219,24 @@ function saveRecentSticker(label: string) {
   }
 }
 
-interface SavedDraftData {
-  savedAt: number;
-  filterKey: string;
-  effectKey: string;
-  adjust: StoryAdjustValues;
-  caption: string;
-  cardText: string;
-  bgStyle: string;
-  sportType: string;
-  privacy: 'public' | 'followers' | 'team_only';
-  layers: StoryLayerItem[];
+function loadLastMentioned(): MentionCandidate[] {
+  try {
+    const raw = window.localStorage.getItem(LAST_MENTIONS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string')
+      .slice(0, 15);
+  } catch {
+    return [];
+  }
 }
 
-function readSavedDraft(): SavedDraftData | null {
+function saveLastMentioned(list: MentionCandidate[]) {
   try {
-    const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as SavedDraftData;
-    if (!parsed || typeof parsed !== 'object' || Date.now() - (parsed.savedAt || 0) > 24 * 3600 * 1000) {
-      return null;
-    }
-    const safeLayers = Array.isArray(parsed.layers)
-      ? parsed.layers.filter((l) => l.kind !== 'media')
-      : [];
-    if (!safeLayers.length && !parsed.cardText && parsed.filterKey === 'normal' && parsed.effectKey === 'none') {
-      return null;
-    }
-    return { ...parsed, layers: safeLayers };
+    window.localStorage.setItem(LAST_MENTIONS_KEY, JSON.stringify(list.slice(0, 15)));
   } catch {
-    return null;
+    // ignore storage errors
   }
 }
 
@@ -310,14 +314,18 @@ export function CreateHuddleModal({
   const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
 
-  // Draft recovery banner
-  const [recoverableDraft, setRecoverableDraft] = useState<SavedDraftData | null>(null);
+  // Saved Drafts (IndexedDB — supports full photo/video blobs & multiple drafts)
+  const [savedDrafts, setSavedDrafts] = useState<SavedHuddleDraft[]>([]);
+  const [draftsViewOpen, setDraftsViewOpen] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
 
   // Mention search state
   const [mentionPromptOpen, setMentionPromptOpen] = useState(false);
   const [mentionQuery, setMentionQuery] = useState('');
+  const [lastMentionedUsers, setLastMentionedUsers] = useState<MentionCandidate[]>([]);
   const [followingList, setFollowingList] = useState<MentionCandidate[]>([]);
   const [followersList, setFollowersList] = useState<MentionCandidate[]>([]);
+  const [friendIds, setFriendIds] = useState<Set<string>>(new Set());
   const [globalResults, setGlobalResults] = useState<MentionCandidate[]>([]);
   const [mentionLoadingSocial, setMentionLoadingSocial] = useState(false);
   const [mentionSearching, setMentionSearching] = useState(false);
@@ -329,6 +337,7 @@ export function CreateHuddleModal({
   const [musicToast, setMusicToast] = useState(false);
   const [mentionToast, setMentionToast] = useState<string | null>(null);
   const [saveToast, setSaveToast] = useState<string | null>(null);
+  const [shapeToast, setShapeToast] = useState<string | null>(null);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
@@ -351,6 +360,19 @@ export function CreateHuddleModal({
   const previewUrlRef = useRef('');
   previewUrlRef.current = pendingPreviewUrl;
   const stageRef = useRef<HTMLDivElement | null>(null);
+  const baseMediaWrapRef = useRef<HTMLDivElement | null>(null);
+  const baseTransformRef = useRef<BaseTransform>(DEFAULT_BASE_TRANSFORM);
+  const baseRafRef = useRef<number | null>(null);
+  const wheelCommitRef = useRef<number | null>(null);
+  const layerNodeMapRef = useRef<Map<string, HTMLDivElement>>(new Map());
+  const layerRafRef = useRef<number | null>(null);
+  const layerLiveRef = useRef<{
+    id: string;
+    x: number;
+    y: number;
+    scale: number;
+    rotation: number;
+  } | null>(null);
   const addMediaInputRef = useRef<HTMLInputElement | null>(null);
   const addedMediaUrlsRef = useRef<string[]>([]);
 
@@ -358,34 +380,42 @@ export function CreateHuddleModal({
   const mentionTimerRef = useRef<number | null>(null);
   const saveTimerRef = useRef<number | null>(null);
   const filterTimerRef = useRef<number | null>(null);
+  const shapeTimerRef = useRef<number | null>(null);
   const overTrashRef = useRef(false);
   const socialLoadedRef = useRef(false);
 
   // Base canvas multi-touch + swipe-filter / swipe-up drawer refs
+  // (1 finger = swipe filter / swipe-up drawer ONLY; 2 fingers = pan + pinch zoom/shrink + rotate @ 120fps)
   const stagePointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const stageGestureRef = useRef<{
     startX: number;
     startY: number;
     startTime: number;
-    origPanX: number;
-    origPanY: number;
-    moved: boolean;
   } | null>(null);
   const stagePinchRef = useRef<{
     startDist: number;
     startAngle: number;
+    startMidX: number;
+    startMidY: number;
     startScale: number;
     startRot: number;
+    startPanX: number;
+    startPanY: number;
   } | null>(null);
 
-  // Layer drag + pinch-rotate refs
+  // Layer drag + pinch-rotate + tap-to-shape refs
   const layerPointersRef = useRef<Map<number, { x: number; y: number }>>(new Map());
   const layerDragRef = useRef<{
     id: string;
+    kind: StoryLayerItem['kind'];
     startX: number;
     startY: number;
+    startTime: number;
     origX: number;
     origY: number;
+    scale: number;
+    rotation: number;
+    moved: boolean;
     pushedHistory: boolean;
   } | null>(null);
   const layerPinchRef = useRef<{
@@ -394,6 +424,8 @@ export function CreateHuddleModal({
     startAngle: number;
     startScale: number;
     startRot: number;
+    x: number;
+    y: number;
   } | null>(null);
 
   const revokePreview = (url?: string) => {
@@ -418,8 +450,42 @@ export function CreateHuddleModal({
       if (mentionTimerRef.current) window.clearTimeout(mentionTimerRef.current);
       if (saveTimerRef.current) window.clearTimeout(saveTimerRef.current);
       if (filterTimerRef.current) window.clearTimeout(filterTimerRef.current);
+      if (shapeTimerRef.current) window.clearTimeout(shapeTimerRef.current);
+      if (wheelCommitRef.current) window.clearTimeout(wheelCommitRef.current);
+      if (baseRafRef.current) cancelAnimationFrame(baseRafRef.current);
+      if (layerRafRef.current) cancelAnimationFrame(layerRafRef.current);
     };
   }, []);
+
+  // Keep ref in sync whenever React state commits a baseTransform change
+  useEffect(() => {
+    baseTransformRef.current = baseTransform;
+  }, [baseTransform]);
+
+  function scheduleBaseDomTransform() {
+    if (baseRafRef.current !== null) return;
+    baseRafRef.current = requestAnimationFrame(() => {
+      baseRafRef.current = null;
+      const el = baseMediaWrapRef.current;
+      if (!el) return;
+      const t = baseTransformRef.current;
+      el.style.transform = `translate3d(${t.panX}%, ${t.panY}%, 0) scale(${t.scale}) rotate(${t.rotation}deg)`;
+    });
+  }
+
+  function scheduleLayerDomTransform() {
+    if (layerRafRef.current !== null) return;
+    layerRafRef.current = requestAnimationFrame(() => {
+      layerRafRef.current = null;
+      const live = layerLiveRef.current;
+      if (!live) return;
+      const el = layerNodeMapRef.current.get(live.id);
+      if (!el) return;
+      el.style.left = `${live.x}%`;
+      el.style.top = `${live.y}%`;
+      el.style.transform = `translate3d(-50%, -50%, 0) scale(${live.scale}) rotate(${live.rotation}deg)`;
+    });
+  }
 
   const currentSnapshot = (): EditorSnapshot => ({
     baseTransform: { ...baseTransform },
@@ -488,6 +554,10 @@ export function CreateHuddleModal({
     revokePreview();
     revokeAddedMediaUrls();
     setRecentStickers(loadRecentStickers());
+    setLastMentionedUsers(loadLastMentioned());
+    setDraftsViewOpen(false);
+    void listHuddleDrafts().then((list) => setSavedDrafts(list));
+
     if (reshareSource) {
       setPhase('compose');
       setMode(reshareSource.mediaType);
@@ -504,7 +574,6 @@ export function CreateHuddleModal({
       setCardText(reshareSource.textCard?.text || '');
       setBgStyle(reshareSource.textCard?.bgStyle || 'ember');
       setSportType(reshareSource.sportType || customerUser?.favoriteSport || '');
-      setRecoverableDraft(null);
     } else {
       setPhase(initialMode === 'text' ? 'compose' : 'pick');
       setMode(initialMode === 'text' ? 'text' : 'image');
@@ -516,8 +585,8 @@ export function CreateHuddleModal({
       setCardText('');
       setBgStyle('ember');
       setSportType(customerUser?.favoriteSport || '');
-      setRecoverableDraft(readSavedDraft());
     }
+    baseTransformRef.current = DEFAULT_BASE_TRANSFORM;
     setBaseTransform(DEFAULT_BASE_TRANSFORM);
     setFilterKey('normal');
     setEffectKey('none');
@@ -539,6 +608,7 @@ export function CreateHuddleModal({
     setMusicToast(false);
     setMentionToast(null);
     setSaveToast(null);
+    setShapeToast(null);
     setFilterToast(null);
     setDiscardConfirmOpen(false);
     setSettingsOpen(false);
@@ -559,39 +629,6 @@ export function CreateHuddleModal({
       })
       .catch(() => {});
   }, [open, initialMode, reshareSource?.huddleId, customerUser?.favoriteSport]);
-
-  // Auto-save non-blob draft edits for recovery
-  useEffect(() => {
-    if (!open || phase !== 'compose' || reshareSource) return;
-    const hasMeaningful =
-      filterKey !== 'normal' ||
-      effectKey !== 'none' ||
-      Object.values(adjust).some((v) => v !== 0) ||
-      layers.some((l) => l.kind !== 'media') ||
-      Boolean(cardText.trim()) ||
-      Boolean(caption.trim());
-    if (!hasMeaningful) return;
-    const timer = window.setTimeout(() => {
-      try {
-        const draft: SavedDraftData = {
-          savedAt: Date.now(),
-          filterKey,
-          effectKey,
-          adjust,
-          caption,
-          cardText,
-          bgStyle,
-          sportType,
-          privacy,
-          layers: layers.filter((l) => l.kind !== 'media'),
-        };
-        window.localStorage.setItem(DRAFT_STORAGE_KEY, JSON.stringify(draft));
-      } catch {
-        // ignore storage quota errors
-      }
-    }, 800);
-    return () => window.clearTimeout(timer);
-  }, [open, phase, reshareSource, filterKey, effectKey, adjust, layers, caption, cardText, bgStyle, sportType, privacy]);
 
   // Track stage size for exact WYSIWYG layout & reshare attribution
   useEffect(() => {
@@ -640,11 +677,24 @@ export function CreateHuddleModal({
       .then(([following, followers]) => {
         const mappedFollowing = following.map((u) => followUserToCandidate(u, 'following'));
         const followingIds = new Set(mappedFollowing.map((x) => x.id));
+        const followerIdSet = new Set(followers.map((u) => u.id));
+        const mutualIds = new Set<string>();
+        following.forEach((u) => {
+          if (u.isMutual || u.followsMe || followerIdSet.has(u.id)) {
+            mutualIds.add(u.id);
+          }
+        });
+        followers.forEach((u) => {
+          if (u.isMutual || u.isFollowedByMe || followingIds.has(u.id)) {
+            mutualIds.add(u.id);
+          }
+        });
         const mappedFollowers = followers
           .filter((u) => !followingIds.has(u.id))
           .map((u) => followUserToCandidate(u, 'follower'));
         setFollowingList(mappedFollowing);
         setFollowersList(mappedFollowers);
+        setFriendIds(mutualIds);
       })
       .finally(() => setMentionLoadingSocial(false));
   }, [mentionPromptOpen, customerUser?.id]);
@@ -720,6 +770,27 @@ export function CreateHuddleModal({
   const mentionSections = useMemo(() => {
     const shownKeys = new Set<string>();
     const selfId = customerUser?.id || '';
+    const hasSearch = mentionQuery.trim().length > 0;
+
+    if (!hasSearch) {
+      // No search: show ONLY Last Mentioned first, then Friends (mutual); empty if neither exists
+      const lastMentioned = lastMentionedUsers.filter((item) => {
+        if (item.kind === 'user' && item.id === selfId) return false;
+        if (shownKeys.has(item.key)) return false;
+        shownKeys.add(item.key);
+        return true;
+      });
+      const allKnownFriends = [...followingList, ...followersList].filter(
+        (item) => item.id !== selfId && friendIds.has(item.id)
+      );
+      const friends = allKnownFriends.filter((item) => {
+        if (shownKeys.has(item.key)) return false;
+        shownKeys.add(item.key);
+        return true;
+      });
+      return { lastMentioned, friends, following: [] as MentionCandidate[], followers: [] as MentionCandidate[], everyone: [] as MentionCandidate[] };
+    }
+
     const following = followingList.filter((item) => {
       if (item.id === selfId || !matchesQuery(item, mentionQuery)) return false;
       shownKeys.add(item.key);
@@ -737,8 +808,8 @@ export function CreateHuddleModal({
       shownKeys.add(item.key);
       return true;
     });
-    return { following, followers, everyone };
-  }, [followingList, followersList, globalResults, mentionQuery, customerUser?.id]);
+    return { lastMentioned: [] as MentionCandidate[], friends: [] as MentionCandidate[], following, followers, everyone };
+  }, [lastMentionedUsers, followingList, followersList, friendIds, globalResults, mentionQuery, customerUser?.id]);
 
   const sortedLayers = useMemo(
     () => [...layers].sort((a, b) => a.zIndex - b.zIndex),
@@ -794,30 +865,149 @@ export function CreateHuddleModal({
     saveTimerRef.current = window.setTimeout(() => setSaveToast(null), 2200);
   }
 
-  function applyRecoveredDraft() {
-    if (!recoverableDraft) return;
+  function showShapeNotice(label: string) {
+    setShapeToast(label);
+    if (shapeTimerRef.current) window.clearTimeout(shapeTimerRef.current);
+    shapeTimerRef.current = window.setTimeout(() => setShapeToast(null), 1100);
+  }
+
+  function cycleMediaLayerShape(id: string) {
     pushHistory();
-    setFilterKey(recoverableDraft.filterKey || 'normal');
-    setEffectKey(recoverableDraft.effectKey || 'none');
-    setAdjust({ ...DEFAULT_STORY_ADJUST, ...(recoverableDraft.adjust || {}) });
-    if (recoverableDraft.caption) setCaption(recoverableDraft.caption);
-    if (recoverableDraft.cardText && mode === 'text') setCardText(recoverableDraft.cardText);
-    if (recoverableDraft.bgStyle) setBgStyle(recoverableDraft.bgStyle);
-    if (recoverableDraft.sportType) setSportType(recoverableDraft.sportType);
-    if (recoverableDraft.privacy) setPrivacy(recoverableDraft.privacy);
-    if (Array.isArray(recoverableDraft.layers) && recoverableDraft.layers.length > 0) {
-      setLayers((prev) => [...prev, ...recoverableDraft.layers]);
+    let nextLabel = '';
+    setLayers((prev) =>
+      prev.map((l) => {
+        if (l.id !== id || l.kind !== 'media') return l;
+        const curr: StoryMediaShape = l.shape || 'rounded';
+        const idx = MEDIA_SHAPE_CYCLE.indexOf(curr);
+        const nextShape = MEDIA_SHAPE_CYCLE[(idx + 1) % MEDIA_SHAPE_CYCLE.length];
+        nextLabel = MEDIA_SHAPE_LABELS[nextShape];
+        return { ...l, shape: nextShape };
+      })
+    );
+    if (nextLabel) showShapeNotice(nextLabel);
+  }
+
+  async function handleSaveDraftAndExit() {
+    if (savingDraft) return;
+    setSavingDraft(true);
+    try {
+      const thumb = await buildDraftThumbnail(mode, pendingPreviewUrl, bgStyle, cardText);
+      const savedLayers: SavedHuddleDraftLayer[] = layers.map((l) => {
+        if (l.kind === 'media') {
+          return {
+            layer: { ...l, previewUrl: '', file: undefined },
+            blob: l.file || null,
+            fileName: l.file?.name || `layer-${l.id}`,
+            fileType: l.file?.type || (l.mediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
+            shape: l.shape || 'rounded',
+          };
+        }
+        return { layer: { ...l } };
+      });
+      const draft: SavedHuddleDraft = {
+        id: `draft_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        savedAt: Date.now(),
+        mode,
+        thumbnailDataUrl: thumb,
+        mediaBlob: pendingFile || null,
+        mediaFileName: pendingFile?.name || `huddle-${Date.now()}.${mode === 'video' ? 'mp4' : 'jpg'}`,
+        mediaFileType: pendingFile?.type || (mode === 'video' ? 'video/mp4' : 'image/jpeg'),
+        durationSeconds,
+        mediaWidth: mediaDimensions.width,
+        mediaHeight: mediaDimensions.height,
+        baseTransform: { ...baseTransformRef.current },
+        filterKey,
+        effectKey,
+        adjust: { ...adjust },
+        caption,
+        cardText,
+        bgStyle,
+        sportType,
+        privacy,
+        teamId,
+        layers: savedLayers,
+      };
+      await saveHuddleDraft(draft);
+      const updated = await listHuddleDrafts();
+      setSavedDrafts(updated);
+      resetDraftAndBackToPick();
+      showSaveNotice('Saved to Drafts');
+    } catch {
+      showSaveNotice('Could not save draft');
+    } finally {
+      setSavingDraft(false);
     }
-    setRecoverableDraft(null);
-    showSaveNotice('Draft restored');
+  }
+
+  function handleResumeDraft(draft: SavedHuddleDraft) {
+    revokePreview();
+    revokeAddedMediaUrls();
+
+    let nextFile: File | null = null;
+    let nextUrl = '';
+    if (draft.mediaBlob && draft.mode !== 'text') {
+      nextFile = new File([draft.mediaBlob], draft.mediaFileName || 'draft-media', {
+        type: draft.mediaFileType || draft.mediaBlob.type || (draft.mode === 'video' ? 'video/mp4' : 'image/jpeg'),
+      });
+      nextUrl = URL.createObjectURL(nextFile);
+    }
+
+    const hydratedLayers: StoryLayerItem[] = [];
+    for (const entry of draft.layers || []) {
+      if (entry.layer.kind === 'media') {
+        if (!entry.blob) continue;
+        const lFile = new File([entry.blob], entry.fileName || 'layer-media', {
+          type: entry.fileType || entry.blob.type || 'image/jpeg',
+        });
+        const lUrl = URL.createObjectURL(lFile);
+        addedMediaUrlsRef.current.push(lUrl);
+        hydratedLayers.push({
+          ...entry.layer,
+          previewUrl: lUrl,
+          file: lFile,
+          shape: entry.shape || entry.layer.shape || 'rounded',
+        });
+      } else {
+        hydratedLayers.push({ ...entry.layer });
+      }
+    }
+
+    setMode(draft.mode);
+    setPendingFile(nextFile);
+    setPendingPreviewUrl(nextUrl);
+    setPendingPosterBlob(null);
+    setDurationSeconds(draft.durationSeconds ?? null);
+    setMediaDimensions({
+      width: draft.mediaWidth ?? null,
+      height: draft.mediaHeight ?? null,
+    });
+    const restoredTransform = draft.baseTransform || DEFAULT_BASE_TRANSFORM;
+    baseTransformRef.current = { ...restoredTransform };
+    setBaseTransform({ ...restoredTransform });
+    setFilterKey(draft.filterKey || 'normal');
+    setEffectKey(draft.effectKey || 'none');
+    setAdjust({ ...DEFAULT_STORY_ADJUST, ...(draft.adjust || {}) });
+    setCaption(draft.caption || '');
+    setCardText(draft.cardText || '');
+    setBgStyle(draft.bgStyle || 'ember');
+    setSportType(draft.sportType || customerUser?.favoriteSport || '');
+    setPrivacy(draft.privacy || 'public');
+    setTeamId(draft.teamId || '');
+    setLayers(hydratedLayers);
+    setSelectedLayerId(null);
+    setHistoryPast([]);
+    setHistoryFuture([]);
+    setDraftsViewOpen(false);
+    setActiveSheet('none');
+    setPhase('compose');
+  }
+
+  async function handleDeleteDraft(id: string) {
+    await deleteHuddleDraft(id);
+    setSavedDrafts((prev) => prev.filter((d) => d.id !== id));
   }
 
   function resetDraftAndBackToPick() {
-    try {
-      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
     if (reshareSource) {
       setDiscardConfirmOpen(false);
       onClose();
@@ -1046,6 +1236,11 @@ export function CreateHuddleModal({
       if (prev.some((m) => m.key === candidate.key)) return prev;
       return [...prev, candidate];
     });
+    setLastMentionedUsers((prev) => {
+      const next = [candidate, ...prev.filter((m) => m.key !== candidate.key)].slice(0, 15);
+      saveLastMentioned(next);
+      return next;
+    });
     setMentionPromptOpen(false);
     setMentionQuery('');
     showMentionNotice(candidate.name);
@@ -1208,19 +1403,21 @@ export function CreateHuddleModal({
         startX: e.clientX,
         startY: e.clientY,
         startTime: performance.now(),
-        origPanX: baseTransform.panX,
-        origPanY: baseTransform.panY,
-        moved: false,
       };
     } else if (stagePointersRef.current.size >= 2) {
+      // Strictly 2 fingers move / zoom / shrink / rotate base media (just like Instagram!)
       stageGestureRef.current = null;
       const [p1, p2] = Array.from(stagePointersRef.current.values());
       pushHistory();
       stagePinchRef.current = {
         startDist: Math.max(16, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
         startAngle: (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI,
-        startScale: baseTransform.scale,
-        startRot: baseTransform.rotation,
+        startMidX: (p1.x + p2.x) / 2,
+        startMidY: (p1.y + p2.y) / 2,
+        startScale: baseTransformRef.current.scale,
+        startRot: baseTransformRef.current.rotation,
+        startPanX: baseTransformRef.current.panX,
+        startPanY: baseTransformRef.current.panY,
       };
     }
   }
@@ -1231,109 +1428,112 @@ export function CreateHuddleModal({
     const rect = stageRef.current?.getBoundingClientRect();
     if (!rect) return;
 
-    // 2-finger pinch zoom/shrink + rotation
+    // 1 finger NEVER moves base media — prevents accidental move when swiping bottom-to-top!
     if (stagePointersRef.current.size >= 2 && stagePinchRef.current) {
       const [p1, p2] = Array.from(stagePointersRef.current.values());
+      const sp = stagePinchRef.current;
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       const angle = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
-      const nextScale = Math.min(5, Math.max(0.25, stagePinchRef.current.startScale * (dist / stagePinchRef.current.startDist)));
-      let nextRot = stagePinchRef.current.startRot + (angle - stagePinchRef.current.startAngle);
-      const snapZero = Math.abs(nextRot) < 4;
-      if (snapZero) nextRot = 0;
-      setBaseTransform((prev) => ({ ...prev, scale: nextScale, rotation: nextRot }));
-      return;
-    }
+      const midX = (p1.x + p2.x) / 2;
+      const midY = (p1.y + p2.y) / 2;
 
-    const g = stageGestureRef.current;
-    if (!g) return;
-    const dx = e.clientX - g.startX;
-    const dy = e.clientY - g.startY;
-    if (Math.hypot(dx, dy) > 8) g.moved = true;
+      const nextScale = Math.min(5, Math.max(0.25, sp.startScale * (dist / sp.startDist)));
+      let nextRot = sp.startRot + (angle - sp.startAngle);
+      // Gentle magnetic snap near 0°, ±90°, ±180°
+      const snapTargets = [-180, -90, 0, 90, 180];
+      for (const target of snapTargets) {
+        if (Math.abs(nextRot - target) < 3.5) {
+          nextRot = target;
+          break;
+        }
+      }
 
-    // If zoomed or shrunk or rotated away from default, single-finger drags reposition media freely
-    const isMediaFreeform =
-      isReshareActive ||
-      Math.abs(baseTransform.scale - 1) > 0.04 ||
-      Math.abs(baseTransform.rotation) > 1 ||
-      performance.now() - g.startTime > 220;
-
-    if (isMediaFreeform && g.moved) {
-      const dxPct = (dx / rect.width) * 100;
-      const dyPct = (dy / rect.height) * 100;
-      const rawPanX = Math.max(-75, Math.min(75, g.origPanX + dxPct));
-      const rawPanY = Math.max(-75, Math.min(75, g.origPanY + dyPct));
+      const rawPanX = Math.max(-75, Math.min(75, sp.startPanX + ((midX - sp.startMidX) / rect.width) * 100));
+      const rawPanY = Math.max(-75, Math.min(75, sp.startPanY + ((midY - sp.startMidY) / rect.height) * 100));
       const xCenter = Math.abs(rawPanX) < 2.2;
       const yCenter = Math.abs(rawPanY) < 2.2;
+
+      baseTransformRef.current = {
+        scale: nextScale,
+        rotation: nextRot,
+        panX: xCenter ? 0 : rawPanX,
+        panY: yCenter ? 0 : rawPanY,
+      };
+      // Direct 120fps rAF DOM transform update — zero React re-render during gesture!
+      scheduleBaseDomTransform();
+
+      if (xCenter !== guides.xCenter || yCenter !== guides.yCenter || !guides.active) {
+        setGuides({
+          active: true,
+          xCenter,
+          yCenter,
+          leftEdge: false,
+          rightEdge: false,
+          topEdge: false,
+          bottomEdge: false,
+          overTrash: false,
+        });
+      }
+    }
+  }
+
+  function handleStagePointerUp(e: React.PointerEvent<HTMLDivElement>) {
+    const g = stageGestureRef.current;
+    const wasPinching = Boolean(stagePinchRef.current);
+    const rect = stageRef.current?.getBoundingClientRect();
+    stagePointersRef.current.delete(e.pointerId);
+
+    if (stagePointersRef.current.size < 2 && wasPinching) {
+      stagePinchRef.current = null;
+      // Commit silky 120fps transform snapshot back into React state once fingers lift
+      setBaseTransform({ ...baseTransformRef.current });
       setGuides({
-        active: true,
-        xCenter,
-        yCenter,
+        active: false,
+        xCenter: false,
+        yCenter: false,
         leftEdge: false,
         rightEdge: false,
         topEdge: false,
         bottomEdge: false,
         overTrash: false,
       });
-      setBaseTransform((prev) => ({
-        ...prev,
-        panX: xCenter ? 0 : rawPanX,
-        panY: yCenter ? 0 : rawPanY,
-      }));
-    }
-  }
-
-  function handleStagePointerUp(e: React.PointerEvent<HTMLDivElement>) {
-    const g = stageGestureRef.current;
-    const rect = stageRef.current?.getBoundingClientRect();
-    stagePointersRef.current.delete(e.pointerId);
-
-    if (stagePointersRef.current.size < 2) {
-      stagePinchRef.current = null;
     }
 
-    if (g && rect) {
+    if (g && rect && stagePointersRef.current.size === 0) {
       const dx = e.clientX - g.startX;
       const dy = e.clientY - g.startY;
       const elapsed = performance.now() - g.startTime;
-      const fromBottomZone = g.startY - rect.top > rect.height * 0.68;
+      const fromBottomZone = g.startY - rect.top > rect.height * 0.64;
 
-      if (elapsed < 340 && dy <= -55 && Math.abs(dy) > Math.abs(dx) * 1.35 && fromBottomZone) {
-        // Swipe up from bottom → open expandable Media & Sticker drawer
+      if (elapsed < 420 && dy <= -52 && Math.abs(dy) > Math.abs(dx) * 1.25 && fromBottomZone) {
+        // Swipe up from bottom → open expandable Media & Sticker drawer (image never moved!)
         setActiveSheet('stickers');
       } else if (
-        elapsed < 320 &&
+        elapsed < 360 &&
         Math.abs(dx) >= 48 &&
-        Math.abs(dx) > Math.abs(dy) * 1.45 &&
-        Math.abs(baseTransform.scale - 1) <= 0.04
+        Math.abs(dx) > Math.abs(dy) * 1.35
       ) {
         // Horizontal swipe → switch filter smoothly one by one
         cycleFilter(dx < 0 ? 1 : -1);
-      } else if (g.moved) {
-        pushHistory();
       }
     }
 
     stageGestureRef.current = null;
-    setGuides({
-      active: false,
-      xCenter: false,
-      yCenter: false,
-      leftEdge: false,
-      rightEdge: false,
-      topEdge: false,
-      bottomEdge: false,
-      overTrash: false,
-    });
   }
 
   function handleStageWheel(e: React.WheelEvent<HTMLDivElement>) {
     if (textEditOpen || activeSheet !== 'none') return;
     e.preventDefault();
-    const nextScale = Math.min(5, Math.max(0.25, baseTransform.scale - e.deltaY * 0.0025));
-    setBaseTransform((prev) => ({ ...prev, scale: nextScale }));
+    const nextScale = Math.min(5, Math.max(0.25, baseTransformRef.current.scale - e.deltaY * 0.0025));
+    baseTransformRef.current = { ...baseTransformRef.current, scale: nextScale };
+    scheduleBaseDomTransform();
+    if (wheelCommitRef.current) window.clearTimeout(wheelCommitRef.current);
+    wheelCommitRef.current = window.setTimeout(() => {
+      setBaseTransform({ ...baseTransformRef.current });
+    }, 90);
   }
 
-  // Independent Layer drag / pinch / twist rotation
+  // Independent Layer drag (1 finger), pinch/rotate (2 fingers), & single-tap shape cycle (media layers) @ 120fps
   function handleLayerPointerDown(e: React.PointerEvent<HTMLDivElement>, item: StoryLayerItem) {
     e.stopPropagation();
     (e.currentTarget as HTMLElement).setPointerCapture?.(e.pointerId);
@@ -1344,22 +1544,38 @@ export function CreateHuddleModal({
       layerPinchRef.current = null;
       layerDragRef.current = {
         id: item.id,
+        kind: item.kind,
         startX: e.clientX,
         startY: e.clientY,
+        startTime: performance.now(),
         origX: item.x,
         origY: item.y,
+        scale: item.scale,
+        rotation: item.rotation,
+        moved: false,
         pushedHistory: false,
+      };
+      layerLiveRef.current = {
+        id: item.id,
+        x: item.x,
+        y: item.y,
+        scale: item.scale,
+        rotation: item.rotation,
       };
     } else if (layerPointersRef.current.size >= 2) {
       layerDragRef.current = null;
       const [p1, p2] = Array.from(layerPointersRef.current.values());
       pushHistory();
+      const curX = layerLiveRef.current?.id === item.id ? layerLiveRef.current.x : item.x;
+      const curY = layerLiveRef.current?.id === item.id ? layerLiveRef.current.y : item.y;
       layerPinchRef.current = {
         id: item.id,
         startDist: Math.max(12, Math.hypot(p2.x - p1.x, p2.y - p1.y)),
         startAngle: (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI,
         startScale: item.scale,
         startRot: item.rotation,
+        x: curX,
+        y: curY,
       };
     }
   }
@@ -1376,54 +1592,104 @@ export function CreateHuddleModal({
       const [p1, p2] = Array.from(layerPointersRef.current.values());
       const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
       const angle = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
-      const nextScale = Math.min(4, Math.max(0.35, lp.startScale * (dist / lp.startDist)));
+      const nextScale = Math.min(4, Math.max(0.32, lp.startScale * (dist / lp.startDist)));
       let nextRot = lp.startRot + (angle - lp.startAngle);
       if (Math.abs(nextRot) < 4) nextRot = 0;
-      setLayers((prev) =>
-        prev.map((l) => (l.id === lp.id ? { ...l, scale: nextScale, rotation: nextRot } : l))
-      );
+      layerLiveRef.current = {
+        id: lp.id,
+        x: lp.x,
+        y: lp.y,
+        scale: nextScale,
+        rotation: nextRot,
+      };
+      scheduleLayerDomTransform();
       return;
     }
 
     const drag = layerDragRef.current;
     if (!drag) return;
-    const dxPct = ((e.clientX - drag.startX) / rect.width) * 100;
-    const dyPct = ((e.clientY - drag.startY) / rect.height) * 100;
-    if (!drag.pushedHistory && Math.hypot(dxPct, dyPct) > 0.8) {
+    const dxPx = e.clientX - drag.startX;
+    const dyPx = e.clientY - drag.startY;
+    if (Math.hypot(dxPx, dyPx) > 7) drag.moved = true;
+    if (!drag.moved) return;
+
+    const dxPct = (dxPx / rect.width) * 100;
+    const dyPct = (dyPx / rect.height) * 100;
+    if (!drag.pushedHistory) {
       drag.pushedHistory = true;
       pushHistory();
     }
     const rawX = Math.max(4, Math.min(96, drag.origX + dxPct));
     const rawY = Math.max(6, Math.min(92, drag.origY + dyPct));
     const snapped = computeSmartSnap(rawX, rawY);
-    const overTrash = rawY > 82 && Math.abs(rawX - 50) < 16;
+    const overTrash = rawY > 81 && Math.abs(rawX - 50) < 18;
     overTrashRef.current = overTrash;
-    setGuides({
-      active: true,
-      xCenter: snapped.xCenter,
-      yCenter: snapped.yCenter,
-      leftEdge: snapped.leftEdge,
-      rightEdge: snapped.rightEdge,
-      topEdge: snapped.topEdge,
-      bottomEdge: snapped.bottomEdge,
-      overTrash,
-    });
-    setLayers((prev) =>
-      prev.map((l) => (l.id === drag.id ? { ...l, x: snapped.x, y: snapped.y } : l))
-    );
+
+    layerLiveRef.current = {
+      id: drag.id,
+      x: snapped.x,
+      y: snapped.y,
+      scale: drag.scale,
+      rotation: drag.rotation,
+    };
+    scheduleLayerDomTransform();
+
+    if (
+      overTrash !== guides.overTrash ||
+      snapped.xCenter !== guides.xCenter ||
+      snapped.yCenter !== guides.yCenter ||
+      !guides.active
+    ) {
+      setGuides({
+        active: true,
+        xCenter: snapped.xCenter,
+        yCenter: snapped.yCenter,
+        leftEdge: snapped.leftEdge,
+        rightEdge: snapped.rightEdge,
+        topEdge: snapped.topEdge,
+        bottomEdge: snapped.bottomEdge,
+        overTrash,
+      });
+    }
   }
 
   function handleLayerPointerUp(e: React.PointerEvent<HTMLDivElement>) {
     e.stopPropagation();
-    layerPointersRef.current.delete(e.pointerId);
-    if (layerPointersRef.current.size < 2) layerPinchRef.current = null;
-
     const drag = layerDragRef.current;
-    if (drag && overTrashRef.current) {
-      deleteLayer(drag.id);
+    const pinch = layerPinchRef.current;
+    const live = layerLiveRef.current;
+    layerPointersRef.current.delete(e.pointerId);
+
+    if (pinch && layerPointersRef.current.size < 2) {
+      layerPinchRef.current = null;
+      if (live && live.id === pinch.id) {
+        setLayers((prev) =>
+          prev.map((l) =>
+            l.id === live.id ? { ...l, scale: live.scale, rotation: live.rotation } : l
+          )
+        );
+      }
+      layerLiveRef.current = null;
+      return;
     }
+
+    if (drag) {
+      const elapsed = performance.now() - drag.startTime;
+      if (overTrashRef.current) {
+        deleteLayer(drag.id);
+      } else if (!drag.moved && elapsed < 320 && drag.kind === 'media') {
+        // Single tap on additional image cycles its shape style (like Instagram!)
+        cycleMediaLayerShape(drag.id);
+      } else if (drag.moved && live && live.id === drag.id) {
+        setLayers((prev) =>
+          prev.map((l) => (l.id === live.id ? { ...l, x: live.x, y: live.y } : l))
+        );
+      }
+    }
+
     overTrashRef.current = false;
     layerDragRef.current = null;
+    layerLiveRef.current = null;
     setGuides({
       active: false,
       xCenter: false,
@@ -1548,7 +1814,7 @@ export function CreateHuddleModal({
           ctx.clip();
           ctx.drawImage(img, -layout.rect.width / 2, -layout.rect.height / 2, layout.rect.width, layout.rect.height);
         } else {
-          // Exact contain fit multiplied by user scale + pan + rotation — never forces crop!
+          // Exact contain fit multiplied by user scale + pan + rotation with crisp rounded corners!
           const iw = img.naturalWidth || 1;
           const ih = img.naturalHeight || 1;
           const fitScale = Math.min(outW / iw, outH / ih) * baseTransform.scale;
@@ -1558,6 +1824,9 @@ export function CreateHuddleModal({
           const cy = outH / 2 + (baseTransform.panY / 100) * outH;
           ctx.translate(cx, cy);
           ctx.rotate((baseTransform.rotation * Math.PI) / 180);
+          ctx.beginPath();
+          ctx.roundRect(-dw / 2, -dh / 2, dw, dh, Math.min(dw, dh) * 0.055);
+          ctx.clip();
           ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
         }
         ctx.restore();
@@ -1594,16 +1863,36 @@ export function CreateHuddleModal({
               el.onerror = () => reject(new Error('layer img failed'));
               el.src = layer.previewUrl;
             });
-            const baseW = outW * 0.56;
+            const shape: StoryMediaShape = layer.shape || 'rounded';
+            const natAr = lImg.naturalWidth && lImg.naturalHeight ? lImg.naturalWidth / lImg.naturalHeight : 1;
+            const effectiveAr =
+              shape === 'circle' || shape === 'heart' || shape === 'star'
+                ? 1
+                : shape === 'pill'
+                  ? layer.aspectRatio >= 1 ? 1.55 : 0.68
+                  : layer.aspectRatio || 1;
+            const baseW = outW * 0.54;
             const lw = baseW * layer.scale;
-            const lh = lw / (layer.aspectRatio || 1);
+            const lh = lw / effectiveAr;
+            // Cover-fit image inside shaped box without stretching
+            const boxAr = lw / lh;
+            let sx = 0;
+            let sy = 0;
+            let sw = lImg.naturalWidth || 1;
+            let sh = lImg.naturalHeight || 1;
+            if (natAr > boxAr) {
+              sw = sh * boxAr;
+              sx = ((lImg.naturalWidth || sw) - sw) / 2;
+            } else {
+              sh = sw / boxAr;
+              sy = ((lImg.naturalHeight || sh) - sh) / 2;
+            }
             ctx.save();
             ctx.translate((layer.x / 100) * outW, (layer.y / 100) * outH);
             ctx.rotate((layer.rotation * Math.PI) / 180);
-            ctx.beginPath();
-            ctx.roundRect(-lw / 2, -lh / 2, lw, lh, 28);
+            traceMediaShapePath(ctx, lw, lh, shape);
             ctx.clip();
-            ctx.drawImage(lImg, -lw / 2, -lh / 2, lw, lh);
+            ctx.drawImage(lImg, sx, sy, sw, sh, -lw / 2, -lh / 2, lw, lh);
             ctx.restore();
           } catch {
             // skip broken media layer
@@ -1831,11 +2120,6 @@ export function CreateHuddleModal({
           : {}),
       });
 
-      try {
-        window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-      } catch {
-        // ignore
-      }
       revokePreview();
       revokeAddedMediaUrls();
       setPendingFile(null);
@@ -1917,9 +2201,27 @@ export function CreateHuddleModal({
               <span className={`w-10 h-1 rounded-full ${isDarkArena ? 'bg-white/25' : 'bg-slate-300'}`} />
             </div>
             <div className={`px-5 pt-3 pb-3.5 border-b flex items-center justify-between ${isDarkArena ? 'border-white/10' : 'border-slate-200'}`}>
-              <div>
-                <h2 className="font-display text-lg font-extrabold tracking-tight">Add to Your Huddle</h2>
-                <p className={`text-[11.5px] ${mutedText}`}>Visible to your network for 24 hours</p>
+              <div className="flex items-center gap-2">
+                {draftsViewOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setDraftsViewOpen(false)}
+                    aria-label="Back"
+                    className={`w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer ${
+                      isDarkArena ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
+                    }`}
+                  >
+                    <ArrowLeft className="w-4 h-4" />
+                  </button>
+                )}
+                <div>
+                  <h2 className="font-display text-lg font-extrabold tracking-tight">
+                    {draftsViewOpen ? `Your Drafts (${savedDrafts.length})` : 'Add to Your Huddle'}
+                  </h2>
+                  <p className={`text-[11.5px] ${mutedText}`}>
+                    {draftsViewOpen ? 'Tap a draft to continue editing' : 'Visible to your network for 24 hours'}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -1933,10 +2235,58 @@ export function CreateHuddleModal({
               </button>
             </div>
 
+            {draftsViewOpen ? (
+              <div className="p-4 sm:p-5 pb-[max(1.25rem,calc(1rem+env(safe-area-inset-bottom,0px)))] max-h-[60dvh] overflow-y-auto">
+                {savedDrafts.length === 0 ? (
+                  <p className={`text-xs text-center py-8 ${mutedText}`}>No saved drafts yet.</p>
+                ) : (
+                  <div className="grid grid-cols-3 gap-2.5">
+                    {savedDrafts.map((d) => (
+                      <div key={d.id} className="relative group rounded-2xl overflow-hidden border border-slate-200/70 dark:border-white/15 aspect-[9/15] bg-slate-900 shadow-sm">
+                        <button
+                          type="button"
+                          onClick={() => handleResumeDraft(d)}
+                          className="w-full h-full block cursor-pointer"
+                        >
+                          {d.thumbnailDataUrl ? (
+                            <img src={d.thumbnailDataUrl} alt="Draft preview" className="w-full h-full object-cover" />
+                          ) : (
+                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#EA580C] to-slate-900 text-white text-[10px] font-bold px-1 text-center">
+                              {d.mode === 'text' ? (d.cardText || 'Text Huddle') : d.mode.toUpperCase()}
+                            </div>
+                          )}
+                          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/65 backdrop-blur-sm text-white text-[9px] font-bold">
+                            {new Date(d.savedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          aria-label="Delete draft"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleDeleteDraft(d.id);
+                          }}
+                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/65 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer transition-colors"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
             <div className="p-4 sm:p-5 space-y-3 pb-[max(1.25rem,calc(1rem+env(safe-area-inset-bottom,0px)))]">
               {error && (
                 <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/35 text-xs text-red-500 font-semibold">
                   {error}
+                </div>
+              )}
+
+              {saveToast && (
+                <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs font-bold text-emerald-600 flex items-center gap-1.5">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span>{saveToast}</span>
                 </div>
               )}
 
@@ -2058,7 +2408,43 @@ export function CreateHuddleModal({
                 <span>Create Styled Text Huddle</span>
                 <Sparkles className="w-4 h-4 text-amber-500" />
               </button>
+
+              {savedDrafts.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setDraftsViewOpen(true)}
+                  className={`w-full min-h-[54px] px-3.5 py-2 rounded-2xl border flex items-center justify-between gap-3 transition-colors cursor-pointer ${
+                    isDarkArena
+                      ? 'bg-[#1B1F2A] hover:bg-[#232836] border-white/12 text-white'
+                      : 'bg-orange-50/55 hover:bg-orange-50 border-orange-200/80 text-slate-900'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    {savedDrafts[0].thumbnailDataUrl ? (
+                      <img
+                        src={savedDrafts[0].thumbnailDataUrl}
+                        alt=""
+                        className="w-9 h-9 rounded-xl object-cover border border-black/10 shrink-0"
+                      />
+                    ) : (
+                      <span className="w-9 h-9 rounded-xl bg-[#FF6B00]/15 text-[#FF6B00] flex items-center justify-center shrink-0">
+                        <Bookmark className="w-4 h-4" />
+                      </span>
+                    )}
+                    <div className="text-left min-w-0">
+                      <p className="text-sm font-extrabold leading-tight truncate">Drafts</p>
+                      <p className={`text-[11px] truncate ${mutedText}`}>
+                        {savedDrafts.length} saved {savedDrafts.length === 1 ? 'Huddle' : 'Huddles'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-[#FF6B00] text-white text-[11px] font-extrabold shrink-0">
+                    Open
+                  </span>
+                </button>
+              )}
             </div>
+            )}
           </div>
         </div>
 
@@ -2227,11 +2613,13 @@ export function CreateHuddleModal({
               </div>
             ) : (
               <div
+                ref={baseMediaWrapRef}
                 style={{
-                  transform: `translate(${baseTransform.panX}%, ${baseTransform.panY}%) scale(${baseTransform.scale}) rotate(${baseTransform.rotation}deg)`,
+                  transform: `translate3d(${baseTransform.panX}%, ${baseTransform.panY}%, 0) scale(${baseTransform.scale}) rotate(${baseTransform.rotation}deg)`,
                   transformOrigin: 'center center',
+                  willChange: 'transform',
                 }}
-                className="w-full h-full flex items-center justify-center will-change-transform transition-[filter] duration-200"
+                className="w-full h-full flex items-center justify-center p-1"
               >
                 {mode === 'video' ? (
                   pendingPreviewUrl ? (
@@ -2242,7 +2630,7 @@ export function CreateHuddleModal({
                       muted
                       playsInline
                       style={{ filter: combinedCssFilter }}
-                      className="max-w-full max-h-full w-auto h-auto object-contain rounded-sm"
+                      className="max-w-full max-h-full w-auto h-auto object-contain rounded-[24px] shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
                     />
                   ) : null
                 ) : pendingPreviewUrl ? (
@@ -2251,7 +2639,7 @@ export function CreateHuddleModal({
                     alt="Huddle preview"
                     draggable={false}
                     style={{ filter: combinedCssFilter }}
-                    className="max-w-full max-h-full w-auto h-auto object-contain"
+                    className="max-w-full max-h-full w-auto h-auto object-contain rounded-[24px] shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
                   />
                 ) : null}
               </div>
@@ -2297,9 +2685,22 @@ export function CreateHuddleModal({
             {/* Independent Movable / Resizable / Rotatable Layers (Added Media, Stickers, Texts) */}
             {sortedLayers.map((layer) => {
               const isSelected = selectedLayerId === layer.id;
+              const isMediaLayer = layer.kind === 'media';
+              const mediaShape: StoryMediaShape = isMediaLayer ? layer.shape || 'rounded' : 'rounded';
+              const mediaAspect = isMediaLayer
+                ? mediaShape === 'circle' || mediaShape === 'heart' || mediaShape === 'star'
+                  ? '1'
+                  : mediaShape === 'pill'
+                    ? layer.aspectRatio >= 1 ? '1.55' : '0.68'
+                    : String(layer.aspectRatio || 1)
+                : '1';
               return (
                 <div
                   key={layer.id}
+                  ref={(el) => {
+                    if (el) layerNodeMapRef.current.set(layer.id, el);
+                    else layerNodeMapRef.current.delete(layer.id);
+                  }}
                   data-layer-item="true"
                   onPointerDown={(e) => handleLayerPointerDown(e, layer)}
                   onPointerMove={handleLayerPointerMove}
@@ -2313,20 +2714,24 @@ export function CreateHuddleModal({
                     left: `${layer.x}%`,
                     top: `${layer.y}%`,
                     zIndex: layer.zIndex,
-                    transform: `translate(-50%, -50%) scale(${layer.scale}) rotate(${layer.rotation}deg)`,
+                    transform: `translate3d(-50%, -50%, 0) scale(${layer.scale}) rotate(${layer.rotation}deg)`,
+                    willChange: 'transform',
                     touchAction: 'none',
                   }}
                   className={`absolute cursor-grab active:cursor-grabbing select-none ${
-                    isSelected ? 'ring-2 ring-white/85 ring-offset-2 ring-offset-transparent rounded-xl' : ''
+                    isSelected && !isMediaLayer
+                      ? 'ring-2 ring-white/85 ring-offset-2 ring-offset-transparent rounded-xl'
+                      : ''
                   }`}
                 >
                   {layer.kind === 'media' ? (
                     <div
                       style={{
-                        width: '185px',
-                        aspectRatio: String(layer.aspectRatio || 1),
+                        width: '180px',
+                        aspectRatio: mediaAspect,
+                        ...getMediaShapeCss(mediaShape),
                       }}
-                      className="rounded-2xl overflow-hidden shadow-2xl border border-white/25 bg-black"
+                      className="overflow-hidden shadow-2xl bg-black transition-[border-radius,clip-path,aspect-ratio] duration-150"
                     >
                       {layer.mediaType === 'video' ? (
                         <video src={layer.previewUrl} autoPlay loop muted playsInline className="w-full h-full object-cover pointer-events-none" />
@@ -2524,8 +2929,8 @@ export function CreateHuddleModal({
               </div>
             )}
 
-            {/* Selected Layer Quick Action Strip (Edit / Rotate / Layer Order / Delete) */}
-            {!textEditOpen && activeSheet === 'none' && selectedLayer && !guides.active && (
+            {/* Selected Layer Quick Action Strip — hidden for added media layers (buttonless Instagram-style!) */}
+            {!textEditOpen && activeSheet === 'none' && selectedLayer && selectedLayer.kind !== 'media' && !guides.active && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
@@ -2621,34 +3026,10 @@ export function CreateHuddleModal({
               </div>
             )}
 
-            {/* Draft Recovery Banner */}
-            {recoverableDraft && !textEditOpen && activeSheet === 'none' && (
-              <div className="absolute top-[4.4rem] left-3.5 right-16 z-30 px-3 py-2 rounded-2xl bg-white/16 backdrop-blur-xl border border-white/28 flex items-center justify-between gap-2 shadow-xl">
-                <span className="text-[11px] font-bold text-white truncate">Restore previous edits?</span>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={applyRecoveredDraft}
-                    className="px-2.5 py-1 rounded-full bg-[#FF6B00] text-white text-[10.5px] font-extrabold cursor-pointer"
-                  >
-                    Restore
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setRecoverableDraft(null);
-                      try {
-                        window.localStorage.removeItem(DRAFT_STORAGE_KEY);
-                      } catch {
-                        // ignore
-                      }
-                    }}
-                    aria-label="Dismiss draft"
-                    className="p-1 text-white/75 hover:text-white cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+            {/* Brief fading shape indicator when single-tapping an added image */}
+            {shapeToast && (
+              <div className="pointer-events-none absolute top-[4.4rem] left-1/2 -translate-x-1/2 z-40 px-3.5 py-1.5 rounded-full bg-white/18 backdrop-blur-xl border border-white/30 text-white text-[11px] font-extrabold tracking-wide shadow-lg">
+                Shape: {shapeToast}
               </div>
             )}
 
@@ -3082,79 +3463,126 @@ export function CreateHuddleModal({
                     </button>
                   </div>
                   <div className="flex-1 overflow-y-auto p-2 space-y-2.5">
-                    {mentionLoadingSocial && mentionSections.following.length === 0 && mentionSections.followers.length === 0 && (
-                      <div className="py-6 flex items-center justify-center gap-2 text-xs text-slate-400">
-                        <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00]" />
-                        <span>Loading your network...</span>
-                      </div>
-                    )}
-                    {mentionSections.following.length > 0 && (
-                      <div>
-                        <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Following</p>
-                        <div className="space-y-0.5">{mentionSections.following.map(renderMentionRow)}</div>
-                      </div>
-                    )}
-                    {mentionSections.followers.length > 0 && (
-                      <div>
-                        <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Followers</p>
-                        <div className="space-y-0.5">{mentionSections.followers.map(renderMentionRow)}</div>
-                      </div>
-                    )}
-                    {(mentionSearching || mentionSections.everyone.length > 0) && (
-                      <div>
-                        <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">All Users &amp; Players</p>
-                        {mentionSearching && mentionSections.everyone.length === 0 ? (
-                          <div className="py-3 flex items-center justify-center gap-1.5 text-xs text-slate-400">
-                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF6B00]" />
-                            <span>Searching...</span>
+                    {!mentionQuery.trim() ? (
+                      <>
+                        {mentionSections.lastMentioned.length > 0 && (
+                          <div>
+                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                              Last Mentioned
+                            </p>
+                            <div className="space-y-0.5">{mentionSections.lastMentioned.map(renderMentionRow)}</div>
                           </div>
-                        ) : (
-                          <div className="space-y-0.5">{mentionSections.everyone.map(renderMentionRow)}</div>
                         )}
-                      </div>
+                        {mentionLoadingSocial && mentionSections.friends.length === 0 && (
+                          <div className="py-5 flex items-center justify-center gap-2 text-xs text-slate-400">
+                            <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00]" />
+                            <span>Loading friends...</span>
+                          </div>
+                        )}
+                        {mentionSections.friends.length > 0 && (
+                          <div>
+                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                              Friends
+                            </p>
+                            <div className="space-y-0.5">{mentionSections.friends.map(renderMentionRow)}</div>
+                          </div>
+                        )}
+                        {!mentionLoadingSocial &&
+                          mentionSections.lastMentioned.length === 0 &&
+                          mentionSections.friends.length === 0 && (
+                            <p className="text-xs text-center py-8 text-slate-400">
+                              Type a name, @username, or Player ID to mention someone.
+                            </p>
+                          )}
+                      </>
+                    ) : (
+                      <>
+                        {mentionSections.following.length > 0 && (
+                          <div>
+                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Following</p>
+                            <div className="space-y-0.5">{mentionSections.following.map(renderMentionRow)}</div>
+                          </div>
+                        )}
+                        {mentionSections.followers.length > 0 && (
+                          <div>
+                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Followers</p>
+                            <div className="space-y-0.5">{mentionSections.followers.map(renderMentionRow)}</div>
+                          </div>
+                        )}
+                        {(mentionSearching || mentionSections.everyone.length > 0) && (
+                          <div>
+                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">All Users &amp; Players</p>
+                            {mentionSearching && mentionSections.everyone.length === 0 ? (
+                              <div className="py-3 flex items-center justify-center gap-1.5 text-xs text-slate-400">
+                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF6B00]" />
+                                <span>Searching...</span>
+                              </div>
+                            ) : (
+                              <div className="space-y-0.5">{mentionSections.everyone.map(renderMentionRow)}</div>
+                            )}
+                          </div>
+                        )}
+                        {!mentionLoadingSocial &&
+                          !mentionSearching &&
+                          mentionSections.following.length === 0 &&
+                          mentionSections.followers.length === 0 &&
+                          mentionSections.everyone.length === 0 && (
+                            <p className="text-xs text-center py-6 text-slate-400">
+                              No matching users or players found.
+                            </p>
+                          )}
+                      </>
                     )}
-                    {!mentionLoadingSocial &&
-                      !mentionSearching &&
-                      mentionSections.following.length === 0 &&
-                      mentionSections.followers.length === 0 &&
-                      mentionSections.everyone.length === 0 && (
-                        <p className="text-xs text-center py-6 text-slate-400">
-                          {mentionQuery.trim() ? 'No matching users or players found.' : 'Type a name, @username, or Player ID.'}
-                        </p>
-                      )}
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Back Discard Confirmation Prompt */}
+            {/* Back Exit Confirmation Prompt: Save Draft / Discard / Cancel */}
             {discardConfirmOpen && (
               <div
                 onClick={(e) => {
-                  if (e.target === e.currentTarget) setDiscardConfirmOpen(false);
+                  if (e.target === e.currentTarget && !savingDraft) setDiscardConfirmOpen(false);
                 }}
                 onPointerDown={(e) => e.stopPropagation()}
-                className="absolute inset-0 z-[70] bg-black/35 backdrop-blur-sm flex items-center justify-center p-6"
+                className="absolute inset-0 z-[70] bg-black/40 backdrop-blur-sm flex items-center justify-center p-6"
               >
-                <div className="w-full max-w-[290px] rounded-3xl border border-white/25 bg-black/55 backdrop-blur-xl p-5 text-center space-y-4 shadow-2xl text-white">
-                  <div className="space-y-1">
-                    <h3 className="font-display text-base font-extrabold">Discard Huddle?</h3>
-                    <p className="text-xs opacity-85">If you go back now, your edits will be lost.</p>
+                <div className="w-full max-w-[295px] rounded-3xl border border-white/25 bg-black/62 backdrop-blur-xl p-5 text-center space-y-3 shadow-2xl text-white">
+                  <div className="space-y-1 pb-1">
+                    <h3 className="font-display text-base font-extrabold">Save before exiting?</h3>
+                    <p className="text-xs opacity-80">Save as a draft to finish later, or discard your edits.</p>
                   </div>
-                  <div className="grid grid-cols-2 gap-2.5">
+                  <div className="flex flex-col gap-2">
+                    {!reshareSource && (
+                      <button
+                        type="button"
+                        disabled={savingDraft}
+                        onClick={() => void handleSaveDraftAndExit()}
+                        className="w-full min-h-[44px] rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                      >
+                        {savingDraft ? (
+                          <Loader2 className="w-4 h-4 animate-spin" />
+                        ) : (
+                          <Bookmark className="w-3.5 h-3.5" />
+                        )}
+                        <span>{savingDraft ? 'Saving Draft...' : 'Save Draft'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
-                      onClick={() => setDiscardConfirmOpen(false)}
-                      className="min-h-[42px] rounded-full border border-white/25 bg-white/15 hover:bg-white/25 text-white text-xs font-extrabold cursor-pointer"
+                      disabled={savingDraft}
+                      onClick={resetDraftAndBackToPick}
+                      className="w-full min-h-[42px] rounded-full bg-red-600/90 hover:bg-red-600 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
                     >
-                      Cancel
+                      Discard
                     </button>
                     <button
                       type="button"
-                      onClick={resetDraftAndBackToPick}
-                      className="min-h-[42px] rounded-full bg-red-600/90 hover:bg-red-600 text-white text-xs font-extrabold cursor-pointer"
+                      disabled={savingDraft}
+                      onClick={() => setDiscardConfirmOpen(false)}
+                      className="w-full min-h-[40px] rounded-full border border-white/22 bg-white/12 hover:bg-white/20 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                     >
-                      Discard
+                      Cancel
                     </button>
                   </div>
                 </div>
