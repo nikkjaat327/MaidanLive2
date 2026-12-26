@@ -103,21 +103,6 @@ export function CreateActionSheet({
       fullWidth: true,
     },
     {
-      id: 'upload_video',
-      title: isHi ? 'वीडियो अपलोड करें' : 'Upload Video',
-      subtitle: isHi
-        ? 'स्किल, मैच क्लिप या हाइलाइट साझा करें'
-        : 'Share a skill, match clip or highlight',
-      icon: Clapperboard,
-      badgeClass: isDarkArena
-        ? 'bg-purple-500/20 text-purple-300'
-        : 'bg-purple-100 text-purple-700',
-      cardClass: isDarkArena
-        ? 'bg-gradient-to-br from-[#231B38] to-[#161B28] border-purple-400/20 hover:border-purple-400/45'
-        : 'bg-purple-50/85 border-purple-200/90 hover:border-purple-300 hover:bg-purple-50',
-      chevronClass: isDarkArena ? 'text-purple-300/75' : 'text-purple-500',
-    },
-    {
       id: 'create_post',
       title: isHi ? 'पोस्ट बनाएं' : 'Create Post',
       subtitle: isHi
@@ -131,6 +116,21 @@ export function CreateActionSheet({
         ? 'bg-gradient-to-br from-[#16253A] to-[#151B27] border-sky-400/20 hover:border-sky-400/45'
         : 'bg-sky-50/85 border-sky-200/90 hover:border-sky-300 hover:bg-sky-50',
       chevronClass: isDarkArena ? 'text-sky-300/75' : 'text-sky-600',
+    },
+    {
+      id: 'add_skill_drill',
+      title: isHi ? 'स्किल ड्रिल जोड़ें' : 'Add Skill Drill',
+      subtitle: isHi
+        ? 'खिलाड़ियों की मदद के लिए ट्रेनिंग ड्रिल, क्लिप या टिप्स पोस्ट करें'
+        : 'Share a training drill, match clip or skill tip',
+      icon: BookOpen,
+      badgeClass: isDarkArena
+        ? 'bg-indigo-500/20 text-indigo-300'
+        : 'bg-indigo-100 text-indigo-700',
+      cardClass: isDarkArena
+        ? 'bg-gradient-to-br from-[#1E1D39] to-[#161B27] border-indigo-400/20 hover:border-indigo-400/45'
+        : 'bg-indigo-50/85 border-indigo-200/90 hover:border-indigo-300 hover:bg-indigo-50',
+      chevronClass: isDarkArena ? 'text-indigo-300/75' : 'text-indigo-600',
     },
     {
       id: 'create_tournament',
@@ -163,21 +163,6 @@ export function CreateActionSheet({
       chevronClass: isDarkArena ? 'text-emerald-300/75' : 'text-emerald-600',
     },
     {
-      id: 'add_skill_drill',
-      title: isHi ? 'स्किल ड्रिल जोड़ें' : 'Add Skill Drill',
-      subtitle: isHi
-        ? 'खिलाड़ियों की मदद के लिए ट्रेनिंग ड्रिल या टिप्स पोस्ट करें'
-        : 'Post a training drill or tips to help players',
-      icon: BookOpen,
-      badgeClass: isDarkArena
-        ? 'bg-indigo-500/20 text-indigo-300'
-        : 'bg-indigo-100 text-indigo-700',
-      cardClass: isDarkArena
-        ? 'bg-gradient-to-br from-[#1E1D39] to-[#161B27] border-indigo-400/20 hover:border-indigo-400/45'
-        : 'bg-indigo-50/85 border-indigo-200/90 hover:border-indigo-300 hover:bg-indigo-50',
-      chevronClass: isDarkArena ? 'text-indigo-300/75' : 'text-indigo-600',
-    },
-    {
       id: 'add_academy',
       title: isHi ? 'अकादमी जोड़ें' : 'Add Academy',
       subtitle: isHi
@@ -191,6 +176,7 @@ export function CreateActionSheet({
         ? 'bg-gradient-to-br from-[#2B1D17] to-[#171B26] border-orange-400/20 hover:border-orange-400/45'
         : 'bg-orange-50/85 border-orange-200/90 hover:border-orange-300 hover:bg-orange-50',
       chevronClass: isDarkArena ? 'text-orange-300/80' : 'text-[#EA580C]',
+      fullWidth: true,
     },
   ];
 

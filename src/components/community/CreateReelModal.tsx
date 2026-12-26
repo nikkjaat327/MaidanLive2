@@ -4,11 +4,20 @@ import { useQuery } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  Cloud,
+  CloudUpload,
   Film,
+  Layers,
   Loader2,
+  Pencil,
+  Play,
   Scissors,
+  Send,
   Sparkles,
-  Upload,
+  Target,
+  Trophy,
+  Video,
   X,
 } from 'lucide-react';
 import {
@@ -20,8 +29,11 @@ import {
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { getSkillDrillTags } from '../../constants/skillsDrills.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { deriveVideoPosterUrl, extractVideoPosterBlob } from '../../utils/mediaProcessing.ts';
+import cricketBannerImg from '../../assets/images/player_card_cricket_1797860700148.jpg';
+import { BrandLogo } from '../common/BrandLogo.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 
 interface CreateReelModalProps {
@@ -219,6 +231,7 @@ export function CreateReelModal({
   onClose,
   onCreated,
 }: CreateReelModalProps) {
+  const { isDarkArena } = useCustomerTheme();
   const isDrillMode = mode === 'drill';
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [previewUrl, setPreviewUrl] = useState('');
@@ -227,6 +240,7 @@ export function CreateReelModal({
   const [durationSeconds, setDurationSeconds] = useState<number | null>(null);
   const [videoWidth, setVideoWidth] = useState<number | null>(null);
   const [videoHeight, setVideoHeight] = useState<number | null>(null);
+  const [dragActive, setDragActive] = useState(false);
 
   const [pendingTrimFile, setPendingTrimFile] = useState<File | null>(null);
   const [trimModalOpen, setTrimModalOpen] = useState(false);
@@ -269,6 +283,7 @@ export function CreateReelModal({
       setDurationSeconds(null);
       setVideoWidth(null);
       setVideoHeight(null);
+      setDragActive(false);
       setPendingTrimFile(null);
       setTrimModalOpen(false);
       setDraftRestored(false);
@@ -379,14 +394,12 @@ export function CreateReelModal({
       }
       setSelectedFile(file);
       setPosterBlob(meta.posterBlob);
-      const initialCover =
-        meta.durationSeconds > 0.7 ? 0.45 : 0;
+      const initialCover = meta.durationSeconds > 0.7 ? 0.45 : 0;
       setCoverTimestampSeconds(initialCover);
       setDurationSeconds(meta.durationSeconds > 0 ? Number(meta.durationSeconds.toFixed(1)) : 2);
       setVideoWidth(meta.width || null);
       setVideoHeight(meta.height || null);
     } catch {
-      // Allow fallback when synthetic stream duration is Infinity or unreadable metadata
       setSelectedFile(file);
       setPosterBlob(null);
       setCoverTimestampSeconds(0);
@@ -501,6 +514,19 @@ export function CreateReelModal({
   }
 
   const busy = stage === 'uploading' || stage === 'processing';
+  const captionDisplayLimit = caption.length > 300 ? 500 : 300;
+
+  const shellClass = isDarkArena
+    ? 'bg-[#0C121D] border-white/12 text-white'
+    : 'bg-white border-slate-200/90 text-slate-900';
+  const labelClass = isDarkArena ? 'text-slate-100' : 'text-slate-800';
+  const mutedLabelClass = isDarkArena ? 'text-slate-400' : 'text-slate-500';
+  const fieldClass = isDarkArena
+    ? 'bg-[#121927] border-slate-600/55 text-slate-100 placeholder:text-slate-400 focus:border-[#FF6B00] focus:ring-[#FF6B00]/30'
+    : 'bg-slate-50/80 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#FF6B00] focus:ring-[#FF6B00]/20';
+  const panelBoxClass = isDarkArena
+    ? 'bg-[#111826] border-white/10 text-slate-200'
+    : 'bg-slate-50 border-slate-200 text-slate-700';
 
   return (
     <>
@@ -509,241 +535,376 @@ export function CreateReelModal({
           e.stopPropagation();
           if (e.target === e.currentTarget && !busy) onClose();
         }}
-        className="fixed inset-0 z-[85] bg-black/75 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        className="fixed inset-0 z-[85] bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       >
         <div
           onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-label={isDrillMode ? 'Add Skill Drill' : 'Upload Video'}
-          className="w-full sm:max-w-lg bg-white text-slate-900 rounded-t-2xl sm:rounded-2xl max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
+          className={`w-full sm:max-w-[500px] rounded-t-[26px] sm:rounded-[26px] max-h-[92dvh] flex flex-col overflow-hidden shadow-2xl border ${shellClass}`}
         >
-          <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <Film className="w-4 h-4 text-[#EA580C]" />
-              <span className="font-display font-bold text-sm">
-                {isDrillMode ? 'Add Skill Drill' : 'Upload Video'}
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                if (busy) abortRef.current?.abort();
-                onClose();
-              }}
-              aria-label="Close Skill uploader"
-              className="min-w-[44px] min-h-[44px] -mr-2 rounded-xl hover:bg-slate-100 text-slate-500 flex items-center justify-center"
+          {/* Athletic Hero Header with Cricket Silhouette & Orange Swoosh */}
+          <div
+            className={`relative px-4 sm:px-5 pt-3.5 pb-4 shrink-0 overflow-hidden ${
+              isDarkArena
+                ? 'bg-gradient-to-br from-[#0F172A] via-[#0C121D] to-[#1E130D]'
+                : 'bg-gradient-to-br from-[#0F1B33] via-[#132240] to-[#231610]'
+            }`}
+          >
+            {/* Right-side atmospheric cricket silhouette */}
+            <img
+              src={cricketBannerImg}
+              alt=""
+              aria-hidden="true"
+              className="absolute right-0 top-0 bottom-0 w-[68%] h-full object-cover object-right opacity-55 pointer-events-none select-none"
+            />
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 pointer-events-none ${
+                isDarkArena
+                  ? 'bg-gradient-to-r from-[#0C121D] via-[#0C121D]/82 to-transparent'
+                  : 'bg-gradient-to-r from-[#0F1B33] via-[#0F1B33]/80 to-transparent'
+              }`}
+            />
+            {/* Warm orange swoosh curve */}
+            <svg
+              viewBox="0 0 360 90"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="absolute right-0 bottom-0 w-[260px] h-[52px] pointer-events-none select-none"
             >
-              <X className="w-5 h-5" />
-            </button>
+              <path
+                d="M10 90 C115 80, 235 55, 360 8 L360 90 Z"
+                fill="url(#drill-hero-swoosh)"
+                opacity="0.9"
+              />
+              <defs>
+                <linearGradient id="drill-hero-swoosh" x1="0" y1="1" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#FF6B00" stopOpacity="0" />
+                  <stop offset="55%" stopColor="#FF6B00" stopOpacity="0.65" />
+                  <stop offset="100%" stopColor="#FF8C24" stopOpacity="0.98" />
+                </linearGradient>
+              </defs>
+            </svg>
+
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <BrandLogo variant="white" themeTone="dark" size="xs" />
+              <button
+                type="button"
+                onClick={() => {
+                  if (busy) abortRef.current?.abort();
+                  onClose();
+                }}
+                aria-label="Close Skill uploader"
+                className="w-8 h-8 rounded-full hover:bg-white/15 text-white/90 flex items-center justify-center transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="relative z-10 mt-3 max-w-[300px]">
+              <h2 className="font-display font-extrabold text-white text-[20px] sm:text-[22px] tracking-tight leading-tight flex items-center gap-2">
+                <Film className="w-5 h-5 text-[#FF6B00] shrink-0" />
+                <span>{isDrillMode ? 'Add Skill Drill' : 'Upload Video'}</span>
+              </h2>
+              <p className="text-[12px] sm:text-[12.5px] text-slate-200/85 mt-1 leading-snug">
+                {isDrillMode
+                  ? 'Share a training drill, technique, or practice tip.'
+                  : 'Share a match moment, skill drill, or highlight clip.'}
+              </p>
+            </div>
           </div>
 
           <form onSubmit={handlePublish} className="flex-1 min-h-0 flex flex-col overflow-hidden">
-            <div className="flex-1 overflow-y-auto p-4 space-y-4">
-            {draftRestored && (
-              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-2">
-                <span className="font-semibold">Caption draft restored</span>
-                <button
-                  type="button"
-                  onClick={handleDiscardDraft}
-                  className="font-bold text-[#EA580C] hover:underline cursor-pointer"
+            <div className="flex-1 overflow-y-auto px-4 sm:px-5 py-4 space-y-4">
+              {draftRestored && (
+                <div
+                  className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                    isDarkArena
+                      ? 'bg-amber-500/10 border-amber-400/30 text-amber-200'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
                 >
-                  Discard
-                </button>
-              </div>
-            )}
-
-            {quotaBlocked && (
-              <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span>
-                  Monthly Cloudinary free-tier safety limit ({config.usage.thresholdPercent}%) reached.
-                  New uploads are temporarily paused to protect free usage.
-                </span>
-              </div>
-            )}
-
-            {errorMsg && (
-              <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-start justify-between gap-2">
-                <span>{errorMsg}</span>
-                {stage === 'error' && selectedFile && (
+                  <span className="font-semibold">Caption draft restored</span>
                   <button
                     type="button"
-                    onClick={() => void handlePublish()}
-                    className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold shrink-0"
+                    onClick={handleDiscardDraft}
+                    className="font-bold text-[#FF6B00] hover:underline cursor-pointer"
                   >
-                    Retry
+                    Discard
                   </button>
-                )}
-              </div>
-            )}
-
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
-              onChange={(e) => {
-                void handleFilePicked(e.target.files?.[0]);
-                e.currentTarget.value = '';
-              }}
-              className="hidden"
-            />
-
-            {!selectedFile ? (
-              <button
-                type="button"
-                disabled={quotaBlocked || busy}
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full min-h-[210px] rounded-2xl border-2 border-dashed border-slate-300 hover:border-[#EA580C] bg-slate-50 hover:bg-orange-50/40 transition flex flex-col items-center justify-center gap-2.5 p-6 text-center disabled:opacity-50"
-              >
-                <span className="w-12 h-12 rounded-2xl bg-[#EA580C]/10 text-[#EA580C] flex items-center justify-center">
-                  <Upload className="w-6 h-6" />
-                </span>
-                <div>
-                  <p className="text-sm font-bold text-slate-900">Select vertical video (9:16)</p>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    MP4, WebM or MOV · {config.minDurationSeconds}s–{config.maxDurationSeconds}s · Max{' '}
-                    {config.maxSizeMb} MB
-                  </p>
                 </div>
-              </button>
-            ) : (
-              <div className="space-y-3">
-                <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
-                  <div className="w-36 aspect-[9/16] rounded-2xl bg-slate-950 overflow-hidden relative shrink-0 border border-slate-200">
-                    {previewUrl && (
-                      <video
-                        ref={previewVideoRef}
-                        src={previewUrl}
-                        controls
-                        muted
-                        playsInline
-                        onSeeked={(e) => {
-                          const vid = e.currentTarget;
-                          void captureVideoFrameBlob(vid).then((blob) => {
-                            if (blob) setPosterBlob(blob);
-                          });
-                        }}
-                        className="w-full h-full object-cover"
-                      />
-                    )}
+              )}
+
+              {quotaBlocked && (
+                <div
+                  className={`p-3 rounded-xl border text-xs flex items-start gap-2 ${
+                    isDarkArena
+                      ? 'bg-amber-500/10 border-amber-400/30 text-amber-200'
+                      : 'bg-amber-50 border-amber-200 text-amber-900'
+                  }`}
+                >
+                  <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
+                  <span>
+                    Monthly Cloudinary free-tier safety limit ({config.usage.thresholdPercent}%) reached.
+                    New uploads are temporarily paused to protect free usage.
+                  </span>
+                </div>
+              )}
+
+              {errorMsg && (
+                <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/35 text-xs text-red-600 dark:text-red-300 flex items-start justify-between gap-2">
+                  <span>{errorMsg}</span>
+                  {stage === 'error' && selectedFile && (
+                    <button
+                      type="button"
+                      onClick={() => void handlePublish()}
+                      className="px-2.5 py-1 rounded-lg bg-red-600 text-white font-bold shrink-0 cursor-pointer"
+                    >
+                      Retry
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
+                onChange={(e) => {
+                  void handleFilePicked(e.target.files?.[0]);
+                  e.currentTarget.value = '';
+                }}
+                className="hidden"
+              />
+
+              {!selectedFile ? (
+                <div
+                  role="button"
+                  tabIndex={0}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!quotaBlocked && !busy) setDragActive(true);
+                  }}
+                  onDragLeave={() => setDragActive(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    if (quotaBlocked || busy) return;
+                    const dropped = e.dataTransfer.files?.[0];
+                    if (dropped) void handleFilePicked(dropped);
+                  }}
+                  onClick={() => {
+                    if (!quotaBlocked && !busy) fileInputRef.current?.click();
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.key === 'Enter' || e.key === ' ') && !quotaBlocked && !busy) {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  className={`relative w-full min-h-[212px] rounded-2xl border-[1.5px] border-dashed overflow-hidden flex flex-col items-center justify-center gap-2.5 p-6 text-center transition-all cursor-pointer select-none ${
+                    quotaBlocked || busy ? 'opacity-50 pointer-events-none' : ''
+                  } ${
+                    dragActive
+                      ? 'border-[#FF6B00] bg-[#FF6B00]/12 scale-[1.01]'
+                      : isDarkArena
+                        ? 'border-[#FF6B00]/55 bg-[#0D131F] hover:border-[#FF6B00]'
+                        : 'border-[#FF6B00]/55 bg-gradient-to-b from-orange-50/60 via-white to-orange-50/40 hover:border-[#FF6B00]'
+                  }`}
+                >
+                  {/* Subtle glowing bottom wave inside dropzone */}
+                  <div
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 bottom-0 h-20 pointer-events-none ${
+                      isDarkArena
+                        ? 'bg-[radial-gradient(ellipse_at_bottom,rgba(255,107,0,0.20),transparent_70%)]'
+                        : 'bg-[radial-gradient(ellipse_at_bottom,rgba(255,107,0,0.14),transparent_70%)]'
+                    }`}
+                  />
+                  {/* Faint decorative play triangle */}
+                  <Play
+                    aria-hidden="true"
+                    className={`absolute right-6 top-1/2 -translate-y-1/2 w-16 h-16 fill-current pointer-events-none ${
+                      isDarkArena ? 'text-white/[0.045]' : 'text-slate-900/[0.045]'
+                    }`}
+                  />
+
+                  <span className="relative z-10 w-13 h-13 rounded-2xl bg-[#FF6B00]/14 border border-[#FF6B00]/25 text-[#FF6B00] flex items-center justify-center shadow-[0_0_24px_rgba(255,107,0,0.22)]">
+                    <Video className="w-7 h-7" />
+                  </span>
+
+                  <div className="relative z-10 space-y-0.5">
+                    <p className={`text-[16px] font-extrabold tracking-tight ${labelClass}`}>
+                      Upload Vertical Video (9:16)
+                    </p>
+                    <p className={`text-[12px] ${mutedLabelClass}`}>
+                      MP4, WebM or MOV • {config.minDurationSeconds}s – {config.maxDurationSeconds}s • Max{' '}
+                      {config.maxSizeMb} MB
+                    </p>
                   </div>
 
-                  <div className="flex-1 w-full space-y-2.5">
-                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-1">
-                      <p className="font-bold text-slate-900 truncate">{selectedFile.name}</p>
-                      <p className="text-slate-500 tabular-nums">
-                        {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
-                        {durationSeconds ? ` · ${durationSeconds}s` : ''}
-                        {videoWidth && videoHeight ? ` · ${videoWidth}×${videoHeight}` : ''}
-                      </p>
+                  <span className="relative z-10 mt-1 inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-[#FF6B00] to-[#F45A00] text-white text-[13.5px] font-extrabold shadow-[0_6px_20px_rgba(255,107,0,0.35)]">
+                    <CloudUpload className="w-4 h-4" />
+                    <span>Choose Video</span>
+                  </span>
+
+                  <span className={`relative z-10 text-[11.5px] ${mutedLabelClass}`}>
+                    or drag &amp; drop here
+                  </span>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-col sm:flex-row gap-4 items-center sm:items-start">
+                    <div
+                      className={`w-36 aspect-[9/16] rounded-2xl bg-slate-950 overflow-hidden relative shrink-0 border ${
+                        isDarkArena ? 'border-white/15' : 'border-slate-200'
+                      }`}
+                    >
+                      {previewUrl && (
+                        <video
+                          ref={previewVideoRef}
+                          src={previewUrl}
+                          controls
+                          muted
+                          playsInline
+                          onSeeked={(e) => {
+                            const vid = e.currentTarget;
+                            void captureVideoFrameBlob(vid).then((blob) => {
+                              if (blob) setPosterBlob(blob);
+                            });
+                          }}
+                          className="w-full h-full object-cover"
+                        />
+                      )}
                     </div>
 
-                    {!busy && (
-                      <div className="flex flex-wrap gap-2">
-                        <button
-                          type="button"
-                          onClick={() => fileInputRef.current?.click()}
-                          className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700"
-                        >
-                          Change Video
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPendingTrimFile(selectedFile);
-                            setTrimModalOpen(true);
-                          }}
-                          className="min-h-[40px] px-3 py-1.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1"
-                        >
-                          <Scissors className="w-3.5 h-3.5 text-[#EA580C]" />
-                          <span>Trim</span>
-                        </button>
-                      </div>
-                    )}
-
-                    {!busy && durationSeconds && durationSeconds > 0 && (
-                      <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5">
-                        <div className="flex items-center justify-between text-xs">
-                          <label
-                            htmlFor="reel-cover-scrubber"
-                            className="font-bold text-slate-700"
-                          >
-                            Cover Thumbnail Frame
-                          </label>
-                          <span className="font-mono font-semibold text-[#EA580C] tabular-nums">
-                            {coverTimestampSeconds.toFixed(1)}s
-                          </span>
-                        </div>
-                        <input
-                          id="reel-cover-scrubber"
-                          type="range"
-                          min={0}
-                          max={Math.max(0.5, Number(durationSeconds.toFixed(1)))}
-                          step={0.1}
-                          value={Math.min(coverTimestampSeconds, durationSeconds)}
-                          onChange={(e) => handleScrubCoverFrame(Number(e.target.value))}
-                          className="w-full accent-[#EA580C] cursor-pointer"
-                        />
-                        <p className="text-[11px] text-slate-500">
-                          Slide to pick the sharpest action frame for your feed cover.
+                    <div className="flex-1 w-full space-y-2.5">
+                      <div className={`p-3 rounded-xl border text-xs space-y-1 ${panelBoxClass}`}>
+                        <p className={`font-bold truncate ${labelClass}`}>{selectedFile.name}</p>
+                        <p className={`tabular-nums ${mutedLabelClass}`}>
+                          {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB
+                          {durationSeconds ? ` · ${durationSeconds}s` : ''}
+                          {videoWidth && videoHeight ? ` · ${videoWidth}×${videoHeight}` : ''}
                         </p>
                       </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
 
-            {/* Separate Upload & Processing Status UI */}
-            {(stage === 'uploading' || stage === 'processing' || stage === 'done') && (
-              <div className="p-3.5 rounded-2xl bg-slate-900 text-white space-y-3">
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="inline-flex items-center gap-1.5">
-                      {stage === 'uploading' ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />
-                      ) : (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      {!busy && (
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold cursor-pointer ${panelBoxClass}`}
+                          >
+                            Change Video
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setPendingTrimFile(selectedFile);
+                              setTrimModalOpen(true);
+                            }}
+                            className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${panelBoxClass}`}
+                          >
+                            <Scissors className="w-3.5 h-3.5 text-[#FF6B00]" />
+                            <span>Trim</span>
+                          </button>
+                        </div>
                       )}
-                      <span>1. Video Upload</span>
+
+                      {!busy && durationSeconds && durationSeconds > 0 && (
+                        <div className={`p-3 rounded-xl border space-y-1.5 ${panelBoxClass}`}>
+                          <div className="flex items-center justify-between text-xs">
+                            <label
+                              htmlFor="reel-cover-scrubber"
+                              className={`font-bold ${labelClass}`}
+                            >
+                              Cover Thumbnail Frame
+                            </label>
+                            <span className="font-mono font-bold text-[#FF6B00] tabular-nums">
+                              {coverTimestampSeconds.toFixed(1)}s
+                            </span>
+                          </div>
+                          <input
+                            id="reel-cover-scrubber"
+                            type="range"
+                            min={0}
+                            max={Math.max(0.5, Number(durationSeconds.toFixed(1)))}
+                            step={0.1}
+                            value={Math.min(coverTimestampSeconds, durationSeconds)}
+                            onChange={(e) => handleScrubCoverFrame(Number(e.target.value))}
+                            className="w-full accent-[#FF6B00] cursor-pointer"
+                          />
+                          <p className={`text-[11px] ${mutedLabelClass}`}>
+                            Slide to pick the sharpest action frame for your feed cover.
+                          </p>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Separate Upload & Processing Status UI */}
+              {(stage === 'uploading' || stage === 'processing' || stage === 'done') && (
+                <div className="p-3.5 rounded-2xl bg-slate-900 border border-white/10 text-white space-y-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-xs font-bold">
+                      <span className="inline-flex items-center gap-1.5">
+                        {stage === 'uploading' ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF6B00]" />
+                        ) : (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                        )}
+                        <span>1. Video Upload</span>
+                      </span>
+                      <span className="font-mono tabular-nums">{uploadPct}%</span>
+                    </div>
+                    <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full bg-[#FF6B00] transition-all duration-150"
+                        style={{ width: `${uploadPct}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="inline-flex items-center gap-1.5 font-semibold">
+                      {stage === 'processing' ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
+                      ) : stage === 'done' ? (
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Sparkles className="w-3.5 h-3.5 text-slate-400" />
+                      )}
+                      <span>2. Optimization &amp; Thumbnail</span>
                     </span>
-                    <span className="font-mono tabular-nums">{uploadPct}%</span>
-                  </div>
-                  <div className="w-full h-2 rounded-full bg-slate-800 overflow-hidden">
-                    <div
-                      className="h-full bg-[#EA580C] transition-all duration-150"
-                      style={{ width: `${uploadPct}%` }}
-                    />
+                    <span className="text-[11px] text-slate-300">
+                      {stage === 'uploading'
+                        ? 'Waiting...'
+                        : stage === 'processing'
+                          ? 'Optimizing MP4 & poster...'
+                          : 'Ready'}
+                    </span>
                   </div>
                 </div>
+              )}
 
-                <div className="flex items-center justify-between text-xs">
-                  <span className="inline-flex items-center gap-1.5 font-semibold">
-                    {stage === 'processing' ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                    ) : stage === 'done' ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <Sparkles className="w-3.5 h-3.5 text-slate-400" />
-                    )}
-                    <span>2. Optimization &amp; Thumbnail</span>
-                  </span>
-                  <span className="text-[11px] text-slate-300">
-                    {stage === 'uploading'
-                      ? 'Waiting...'
-                      : stage === 'processing'
-                        ? 'Optimizing MP4 & poster...'
-                        : 'Ready'}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div className="space-y-3">
+              {/* Caption */}
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Caption</label>
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className={`inline-flex items-center gap-1.5 text-[12.5px] font-bold ${labelClass}`}>
+                    <Pencil className="w-3.5 h-3.5 text-[#FF6B00]" />
+                    <span>
+                      Caption <span className="text-[#FF6B00]">*</span>
+                    </span>
+                  </label>
+                  <span className={`text-[11px] font-medium tabular-nums ${mutedLabelClass}`}>
+                    {caption.length} / {captionDisplayLimit}
+                  </span>
+                </div>
                 <textarea
-                  rows={2}
+                  rows={3}
                   maxLength={500}
                   disabled={busy}
                   value={caption}
@@ -753,84 +914,128 @@ export function CreateReelModal({
                       ? 'Describe this training drill, coaching cue, or practice tips...'
                       : 'Describe this match moment, drill, or highlight...'
                   }
-                  className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C] resize-none"
+                  className={`w-full px-3.5 py-2.5 text-[13px] border rounded-xl focus:outline-none focus:ring-2 resize-none ${fieldClass}`}
                 />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* 2-Column Selects: Sport | Skill Drill Tag */}
+              <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">Sport</label>
-                  <select
-                    disabled={busy}
-                    value={sportType}
-                    onChange={(e) => {
-                      const nextSport = e.target.value;
-                      setSportType(nextSport);
-                      if (isDrillMode) {
-                        setSkillTag(getSkillDrillTags(nextSport)[0] || '');
-                      } else {
-                        setSkillTag('');
-                      }
-                    }}
-                    className="w-full min-h-[44px] px-3 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-                  >
-                    {SPORT_OPTIONS.map((sp) => (
-                      <option key={sp} value={sp}>
-                        {sp}
-                      </option>
-                    ))}
-                  </select>
+                  <label className={`inline-flex items-center gap-1.5 text-[12.5px] font-bold mb-1.5 ${labelClass}`}>
+                    <Trophy className="w-3.5 h-3.5 text-[#FF6B00]" />
+                    <span>
+                      Sport <span className="text-[#FF6B00]">*</span>
+                    </span>
+                  </label>
+                  <div className="relative">
+                    <Trophy className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <select
+                      disabled={busy}
+                      value={sportType}
+                      onChange={(e) => {
+                        const nextSport = e.target.value;
+                        setSportType(nextSport);
+                        if (isDrillMode) {
+                          setSkillTag(getSkillDrillTags(nextSport)[0] || '');
+                        } else {
+                          setSkillTag('');
+                        }
+                      }}
+                      className={`w-full min-h-[44px] pl-9 pr-7 text-[13px] font-semibold border rounded-xl appearance-none cursor-pointer focus:outline-none focus:ring-2 ${fieldClass}`}
+                    >
+                      {SPORT_OPTIONS.map((sp) => (
+                        <option key={sp} value={sp} className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                          {sp}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedLabelClass}`} />
+                  </div>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold text-slate-700 mb-1">
-                    Skill Drill Tag{' '}
-                    {!isDrillMode && <span className="font-normal text-slate-400">(Optional)</span>}
+                  <label className={`inline-flex items-center gap-1.5 text-[12.5px] font-bold mb-1.5 ${labelClass}`}>
+                    <Layers className="w-3.5 h-3.5 text-[#FF6B00]" />
+                    <span>
+                      Skill Drill Tag{' '}
+                      {isDrillMode ? (
+                        <span className="text-[#FF6B00]">*</span>
+                      ) : (
+                        <span className={`font-normal ${mutedLabelClass}`}>(Opt)</span>
+                      )}
+                    </span>
                   </label>
-                  <select
-                    disabled={busy}
-                    value={skillTag}
-                    onChange={(e) => setSkillTag(e.target.value)}
-                    className="w-full min-h-[44px] px-3 text-xs bg-white border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-                  >
-                    <option value="">General Highlight</option>
-                    {availableDrillTags.map((tag) => (
-                      <option key={tag} value={tag}>
-                        {tag}
+                  <div className="relative">
+                    <Target className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <select
+                      disabled={busy}
+                      value={skillTag}
+                      onChange={(e) => setSkillTag(e.target.value)}
+                      className={`w-full min-h-[44px] pl-9 pr-7 text-[13px] font-semibold border rounded-xl appearance-none cursor-pointer focus:outline-none focus:ring-2 ${fieldClass}`}
+                    >
+                      <option value="" className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                        General Highlight
                       </option>
-                    ))}
-                  </select>
+                      {availableDrillTags.map((tag) => (
+                        <option key={tag} value={tag} className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                          {tag}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedLabelClass}`} />
+                  </div>
                 </div>
               </div>
             </div>
 
-            </div>
+            {/* Sticky Bottom Bar */}
+            <div
+              className={`px-4 sm:px-5 pt-2.5 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] space-y-2.5 shrink-0 border-t ${
+                isDarkArena ? 'bg-[#0A0F18] border-white/10' : 'bg-white border-slate-200'
+              }`}
+            >
+              <div
+                className={`px-3 py-2 rounded-xl border flex items-center gap-2 text-[11.5px] ${
+                  isDarkArena
+                    ? 'bg-[#191512] border-[#FF6B00]/22 text-slate-300'
+                    : 'bg-orange-50/70 border-orange-200/80 text-slate-700'
+                }`}
+              >
+                <Cloud className="w-4 h-4 text-[#FF6B00] shrink-0" />
+                <span>
+                  {busy
+                    ? stage === 'uploading'
+                      ? `Uploading video (${uploadPct}%)...`
+                      : 'Optimizing MP4 & thumbnail...'
+                    : 'Draft saves automatically.'}
+                </span>
+              </div>
 
-            <div className="px-4 pt-3 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] border-t border-slate-200 bg-slate-50 sm:rounded-b-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
-              <p className="text-[11px] text-slate-500">
-                {busy
-                  ? stage === 'uploading'
-                    ? `Uploading video (${uploadPct}%)...`
-                    : 'Optimizing MP4 & thumbnail...'
-                  : 'Draft saves automatically.'}
-              </p>
-              <div className="flex items-center gap-2 ml-auto">
+              <div className="grid grid-cols-12 gap-2.5">
                 <button
                   type="button"
                   onClick={() => {
                     if (busy) abortRef.current?.abort();
                     else onClose();
                   }}
-                  className="min-h-[42px] px-4 rounded-xl border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-100"
+                  className={`col-span-5 min-h-[46px] rounded-2xl border text-[14px] font-bold transition-colors active:scale-[.98] cursor-pointer ${
+                    isDarkArena
+                      ? 'border-slate-600/70 bg-transparent hover:bg-white/5 text-white'
+                      : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-800'
+                  }`}
                 >
                   {busy ? 'Cancel Upload' : 'Cancel'}
                 </button>
                 <button
                   type="submit"
                   disabled={!selectedFile || busy || quotaBlocked}
-                  className="min-h-[42px] px-5 rounded-xl bg-[#EA580C] hover:bg-orange-700 disabled:opacity-50 text-white text-xs font-bold inline-flex items-center gap-2"
+                  className="col-span-7 min-h-[46px] rounded-2xl bg-gradient-to-r from-[#FF6B00] to-[#F45A00] hover:brightness-105 disabled:opacity-50 text-white text-[14px] font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(255,107,0,0.35)] active:scale-[.98] transition-all cursor-pointer"
                 >
-                  {busy && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {busy ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Send className="w-4 h-4" />
+                  )}
                   <span>
                     {stage === 'uploading'
                       ? `Uploading ${uploadPct}%`

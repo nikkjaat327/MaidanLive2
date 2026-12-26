@@ -2,12 +2,24 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
   Camera,
+  ChevronDown,
+  ChevronUp,
+  Cloud,
+  Crosshair,
   Eye,
+  FileText,
   Film,
+  GraduationCap,
   ImagePlus,
+  Link2,
   Loader2,
   MapPin,
+  Pencil,
+  Send,
   Trash2,
+  Trophy,
+  User,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -19,6 +31,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import {
   extractVideoPosterBlob,
@@ -29,6 +42,8 @@ import {
   pickNativeGalleryImagesAsFiles,
   pickNativeImageAsFile,
 } from '../../services/native/cameraMediaService.ts';
+import kabaddiBannerImg from '../../assets/images/player_card_kabaddi_1797860701866.jpg';
+import { BrandLogo } from '../common/BrandLogo.tsx';
 import { VideoThumbnail } from '../common/VideoThumbnail.tsx';
 import { PostCard } from './PostCard.tsx';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
@@ -84,11 +99,14 @@ export function CreatePostModal({
   onSaved,
 }: CreatePostModalProps) {
   const { customerUser } = useAuth();
+  const { isDarkArena } = useCustomerTheme();
   const [step, setStep] = useState<'edit' | 'preview'>('edit');
   const [category, setCategory] = useState<SocialPostCategory>('SPORTS_POST');
   const [sportType, setSportType] = useState('');
   const [caption, setCaption] = useState('');
   const [location, setLocation] = useState('');
+  const [locating, setLocating] = useState(false);
+  const [linksExpanded, setLinksExpanded] = useState(true);
   const [mediaItems, setMediaItems] = useState<SocialMediaItem[]>([]);
   const [pendingMedia, setPendingMedia] = useState<PendingPostMediaItem[]>([]);
   const [linkedTournamentId, setLinkedTournamentId] = useState('');
@@ -138,6 +156,7 @@ export function CreatePostModal({
       return;
     }
     setStep('edit');
+    setLinksExpanded(true);
     setCropQueue([]);
     setPendingTrimVideo(null);
     setError(null);
@@ -261,6 +280,55 @@ export function CreatePostModal({
     setPamphletTitle('');
     setScheduleSummary('');
     setRegistrationNote('');
+  }
+
+  function handleUseCurrentLocation() {
+    if (customerUser?.city && !location.trim()) {
+      setLocation(customerUser.city);
+      return;
+    }
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      if (customerUser?.city) setLocation(customerUser.city);
+      return;
+    }
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const { latitude, longitude } = pos.coords;
+          const res = await fetch(
+            `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}`
+          );
+          if (res.ok) {
+            const data = await res.json();
+            const city =
+              data?.address?.city ||
+              data?.address?.town ||
+              data?.address?.village ||
+              data?.address?.state_district ||
+              '';
+            const state = data?.address?.state || '';
+            const label = [city, state].filter(Boolean).join(', ');
+            if (label) {
+              setLocation(label);
+            } else if (customerUser?.city) {
+              setLocation(customerUser.city);
+            }
+          } else if (customerUser?.city) {
+            setLocation(customerUser.city);
+          }
+        } catch {
+          if (customerUser?.city) setLocation(customerUser.city);
+        } finally {
+          setLocating(false);
+        }
+      },
+      () => {
+        if (customerUser?.city) setLocation(customerUser.city);
+        setLocating(false);
+      },
+      { timeout: 6000 }
+    );
   }
 
   if (!open) return null;
@@ -583,6 +651,22 @@ export function CreatePostModal({
   };
 
   const activeCropFile = cropQueue[0] || null;
+  const captionDisplayLimit = caption.length > 500 ? 2200 : 500;
+
+  const modalShellClass = isDarkArena
+    ? 'bg-[#0C121D] border-white/12 text-white'
+    : 'bg-white border-slate-200/90 text-slate-900';
+  const labelClass = isDarkArena ? 'text-slate-100' : 'text-slate-800';
+  const mutedLabelClass = isDarkArena ? 'text-slate-400' : 'text-slate-500';
+  const fieldClass = isDarkArena
+    ? 'bg-[#121927] border-slate-600/55 text-slate-100 placeholder:text-slate-400 focus:border-[#FF6B00] focus:ring-[#FF6B00]/30'
+    : 'bg-slate-50/80 border-slate-200 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-[#FF6B00] focus:ring-[#FF6B00]/20';
+  const dropCardClass = isDarkArena
+    ? 'bg-[#111826]/90 border-slate-600/60 hover:border-[#FF6B00]/80 hover:bg-[#1A1A26] text-white'
+    : 'bg-slate-50/90 border-slate-300 hover:border-[#FF6B00] hover:bg-orange-50/60 text-slate-900';
+  const panelBoxClass = isDarkArena
+    ? 'bg-[#0F1624] border-slate-700/70'
+    : 'bg-slate-50/90 border-slate-200/90';
 
   return (
     <>
@@ -590,434 +674,636 @@ export function CreatePostModal({
         onClick={(e) => {
           if (e.target === e.currentTarget && !activeCropFile && !pendingTrimVideo && !submitting) onClose();
         }}
-        className="fixed inset-0 z-[75] bg-slate-950/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        className="fixed inset-0 z-[75] bg-slate-950/75 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       >
-        <div className="w-full sm:max-w-2xl bg-white rounded-t-2xl sm:rounded-2xl shadow-2xl border border-slate-200 flex flex-col max-h-[90dvh] sm:max-h-[92dvh] overflow-hidden">
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3 shrink-0">
-          <h2 className="font-display font-bold text-slate-900 text-base">
-            {editingPost ? 'Edit Sports Update' : 'Create Sports Update'}
-          </h2>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setStep(step === 'edit' ? 'preview' : 'edit')}
-              className="min-h-[36px] px-3 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50 inline-flex items-center gap-1.5"
+        <div
+          className={`w-full sm:max-w-[540px] rounded-t-[26px] sm:rounded-[26px] shadow-2xl border flex flex-col max-h-[92dvh] overflow-hidden ${modalShellClass}`}
+        >
+          {/* Athletic Hero Header with Kabaddi Silhouette & Orange Swoosh */}
+          <div
+            className={`relative px-4 sm:px-5 pt-2.5 pb-4 shrink-0 overflow-hidden ${
+              isDarkArena
+                ? 'bg-gradient-to-br from-[#0F172A] via-[#0C121D] to-[#1A1310]'
+                : 'bg-gradient-to-br from-[#0F1B33] via-[#132240] to-[#231610]'
+            }`}
+          >
+            {/* Right-side atmospheric sport silhouette */}
+            <img
+              src={kabaddiBannerImg}
+              alt=""
+              aria-hidden="true"
+              className="absolute right-0 top-0 bottom-0 w-[68%] h-full object-cover object-right opacity-50 pointer-events-none select-none"
+            />
+            {/* Smooth left-to-right navy gradient fade */}
+            <div
+              aria-hidden="true"
+              className={`absolute inset-0 pointer-events-none ${
+                isDarkArena
+                  ? 'bg-gradient-to-r from-[#0C121D] via-[#0C121D]/82 to-transparent'
+                  : 'bg-gradient-to-r from-[#0F1B33] via-[#0F1B33]/80 to-transparent'
+              }`}
+            />
+            {/* Warm orange glow swoosh at bottom-right */}
+            <svg
+              viewBox="0 0 360 90"
+              preserveAspectRatio="none"
+              aria-hidden="true"
+              className="absolute right-0 bottom-0 w-[260px] h-[54px] pointer-events-none select-none"
             >
-              <Eye className="w-3.5 h-3.5 text-[#EA580C]" />
-              <span>{step === 'edit' ? 'Preview' : 'Back to Edit'}</span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close modal"
-              className="min-h-[36px] min-w-[36px] rounded-lg inline-flex items-center justify-center text-slate-500 hover:bg-slate-100"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          {error && (
-            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium">
-              {error}
-            </div>
-          )}
-
-          {draftRestored && !editingPost && (
-            <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-2">
-              <span className="font-semibold">Draft restored</span>
-              <button
-                type="button"
-                onClick={handleDiscardDraft}
-                className="font-bold text-[#EA580C] hover:underline cursor-pointer"
-              >
-                Discard draft
-              </button>
-            </div>
-          )}
-
-          {submitting && uploadProgress !== null && (
-            <div className="p-3 rounded-xl bg-orange-50 border border-orange-200 space-y-1.5">
-              <div className="flex items-center justify-between text-xs font-bold text-[#EA580C]">
-                <span>Uploading media...</span>
-                <span className="font-mono tabular-nums">{uploadProgress}%</span>
-              </div>
-              <div className="w-full h-2 rounded-full bg-orange-200/70 overflow-hidden">
-                <div
-                  className="h-full bg-[#EA580C] transition-all duration-150"
-                  style={{ width: `${Math.min(100, Math.max(0, uploadProgress))}%` }}
-                />
-              </div>
-            </div>
-          )}
-
-          {step === 'preview' ? (
-            <div className="space-y-3">
-              <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                Feed Preview
-              </p>
-              <PostCard
-                post={previewPost}
-                isPreview
-                onToggleLike={() => {}}
-                onToggleBookmark={() => {}}
-                onOpenComments={() => {}}
-                onShare={() => {}}
+              <path
+                d="M20 90 C120 82, 230 56, 360 12 L360 90 Z"
+                fill="url(#post-hero-swoosh)"
+                opacity="0.88"
               />
+              <defs>
+                <linearGradient id="post-hero-swoosh" x1="0" y1="1" x2="1" y2="0">
+                  <stop offset="0%" stopColor="#FF6B00" stopOpacity="0" />
+                  <stop offset="55%" stopColor="#FF6B00" stopOpacity="0.65" />
+                  <stop offset="100%" stopColor="#FF8C24" stopOpacity="0.98" />
+                </linearGradient>
+              </defs>
+            </svg>
+
+            {/* Top drag pill */}
+            <div className="relative z-10 flex justify-center mb-2">
+              <span className="w-10 h-1 rounded-full bg-white/30" />
             </div>
-          ) : (
-            <>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Post Category
-                  </label>
-                  <select
-                    value={category}
-                    onChange={(e) => setCategory(e.target.value as SocialPostCategory)}
-                    className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white"
-                  >
-                    {POST_CATEGORIES.map((c) => (
-                      <option key={c.value} value={c.value}>
-                        {c.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    Sport (Optional)
-                  </label>
-                  <select
-                    value={sportType}
-                    onChange={(e) => setSportType(e.target.value)}
-                    className="w-full min-h-[42px] px-3 py-2 text-sm border border-slate-300 rounded-xl bg-white"
-                  >
-                    <option value="">All / General</option>
-                    {SPORT_OPTIONS.map((sp) => (
-                      <option key={sp} value={sp}>
-                        {sp}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Caption &amp; Details
-                </label>
-                <textarea
-                  rows={4}
-                  maxLength={2200}
-                  value={caption}
-                  onChange={(e) => setCaption(e.target.value)}
-                  placeholder="Share match highlights, team news, training updates, or tag @teammates and #hashtags..."
-                  className="w-full px-3.5 py-2.5 text-sm border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
-                />
+            {/* Brand bar + Preview + Close */}
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <BrandLogo variant="white" themeTone="dark" size="xs" />
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setStep(step === 'edit' ? 'preview' : 'edit')}
+                  className="min-h-[34px] px-3 rounded-full border border-[#FF6B00]/65 bg-black/35 hover:bg-black/55 text-xs font-bold text-white inline-flex items-center gap-1.5 backdrop-blur-xs transition-colors cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5 text-[#FF8A33]" />
+                  <span>{step === 'edit' ? 'Preview' : 'Edit'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close modal"
+                  className="w-8 h-8 rounded-full inline-flex items-center justify-center text-white/90 hover:bg-white/15 transition-colors cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
+            </div>
 
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Location (Optional)
-                </label>
-                <div className="relative">
-                  <MapPin className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
-                    value={location}
-                    onChange={(e) => setLocation(e.target.value)}
-                    placeholder="Stadium, ground, or city"
-                    className="w-full min-h-[42px] pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-xl"
+            {/* Title & Subtitle */}
+            <div className="relative z-10 mt-3 max-w-[330px]">
+              <h2 className="font-display font-extrabold text-white text-[20px] sm:text-[22px] tracking-tight leading-tight">
+                {editingPost ? 'Edit Sports Update' : 'Create Sports Update'}
+              </h2>
+              <p className="text-[12px] sm:text-[12.5px] text-slate-200/85 mt-1 leading-snug">
+                Share match highlights, team news, or training updates with your sports community.
+              </p>
+            </div>
+          </div>
+
+          {/* Scrollable Form Body */}
+          <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 py-4 space-y-3.5">
+            {error && (
+              <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/35 text-xs text-red-600 dark:text-red-300 font-semibold">
+                {error}
+              </div>
+            )}
+
+            {draftRestored && !editingPost && (
+              <div
+                className={`px-3 py-2 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                  isDarkArena
+                    ? 'bg-amber-500/10 border-amber-400/30 text-amber-200'
+                    : 'bg-amber-50 border-amber-200 text-amber-900'
+                }`}
+              >
+                <span className="font-semibold">Draft restored</span>
+                <button
+                  type="button"
+                  onClick={handleDiscardDraft}
+                  className="font-bold text-[#FF6B00] hover:underline cursor-pointer"
+                >
+                  Discard draft
+                </button>
+              </div>
+            )}
+
+            {submitting && uploadProgress !== null && (
+              <div
+                className={`p-3 rounded-xl border space-y-1.5 ${
+                  isDarkArena
+                    ? 'bg-orange-500/10 border-orange-500/30'
+                    : 'bg-orange-50 border-orange-200'
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs font-bold text-[#FF6B00]">
+                  <span>Uploading media...</span>
+                  <span className="font-mono tabular-nums">{uploadProgress}%</span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-[#FF6B00]/20 overflow-hidden">
+                  <div
+                    className="h-full bg-[#FF6B00] transition-all duration-150"
+                    style={{ width: `${Math.min(100, Math.max(0, uploadProgress))}%` }}
                   />
                 </div>
               </div>
+            )}
 
-              {/* Media Staging (uploads only when user saves/publishes) */}
-              <div className="space-y-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  {Capacitor.isNativePlatform() ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={preparingMedia || submitting}
-                        onClick={() => void handleNativeImagePick('CAMERA')}
-                        className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 disabled:opacity-50"
+            {step === 'preview' ? (
+              <div className="space-y-3">
+                <p className={`text-xs font-bold uppercase tracking-wider ${mutedLabelClass}`}>
+                  Feed Preview
+                </p>
+                <PostCard
+                  post={previewPost}
+                  isPreview
+                  onToggleLike={() => {}}
+                  onToggleBookmark={() => {}}
+                  onOpenComments={() => {}}
+                  onShare={() => {}}
+                />
+              </div>
+            ) : (
+              <>
+                {/* 2-Column Selects: Post Category | Sport */}
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                  <div>
+                    <label className={`block text-[12px] font-bold mb-1.5 ${labelClass}`}>
+                      Post Category <span className="text-[#FF6B00]">*</span>
+                    </label>
+                    <div className="relative">
+                      <FileText className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value as SocialPostCategory)}
+                        className={`w-full min-h-[42px] pl-9 pr-7 py-2 text-[12.5px] font-semibold border rounded-xl focus:outline-none focus:ring-2 appearance-none cursor-pointer ${fieldClass}`}
                       >
-                        <Camera className="w-4 h-4 text-[#EA580C]" />
-                        <span>Take Photo</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={preparingMedia || submitting}
-                        onClick={() => void handleNativeImagePick('PHOTOS')}
-                        className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 disabled:opacity-50"
+                        {POST_CATEGORIES.map((c) => (
+                          <option key={c.value} value={c.value} className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                            {c.label}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedLabelClass}`} />
+                    </div>
+                  </div>
+                  <div>
+                    <label className={`block text-[12px] font-bold mb-1.5 ${labelClass}`}>
+                      Sport <span className={`font-normal ${mutedLabelClass}`}>(Optional)</span>
+                    </label>
+                    <div className="relative">
+                      <Trophy className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <select
+                        value={sportType}
+                        onChange={(e) => setSportType(e.target.value)}
+                        className={`w-full min-h-[42px] pl-9 pr-7 py-2 text-[12.5px] font-semibold border rounded-xl focus:outline-none focus:ring-2 appearance-none cursor-pointer ${fieldClass}`}
                       >
-                        <ImagePlus className="w-4 h-4 text-[#EA580C]" />
-                        <span>Add Photos</span>
-                      </button>
-                    </>
-                  ) : (
-                    <label
-                      className={`min-h-[42px] px-3.5 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors ${
-                        initialFocus === 'photo'
-                          ? 'border-[#EA580C] bg-orange-50 hover:bg-orange-100 text-[#EA580C] ring-2 ring-orange-200'
-                          : 'border-slate-300 bg-slate-50 hover:bg-slate-100 text-slate-800'
-                      }`}
+                        <option value="" className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                          All / General
+                        </option>
+                        {SPORT_OPTIONS.map((sp) => (
+                          <option key={sp} value={sp} className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                            {sp}
+                          </option>
+                        ))}
+                      </select>
+                      <ChevronDown className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedLabelClass}`} />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Caption & Details */}
+                <div>
+                  <label className={`block text-[12px] font-bold mb-1.5 ${labelClass}`}>
+                    Caption &amp; Details <span className="text-[#FF6B00]">*</span>
+                  </label>
+                  <div className="relative">
+                    <Pencil className={`w-4 h-4 absolute left-3 top-3.5 pointer-events-none ${mutedLabelClass}`} />
+                    <textarea
+                      rows={3}
+                      maxLength={2200}
+                      value={caption}
+                      onChange={(e) => setCaption(e.target.value)}
+                      placeholder="Share match highlights, team news, training updates, or tag @teammates and #hashtags..."
+                      className={`w-full pl-9 pr-3.5 py-2.5 text-[13px] border rounded-xl focus:outline-none focus:ring-2 resize-none ${fieldClass}`}
+                    />
+                  </div>
+                  <p className={`text-right text-[11px] font-medium tabular-nums mt-1 ${mutedLabelClass}`}>
+                    {caption.length} / {captionDisplayLimit}
+                  </p>
+                </div>
+
+                {/* Location */}
+                <div>
+                  <label className={`block text-[12px] font-bold mb-1.5 ${labelClass}`}>
+                    Location <span className={`font-normal ${mutedLabelClass}`}>(Optional)</span>
+                  </label>
+                  <div className="relative">
+                    <MapPin className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      type="text"
+                      value={location}
+                      onChange={(e) => setLocation(e.target.value)}
+                      placeholder="Stadium, ground, or city"
+                      className={`w-full min-h-[42px] pl-9 pr-10 py-2 text-[13px] border rounded-xl focus:outline-none focus:ring-2 ${fieldClass}`}
+                    />
+                    <button
+                      type="button"
+                      disabled={locating}
+                      onClick={handleUseCurrentLocation}
+                      aria-label="Use current location"
+                      className="absolute right-2 top-1/2 -translate-y-1/2 w-7 h-7 rounded-lg inline-flex items-center justify-center text-[#FF6B00] hover:bg-[#FF6B00]/12 transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      <ImagePlus className="w-4 h-4 text-[#EA580C]" />
-                      <span>Add Photos</span>
+                      {locating ? (
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                      ) : (
+                        <Crosshair className="w-4 h-4" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 2-Column Dashed Media Cards */}
+                <div className="space-y-2.5">
+                  <div className="grid grid-cols-2 gap-2.5 sm:gap-3">
+                    {Capacitor.isNativePlatform() ? (
+                      <div className="grid grid-cols-2 gap-1.5">
+                        <button
+                          type="button"
+                          disabled={preparingMedia || submitting}
+                          onClick={() => void handleNativeImagePick('CAMERA')}
+                          className={`min-h-[60px] px-2 py-2 rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${dropCardClass}`}
+                        >
+                          <Camera className="w-4 h-4 text-[#FF6B00]" />
+                          <span className="text-[11px] font-bold">Camera</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={preparingMedia || submitting}
+                          onClick={() => void handleNativeImagePick('PHOTOS')}
+                          className={`min-h-[60px] px-2 py-2 rounded-xl border border-dashed flex flex-col items-center justify-center gap-1 transition-colors cursor-pointer disabled:opacity-50 ${dropCardClass}`}
+                        >
+                          <ImagePlus className="w-4 h-4 text-[#FF6B00]" />
+                          <span className="text-[11px] font-bold">Photos</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <label
+                        className={`min-h-[62px] px-3 py-2.5 rounded-xl border border-dashed flex items-center gap-2.5 cursor-pointer transition-colors ${
+                          initialFocus === 'photo'
+                            ? 'border-[#FF6B00] bg-[#FF6B00]/10 ring-2 ring-[#FF6B00]/20'
+                            : dropCardClass
+                        }`}
+                      >
+                        <span className="w-9 h-9 rounded-xl bg-[#FF6B00]/12 flex items-center justify-center shrink-0">
+                          <ImagePlus className="w-5 h-5 text-[#FF6B00]" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] font-extrabold leading-tight truncate">
+                            Add Photos
+                          </span>
+                          <span className={`block text-[10.5px] mt-0.5 truncate ${mutedLabelClass}`}>
+                            Up to 10 photos
+                          </span>
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          disabled={preparingMedia || submitting}
+                          onChange={(e) => handleFilesSelected(e, 'image')}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+
+                    <label
+                      className={`min-h-[62px] px-3 py-2.5 rounded-xl border border-dashed flex items-center gap-2.5 cursor-pointer transition-colors ${dropCardClass}`}
+                    >
+                      <span className="w-9 h-9 rounded-xl bg-[#FF6B00]/12 flex items-center justify-center shrink-0">
+                        <Film className="w-5 h-5 text-[#FF6B00]" />
+                      </span>
+                      <span className="min-w-0">
+                        <span className="block text-[12.5px] font-extrabold leading-tight truncate">
+                          Add Short Video
+                        </span>
+                        <span className={`block text-[10.5px] mt-0.5 truncate ${mutedLabelClass}`}>
+                          ≤ 15 seconds
+                        </span>
+                      </span>
                       <input
                         type="file"
-                        accept="image/*"
-                        multiple
+                        accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
                         disabled={preparingMedia || submitting}
-                        onChange={(e) => handleFilesSelected(e, 'image')}
+                        onChange={(e) => handleFilesSelected(e, 'video')}
                         className="hidden"
                       />
                     </label>
-                  )}
-                  <label className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-800 inline-flex items-center gap-2 cursor-pointer">
-                    <Film className="w-4 h-4 text-[#EA580C]" />
-                    <span>Add Short Video (≤ 15s)</span>
-                    <input
-                      type="file"
-                      accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
-                      disabled={preparingMedia || submitting}
-                      onChange={(e) => handleFilesSelected(e, 'video')}
-                      className="hidden"
-                    />
-                  </label>
+                  </div>
+
                   {preparingMedia && (
-                    <span className="inline-flex items-center gap-1.5 text-xs text-slate-500">
-                      <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                    <span className={`inline-flex items-center gap-1.5 text-xs ${mutedLabelClass}`}>
+                      <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00]" />
                       <span>Preparing photo...</span>
                     </span>
                   )}
-                </div>
 
-                {(mediaItems.length > 0 || pendingMedia.length > 0) && (
-                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-                    {mediaItems.map((item, idx) => (
-                      <div
-                        key={`${item.url}_${idx}`}
-                        className="relative aspect-[4/5] rounded-xl overflow-hidden bg-slate-100 border border-slate-200"
-                      >
-                        {item.type === 'video' ? (
-                          <VideoThumbnail
-                            videoUrl={item.url}
-                            thumbnailUrl={item.thumbnailUrl}
-                            alt={`Video ${idx + 1}`}
-                            maxWidth={360}
-                            className="w-full h-full"
-                            imgClassName="w-full h-full object-cover"
-                            fallbackClassName="bg-slate-900 text-slate-300"
-                          />
-                        ) : (
-                          <img
-                            src={resolveApiMediaUrl(item.url)}
-                            alt={`Media ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                        )}
-                        {item.type === 'video' && (
-                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
-                            {item.durationSeconds ? `${Math.round(item.durationSeconds)}s` : 'VIDEO'}
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          aria-label="Remove existing media"
-                          disabled={submitting}
-                          onClick={() => removeExistingMedia(idx)}
-                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-40"
+                  {(mediaItems.length > 0 || pendingMedia.length > 0) && (
+                    <div className="grid grid-cols-3 sm:grid-cols-4 gap-2 pt-1">
+                      {mediaItems.map((item, idx) => (
+                        <div
+                          key={`${item.url}_${idx}`}
+                          className={`relative aspect-[4/5] rounded-xl overflow-hidden border ${
+                            isDarkArena ? 'bg-slate-900 border-white/15' : 'bg-slate-100 border-slate-200'
+                          }`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    ))}
-                    {pendingMedia.map((item, idx) => (
-                      <div
-                        key={item.id}
-                        className="relative aspect-[4/5] rounded-xl overflow-hidden bg-slate-100 border border-slate-200"
-                      >
-                        {item.type === 'video' ? (
-                          item.posterUrl ? (
-                            <img
-                              src={item.posterUrl}
-                              alt={`Selected video ${idx + 1}`}
-                              className="w-full h-full object-cover"
+                          {item.type === 'video' ? (
+                            <VideoThumbnail
+                              videoUrl={item.url}
+                              thumbnailUrl={item.thumbnailUrl}
+                              alt={`Video ${idx + 1}`}
+                              maxWidth={360}
+                              className="w-full h-full"
+                              imgClassName="w-full h-full object-cover"
+                              fallbackClassName="bg-slate-900 text-slate-300"
                             />
                           ) : (
-                            <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-300 gap-1">
-                              <Film className="w-6 h-6 text-[#EA580C]" />
-                              <span className="text-[10px] font-semibold">Video ready</span>
-                            </div>
-                          )
-                        ) : (
-                          <img
-                            src={item.previewUrl}
-                            alt={`Selected ${idx + 1}`}
-                            className="w-full h-full object-cover"
-                          />
-                        )}
-                        {item.type === 'video' && (
-                          <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
-                            {item.durationSeconds ? `${Math.round(item.durationSeconds)}s` : 'VIDEO'}
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          aria-label="Remove media"
-                          disabled={submitting}
-                          onClick={() => removePendingMedia(item.id)}
-                          className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-40"
+                            <img
+                              src={resolveApiMediaUrl(item.url)}
+                              alt={`Media ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                          {item.type === 'video' && (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
+                              {item.durationSeconds ? `${Math.round(item.durationSeconds)}s` : 'VIDEO'}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Remove existing media"
+                            disabled={submitting}
+                            onClick={() => removeExistingMedia(idx)}
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                      {pendingMedia.map((item, idx) => (
+                        <div
+                          key={item.id}
+                          className={`relative aspect-[4/5] rounded-xl overflow-hidden border ${
+                            isDarkArena ? 'bg-slate-900 border-white/15' : 'bg-slate-100 border-slate-200'
+                          }`}
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
+                          {item.type === 'video' ? (
+                            item.posterUrl ? (
+                              <img
+                                src={item.posterUrl}
+                                alt={`Selected video ${idx + 1}`}
+                                className="w-full h-full object-cover"
+                              />
+                            ) : (
+                              <div className="w-full h-full flex flex-col items-center justify-center bg-slate-900 text-slate-300 gap-1">
+                                <Film className="w-6 h-6 text-[#FF6B00]" />
+                                <span className="text-[10px] font-semibold">Video ready</span>
+                              </div>
+                            )
+                          ) : (
+                            <img
+                              src={item.previewUrl}
+                              alt={`Selected ${idx + 1}`}
+                              className="w-full h-full object-cover"
+                            />
+                          )}
+                          {item.type === 'video' && (
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/70 text-white text-[10px] font-mono">
+                              {item.durationSeconds ? `${Math.round(item.durationSeconds)}s` : 'VIDEO'}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            aria-label="Remove media"
+                            disabled={submitting}
+                            onClick={() => removePendingMedia(item.id)}
+                            className="absolute top-1 right-1 w-6 h-6 rounded-full bg-black/70 text-white flex items-center justify-center hover:bg-red-600 disabled:opacity-40 cursor-pointer"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Collapsible Entity Tagging Card */}
+                {!editingPost && options && (
+                  <div className={`rounded-2xl border overflow-hidden ${panelBoxClass}`}>
+                    <button
+                      type="button"
+                      onClick={() => setLinksExpanded((v) => !v)}
+                      className="w-full px-3.5 py-3 flex items-center justify-between gap-2 text-left cursor-pointer"
+                    >
+                      <span className={`inline-flex items-center gap-2 text-[12.5px] font-extrabold ${labelClass}`}>
+                        <Link2 className="w-4 h-4 text-[#FF6B00]" />
+                        <span>Link Tournament / Academy / Team / Player</span>
+                      </span>
+                      {linksExpanded ? (
+                        <ChevronUp className={`w-4 h-4 shrink-0 ${mutedLabelClass}`} />
+                      ) : (
+                        <ChevronDown className={`w-4 h-4 shrink-0 ${mutedLabelClass}`} />
+                      )}
+                    </button>
+
+                    {linksExpanded && (
+                      <div className="px-3.5 pb-3.5 space-y-2">
+                        <div className="relative">
+                          <Trophy className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            value={linkedTournamentId}
+                            onChange={(e) => setLinkedTournamentId(e.target.value)}
+                            className={`w-full min-h-[40px] pl-9 pr-8 py-1.5 text-[12.5px] font-medium border rounded-xl appearance-none cursor-pointer focus:outline-none focus:ring-2 ${fieldClass}`}
+                          >
+                            <option value="" className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                              Tag Tournament (None)
+                            </option>
+                            {options.tournaments.map((t) => (
+                              <option key={t.id} value={t.id} className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                                {t.name} ({t.sportType})
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedLabelClass}`} />
+                        </div>
+
+                        <div className="relative">
+                          <GraduationCap className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            value={linkedAcademyId}
+                            onChange={(e) => setLinkedAcademyId(e.target.value)}
+                            className={`w-full min-h-[40px] pl-9 pr-8 py-1.5 text-[12.5px] font-medium border rounded-xl appearance-none cursor-pointer focus:outline-none focus:ring-2 ${fieldClass}`}
+                          >
+                            <option value="" className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                              Tag Academy (None)
+                            </option>
+                            {options.academies.map((a) => (
+                              <option key={a.id} value={a.id} className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                                {a.name} ({a.city})
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedLabelClass}`} />
+                        </div>
+
+                        <div className="relative">
+                          <Users className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            value={linkedTeamId}
+                            onChange={(e) => setLinkedTeamId(e.target.value)}
+                            className={`w-full min-h-[40px] pl-9 pr-8 py-1.5 text-[12.5px] font-medium border rounded-xl appearance-none cursor-pointer focus:outline-none focus:ring-2 ${fieldClass}`}
+                          >
+                            <option value="" className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                              Tag Team (None)
+                            </option>
+                            {options.teams.map((tm) => (
+                              <option key={tm.id} value={tm.id} className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                                {tm.name} ({tm.sportType})
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedLabelClass}`} />
+                        </div>
+
+                        <div className="relative">
+                          <User className="w-4 h-4 text-[#FF6B00] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <select
+                            value={linkedPlayerId}
+                            onChange={(e) => setLinkedPlayerId(e.target.value)}
+                            className={`w-full min-h-[40px] pl-9 pr-8 py-1.5 text-[12.5px] font-medium border rounded-xl appearance-none cursor-pointer focus:outline-none focus:ring-2 ${fieldClass}`}
+                          >
+                            <option value="" className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                              Tag Player (None)
+                            </option>
+                            {options.players.map((pl) => (
+                              <option key={pl.id} value={pl.id} className={isDarkArena ? 'bg-[#0F172A] text-white' : ''}>
+                                {pl.name} ({pl.sportType})
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className={`w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedLabelClass}`} />
+                        </div>
                       </div>
-                    ))}
+                    )}
                   </div>
                 )}
-              </div>
 
-              {/* Entity Tagging */}
-              {!editingPost && options && (
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
-                  <p className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                    Link Tournament / Academy / Team / Player
-                  </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    <select
-                      value={linkedTournamentId}
-                      onChange={(e) => setLinkedTournamentId(e.target.value)}
-                      className="min-h-[40px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                    >
-                      <option value="">Tag Tournament (None)</option>
-                      {options.tournaments.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.name} ({t.sportType})
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={linkedAcademyId}
-                      onChange={(e) => setLinkedAcademyId(e.target.value)}
-                      className="min-h-[40px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                    >
-                      <option value="">Tag Academy (None)</option>
-                      {options.academies.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.name} ({a.city})
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={linkedTeamId}
-                      onChange={(e) => setLinkedTeamId(e.target.value)}
-                      className="min-h-[40px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                    >
-                      <option value="">Tag Team (None)</option>
-                      {options.teams.map((tm) => (
-                        <option key={tm.id} value={tm.id}>
-                          {tm.name} ({tm.sportType})
-                        </option>
-                      ))}
-                    </select>
-                    <select
-                      value={linkedPlayerId}
-                      onChange={(e) => setLinkedPlayerId(e.target.value)}
-                      className="min-h-[40px] px-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
-                    >
-                      <option value="">Tag Player (None)</option>
-                      {options.players.map((pl) => (
-                        <option key={pl.id} value={pl.id}>
-                          {pl.name} ({pl.sportType})
-                        </option>
-                      ))}
-                    </select>
+                {category === 'TOURNAMENT_ANNOUNCEMENT' && (
+                  <div
+                    className={`p-3.5 rounded-2xl border space-y-2.5 ${
+                      isDarkArena
+                        ? 'bg-orange-500/10 border-orange-500/30'
+                        : 'bg-orange-50/70 border-orange-200'
+                    }`}
+                  >
+                    <p className="text-xs font-bold text-[#FF6B00] uppercase tracking-wider">
+                      Tournament Pamphlet &amp; Schedule Details
+                    </p>
+                    <input
+                      type="text"
+                      value={pamphletTitle}
+                      onChange={(e) => setPamphletTitle(e.target.value)}
+                      placeholder="Pamphlet / Poster Headline (optional)"
+                      className={`w-full min-h-[40px] px-3 py-2 text-xs border rounded-xl focus:outline-none focus:ring-2 ${fieldClass}`}
+                    />
+                    <input
+                      type="text"
+                      value={scheduleSummary}
+                      onChange={(e) => setScheduleSummary(e.target.value)}
+                      placeholder="Key dates, timings & venue info"
+                      className={`w-full min-h-[40px] px-3 py-2 text-xs border rounded-xl focus:outline-none focus:ring-2 ${fieldClass}`}
+                    />
+                    <input
+                      type="text"
+                      value={registrationNote}
+                      onChange={(e) => setRegistrationNote(e.target.value)}
+                      placeholder="Entry fee / prize / registration deadline"
+                      className={`w-full min-h-[40px] px-3 py-2 text-xs border rounded-xl focus:outline-none focus:ring-2 ${fieldClass}`}
+                    />
                   </div>
-                </div>
-              )}
+                )}
+              </>
+            )}
+          </div>
 
-              {category === 'TOURNAMENT_ANNOUNCEMENT' && (
-                <div className="p-3.5 rounded-xl bg-orange-50/70 border border-orange-200 space-y-2.5">
-                  <p className="text-xs font-bold text-[#EA580C] uppercase tracking-wider">
-                    Tournament Pamphlet &amp; Schedule Details
-                  </p>
-                  <input
-                    type="text"
-                    value={pamphletTitle}
-                    onChange={(e) => setPamphletTitle(e.target.value)}
-                    placeholder="Pamphlet / Poster Headline (optional)"
-                    className="w-full min-h-[40px] px-3 py-2 text-xs border border-orange-200 rounded-lg bg-white"
-                  />
-                  <input
-                    type="text"
-                    value={scheduleSummary}
-                    onChange={(e) => setScheduleSummary(e.target.value)}
-                    placeholder="Key dates, timings & venue info"
-                    className="w-full min-h-[40px] px-3 py-2 text-xs border border-orange-200 rounded-lg bg-white"
-                  />
-                  <input
-                    type="text"
-                    value={registrationNote}
-                    onChange={(e) => setRegistrationNote(e.target.value)}
-                    placeholder="Entry fee / prize / registration deadline"
-                    className="w-full min-h-[40px] px-3 py-2 text-xs border border-orange-200 rounded-lg bg-white"
-                  />
-                </div>
-              )}
-            </>
-          )}
-        </div>
+          {/* Sticky Bottom Bar */}
+          <div
+            className={`px-4 sm:px-5 pt-2.5 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] space-y-2.5 shrink-0 border-t ${
+              isDarkArena ? 'bg-[#0A0F18] border-white/10' : 'bg-white border-slate-200'
+            }`}
+          >
+            {!editingPost && (
+              <div
+                className={`px-3 py-2 rounded-xl border flex items-center gap-2 text-[11.5px] ${
+                  isDarkArena
+                    ? 'bg-[#111826] border-white/10 text-slate-300'
+                    : 'bg-slate-50 border-slate-200/90 text-slate-600'
+                }`}
+              >
+                <Cloud className="w-4 h-4 text-[#FF6B00] shrink-0" />
+                <span>
+                  {submitting
+                    ? uploadProgress !== null
+                      ? `Uploading media (${uploadProgress}%) & publishing live...`
+                      : 'Publishing live...'
+                    : 'Drafts save automatically · Publishes live immediately.'}
+                </span>
+              </div>
+            )}
 
-        <div className="px-4 pt-3 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] border-t border-slate-200 bg-slate-50 sm:rounded-b-2xl flex flex-wrap items-center justify-between gap-2 shrink-0">
-          {!editingPost ? (
-            <p className="text-[11px] text-slate-500">
-              {submitting
-                ? uploadProgress !== null
-                  ? `Uploading media (${uploadProgress}%) & publishing live...`
-                  : 'Publishing live...'
-                : 'Drafts save automatically · Publishes live immediately.'}
-            </p>
-          ) : (
-            <span />
-          )}
-          <div className="flex items-center gap-2 ml-auto">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={onClose}
-              className="min-h-[42px] px-4 py-2 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              disabled={submitting || preparingMedia}
-              onClick={handleSubmit}
-              className="min-h-[42px] px-5 py-2 rounded-xl bg-[#EA580C] text-white text-sm font-bold hover:bg-orange-700 disabled:opacity-50 inline-flex items-center gap-2"
-            >
-              {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-              <span>{editingPost ? 'Save Changes' : submitting ? 'Publishing...' : 'Publish Live'}</span>
-            </button>
+            <div className="grid grid-cols-12 gap-2.5">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={onClose}
+                className={`col-span-5 min-h-[46px] rounded-2xl border text-[14px] font-bold transition-colors active:scale-[.98] cursor-pointer disabled:opacity-50 ${
+                  isDarkArena
+                    ? 'border-slate-600/70 bg-transparent hover:bg-white/5 text-white'
+                    : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-800'
+                }`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={submitting || preparingMedia}
+                onClick={handleSubmit}
+                className="col-span-7 min-h-[46px] rounded-2xl bg-gradient-to-r from-[#FF6B00] to-[#F45A00] hover:brightness-105 text-white text-[14px] font-extrabold inline-flex items-center justify-center gap-2 shadow-[0_6px_20px_rgba(255,107,0,0.35)] active:scale-[.98] transition-all cursor-pointer disabled:opacity-50"
+              >
+                {submitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <Send className="w-4 h-4" />
+                )}
+                <span>{editingPost ? 'Save Changes' : submitting ? 'Publishing...' : 'Publish Live'}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
-    </div>
 
       <ImageCropEditModal
         open={Boolean(activeCropFile)}
         file={activeCropFile}
         title={
           cropQueue.length > 1
-            ? `Crop & Edit Photo (${cropQueue.length} remaining)`
-            : 'Crop & Edit Post Photo'
+            ? `Edit Photo (${cropQueue.length} left)`
+            : 'Edit Photo'
         }
         defaultAspect="4:5"
-        allowedAspects={['3:4', '4:5', '1:1', '1.91:1']}
+        allowedAspects={['original', '1:1', '4:5', '3:4', '1.91:1', '9:16']}
         autoSelectClosestAspect
         allowAspectSwitch
         onCancel={() => setCropQueue((prev) => prev.slice(1))}
