@@ -91,6 +91,12 @@ import {
   getMediaShapeCss,
   traceMediaShapePath,
 } from './huddleEditor/mediaShapeUtils.ts';
+import { InAppGalleryPicker } from './InAppGalleryPicker.tsx';
+import {
+  addFilesToRecentGallery,
+  listRecentGalleryMedia,
+  type RecentGalleryItem,
+} from '../../utils/recentGalleryStorage.ts';
 
 export interface HuddleReshareSource {
   huddleId: string;
@@ -163,13 +169,13 @@ const RULER_TICKS = Array.from({ length: 33 }, (_, i) => i);
 const RECENT_STICKERS_KEY = 'maidanlive_huddle_recent_stickers_v1';
 const LAST_MENTIONS_KEY = 'maidanlive_huddle_last_mentions_v1';
 
-// Liquid frosted glass-drop button styling (translucent, never heavy solid black)
+// Soft translucent black glass-drop button styling (subtle dark tint, stays clearly transparent)
 const DROPLET_BTN =
-  'w-11 h-11 rounded-full bg-white/16 hover:bg-white/26 active:scale-95 backdrop-blur-xl border border-white/30 shadow-[inset_0_1px_2px_rgba(255,255,255,0.42),0_8px_22px_rgba(0,0,0,0.22)] text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-45';
+  'w-11 h-11 rounded-full bg-black/32 hover:bg-black/48 active:scale-95 backdrop-blur-xl border border-white/22 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22),0_8px_22px_rgba(0,0,0,0.3)] text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-45';
 const DROPLET_BTN_ACTIVE =
-  'w-11 h-11 rounded-full bg-[#FF6B00]/38 hover:bg-[#FF6B00]/48 active:scale-95 backdrop-blur-xl border border-[#FF8C33] shadow-[inset_0_1px_2px_rgba(255,255,255,0.45),0_0_20px_rgba(255,107,0,0.48)] text-white flex items-center justify-center transition-all cursor-pointer';
+  'w-11 h-11 rounded-full bg-[#FF6B00]/42 hover:bg-[#FF6B00]/55 active:scale-95 backdrop-blur-xl border border-[#FF8C33] shadow-[inset_0_1px_2px_rgba(255,255,255,0.35),0_0_20px_rgba(255,107,0,0.48)] text-white flex items-center justify-center transition-all cursor-pointer';
 const DROPLET_SM =
-  'w-9 h-9 rounded-full bg-white/16 hover:bg-white/26 active:scale-95 backdrop-blur-xl border border-white/30 shadow-[inset_0_1px_1px_rgba(255,255,255,0.4),0_6px_16px_rgba(0,0,0,0.2)] text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-40';
+  'w-9 h-9 rounded-full bg-black/32 hover:bg-black/48 active:scale-95 backdrop-blur-xl border border-white/22 shadow-[inset_0_1px_1px_rgba(255,255,255,0.22),0_6px_16px_rgba(0,0,0,0.28)] text-white flex items-center justify-center transition-all cursor-pointer disabled:opacity-40';
 
 function followUserToCandidate(
   u: FollowUserItem,
@@ -314,10 +320,12 @@ export function CreateHuddleModal({
   const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
 
-  // Saved Drafts (IndexedDB — supports full photo/video blobs & multiple drafts)
+  // Saved Drafts & In-App Recent Gallery (IndexedDB)
   const [savedDrafts, setSavedDrafts] = useState<SavedHuddleDraft[]>([]);
   const [draftsViewOpen, setDraftsViewOpen] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
+  const [recentGallery, setRecentGallery] = useState<RecentGalleryItem[]>([]);
+  const [galleryLoading, setGalleryLoading] = useState(false);
 
   // Mention search state
   const [mentionPromptOpen, setMentionPromptOpen] = useState(false);
@@ -557,6 +565,10 @@ export function CreateHuddleModal({
     setLastMentionedUsers(loadLastMentioned());
     setDraftsViewOpen(false);
     void listHuddleDrafts().then((list) => setSavedDrafts(list));
+    setGalleryLoading(true);
+    void listRecentGalleryMedia()
+      .then((list) => setRecentGallery(list))
+      .finally(() => setGalleryLoading(false));
 
     if (reshareSource) {
       setPhase('compose');
@@ -1094,19 +1106,25 @@ export function CreateHuddleModal({
     setError(null);
     setPreparing(true);
     try {
-      const normalized = await normalizeImageFileForUpload(rawFile, 1920, 0.9);
-      const nextUrl = URL.createObjectURL(normalized);
+      // Preserve full native image resolution for razor-sharp zooming!
+      const isStandardWebImg = /^image\/(jpeg|jpg|png|webp|gif)$/i.test(rawFile.type);
+      const sourceFile = isStandardWebImg
+        ? rawFile
+        : await normalizeImageFileForUpload(rawFile, 4096, 0.96);
+      const nextUrl = URL.createObjectURL(sourceFile);
       const dims = await readImageDimensions(nextUrl);
       revokePreview();
       setMode('image');
-      setPendingFile(normalized);
+      setPendingFile(sourceFile);
       setPendingPreviewUrl(nextUrl);
       setPendingPosterBlob(null);
       setDurationSeconds(null);
       setMediaDimensions(dims);
+      baseTransformRef.current = DEFAULT_BASE_TRANSFORM;
       setBaseTransform(DEFAULT_BASE_TRANSFORM);
       setActiveSheet('none');
       setPhase('compose');
+      void addFilesToRecentGallery([sourceFile]).then((updated) => setRecentGallery(updated));
     } catch (err) {
       setError(extractApiError(err, 'Failed to prepare Story photo.'));
     } finally {
@@ -1124,9 +1142,11 @@ export function CreateHuddleModal({
     setPendingPosterBlob(null);
     setDurationSeconds(dur ?? null);
     setMediaDimensions({ width: null, height: null });
+    baseTransformRef.current = DEFAULT_BASE_TRANSFORM;
     setBaseTransform(DEFAULT_BASE_TRANSFORM);
     setActiveSheet('none');
     setPhase('compose');
+    void addFilesToRecentGallery([videoFile]).then((updated) => setRecentGallery(updated));
     void extractVideoPosterBlob(videoFile).then((blob) => {
       if (blob) setPendingPosterBlob(blob);
     });
@@ -1134,20 +1154,28 @@ export function CreateHuddleModal({
     setMediaDimensions((prev) => (prev.width ? prev : dims));
   }
 
-  async function handleFileSelect(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  async function handleUnifiedMediaFile(file: File) {
     if (!file) return;
     setError(null);
-    if (expected === 'image') {
-      await stageImageFile(file);
+    if (file.type.startsWith('video/')) {
+      const dur = await getVideoDurationSeconds(file);
+      if (dur > 15.2) {
+        setPendingTrimFile(file);
+      } else {
+        await stageVideoFile(file, dur);
+      }
       return;
     }
-    const dur = await getVideoDurationSeconds(file);
-    if (dur > 15.2) {
-      setPendingTrimFile(file);
-    } else {
-      await stageVideoFile(file, dur);
+    await stageImageFile(file);
+  }
+
+  async function handleAddDeviceFilesToPicker(files: File[]) {
+    if (files.length === 0) return;
+    const updated = await addFilesToRecentGallery(files);
+    setRecentGallery(updated);
+    // If user selected a single photo/video, open it directly in the editor just like Instagram
+    if (files.length === 1) {
+      await handleUnifiedMediaFile(files[0]);
     }
   }
 
@@ -1717,6 +1745,8 @@ export function CreateHuddleModal({
       canvas.height = outH;
       const ctx = canvas.getContext('2d');
       if (!ctx) return pendingFile;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
 
       // Ambient dark canvas fill
       ctx.fillStyle = '#090B10';
@@ -1814,19 +1844,26 @@ export function CreateHuddleModal({
           ctx.clip();
           ctx.drawImage(img, -layout.rect.width / 2, -layout.rect.height / 2, layout.rect.width, layout.rect.height);
         } else {
-          // Exact contain fit multiplied by user scale + pan + rotation with crisp rounded corners!
+          // Full-width cover fit multiplied by user scale + pan + rotation with crisp rounded corners!
           const iw = img.naturalWidth || 1;
           const ih = img.naturalHeight || 1;
-          const fitScale = Math.min(outW / iw, outH / ih) * baseTransform.scale;
+          const fitScale = Math.max(outW / iw, outH / ih) * baseTransform.scale;
           const dw = iw * fitScale;
           const dh = ih * fitScale;
           const cx = outW / 2 + (baseTransform.panX / 100) * outW;
           const cy = outH / 2 + (baseTransform.panY / 100) * outH;
           ctx.translate(cx, cy);
           ctx.rotate((baseTransform.rotation * Math.PI) / 180);
-          ctx.beginPath();
-          ctx.roundRect(-dw / 2, -dh / 2, dw, dh, Math.min(dw, dh) * 0.055);
-          ctx.clip();
+          // Clip outer canvas rounded frame when at full size, or image itself when zoomed out
+          if (baseTransform.scale <= 1.01 && Math.abs(baseTransform.rotation) < 0.5 && baseTransform.panX === 0 && baseTransform.panY === 0) {
+            ctx.beginPath();
+            ctx.roundRect(-outW / 2, -outH / 2, outW, outH, 56);
+            ctx.clip();
+          } else {
+            ctx.beginPath();
+            ctx.roundRect(-dw / 2, -dh / 2, dw, dh, Math.min(dw, dh) * 0.055);
+            ctx.clip();
+          }
           ctx.drawImage(img, -dw / 2, -dh / 2, dw, dh);
         }
         ctx.restore();
@@ -1980,7 +2017,7 @@ export function CreateHuddleModal({
       }
 
       const blob = await new Promise<Blob | null>((resolve) =>
-        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.92)
+        canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.96)
       );
       if (!blob) return pendingFile;
       return new File([blob], `maidanlive-huddle-${Date.now()}.jpg`, { type: 'image/jpeg' });
@@ -2186,7 +2223,7 @@ export function CreateHuddleModal({
     );
   };
 
-  // Phase 1: Media Picker Sheet
+  // Phase 1: Instagram-Style In-App Gallery Picker Sheet (unified photo + video + Drafts)
   if (phase === 'pick') {
     return createPortal(
       <>
@@ -2196,17 +2233,17 @@ export function CreateHuddleModal({
           }}
           className={`fixed inset-0 z-[90] backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 ${outerBackdrop}`}
         >
-          <div className={`w-full sm:max-w-[440px] rounded-t-[28px] sm:rounded-[28px] border shadow-2xl overflow-hidden ${sheetClass}`}>
-            <div className="pt-2.5 pb-1 flex justify-center sm:hidden">
+          <div className={`w-full sm:max-w-[440px] h-[82dvh] sm:h-[min(86dvh,740px)] rounded-t-[28px] sm:rounded-[28px] border shadow-2xl overflow-hidden flex flex-col ${sheetClass}`}>
+            <div className="pt-2.5 pb-1 flex justify-center sm:hidden shrink-0">
               <span className={`w-10 h-1 rounded-full ${isDarkArena ? 'bg-white/25' : 'bg-slate-300'}`} />
             </div>
-            <div className={`px-5 pt-3 pb-3.5 border-b flex items-center justify-between ${isDarkArena ? 'border-white/10' : 'border-slate-200'}`}>
-              <div className="flex items-center gap-2">
+            <div className={`px-4 pt-2 pb-3 border-b flex items-center justify-between shrink-0 ${isDarkArena ? 'border-white/10' : 'border-slate-200'}`}>
+              <div className="flex items-center gap-2 min-w-0">
                 {draftsViewOpen && (
                   <button
                     type="button"
                     onClick={() => setDraftsViewOpen(false)}
-                    aria-label="Back"
+                    aria-label="Back to gallery"
                     className={`w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer ${
                       isDarkArena ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                     }`}
@@ -2214,237 +2251,108 @@ export function CreateHuddleModal({
                     <ArrowLeft className="w-4 h-4" />
                   </button>
                 )}
-                <div>
-                  <h2 className="font-display text-lg font-extrabold tracking-tight">
-                    {draftsViewOpen ? `Your Drafts (${savedDrafts.length})` : 'Add to Your Huddle'}
+                <div className="min-w-0">
+                  <h2 className="font-display text-base sm:text-lg font-extrabold tracking-tight truncate">
+                    {draftsViewOpen ? `Drafts (${savedDrafts.length})` : 'Add to Your Huddle'}
                   </h2>
-                  <p className={`text-[11.5px] ${mutedText}`}>
-                    {draftsViewOpen ? 'Tap a draft to continue editing' : 'Visible to your network for 24 hours'}
+                  <p className={`text-[11px] truncate ${mutedText}`}>
+                    {draftsViewOpen ? 'Tap any draft to continue editing' : 'Pick any photo or video from your gallery'}
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close"
-                className={`w-9 h-9 rounded-full inline-flex items-center justify-center cursor-pointer ${
-                  isDarkArena ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
-                }`}
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {draftsViewOpen ? (
-              <div className="p-4 sm:p-5 pb-[max(1.25rem,calc(1rem+env(safe-area-inset-bottom,0px)))] max-h-[60dvh] overflow-y-auto">
-                {savedDrafts.length === 0 ? (
-                  <p className={`text-xs text-center py-8 ${mutedText}`}>No saved drafts yet.</p>
-                ) : (
-                  <div className="grid grid-cols-3 gap-2.5">
-                    {savedDrafts.map((d) => (
-                      <div key={d.id} className="relative group rounded-2xl overflow-hidden border border-slate-200/70 dark:border-white/15 aspect-[9/15] bg-slate-900 shadow-sm">
-                        <button
-                          type="button"
-                          onClick={() => handleResumeDraft(d)}
-                          className="w-full h-full block cursor-pointer"
-                        >
-                          {d.thumbnailDataUrl ? (
-                            <img src={d.thumbnailDataUrl} alt="Draft preview" className="w-full h-full object-cover" />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-[#EA580C] to-slate-900 text-white text-[10px] font-bold px-1 text-center">
-                              {d.mode === 'text' ? (d.cardText || 'Text Huddle') : d.mode.toUpperCase()}
-                            </div>
-                          )}
-                          <span className="absolute bottom-1.5 left-1.5 px-1.5 py-0.5 rounded-full bg-black/65 backdrop-blur-sm text-white text-[9px] font-bold">
-                            {new Date(d.savedAt).toLocaleDateString([], { month: 'short', day: 'numeric' })}
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          aria-label="Delete draft"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            void handleDeleteDraft(d.id);
-                          }}
-                          className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-black/65 hover:bg-red-600 text-white flex items-center justify-center cursor-pointer transition-colors"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : (
-            <div className="p-4 sm:p-5 space-y-3 pb-[max(1.25rem,calc(1rem+env(safe-area-inset-bottom,0px)))]">
-              {error && (
-                <div className="p-3 rounded-xl bg-red-500/12 border border-red-500/35 text-xs text-red-500 font-semibold">
-                  {error}
-                </div>
-              )}
-
-              {saveToast && (
-                <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs font-bold text-emerald-600 flex items-center gap-1.5">
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span>{saveToast}</span>
-                </div>
-              )}
-
-              {preparing && (
-                <div className="p-3 rounded-xl bg-[#FF6B00]/12 border border-[#FF6B00]/30 text-xs font-bold text-[#FF6B00] flex items-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  <span>Opening Huddle Editor...</span>
-                </div>
-              )}
-
-              <div className="grid grid-cols-2 gap-3">
-                {Capacitor.isNativePlatform() ? (
-                  <div
-                    className={`min-h-[136px] p-4 rounded-2xl border border-dashed flex flex-col items-center justify-center text-center gap-2.5 ${
-                      isDarkArena ? 'border-[#FF6B00]/50 bg-[#1B1512]' : 'border-[#FF6B00]/55 bg-orange-50/75'
+              <div className="flex items-center gap-1.5 shrink-0">
+                {!draftsViewOpen && (
+                  <button
+                    type="button"
+                    onClick={() => setDraftsViewOpen(true)}
+                    className={`h-8 px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 border transition cursor-pointer ${
+                      savedDrafts.length > 0
+                        ? 'bg-[#0095F6] hover:bg-[#0081D6] border-[#0095F6] text-white'
+                        : isDarkArena
+                          ? 'bg-white/8 border-white/15 text-slate-200'
+                          : 'bg-slate-100 border-slate-200 text-slate-700'
                     }`}
                   >
-                    <span className="w-11 h-11 rounded-2xl bg-[#FF6B00] text-white flex items-center justify-center shadow-[0_6px_18px_rgba(255,107,0,0.35)]">
-                      <ImagePlus className="w-5 h-5" />
-                    </span>
-                    <p className="text-sm font-bold">Photo Huddle</p>
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void handleNativePhotoSelect('CAMERA')}
-                        className="px-2.5 py-1 rounded-lg bg-[#FF6B00] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Camera className="w-3 h-3" /> Camera
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleNativePhotoSelect('PHOTOS')}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer ${
-                          isDarkArena ? 'bg-white/10 text-white' : 'bg-white border border-slate-200 text-slate-800'
-                        }`}
-                      >
-                        Gallery
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <label
-                    className={`min-h-[136px] p-4 rounded-2xl border border-dashed flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition-colors ${
-                      isDarkArena
-                        ? 'border-[#FF6B00]/50 bg-gradient-to-br from-[#231610] to-[#14171D] hover:border-[#FF6B00]'
-                        : 'border-[#FF6B00]/55 bg-orange-50/75 hover:bg-orange-50'
-                    }`}
-                  >
-                    <span className="w-12 h-12 rounded-2xl bg-[#FF6B00] text-white flex items-center justify-center shadow-[0_6px_20px_rgba(255,107,0,0.38)]">
-                      <ImagePlus className="w-6 h-6" />
-                    </span>
-                    <div>
-                      <p className="text-sm font-extrabold">Select Photo</p>
-                      <p className={`text-[11px] mt-0.5 ${mutedText}`}>Gestures, swipe filters &amp; stickers</p>
-                    </div>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      disabled={preparing}
-                      onChange={(e) => void handleFileSelect(e, 'image')}
-                      className="hidden"
-                    />
-                  </label>
+                    <Bookmark className="w-3 h-3" />
+                    <span>Drafts{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}</span>
+                  </button>
                 )}
-
-                <label
-                  className={`min-h-[136px] p-4 rounded-2xl border border-dashed flex flex-col items-center justify-center text-center gap-2 cursor-pointer transition-colors ${
-                    isDarkArena
-                      ? 'border-sky-400/40 bg-gradient-to-br from-[#101E30] to-[#14171D] hover:border-sky-400'
-                      : 'border-sky-300 bg-sky-50/80 hover:bg-sky-50'
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close"
+                  className={`w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer ${
+                    isDarkArena ? 'bg-white/10 hover:bg-white/15 text-white' : 'bg-slate-100 hover:bg-slate-200 text-slate-700'
                   }`}
                 >
-                  <span
-                    className={`w-12 h-12 rounded-2xl flex items-center justify-center ${
-                      isDarkArena
-                        ? 'bg-sky-500/20 text-sky-300 border border-sky-400/30'
-                        : 'bg-sky-600 text-white shadow-sm'
-                    }`}
-                  >
-                    <Film className="w-6 h-6" />
-                  </span>
-                  <div>
-                    <p className="text-sm font-extrabold">Select Video</p>
-                    <p className={`text-[11px] mt-0.5 inline-flex items-center gap-1 ${mutedText}`}>
-                      <Scissors className="w-3 h-3 text-sky-500" />
-                      <span>Up to 15s clip</span>
-                    </p>
-                  </div>
-                  <input
-                    type="file"
-                    accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
-                    disabled={preparing}
-                    onChange={(e) => void handleFileSelect(e, 'video')}
-                    className="hidden"
-                  />
-                </label>
+                  <X className="w-4 h-4" />
+                </button>
               </div>
+            </div>
 
-              <button
-                type="button"
-                onClick={() => {
+            {(error || saveToast || preparing) && (
+              <div className="px-3 pt-2.5 space-y-2 shrink-0">
+                {error && (
+                  <div className="p-2.5 rounded-xl bg-red-500/12 border border-red-500/35 text-xs text-red-500 font-semibold">
+                    {error}
+                  </div>
+                )}
+                {saveToast && (
+                  <div className="p-2.5 rounded-xl bg-emerald-500/12 border border-emerald-500/30 text-xs font-bold text-emerald-600 flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5 shrink-0" />
+                    <span>{saveToast}</span>
+                  </div>
+                )}
+                {preparing && (
+                  <div className="p-2.5 rounded-xl bg-[#FF6B00]/12 border border-[#FF6B00]/30 text-xs font-bold text-[#FF6B00] flex items-center gap-2">
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <span>Opening Huddle Editor...</span>
+                  </div>
+                )}
+              </div>
+            )}
+
+            <div className="flex-1 min-h-0 flex flex-col pt-2.5">
+              <InAppGalleryPicker
+                isDarkArena={isDarkArena}
+                items={recentGallery}
+                loading={galleryLoading}
+                allowMultiple={true}
+                onSelectFile={(f) => void handleUnifiedMediaFile(f)}
+                onAddDeviceFiles={(files) => void handleAddDeviceFilesToPicker(files)}
+                onOpenCamera={
+                  Capacitor.isNativePlatform()
+                    ? () => void handleNativePhotoSelect('CAMERA')
+                    : undefined
+                }
+                onOpenText={() => {
                   revokePreview();
                   setPendingFile(null);
                   setPendingPreviewUrl('');
                   setPendingPosterBlob(null);
                   setMediaDimensions({ width: null, height: null });
                   setMode('text');
+                  baseTransformRef.current = DEFAULT_BASE_TRANSFORM;
                   setBaseTransform(DEFAULT_BASE_TRANSFORM);
                   setActiveSheet('none');
                   setPhase('compose');
                 }}
-                className={`w-full min-h-[52px] px-4 rounded-2xl border flex items-center justify-center gap-2 text-sm font-bold transition-colors cursor-pointer ${
-                  isDarkArena
-                    ? 'bg-white/[0.06] hover:bg-white/[0.1] border-white/10 text-white'
-                    : 'bg-slate-50 hover:bg-slate-100 border-slate-200 text-slate-900'
-                }`}
-              >
-                <Type className="w-4 h-4 text-[#FF6B00]" />
-                <span>Create Styled Text Huddle</span>
-                <Sparkles className="w-4 h-4 text-amber-500" />
-              </button>
-
-              {savedDrafts.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setDraftsViewOpen(true)}
-                  className={`w-full min-h-[54px] px-3.5 py-2 rounded-2xl border flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                    isDarkArena
-                      ? 'bg-[#1B1F2A] hover:bg-[#232836] border-white/12 text-white'
-                      : 'bg-orange-50/55 hover:bg-orange-50 border-orange-200/80 text-slate-900'
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    {savedDrafts[0].thumbnailDataUrl ? (
-                      <img
-                        src={savedDrafts[0].thumbnailDataUrl}
-                        alt=""
-                        className="w-9 h-9 rounded-xl object-cover border border-black/10 shrink-0"
-                      />
-                    ) : (
-                      <span className="w-9 h-9 rounded-xl bg-[#FF6B00]/15 text-[#FF6B00] flex items-center justify-center shrink-0">
-                        <Bookmark className="w-4 h-4" />
-                      </span>
-                    )}
-                    <div className="text-left min-w-0">
-                      <p className="text-sm font-extrabold leading-tight truncate">Drafts</p>
-                      <p className={`text-[11px] truncate ${mutedText}`}>
-                        {savedDrafts.length} saved {savedDrafts.length === 1 ? 'Huddle' : 'Huddles'}
-                      </p>
-                    </div>
-                  </div>
-                  <span className="px-2.5 py-1 rounded-full bg-[#FF6B00] text-white text-[11px] font-extrabold shrink-0">
-                    Open
-                  </span>
-                </button>
-              )}
+                drafts={savedDrafts.map((d) => ({
+                  id: d.id,
+                  thumbnailDataUrl: d.thumbnailDataUrl,
+                  mode: d.mode,
+                  cardText: d.cardText,
+                  savedAt: d.savedAt,
+                }))}
+                draftsOpen={draftsViewOpen}
+                onToggleDrafts={(v) => setDraftsViewOpen(v)}
+                onResumeDraft={(id) => {
+                  const found = savedDrafts.find((d) => d.id === id);
+                  if (found) handleResumeDraft(found);
+                }}
+                onDeleteDraft={(id) => void handleDeleteDraft(id)}
+              />
             </div>
-            )}
           </div>
         </div>
 
@@ -2487,10 +2395,10 @@ export function CreateHuddleModal({
             onPointerUp={handleStagePointerUp}
             onPointerCancel={handleStagePointerUp}
             onWheel={handleStageWheel}
-            className="relative flex-1 min-h-0 overflow-hidden rounded-b-[22px] bg-[#090B10] touch-none"
+            className="relative flex-1 min-h-0 overflow-hidden rounded-[24px] bg-[#090B10] touch-none"
           >
-            {/* Ambient blurred backdrop shown behind shrunk/rotated media */}
-            {mode !== 'text' && pendingPreviewUrl && (baseTransform.scale < 0.99 || Math.abs(baseTransform.rotation) > 1 || isReshareActive) && (
+            {/* Ambient blurred backdrop shown behind shrunk/panned/rotated media */}
+            {mode !== 'text' && pendingPreviewUrl && (baseTransform.scale < 0.99 || baseTransform.panX !== 0 || baseTransform.panY !== 0 || Math.abs(baseTransform.rotation) > 0.5 || isReshareActive) && (
               <div
                 aria-hidden="true"
                 style={{
@@ -2615,11 +2523,10 @@ export function CreateHuddleModal({
               <div
                 ref={baseMediaWrapRef}
                 style={{
-                  transform: `translate3d(${baseTransform.panX}%, ${baseTransform.panY}%, 0) scale(${baseTransform.scale}) rotate(${baseTransform.rotation}deg)`,
+                  transform: `translate(${baseTransform.panX}%, ${baseTransform.panY}%) scale(${baseTransform.scale}) rotate(${baseTransform.rotation}deg)`,
                   transformOrigin: 'center center',
-                  willChange: 'transform',
                 }}
-                className="w-full h-full flex items-center justify-center p-1"
+                className="w-full h-full flex items-center justify-center"
               >
                 {mode === 'video' ? (
                   pendingPreviewUrl ? (
@@ -2630,7 +2537,7 @@ export function CreateHuddleModal({
                       muted
                       playsInline
                       style={{ filter: combinedCssFilter }}
-                      className="max-w-full max-h-full w-auto h-auto object-contain rounded-[24px] shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
+                      className="w-full h-full object-cover rounded-[24px] shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
                     />
                   ) : null
                 ) : pendingPreviewUrl ? (
@@ -2639,7 +2546,7 @@ export function CreateHuddleModal({
                     alt="Huddle preview"
                     draggable={false}
                     style={{ filter: combinedCssFilter }}
-                    className="max-w-full max-h-full w-auto h-auto object-contain rounded-[24px] shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
+                    className="w-full h-full object-cover rounded-[24px] shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
                   />
                 ) : null}
               </div>
@@ -2714,8 +2621,7 @@ export function CreateHuddleModal({
                     left: `${layer.x}%`,
                     top: `${layer.y}%`,
                     zIndex: layer.zIndex,
-                    transform: `translate3d(-50%, -50%, 0) scale(${layer.scale}) rotate(${layer.rotation}deg)`,
-                    willChange: 'transform',
+                    transform: `translate(-50%, -50%) scale(${layer.scale}) rotate(${layer.rotation}deg)`,
                     touchAction: 'none',
                   }}
                   className={`absolute cursor-grab active:cursor-grabbing select-none ${
@@ -2934,7 +2840,7 @@ export function CreateHuddleModal({
               <div
                 onPointerDown={(e) => e.stopPropagation()}
                 onClick={(e) => e.stopPropagation()}
-                className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 px-2 py-1.5 rounded-full bg-white/16 backdrop-blur-xl border border-white/30 shadow-xl flex items-center gap-1"
+                className="absolute bottom-14 left-1/2 -translate-x-1/2 z-30 px-2 py-1.5 rounded-full bg-black/35 backdrop-blur-xl border border-white/22 shadow-xl flex items-center gap-1"
               >
                 {selectedLayer.kind === 'text' && (
                   <button
@@ -2995,7 +2901,7 @@ export function CreateHuddleModal({
                 <button
                   type="button"
                   onClick={() => setSettingsOpen((v) => !v)}
-                  className="px-2.5 h-8 rounded-full bg-white/16 hover:bg-white/26 backdrop-blur-xl border border-white/28 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                  className="px-2.5 h-8 rounded-full bg-black/32 hover:bg-black/48 backdrop-blur-xl border border-white/22 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                 >
                   {privacy === 'public' ? (
                     <Globe className="w-3 h-3 text-[#FF8C33]" />
@@ -3013,7 +2919,7 @@ export function CreateHuddleModal({
                       setSettingsOpen(false);
                       setMentionedListOpen((v) => !v);
                     }}
-                    className="px-2.5 h-8 rounded-full bg-white/16 hover:bg-white/26 backdrop-blur-xl border border-white/28 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
+                    className="px-2.5 h-8 rounded-full bg-black/32 hover:bg-black/48 backdrop-blur-xl border border-white/22 text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer"
                   >
                     {hideMentionsForOthers ? (
                       <EyeOff className="w-3 h-3 text-[#FF8C33]" />
@@ -3558,7 +3464,7 @@ export function CreateHuddleModal({
                         type="button"
                         disabled={savingDraft}
                         onClick={() => void handleSaveDraftAndExit()}
-                        className="w-full min-h-[44px] rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+                        className="w-full min-h-[44px] rounded-full bg-[#0095F6] hover:bg-[#0081D6] shadow-[0_4px_18px_rgba(0,149,246,0.45)] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
                       >
                         {savingDraft ? (
                           <Loader2 className="w-4 h-4 animate-spin" />

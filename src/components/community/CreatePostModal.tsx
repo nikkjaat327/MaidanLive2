@@ -48,6 +48,12 @@ import { VideoThumbnail } from '../common/VideoThumbnail.tsx';
 import { PostCard } from './PostCard.tsx';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
+import { InAppGalleryPicker } from './InAppGalleryPicker.tsx';
+import {
+  addFilesToRecentGallery,
+  listRecentGalleryMedia,
+  type RecentGalleryItem,
+} from '../../utils/recentGalleryStorage.ts';
 
 interface CreatePostModalProps {
   open: boolean;
@@ -124,6 +130,8 @@ export function CreatePostModal({
   const [submitting, setSubmitting] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [draftRestored, setDraftRestored] = useState(false);
+  const [recentGallery, setRecentGallery] = useState<RecentGalleryItem[]>([]);
+  const [galleryLoading, setGalleryLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const pendingMediaRef = useRef<PendingPostMediaItem[]>([]);
@@ -158,6 +166,10 @@ export function CreatePostModal({
     setStep('edit');
     setLinksExpanded(true);
     setCropQueue([]);
+    setGalleryLoading(true);
+    void listRecentGalleryMedia()
+      .then((list) => setRecentGallery(list))
+      .finally(() => setGalleryLoading(false));
     setPendingTrimVideo(null);
     setError(null);
     setUploadProgress(null);
@@ -418,10 +430,31 @@ export function CreatePostModal({
     });
   }
 
+  async function handleUnifiedGalleryFile(file: File) {
+    setError(null);
+    const remainingSlots = Math.max(0, 10 - totalMediaCount);
+    if (remainingSlots <= 0) {
+      setError('Maximum 10 media items allowed per update.');
+      return;
+    }
+    if (file.type.startsWith('video/')) {
+      const duration = await getVideoDurationSeconds(file);
+      if (duration > 15.2) {
+        setPendingTrimVideo(file);
+      } else {
+        stagePostVideo(file, duration);
+      }
+      return;
+    }
+    setCropQueue((prev) => [...prev, file].slice(0, remainingSlots));
+  }
+
   async function handleFilesSelected(e: React.ChangeEvent<HTMLInputElement>, expected: 'image' | 'video') {
     const files = Array.from(e.target.files || []);
     e.target.value = '';
     if (files.length === 0) return;
+
+    void addFilesToRecentGallery(files).then((updated) => setRecentGallery(updated));
 
     setError(null);
     const remainingSlots = Math.max(0, 10 - totalMediaCount);
@@ -1001,6 +1034,24 @@ export function CreatePostModal({
                         className="hidden"
                       />
                     </label>
+                  </div>
+
+                  {/* In-app Instagram-style recent photos & videos gallery */}
+                  <div className={`rounded-2xl border pt-2 pb-1 overflow-hidden ${isDarkArena ? 'border-white/10 bg-white/[0.02]' : 'border-slate-200 bg-slate-50/60'}`}>
+                    <InAppGalleryPicker
+                      isDarkArena={isDarkArena}
+                      items={recentGallery}
+                      loading={galleryLoading}
+                      compact={true}
+                      allowMultiple={true}
+                      onSelectFile={(f) => void handleUnifiedGalleryFile(f)}
+                      onAddDeviceFiles={(files) => {
+                        void addFilesToRecentGallery(files).then((updated) => setRecentGallery(updated));
+                        if (files.length === 1) {
+                          void handleUnifiedGalleryFile(files[0]);
+                        }
+                      }}
+                    />
                   </div>
 
                   {preparingMedia && (
