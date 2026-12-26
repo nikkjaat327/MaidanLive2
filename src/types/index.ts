@@ -62,6 +62,7 @@ export interface AuthUser {
   followedTournamentIds?: string[];
   notificationPreferences?: NotificationPreferences;
   avatarUrl?: string;
+  coverPhotoUrl?: string;
   bio?: string;
   city?: string;
   isPrivateProfile?: boolean;
@@ -728,6 +729,7 @@ export interface PlayerData {
   id: string;
   _id?: string;
   userId?: string;
+  username?: string | null;
   uniquePlayerId?: string | null;
   name: string;
   teamId?: { _id: string; id?: string; name: string; shortName?: string } | string | null;
@@ -1452,6 +1454,7 @@ export interface PublicPlayerCardStats {
 export interface PublicPlayerProfileData {
   id: string;
   userId?: string;
+  username?: string;
   uniquePlayerId: string | null;
   fullName: string;
   profilePhotoUrl: string;
@@ -1678,6 +1681,7 @@ export interface AcademyData {
   name: string;
   logoUrl?: string;
   coverImageUrl?: string;
+  canEditCover?: boolean;
   description: string;
   ownerManagerName: string;
   contactMobile: string;

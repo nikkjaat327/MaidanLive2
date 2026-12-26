@@ -9,6 +9,7 @@ import {
   Bookmark,
   Building2,
   Calendar,
+  Camera,
   Car,
   Check,
   CheckCircle2,
@@ -22,8 +23,10 @@ import {
   Globe,
   GraduationCap,
   HeartPulse,
+  ImagePlus,
   IndianRupee,
   Info,
+  Loader2,
   Mail,
   MapPin,
   Maximize2,
@@ -36,6 +39,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   Shirt,
+  Trash2,
   Trees,
   Trophy,
   UserPlus,
@@ -45,17 +49,21 @@ import {
   Bus,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
+import { Capacitor } from '@capacitor/core';
 import {
+  AcademyData,
   AcademyEnquiryMessage,
   AcademyEnquiryThread,
   AcademyFacilities,
   AcademyMembershipData,
 } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
+import { communityService } from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { AppImage } from '../../components/common/AppImage.tsx';
 import { MediaGalleryCarousel } from '../../components/community/MediaGalleryCarousel.tsx';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
+import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
 import { authService } from '../../services/auth/authService.ts';
 import { getSocketClient } from '../../services/socket/socketClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
@@ -85,6 +93,10 @@ import {
   isPlayerIdRequiredApiError,
 } from '../../utils/playerIdGate.ts';
 import { computeSmartTabScrollLeft } from '../../utils/smartTabScroll.ts';
+import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
+import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import { invalidateCachedImageUrl } from '../../utils/imageCache.ts';
 
 type AcademySectionId = 'programs' | 'roster' | 'fees' | 'facilities' | 'about';
 const ACADEMY_SECTION_IDS: AcademySectionId[] = [
@@ -104,7 +116,7 @@ export function AcademyDetailPage() {
   const [searchParams] = useSearchParams();
   const enquiryParam = searchParams.get('enquiry');
   const { customerUser } = useAuth();
-  const { customerScope } = useViewerScope();
+  const { scope, customerScope } = useViewerScope();
   const qc = useQueryClient();
   const { showUndoToast } = useUndoToast();
   const playerSummaryQuery = useMyPlayerSummaryQuery(Boolean(customerUser));
@@ -130,9 +142,23 @@ export function AcademyDetailPage() {
   const [activeImgIdx, setActiveImgIdx] = useState(0);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [galleryPaused, setGalleryPaused] = useState(false);
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverMenuOpen, setCoverMenuOpen] = useState(false);
+  const coverMenuRef = useRef<HTMLDivElement | null>(null);
+  const coverFileInputRef = useRef<HTMLInputElement | null>(null);
+  const coverCameraInputRef = useRef<HTMLInputElement | null>(null);
+  const closeCoverMenu = useCallback(() => setCoverMenuOpen(false), []);
+  useOutsideClick(coverMenuRef, coverMenuOpen, closeCoverMenu);
   const activeImgIdxRef = useRef<number>(0);
   activeImgIdxRef.current = activeImgIdx;
   const bookmarked = Boolean(customerUser && id && (bookmarksQuery.data || []).includes(id));
+  const canEditCover = Boolean(
+    academy?.canEditCover ||
+      (customerUser &&
+        (academy as (AcademyData & { ownerUserId?: string }) | null)?.ownerUserId ===
+          customerUser.id)
+  );
 
   // Share + QR Modal & Chat Forward Modal
   const [shareOpen, setShareOpen] = useState(false);
@@ -505,10 +531,122 @@ export function AcademyDetailPage() {
 
   const gallery = useMemo(() => {
     if (!academy) return [];
-    if (academy.images && academy.images.length > 0) return academy.images;
-    if (academy.coverImageUrl) return [{ url: academy.coverImageUrl, isPrimary: true }];
-    return [];
+    const baseImages = Array.isArray(academy.images) ? academy.images : [];
+    const coverUrl = String(academy.coverImageUrl || '').trim();
+    if (!coverUrl) return baseImages;
+    const deduped = baseImages.filter((img) => String(img?.url || '').trim() !== coverUrl);
+    return [{ url: coverUrl, isPrimary: true }, ...deduped];
   }, [academy]);
+
+  const handleCoverFileInput = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0] || null;
+    e.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setError(isHi ? 'कृपया एक वैध इमेज फ़ाइल चुनें।' : 'Please select a valid image file.');
+      return;
+    }
+    setCoverMenuOpen(false);
+    setPendingCoverFile(file);
+  };
+
+  const handleNativeCoverPick = async (source: 'CAMERA' | 'PHOTOS') => {
+    setCoverMenuOpen(false);
+    if (!Capacitor.isNativePlatform()) {
+      if (source === 'CAMERA') {
+        coverCameraInputRef.current?.click();
+      } else {
+        coverFileInputRef.current?.click();
+      }
+      return;
+    }
+    try {
+      const picked = await pickNativeImageAsFile({
+        source,
+        quality: 90,
+        fileNamePrefix: 'academy-cover',
+      });
+      if (picked) {
+        setPendingCoverFile(picked);
+      }
+    } catch (err) {
+      setError(
+        extractApiError(
+          err,
+          isHi ? 'कवर फ़ोटो चुनने में समस्या हुई।' : 'Could not select cover photo.'
+        )
+      );
+    }
+  };
+
+  const handleSaveCroppedCover = async (editedFile: File) => {
+    if (!academy) return;
+    setPendingCoverFile(null);
+    setUploadingCover(true);
+    setError(null);
+    setSuccess(null);
+    const prevCover = academy.coverImageUrl || '';
+    try {
+      const normalized = await normalizeImageFileForUpload(editedFile, 1600, 0.9);
+      const uploaded = await communityService.uploadMedia(normalized, 'avatar');
+      const nextUrl = String(uploaded?.url || '').trim();
+      if (!nextUrl) {
+        throw new Error(isHi ? 'कवर अपलोड विफल रहा।' : 'Cover upload returned an empty URL.');
+      }
+      const res = await academyService.updateCoverPhoto(academy.id, nextUrl);
+      const savedUrl = res.coverImageUrl || nextUrl;
+      if (prevCover && prevCover !== savedUrl) {
+        invalidateCachedImageUrl(prevCover);
+      }
+      qc.setQueryData<AcademyData>(queryKeys.academyDetail(academy.id, scope), (old) =>
+        old ? { ...old, coverImageUrl: savedUrl } : old
+      );
+      void qc.invalidateQueries({ queryKey: queryKeys.academyDetail(academy.id, scope) });
+      void qc.invalidateQueries({ queryKey: ['academies'] });
+      setActiveImgIdx(0);
+      setSuccess(isHi ? 'अकादमी कवर फ़ोटो अपडेट हो गया।' : 'Academy cover photo updated.');
+    } catch (err) {
+      setError(
+        extractApiError(
+          err,
+          isHi ? 'कवर फ़ोटो सेव नहीं हो सकी।' : 'Failed to save academy cover photo.'
+        )
+      );
+    } finally {
+      setUploadingCover(false);
+    }
+  };
+
+  const handleRemoveCoverPhoto = async () => {
+    if (!academy) return;
+    setCoverMenuOpen(false);
+    setUploadingCover(true);
+    setError(null);
+    setSuccess(null);
+    const prevCover = academy.coverImageUrl || '';
+    try {
+      await academyService.updateCoverPhoto(academy.id, '');
+      if (prevCover) {
+        invalidateCachedImageUrl(prevCover);
+      }
+      qc.setQueryData<AcademyData>(queryKeys.academyDetail(academy.id, scope), (old) =>
+        old ? { ...old, coverImageUrl: '' } : old
+      );
+      void qc.invalidateQueries({ queryKey: queryKeys.academyDetail(academy.id, scope) });
+      void qc.invalidateQueries({ queryKey: ['academies'] });
+      setActiveImgIdx(0);
+      setSuccess(isHi ? 'कवर फ़ोटो हटा दी गई।' : 'Academy cover photo removed.');
+    } catch (err) {
+      setError(
+        extractApiError(
+          err,
+          isHi ? 'कवर फ़ोटो हटाई नहीं जा सकी।' : 'Failed to remove academy cover photo.'
+        )
+      );
+    } finally {
+      setUploadingCover(false);
+    }
+  };
 
   const scrollToSlide = useCallback(
     (idx: number) => {
@@ -838,6 +976,95 @@ export function AcademyDetailPage() {
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-[#0B172F] via-[#13294B] to-[#0B6E4F] flex items-center justify-center text-white/30">
               <Building2 className="w-14 h-14" />
+            </div>
+          )}
+
+          {canEditCover && (
+            <div ref={coverMenuRef} className="absolute bottom-3 right-3 z-20">
+              <input
+                ref={coverFileInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleCoverFileInput}
+              />
+              <input
+                ref={coverCameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={handleCoverFileInput}
+              />
+              <button
+                type="button"
+                disabled={uploadingCover}
+                onClick={() => setCoverMenuOpen((v) => !v)}
+                className="inline-flex items-center gap-1.5 min-h-[34px] px-3 py-1.5 rounded-xl bg-slate-950/65 hover:bg-slate-950/85 text-white text-xs font-semibold border border-white/20 backdrop-blur-sm shadow-sm transition-colors cursor-pointer disabled:opacity-60"
+              >
+                {uploadingCover ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Camera className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {uploadingCover
+                    ? isHi
+                      ? 'अपलोड हो रहा है...'
+                      : 'Uploading...'
+                    : academy.coverImageUrl
+                      ? isHi
+                        ? 'कवर बदलें'
+                        : 'Edit Cover'
+                      : isHi
+                        ? 'कवर जोड़ें'
+                        : 'Add Cover'}
+                </span>
+              </button>
+
+              {coverMenuOpen && (
+                <div className="absolute right-0 bottom-full mb-1.5 w-48 rounded-2xl bg-white border border-slate-200/90 shadow-xl py-1.5 overflow-hidden text-slate-800">
+                  <button
+                    type="button"
+                    onClick={() => void handleNativeCoverPick('CAMERA')}
+                    className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <Camera className="w-4 h-4 text-slate-500" />
+                    <span>{isHi ? 'कैमरा से लें' : 'Take Photo'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleNativeCoverPick('PHOTOS')}
+                    className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                  >
+                    <ImagePlus className="w-4 h-4 text-slate-500" />
+                    <span>{isHi ? 'गैलरी से अपलोड करें' : 'Upload from Gallery'}</span>
+                  </button>
+                  {academy.coverImageUrl && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCoverMenuOpen(false);
+                          setLightboxIdx(0);
+                        }}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-semibold hover:bg-slate-50 flex items-center gap-2.5 cursor-pointer"
+                      >
+                        <Maximize2 className="w-4 h-4 text-slate-500" />
+                        <span>{isHi ? 'कवर देखें' : 'View Cover'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveCoverPhoto()}
+                        className="w-full px-3.5 py-2.5 text-left text-xs font-semibold text-red-600 hover:bg-red-50 flex items-center gap-2.5 cursor-pointer border-t border-slate-100 mt-1 pt-2.5"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                        <span>{isHi ? 'कवर हटाएं' : 'Remove Cover'}</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2036,6 +2263,18 @@ export function AcademyDetailPage() {
           );
           void qc.invalidateQueries({ queryKey: queryKeys.myEnquiries(customerScope) });
         }}
+      />
+
+      <ImageCropEditModal
+        open={Boolean(pendingCoverFile)}
+        file={pendingCoverFile}
+        title={isHi ? 'अकादमी कवर क्रॉप व रीसाइज़ करें' : 'Crop & Resize Academy Cover'}
+        defaultAspect="2.5:1"
+        allowedAspects={['original', '16:9', '1.91:1', '2:1', '2.5:1', '3:1', '4:3']}
+        showSizeSelector
+        applyButtonLabel={isHi ? 'कवर सेव करें' : 'Save Cover'}
+        onCancel={() => setPendingCoverFile(null)}
+        onApply={(editedFile) => void handleSaveCroppedCover(editedFile)}
       />
     </div>
   );

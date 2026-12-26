@@ -1605,6 +1605,7 @@ export interface PublicUserProfile {
   name: string;
   username: string;
   avatarUrl: string;
+  coverPhotoUrl?: string;
   bio: string;
   city: string;
   favoriteSport: string;

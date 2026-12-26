@@ -113,6 +113,7 @@ export interface IUser extends Document {
   followedTournamentIds: mongoose.Types.ObjectId[];
   notificationPreferences: INotificationPreferences;
   avatarUrl?: string;
+  coverPhotoUrl?: string;
   bio?: string;
   city?: string;
   isPrivateProfile?: boolean;
@@ -229,6 +230,7 @@ const userSchema = new Schema<IUser>(
       directMessages: { type: Boolean, default: true },
     },
     avatarUrl: { type: String, trim: true, default: '' },
+    coverPhotoUrl: { type: String, trim: true, default: '' },
     bio: { type: String, trim: true, default: '', maxlength: 300 },
     city: { type: String, trim: true, default: '', maxlength: 100 },
     isPrivateProfile: { type: Boolean, default: false },

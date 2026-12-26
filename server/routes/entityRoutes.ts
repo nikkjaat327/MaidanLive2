@@ -2267,10 +2267,22 @@ router.get('/players/:id', async (req: Request, res: Response) => {
       }
     }
 
+    let linkedUsername: string | null = null;
+    if (linkedUserId) {
+      const linkedUser: any = await User.findById(linkedUserId)
+        .select('username')
+        .lean()
+        .catch(() => null);
+      if (linkedUser?.username) {
+        linkedUsername = String(linkedUser.username);
+      }
+    }
+
     res.json({
       player: {
         ...sanitizePublicPlayer(player),
         userId: linkedUserId,
+        username: linkedUsername,
         uniquePlayerId: linkedUniquePlayerId,
       },
       totals,

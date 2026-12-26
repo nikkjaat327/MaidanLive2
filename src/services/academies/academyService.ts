@@ -61,6 +61,14 @@ export const academyService = {
     return data;
   },
 
+  async updateCoverPhoto(id: string, coverImageUrl: string): Promise<{ id: string; coverImageUrl: string }> {
+    const { data } = await customerApi.patch<{ id: string; coverImageUrl: string }>(
+      `/academies/${encodeURIComponent(id)}/cover`,
+      { coverImageUrl }
+    );
+    return data;
+  },
+
   async listPublicAcademies(params?: {
     search?: string;
     sport?: string;

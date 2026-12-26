@@ -3,23 +3,26 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
 import {
   Ban,
+  Camera,
   Check,
   Clock,
   Eye,
   Film,
   Flag,
-  Grid,
   Heart,
+  ImagePlus,
+  Images,
   Layers,
+  LayoutGrid,
   LayoutList,
   Loader2,
   Lock,
-  MapPin,
   MessageCircle,
   MoreHorizontal,
   Pencil,
   Play,
   Plus,
+  PlusCircle,
   Share2,
   ShieldCheck,
   Trash2,
@@ -30,12 +33,14 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
 import {
   communityService,
   type FollowUserItem,
   type PublicUserProfile,
   type SocialPostData,
 } from '../../services/community/communityService.ts';
+import { authService } from '../../services/auth/authService.ts';
 import {
   reelService,
   type ReelItem,
@@ -43,13 +48,16 @@ import {
 } from '../../services/community/reelService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
-import { extractApiError, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
+import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { buildUserProfileUrl } from '../../utils/shareUrl.ts';
+import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
+import { invalidateCachedImageUrl } from '../../utils/imageCache.ts';
 import {
   ReportContentModal,
   type ReportTargetSpec,
@@ -57,6 +65,7 @@ import {
 import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
 import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
+import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
 import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
 import { VideoThumbnail } from '../../components/common/VideoThumbnail.tsx';
@@ -67,6 +76,21 @@ import { useUserProfileQuery } from '../../hooks/queries/useUserQueries.ts';
 import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useUndoToast } from '../../context/UndoToastContext.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
+import kabaddiBannerImg from '../../assets/images/player_card_kabaddi_1797860701866.jpg';
+import cricketBannerImg from '../../assets/images/player_card_cricket_1797860700148.jpg';
+import footballBannerImg from '../../assets/images/player_card_football_clean_1797860812873.jpg';
+import volleyballBannerImg from '../../assets/images/player_card_volleyball_clean_1797860811151.jpg';
+import defaultStadiumBannerImg from '../../assets/images/profile_stadium_banner_1797852696116.jpg';
+
+function getDefaultSportBanner(sport?: string): string {
+  const s = String(sport || '').trim().toLowerCase();
+  if (s.includes('kabaddi')) return kabaddiBannerImg;
+  if (s.includes('cricket')) return cricketBannerImg;
+  if (s.includes('football') || s.includes('soccer')) return footballBannerImg;
+  if (s.includes('volleyball')) return volleyballBannerImg;
+  return defaultStadiumBannerImg;
+}
 
 type PostsFeedPage = Awaited<ReturnType<typeof communityService.listPosts>>;
 
@@ -74,11 +98,12 @@ export function UserProfilePage() {
   const { username, id } = useParams<{ username?: string; id?: string }>();
   const identifier = username || id || '';
   const navigate = useNavigate();
-  const { customerUser, refreshCustomer } = useAuth();
+  const { customerUser, refreshCustomer, updateCustomerUser } = useAuth();
   const { customerScope } = useViewerScope();
   const queryClient = useQueryClient();
   const { showUndoToast } = useUndoToast();
   const { t } = useLanguage();
+  const { isDarkArena } = useCustomerTheme();
   const isLoggedIn = Boolean(customerUser);
 
   const profileQuery = useUserProfileQuery(identifier, Boolean(identifier));
@@ -178,6 +203,12 @@ export function UserProfilePage() {
   const [deletingReel, setDeletingReel] = useState(false);
   const [editProfileOpen, setEditProfileOpen] = useState(false);
   const [avatarLightboxOpen, setAvatarLightboxOpen] = useState(false);
+  const [coverLightboxOpen, setCoverLightboxOpen] = useState(false);
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverMenuOpen, setCoverMenuOpen] = useState(false);
+  const coverMenuRef = useRef<HTMLDivElement>(null);
+  useOutsideClick(coverMenuRef, coverMenuOpen, () => setCoverMenuOpen(false));
 
   const [commentsPost, setCommentsPost] = useState<SocialPostData | null>(null);
   const [sharingPost, setSharingPost] = useState<SocialPostData | null>(null);
@@ -698,6 +729,77 @@ export function UserProfilePage() {
     }
   }
 
+  function handleCoverFileInput(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    setCoverMenuOpen(false);
+    if (!file) return;
+    setPendingCoverFile(file);
+  }
+
+  async function handleNativeCoverPick(source: 'CAMERA' | 'PHOTOS') {
+    setCoverMenuOpen(false);
+    try {
+      const file = await pickNativeImageAsFile({
+        source,
+        quality: 90,
+        fileNamePrefix: 'cover',
+      });
+      if (file) setPendingCoverFile(file);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
+    }
+  }
+
+  async function handleSaveCroppedCover(file: File) {
+    if (!profile?.isSelf) return;
+    setUploadingCover(true);
+    try {
+      const prevCoverUrl = profile.coverPhotoUrl || '';
+      const normalized = await normalizeImageFileForUpload(file, 1600, 0.9);
+      const uploaded = await communityService.uploadMedia(normalized, 'avatar');
+      const updatedUser = await authService.updateCustomerProfile({
+        coverPhotoUrl: uploaded.url,
+      });
+      if (prevCoverUrl && prevCoverUrl !== updatedUser.coverPhotoUrl) {
+        invalidateCachedImageUrl(prevCoverUrl);
+      }
+      updateCustomerUser(updatedUser);
+      setProfile((prev) =>
+        prev ? { ...prev, coverPhotoUrl: updatedUser.coverPhotoUrl || uploaded.url } : prev
+      );
+      void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+      showToast('Cover photo updated.');
+    } catch (err) {
+      showToast(extractApiError(err, 'Failed to upload cover photo.'));
+    } finally {
+      setUploadingCover(false);
+    }
+  }
+
+  async function handleRemoveCoverPhoto() {
+    if (!profile?.isSelf) return;
+    setCoverMenuOpen(false);
+    setUploadingCover(true);
+    try {
+      const prevCoverUrl = profile.coverPhotoUrl || '';
+      const updatedUser = await authService.updateCustomerProfile({
+        coverPhotoUrl: '',
+      });
+      if (prevCoverUrl) {
+        invalidateCachedImageUrl(prevCoverUrl);
+      }
+      updateCustomerUser(updatedUser);
+      setProfile((prev) => (prev ? { ...prev, coverPhotoUrl: '' } : prev));
+      void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+      showToast('Cover photo reset.');
+    } catch (err) {
+      showToast(extractApiError(err, 'Failed to remove cover photo.'));
+    } finally {
+      setUploadingCover(false);
+    }
+  }
+
   if (loading) {
     return (
       <div className="max-w-3xl mx-auto px-4 py-16 flex justify-center">
@@ -718,378 +820,651 @@ export function UserProfilePage() {
     );
   }
 
+  const hasCustomCover = Boolean(profile.coverPhotoUrl);
+  const displaySport =
+    profile.favoriteSport ||
+    profile.linkedPlayerProfile?.sportType ||
+    profile.teams?.[0]?.sportType ||
+    '';
+  const bannerImageSrc = hasCustomCover
+    ? profile.coverPhotoUrl!
+    : getDefaultSportBanner(displaySport);
+
   return (
-    <div className="relative w-full max-w-3xl mx-auto px-3.5 sm:px-5 py-4 sm:py-6 space-y-4 sm:space-y-5 pb-24">
+    <div className="relative w-full max-w-3xl mx-auto px-3 sm:px-5 py-3 sm:py-5 space-y-3.5 sm:space-y-4 pb-24">
+      {/* Unified Profile Hero Card */}
       <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-60 bg-gradient-to-b from-[#FF6B00]/10 via-transparent to-transparent"
-      />
-
-      {profile.isSelf && (
-        <div className="flex items-center justify-end gap-3">
-          <span className="px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 text-[11px] font-bold text-[#EA580C]">
-            My Profile
-          </span>
-        </div>
-      )}
-
-      {/* Profile Header Card */}
-      <div className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-sm space-y-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-start gap-3.5 min-w-0">
-            {profile.avatarUrl ? (
-              <button
-                type="button"
-                onClick={() => setAvatarLightboxOpen(true)}
-                aria-label="View profile photo"
-                title="View profile photo"
-                className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl overflow-hidden shrink-0 border-2 border-white shadow-md hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#FF6B00] transition"
-              >
-                <AppImage
-                  src={profile.avatarUrl}
-                  name={profile.name}
-                  alt={profile.name}
-                  variant="avatar"
-                  maxWidth={200}
-                  showSkeleton={false}
-                  loading="eager"
-                  className="w-full h-full rounded-2xl font-display text-xl font-extrabold"
-                  fallbackClassName="bg-slate-900 text-white"
-                />
-              </button>
-            ) : (
+        className={`rounded-[24px] overflow-hidden border shadow-[0_10px_30px_rgba(15,23,42,0.08)] ${
+          isDarkArena
+            ? 'bg-[#0F172A] border-slate-800'
+            : 'bg-white border-slate-200/80'
+        }`}
+      >
+        {/* Dark Athletic Cover Banner */}
+        <div className="relative">
+          <div className="relative h-[168px] sm:h-[205px] w-full overflow-hidden bg-[#0A1633]">
+            {hasCustomCover ? (
               <AppImage
-                src={null}
-                name={profile.name}
-                alt={profile.name}
-                variant="avatar"
+                src={bannerImageSrc}
+                alt={`${profile.name} cover`}
+                variant="banner"
+                maxWidth={1280}
                 showSkeleton={false}
-                className="w-16 h-16 sm:w-[72px] sm:h-[72px] rounded-2xl shrink-0 border-2 border-white shadow-md font-display text-xl font-extrabold"
-                fallbackClassName="bg-slate-900 text-white"
+                loading="eager"
+                className="w-full h-full"
+                imgClassName="w-full h-full object-cover object-center"
+                fallbackClassName="bg-[#0A1633]"
+              />
+            ) : (
+              <img
+                src={bannerImageSrc}
+                alt=""
+                aria-hidden="true"
+                className="w-full h-full object-cover object-center opacity-85"
               />
             )}
 
-            <div className="min-w-0 space-y-1">
-              <div className="flex items-center gap-1.5 flex-wrap">
-                <h1 className="font-display text-lg sm:text-xl font-extrabold text-slate-900 truncate">
+            {/* Navy Athletic Scrim + Diagonal Orange Swoosh Glow */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-r from-[#071127]/90 via-[#0C1B3D]/55 to-[#071127]/40"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#060E22]/95 via-transparent to-[#060E22]/25"
+            />
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute -bottom-10 right-6 w-56 h-24 rotate-[-16deg] bg-gradient-to-r from-transparent via-[#FF6B00]/30 to-[#FF8A1F]/45 blur-xl"
+            />
+
+            {/* Name + @username + Sport Pill inside banner */}
+            <div className="absolute left-[112px] sm:left-[132px] right-4 bottom-3.5 sm:bottom-4 z-10 min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <h1 className="font-display text-lg sm:text-2xl font-extrabold text-white tracking-tight truncate drop-shadow-sm leading-tight">
                   {profile.name}
                 </h1>
-                {profile.isMutual && (
-                  <span className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[10px] font-bold text-emerald-700">
-                    {t('follow.mutual', 'Mutual')}
-                  </span>
+                {profile.isPrivateProfile && (
+                  <Lock className="w-3.5 h-3.5 text-white/80 shrink-0" aria-label="Private profile" />
                 )}
-                {!profile.isMutual && profile.followsMe && (
-                  <span className="px-2 py-0.5 rounded-md bg-slate-100 text-[10px] font-semibold text-slate-600">
-                    {t('follow.followsYou', 'Follows you')}
-                  </span>
-                )}
-                {isLoggedIn &&
-                  !profile.isSelf &&
-                  !profile.followsMe &&
-                  !profile.isBlockedByMe &&
-                  !profile.hasBlockedMe && (
-                    <span className="px-2 py-0.5 rounded-md bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-500">
-                      {t('follow.notFollowingYou', 'Not following you')}
-                    </span>
-                  )}
               </div>
               {profile.username && (
-                <p className="font-mono text-xs font-semibold text-slate-500">
+                <p className="text-xs sm:text-sm font-medium text-slate-200/90 truncate leading-none">
                   @{profile.username}
                 </p>
               )}
-              <div className="flex items-center gap-2.5 text-[11px] text-slate-600 flex-wrap pt-0.5">
-                {profile.favoriteSport && (
-                  <span className="font-bold text-[#FF6B00]">{profile.favoriteSport}</span>
-                )}
-                {profile.city && (
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="w-3 h-3 text-slate-400" />
-                    {profile.city}
+              {displaySport && (
+                <div className="pt-1">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFF4E8] text-[#EA580C] text-[11px] font-bold shadow-xs">
+                    <Users className="w-3 h-3 shrink-0" />
+                    <span>{displaySport}</span>
                   </span>
-                )}
-                {profile.isPrivateProfile && (
-                  <span className="inline-flex items-center gap-1 text-slate-500">
-                    <Lock className="w-3 h-3" />
-                    Private
-                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Own Profile Cover Upload / Crop Button */}
+            {profile.isSelf && (
+              <div ref={coverMenuRef} className="absolute top-2.5 right-2.5 sm:top-3 sm:right-3 z-20">
+                <button
+                  type="button"
+                  disabled={uploadingCover}
+                  onClick={() => setCoverMenuOpen((v) => !v)}
+                  aria-label="Edit cover photo"
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full bg-slate-950/55 hover:bg-slate-950/75 text-white text-[11px] font-bold border border-white/25 backdrop-blur-md transition-all active:scale-[.96] disabled:opacity-60 cursor-pointer"
+                >
+                  {uploadingCover ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Camera className="w-3.5 h-3.5" />
+                  )}
+                  <span className="hidden sm:inline">{hasCustomCover ? 'Edit Cover' : 'Add Cover'}</span>
+                </button>
+
+                {coverMenuOpen && (
+                  <div className="absolute right-0 top-full mt-1.5 w-44 rounded-xl bg-white border border-slate-200 shadow-2xl py-1 text-xs font-semibold text-slate-800 overflow-hidden z-30">
+                    {Capacitor.isNativePlatform() ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => void handleNativeCoverPick('CAMERA')}
+                          className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2"
+                        >
+                          <Camera className="w-3.5 h-3.5 text-[#FF6B00]" />
+                          <span>Take Cover Photo</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleNativeCoverPick('PHOTOS')}
+                          className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2"
+                        >
+                          <ImagePlus className="w-3.5 h-3.5 text-[#FF6B00]" />
+                          <span>Choose from Gallery</span>
+                        </button>
+                      </>
+                    ) : (
+                      <label className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2 cursor-pointer">
+                        <ImagePlus className="w-3.5 h-3.5 text-[#FF6B00]" />
+                        <span>{hasCustomCover ? 'Upload New Cover' : 'Upload Cover Photo'}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={handleCoverFileInput}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
+                    {hasCustomCover && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCoverMenuOpen(false);
+                            setCoverLightboxOpen(true);
+                          }}
+                          className="w-full px-3 py-2 text-left hover:bg-slate-50 flex items-center gap-2"
+                        >
+                          <Eye className="w-3.5 h-3.5 text-slate-500" />
+                          <span>View Cover</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleRemoveCoverPhoto()}
+                          className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Reset to Default</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Actions */}
-          <div className="flex items-center gap-1.5 shrink-0 flex-nowrap">
-            {profile.isSelf ? (
-              <>
+          {/* Square-rounded Overlapping Avatar matching reference */}
+          <div className="absolute left-4 sm:left-5 -bottom-7 sm:-bottom-8 z-20">
+            <div className="relative">
+              {profile.avatarUrl ? (
+                <button
+                  type="button"
+                  onClick={() => setAvatarLightboxOpen(true)}
+                  aria-label="View profile photo"
+                  title="View profile photo"
+                  className={`w-[84px] h-[84px] sm:w-[98px] sm:h-[98px] rounded-[20px] overflow-hidden border-[3.5px] shadow-[0_8px_22px_rgba(15,23,42,0.22)] hover:opacity-95 focus:outline-none focus:ring-2 focus:ring-[#FF6B00] transition ${
+                    isDarkArena ? 'border-[#0F172A] bg-[#0A1428]' : 'border-white bg-[#0A1428]'
+                  }`}
+                >
+                  <AppImage
+                    src={profile.avatarUrl}
+                    name={profile.name}
+                    alt={profile.name}
+                    variant="avatar"
+                    maxWidth={240}
+                    showSkeleton={false}
+                    loading="eager"
+                    className="w-full h-full font-display text-3xl font-extrabold"
+                    fallbackClassName="bg-[#0A1428] text-white"
+                  />
+                </button>
+              ) : (
+                <div
+                  className={`w-[84px] h-[84px] sm:w-[98px] sm:h-[98px] rounded-[20px] border-[3.5px] shadow-[0_8px_22px_rgba(15,23,42,0.22)] flex items-center justify-center bg-[#0A1428] ${
+                    isDarkArena ? 'border-[#0F172A]' : 'border-white'
+                  }`}
+                >
+                  <span className="font-display text-3xl sm:text-4xl font-extrabold text-white select-none">
+                    {(profile.name || 'M').trim().charAt(0).toUpperCase()}
+                  </span>
+                </div>
+              )}
+
+              {profile.isSelf && (
                 <button
                   type="button"
                   onClick={() => setEditProfileOpen(true)}
-                  aria-label="Edit profile"
-                  title="Edit profile"
-                  className="w-10 h-10 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 inline-flex items-center justify-center shrink-0 active:scale-[.95] transition-all"
-                >
-                  <Pencil className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleShareProfile}
-                  aria-label="Share profile"
-                  title="Share profile"
-                  className="w-10 h-10 rounded-xl border border-orange-200 bg-white text-[#EA580C] hover:bg-orange-50 inline-flex items-center justify-center shrink-0 active:scale-[.95] transition-all"
-                >
-                  <Share2 className="w-4 h-4" />
-                </button>
-              </>
-            ) : profile.isBlockedByMe ? (
-              <button
-                type="button"
-                onClick={handleBlockToggle}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold whitespace-nowrap active:scale-[.97] transition-all"
-              >
-                Unblock User
-              </button>
-            ) : !profile.hasBlockedMe ? (
-              <>
-                <button
-                  type="button"
-                  disabled={followBusy}
-                  onClick={() => handleFollowToggle(false)}
-                  className={`min-h-[38px] px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[.97] ${
-                    profile.followStatus === 'ACCEPTED'
-                      ? 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
-                      : profile.followStatus === 'PENDING'
-                        ? 'border border-amber-300 bg-amber-50 text-amber-800'
-                        : 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/20'
+                  aria-label="Change profile photo"
+                  className={`w-7 h-7 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] text-white border-2 flex items-center justify-center shadow-md absolute -bottom-1 -right-1 transition-all active:scale-[.94] cursor-pointer ${
+                    isDarkArena ? 'border-[#0F172A]' : 'border-white'
                   }`}
                 >
-                  {profile.followStatus === 'ACCEPTED' ? (
-                    <>
-                      <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                      <span>{t('follow.following', 'Following')}</span>
-                    </>
-                  ) : profile.followStatus === 'PENDING' ? (
-                    <>
-                      <Clock className="w-3.5 h-3.5 shrink-0" />
-                      <span>{t('follow.requested', 'Requested')}</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserPlus className="w-3.5 h-3.5 shrink-0" />
-                      <span>
-                        {profile.followsMe
-                          ? t('follow.followBack', 'Follow Back')
-                          : t('follow.follow', 'Follow')}
-                      </span>
-                    </>
-                  )}
+                  <Camera className="w-3.5 h-3.5" />
                 </button>
+              )}
+            </div>
+          </div>
+        </div>
 
-                {customerUser && (
+        {/* Profile Details Body */}
+        <div className="px-4 sm:px-5 pt-10 sm:pt-11 pb-4 sm:pb-5 space-y-3.5">
+          {/* Action Row: Left status pill + Right action buttons */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5 min-w-0">
+              {profile.isSelf ? (
+                <span className="px-3 py-1 rounded-full bg-[#FFF4E8] border border-orange-200/80 text-[11px] font-bold text-[#EA580C]">
+                  My Profile
+                </span>
+              ) : profile.isMutual ? (
+                <span className="px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-700">
+                  {t('follow.mutual', 'Mutual')}
+                </span>
+              ) : profile.followsMe ? (
+                <span
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                    isDarkArena
+                      ? 'bg-slate-800 border-slate-700 text-slate-200'
+                      : 'bg-slate-100 border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {t('follow.followsYou', 'Follows you')}
+                </span>
+              ) : isLoggedIn && !profile.isBlockedByMe && !profile.hasBlockedMe ? (
+                <span
+                  className={`px-3 py-1 rounded-full text-[11px] font-semibold border ${
+                    isDarkArena
+                      ? 'bg-slate-800 border-slate-700 text-slate-300'
+                      : 'bg-slate-100 border-slate-200 text-slate-500'
+                  }`}
+                >
+                  {t('follow.notFollowingYou', 'Not following you')}
+                </span>
+              ) : null}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0 flex-nowrap ml-auto">
+              {profile.isSelf ? (
+                <>
                   <button
                     type="button"
-                    aria-label="Message"
-                    title="Message"
-                    onClick={() => navigate(`/messages?userId=${encodeURIComponent(profile.id)}`)}
-                    className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-800 hover:bg-slate-50 inline-flex items-center justify-center shrink-0 active:scale-[.97] transition-all"
+                    onClick={() => setEditProfileOpen(true)}
+                    className={`min-h-[38px] px-3.5 rounded-full border text-xs font-bold inline-flex items-center gap-1.5 active:scale-[.96] transition-all cursor-pointer ${
+                      isDarkArena
+                        ? 'border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                        : 'border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                    }`}
                   >
-                    <MessageCircle className="w-4 h-4 text-[#FF6B00] shrink-0" />
+                    <Pencil className="w-3.5 h-3.5 text-[#FF6B00]" />
+                    <span>Edit Profile</span>
                   </button>
-                )}
-
+                  <button
+                    type="button"
+                    onClick={handleShareProfile}
+                    aria-label="Share profile"
+                    title="Share profile"
+                    className={`w-[38px] h-[38px] rounded-xl border inline-flex items-center justify-center shrink-0 active:scale-[.95] transition-all cursor-pointer ${
+                      isDarkArena
+                        ? 'border-slate-700 bg-slate-800 text-[#FF8A1F] hover:bg-slate-700'
+                        : 'border-orange-200 bg-white text-[#EA580C] hover:bg-orange-50'
+                    }`}
+                  >
+                    <Share2 className="w-4 h-4" />
+                  </button>
+                </>
+              ) : profile.isBlockedByMe ? (
                 <button
                   type="button"
-                  onClick={handleShareProfile}
-                  aria-label="Share profile"
-                  title="Share profile"
-                  className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl border border-slate-200 bg-white text-slate-800 hover:bg-slate-50 inline-flex items-center justify-center shrink-0 active:scale-[.97] transition-all"
+                  onClick={handleBlockToggle}
+                  className="min-h-[38px] px-4 rounded-full bg-slate-900 text-white text-xs font-bold whitespace-nowrap active:scale-[.97] transition-all"
                 >
-                  <Share2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                  Unblock User
                 </button>
+              ) : !profile.hasBlockedMe ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={followBusy}
+                    onClick={() => handleFollowToggle(false)}
+                    className={`min-h-[38px] px-4 rounded-full text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-all active:scale-[.97] cursor-pointer ${
+                      profile.followStatus === 'ACCEPTED'
+                        ? isDarkArena
+                          ? 'border border-slate-700 bg-slate-800 text-slate-100 hover:bg-slate-700'
+                          : 'border border-slate-200 bg-white text-slate-800 hover:bg-slate-50'
+                        : profile.followStatus === 'PENDING'
+                          ? 'border border-amber-300 bg-amber-50 text-amber-800'
+                          : 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/25'
+                    }`}
+                  >
+                    {profile.followStatus === 'ACCEPTED' ? (
+                      <>
+                        <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                        <span>{t('follow.following', 'Following')}</span>
+                      </>
+                    ) : profile.followStatus === 'PENDING' ? (
+                      <>
+                        <Clock className="w-3.5 h-3.5 shrink-0" />
+                        <span>{t('follow.requested', 'Requested')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="w-3.5 h-3.5 shrink-0" />
+                        <span>
+                          {profile.followsMe
+                            ? t('follow.followBack', 'Follow Back')
+                            : t('follow.follow', 'Follow')}
+                        </span>
+                      </>
+                    )}
+                  </button>
 
-                {customerUser && (
-                  <div ref={menuRef} className="relative shrink-0">
+                  {customerUser && (
                     <button
                       type="button"
-                      onClick={() => setMenuOpen((p) => !p)}
-                      aria-label="More user actions"
-                      className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 active:scale-[.97] transition-all"
+                      aria-label="Message"
+                      title="Message"
+                      onClick={() => navigate(`/messages?userId=${encodeURIComponent(profile.id)}`)}
+                      className={`w-[38px] h-[38px] rounded-xl border inline-flex items-center justify-center shrink-0 active:scale-[.96] transition-all cursor-pointer ${
+                        isDarkArena
+                          ? 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
                     >
-                      <MoreHorizontal className="w-4 h-4" />
+                      <MessageCircle className="w-4 h-4 text-[#FF6B00]" />
                     </button>
-                    {menuOpen && (
-                      <div className="absolute right-0 top-full mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-40 text-xs font-semibold">
-                        {profile.followStatus === 'ACCEPTED' && (
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={handleShareProfile}
+                    aria-label="Share profile"
+                    title="Share profile"
+                    className={`w-[38px] h-[38px] rounded-xl border inline-flex items-center justify-center shrink-0 active:scale-[.96] transition-all cursor-pointer ${
+                      isDarkArena
+                        ? 'border-slate-700 bg-slate-800 hover:bg-slate-700'
+                        : 'border-slate-200 bg-white hover:bg-slate-50'
+                    }`}
+                  >
+                    <Share2 className="w-4 h-4 text-[#FF6B00]" />
+                  </button>
+
+                  {customerUser && (
+                    <div ref={menuRef} className="relative shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setMenuOpen((p) => !p)}
+                        aria-label="More user actions"
+                        className={`w-[38px] h-[38px] rounded-xl border flex items-center justify-center active:scale-[.96] transition-all cursor-pointer ${
+                          isDarkArena
+                            ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                            : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                        }`}
+                      >
+                        <MoreHorizontal className="w-4 h-4" />
+                      </button>
+                      {menuOpen && (
+                        <div className="absolute right-0 top-full mt-1 w-44 bg-white border border-slate-200 rounded-xl shadow-xl py-1 z-40 text-xs font-semibold">
+                          {profile.followStatus === 'ACCEPTED' && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setMenuOpen(false);
+                                setUnfollowSheetOpen(true);
+                              }}
+                              className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
+                            >
+                              <UserMinus className="w-3.5 h-3.5" />
+                              <span>Unfollow</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={handleMuteToggle}
+                            className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2"
+                          >
+                            <VolumeX className="w-3.5 h-3.5" />
+                            <span>{profile.isMutedByMe ? 'Unmute Updates' : 'Mute Updates'}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleBlockToggle}
+                            className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
+                          >
+                            <Ban className="w-3.5 h-3.5" />
+                            <span>Block Account</span>
+                          </button>
                           <button
                             type="button"
                             onClick={() => {
                               setMenuOpen(false);
-                              setUnfollowSheetOpen(true);
+                              setReportTarget({
+                                targetType: 'user',
+                                targetId: profile.id,
+                                label: 'Account',
+                              });
                             }}
                             className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
                           >
-                            <UserMinus className="w-3.5 h-3.5" />
-                            <span>Unfollow</span>
+                            <Flag className="w-3.5 h-3.5" />
+                            <span>Report Account</span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          onClick={handleMuteToggle}
-                          className="w-full px-3 py-2 text-left text-slate-700 hover:bg-slate-50 flex items-center gap-2"
-                        >
-                          <VolumeX className="w-3.5 h-3.5" />
-                          <span>{profile.isMutedByMe ? 'Unmute Updates' : 'Mute Updates'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleBlockToggle}
-                          className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
-                        >
-                          <Ban className="w-3.5 h-3.5" />
-                          <span>Block Account</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setMenuOpen(false);
-                            setReportTarget({
-                              targetType: 'user',
-                              targetId: profile.id,
-                              label: 'Account',
-                            });
-                          }}
-                          className="w-full px-3 py-2 text-left text-red-600 hover:bg-red-50 flex items-center gap-2"
-                        >
-                          <Flag className="w-3.5 h-3.5" />
-                          <span>Report Account</span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </>
-            ) : null}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : null}
+            </div>
           </div>
-        </div>
 
-        {profile.bio && !profile.hasBlockedMe && !profile.isBlockedByMe && (
-          <p className="text-xs sm:text-sm text-slate-700 whitespace-pre-line leading-relaxed">
-            {profile.bio}
-          </p>
-        )}
-
-        {/* Counters */}
-        {!profile.hasBlockedMe && !profile.isBlockedByMe && (
-          <div className="grid grid-cols-4 gap-2 pt-3 border-t border-slate-100 text-center">
-            <button
-              type="button"
-              disabled={!profile.canViewContent}
-              onClick={() => setProfileTab('posts')}
-              className={`py-2 rounded-xl border transition-all active:scale-[.97] disabled:opacity-70 ${
-                profileTab === 'posts'
-                  ? 'bg-orange-50 border-orange-200 ring-1 ring-[#FF6B00]/30'
-                  : 'bg-slate-50 border-slate-100 hover:bg-slate-100'
+          {profile.bio && !profile.hasBlockedMe && !profile.isBlockedByMe && (
+            <p
+              className={`text-xs sm:text-sm whitespace-pre-line leading-relaxed ${
+                isDarkArena ? 'text-slate-300' : 'text-slate-700'
               }`}
             >
-              <p className="font-mono text-base font-extrabold text-slate-900 leading-tight">
-                {profile.postsCount}
-              </p>
-              <p className="text-[10px] font-semibold text-slate-500 mt-0.5">Posts</p>
-            </button>
-            <button
-              type="button"
-              disabled={!profile.canViewContent}
-              onClick={() => setProfileTab('skills')}
-              className={`py-2 rounded-xl border transition-all active:scale-[.97] disabled:opacity-70 ${
-                profileTab === 'skills'
-                  ? 'bg-orange-50 border-orange-200 ring-1 ring-[#FF6B00]/30'
-                  : 'bg-slate-50 border-slate-100 hover:bg-slate-100'
-              }`}
-            >
-              <p className="font-mono text-base font-extrabold text-slate-900 leading-tight">
-                {profile.skillsCount ?? skills.length}
-              </p>
-              <p className="text-[10px] font-semibold text-slate-500 mt-0.5">Skills</p>
-            </button>
-            <button
-              type="button"
-              disabled={!profile.canViewContent}
-              onClick={() => openFollowList('followers')}
-              className="py-2 rounded-xl border border-slate-100 bg-slate-50 hover:bg-slate-100 transition-all active:scale-[.97] disabled:opacity-70"
-            >
-              <p className="font-mono text-base font-extrabold text-slate-900 leading-tight">
-                {profile.followersCount}
-              </p>
-              <p className="text-[10px] font-semibold text-slate-500 mt-0.5">Followers</p>
-            </button>
-            <button
-              type="button"
-              disabled={!profile.canViewContent}
-              onClick={() => openFollowList('following')}
-              className="py-2 rounded-xl border border-slate-100 bg-slate-50 hover:bg-slate-100 transition-all active:scale-[.97] disabled:opacity-70"
-            >
-              <p className="font-mono text-base font-extrabold text-slate-900 leading-tight">
-                {profile.followingCount}
-              </p>
-              <p className="text-[10px] font-semibold text-slate-500 mt-0.5">Following</p>
-            </button>
-          </div>
-        )}
+              {profile.bio}
+            </p>
+          )}
 
-        {/* Linked Player ID & Teams */}
-        {profile.canViewContent && profile.linkedPlayerProfile && (
-          <Link
-            to={
-              profile.linkedPlayerProfile.uniquePlayerId
-                ? `/players/id/${encodeURIComponent(profile.linkedPlayerProfile.uniquePlayerId)}`
-                : `/players/${profile.linkedPlayerProfile.id}`
-            }
-            className="flex items-center justify-between gap-3 p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 hover:bg-emerald-50 transition-colors"
-          >
-            <div className="flex items-center gap-2.5 min-w-0">
-              <ShieldCheck className="w-5 h-5 text-emerald-700 shrink-0" />
-              <div className="min-w-0">
-                <p className="text-xs font-bold text-emerald-900 truncate">
-                  Verified Player · {profile.linkedPlayerProfile.fullName}
+          {/* 4-Column Tinted Stats Bar matching reference */}
+          {!profile.hasBlockedMe && !profile.isBlockedByMe && (
+            <div className="grid grid-cols-4 gap-2 text-center">
+              <button
+                type="button"
+                disabled={!profile.canViewContent}
+                onClick={() => setProfileTab('posts')}
+                className={`py-2.5 px-1 rounded-2xl border transition-all active:scale-[.97] disabled:opacity-70 cursor-pointer ${
+                  profileTab === 'posts'
+                    ? isDarkArena
+                      ? 'bg-orange-500/15 border-orange-500/40'
+                      : 'bg-[#FFF5EC] border-[#FCD9BC]'
+                    : isDarkArena
+                      ? 'bg-slate-800/70 border-slate-700/80 hover:bg-slate-800'
+                      : 'bg-[#F8FAFC] border-slate-100 hover:bg-slate-100'
+                }`}
+              >
+                <p
+                  className={`font-display text-lg font-extrabold leading-tight tabular-nums ${
+                    isDarkArena ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {profile.postsCount}
                 </p>
-                {profile.linkedPlayerProfile.uniquePlayerId && (
-                  <p className="text-[11px] font-mono font-semibold text-emerald-700">
-                    ID: {profile.linkedPlayerProfile.uniquePlayerId}
+                <p
+                  className={`text-[11px] font-semibold mt-0.5 ${
+                    profileTab === 'posts'
+                      ? 'text-[#EA580C]'
+                      : isDarkArena
+                        ? 'text-slate-400'
+                        : 'text-slate-500'
+                  }`}
+                >
+                  Posts
+                </p>
+              </button>
+              <button
+                type="button"
+                disabled={!profile.canViewContent}
+                onClick={() => setProfileTab('skills')}
+                className={`py-2.5 px-1 rounded-2xl border transition-all active:scale-[.97] disabled:opacity-70 cursor-pointer ${
+                  profileTab === 'skills'
+                    ? isDarkArena
+                      ? 'bg-orange-500/15 border-orange-500/40'
+                      : 'bg-[#FFF5EC] border-[#FCD9BC]'
+                    : isDarkArena
+                      ? 'bg-slate-800/70 border-slate-700/80 hover:bg-slate-800'
+                      : 'bg-[#F8FAFC] border-slate-100 hover:bg-slate-100'
+                }`}
+              >
+                <p
+                  className={`font-display text-lg font-extrabold leading-tight tabular-nums ${
+                    isDarkArena ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {profile.skillsCount ?? skills.length}
+                </p>
+                <p
+                  className={`text-[11px] font-semibold mt-0.5 ${
+                    profileTab === 'skills'
+                      ? 'text-[#EA580C]'
+                      : isDarkArena
+                        ? 'text-slate-400'
+                        : 'text-slate-500'
+                  }`}
+                >
+                  Skills
+                </p>
+              </button>
+              <button
+                type="button"
+                disabled={!profile.canViewContent}
+                onClick={() => openFollowList('followers')}
+                className={`py-2.5 px-1 rounded-2xl border transition-all active:scale-[.97] disabled:opacity-70 cursor-pointer ${
+                  isDarkArena
+                    ? 'bg-slate-800/70 border-slate-700/80 hover:bg-slate-800'
+                    : 'bg-[#F8FAFC] border-slate-100 hover:bg-slate-100'
+                }`}
+              >
+                <p
+                  className={`font-display text-lg font-extrabold leading-tight tabular-nums ${
+                    isDarkArena ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {profile.followersCount}
+                </p>
+                <p
+                  className={`text-[11px] font-semibold mt-0.5 ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Followers
+                </p>
+              </button>
+              <button
+                type="button"
+                disabled={!profile.canViewContent}
+                onClick={() => openFollowList('following')}
+                className={`py-2.5 px-1 rounded-2xl border transition-all active:scale-[.97] disabled:opacity-70 cursor-pointer ${
+                  isDarkArena
+                    ? 'bg-slate-800/70 border-slate-700/80 hover:bg-slate-800'
+                    : 'bg-[#F8FAFC] border-slate-100 hover:bg-slate-100'
+                }`}
+              >
+                <p
+                  className={`font-display text-lg font-extrabold leading-tight tabular-nums ${
+                    isDarkArena ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  {profile.followingCount}
+                </p>
+                <p
+                  className={`text-[11px] font-semibold mt-0.5 ${
+                    isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  }`}
+                >
+                  Following
+                </p>
+              </button>
+            </div>
+          )}
+
+          {/* Soft Mint Verified Player Banner */}
+          {profile.canViewContent && profile.linkedPlayerProfile && (
+            <Link
+              to={
+                profile.linkedPlayerProfile.uniquePlayerId
+                  ? `/players/id/${encodeURIComponent(profile.linkedPlayerProfile.uniquePlayerId)}`
+                  : `/players/${profile.linkedPlayerProfile.id}`
+              }
+              className={`flex items-center justify-between gap-3 px-3.5 py-3 rounded-2xl border transition-colors ${
+                isDarkArena
+                  ? 'bg-emerald-950/50 border-emerald-700/60 hover:bg-emerald-950/70'
+                  : 'bg-[#ECFDF5] border-[#BBEFD7] hover:bg-[#E1FAEE]'
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center shrink-0">
+                  <ShieldCheck className="w-5 h-5 text-emerald-600" />
+                </div>
+                <div className="min-w-0">
+                  <p
+                    className={`text-xs sm:text-sm font-extrabold truncate ${
+                      isDarkArena ? 'text-emerald-200' : 'text-[#065F46]'
+                    }`}
+                  >
+                    Verified Player · {profile.linkedPlayerProfile.fullName}
                   </p>
-                )}
+                  {profile.linkedPlayerProfile.uniquePlayerId && (
+                    <p
+                      className={`text-[11px] font-mono font-semibold ${
+                        isDarkArena ? 'text-emerald-400' : 'text-[#047857]'
+                      }`}
+                    >
+                      ID: {profile.linkedPlayerProfile.uniquePlayerId}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <span className="px-3 py-1 rounded-full bg-emerald-600 text-white text-xs font-bold shrink-0 shadow-xs">
+                View →
+              </span>
+            </Link>
+          )}
+
+          {/* Teams Section */}
+          {profile.canViewContent && profile.teams.length > 0 && (
+            <div className="space-y-2 pt-0.5">
+              <p
+                className={`text-[11px] font-bold uppercase tracking-wider ${
+                  isDarkArena ? 'text-slate-400' : 'text-slate-400'
+                }`}
+              >
+                Teams
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {profile.teams.map((tm) => (
+                  <Link
+                    key={tm.id}
+                    to={`/teams/${tm.id}`}
+                    className={`px-3 py-1.5 rounded-full border text-xs font-semibold inline-flex items-center gap-1.5 transition-colors ${
+                      isDarkArena
+                        ? 'border-slate-700 bg-slate-800 text-slate-100 hover:border-[#FF6B00]'
+                        : 'border-slate-200 bg-slate-50 text-slate-800 hover:border-[#FF6B00]'
+                    }`}
+                  >
+                    <Users className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                    <span>{tm.name}</span>
+                  </Link>
+                ))}
               </div>
             </div>
-            <span className="text-xs font-bold text-emerald-700 shrink-0">View →</span>
-          </Link>
-        )}
-
-        {profile.canViewContent && profile.teams.length > 0 && (
-          <div className="space-y-1.5 pt-1">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Teams
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {profile.teams.map((tm) => (
-                <Link
-                  key={tm.id}
-                  to={`/teams/${tm.id}`}
-                  className="px-2.5 py-1 rounded-lg border border-slate-200 bg-slate-50 hover:border-[#FF6B00] text-[11px] font-semibold text-slate-800 inline-flex items-center gap-1.5 transition-colors"
-                >
-                  <Users className="w-3 h-3 text-[#FF6B00]" />
-                  <span>{tm.name}</span>
-                </Link>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
+        </div>
       </div>
 
-      {/* Posts Section */}
+      {/* Posts / Skills Content */}
       {!profile.canViewContent ? (
-        <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-2 shadow-sm">
+        <div
+          className={`border rounded-[24px] p-8 text-center space-y-2 shadow-sm ${
+            isDarkArena ? 'bg-[#0F172A] border-slate-800' : 'bg-white border-slate-200/80'
+          }`}
+        >
           <Lock className="w-7 h-7 text-slate-400 mx-auto" />
-          <h2 className="font-display font-bold text-slate-900 text-base">
+          <h2
+            className={`font-display font-bold text-base ${
+              isDarkArena ? 'text-white' : 'text-slate-900'
+            }`}
+          >
             {profile.isBlockedByMe || profile.hasBlockedMe
               ? 'Content Unavailable'
               : 'This Account is Private'}
@@ -1103,164 +1478,207 @@ export function UserProfilePage() {
           </p>
         </div>
       ) : (
-        <div className="space-y-3">
-          {/* Toolbar: Posts vs Skills tabs + Grid/Feed switcher + icon-only New Post */}
-          <div className="flex items-center justify-between gap-2 bg-white border border-slate-200 rounded-2xl px-2.5 py-2 shadow-sm">
-            <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-              <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-xl">
-                <button
-                  type="button"
-                  onClick={() => setProfileTab('posts')}
-                  className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all active:scale-[.97] ${
-                    profileTab === 'posts'
-                      ? 'bg-white text-slate-900 shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Grid className="w-3.5 h-3.5" />
-                  <span>Posts</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setProfileTab('skills')}
-                  className={`min-h-[34px] px-2.5 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all active:scale-[.97] ${
-                    profileTab === 'skills'
-                      ? 'bg-white text-[#FF6B00] shadow-sm'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Film className="w-3.5 h-3.5" />
-                  <span>Skills ({profile.skillsCount ?? skills.length})</span>
-                </button>
-              </div>
+        <div className="space-y-3.5">
+          {/* Floating Tabs Bar matching reference */}
+          <div
+            className={`flex items-center justify-between gap-2 border rounded-[20px] px-3 py-2.5 shadow-[0_4px_16px_rgba(15,23,42,0.05)] ${
+              isDarkArena ? 'bg-[#0F172A] border-slate-800' : 'bg-white border-slate-200/80'
+            }`}
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                onClick={() => setProfileTab('posts')}
+                className={`min-h-[38px] px-4 rounded-full text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-all active:scale-[.97] cursor-pointer ${
+                  profileTab === 'posts'
+                    ? 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm shadow-orange-600/25'
+                    : isDarkArena
+                      ? 'bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>Posts</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfileTab('skills')}
+                className={`min-h-[38px] px-3.5 rounded-full text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-all active:scale-[.97] cursor-pointer whitespace-nowrap ${
+                  profileTab === 'skills'
+                    ? 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-sm shadow-orange-600/25'
+                    : isDarkArena
+                      ? 'bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700'
+                      : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Film className="w-3.5 h-3.5" />
+                <span>Skills ({profile.skillsCount ?? skills.length})</span>
+              </button>
+            </div>
 
+            <div className="flex items-center gap-1.5 shrink-0">
               {profileTab === 'posts' && (
-                <div className="inline-flex items-center gap-0.5 bg-slate-100 p-0.5 rounded-xl">
+                <div
+                  className={`inline-flex items-center gap-0.5 p-0.5 rounded-xl border ${
+                    isDarkArena
+                      ? 'bg-slate-800 border-slate-700'
+                      : 'bg-slate-100 border-slate-200/80'
+                  }`}
+                >
                   <button
                     type="button"
                     onClick={() => setViewMode('grid')}
                     aria-label="Grid view"
-                    className={`min-h-[34px] px-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all active:scale-[.97] ${
+                    className={`min-h-[32px] min-w-[32px] px-2 rounded-lg text-xs font-bold inline-flex items-center justify-center transition-all active:scale-[.97] cursor-pointer ${
                       viewMode === 'grid'
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? isDarkArena
+                          ? 'bg-slate-700 text-white shadow-xs'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
-                    <Grid className="w-3.5 h-3.5" />
+                    <LayoutGrid className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode('feed')}
                     aria-label="Feed view"
-                    className={`min-h-[34px] px-2 rounded-lg text-xs font-bold inline-flex items-center gap-1 transition-all active:scale-[.97] ${
+                    className={`min-h-[32px] min-w-[32px] px-2 rounded-lg text-xs font-bold inline-flex items-center justify-center transition-all active:scale-[.97] cursor-pointer ${
                       viewMode === 'feed'
-                        ? 'bg-white text-slate-900 shadow-sm'
-                        : 'text-slate-600 hover:text-slate-900'
+                        ? isDarkArena
+                          ? 'bg-slate-700 text-white shadow-xs'
+                          : 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-500 hover:text-slate-800'
                     }`}
                   >
                     <LayoutList className="w-3.5 h-3.5" />
                   </button>
                 </div>
               )}
-            </div>
 
-            {profile.isSelf && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (profileTab === 'skills') {
-                    navigate('/skills');
-                    return;
-                  }
-                  setEditingPost(null);
-                  setCreatingPostOpen(true);
-                }}
-                aria-label={profileTab === 'skills' ? 'Open Skills' : 'New Post'}
-                title={profileTab === 'skills' ? 'Open Skills' : 'New Post'}
-                className="min-h-[38px] min-w-[38px] px-2.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white hover:opacity-95 inline-flex items-center justify-center shrink-0 shadow-md shadow-orange-600/20 active:scale-[.95] transition-all"
-              >
-                {profileTab === 'skills' ? (
-                  <Film className="w-4 h-4" />
-                ) : (
-                  <Plus className="w-4 h-4" />
-                )}
-              </button>
-            )}
+              {profile.isSelf && ((profileTab === 'posts' && posts.length > 0) || (profileTab === 'skills' && skills.length > 0)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (profileTab === 'skills') {
+                      navigate('/skills');
+                      return;
+                    }
+                    setEditingPost(null);
+                    setCreatingPostOpen(true);
+                  }}
+                  aria-label={profileTab === 'skills' ? 'Open Skills' : 'New Post'}
+                  title={profileTab === 'skills' ? 'Open Skills' : 'New Post'}
+                  className="w-9 h-9 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white hover:opacity-95 inline-flex items-center justify-center shrink-0 shadow-sm shadow-orange-600/20 active:scale-[.95] transition-all cursor-pointer"
+                >
+                  {profileTab === 'skills' ? <Film className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+                </button>
+              )}
+            </div>
           </div>
 
           {profileTab === 'skills' ? (
             skillsQuery.isLoading && skills.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-10 flex justify-center shadow-sm">
+              <div
+                className={`border rounded-[24px] p-12 flex justify-center shadow-sm ${
+                  isDarkArena ? 'bg-[#0F172A] border-slate-800' : 'bg-white border-slate-200/80'
+                }`}
+              >
                 <Loader2 className="w-6 h-6 animate-spin text-[#FF6B00]" />
               </div>
             ) : skills.length === 0 ? (
-              <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-sm">
-                <Film className="w-7 h-7 text-slate-400 mx-auto" />
-                <p className="text-xs text-slate-500">
-                  {profile.isSelf
-                    ? 'You have not uploaded any Skill videos yet. Tap the + button in the bottom bar to upload your first Skill.'
-                    : 'No Skill videos uploaded yet.'}
-                </p>
+              <div
+                className={`border rounded-[24px] px-6 py-12 text-center space-y-3.5 shadow-[0_4px_16px_rgba(15,23,42,0.04)] ${
+                  isDarkArena ? 'bg-[#0F172A] border-slate-800' : 'bg-white border-slate-200/80'
+                }`}
+              >
+                <div className="w-16 h-16 rounded-[22px] bg-[#FFF2E5] mx-auto flex items-center justify-center">
+                  <Film className="w-8 h-8 text-[#FF6B00]" />
+                </div>
+                <div className="space-y-1">
+                  <h3
+                    className={`font-display text-base font-extrabold ${
+                      isDarkArena ? 'text-white' : 'text-slate-900'
+                    }`}
+                  >
+                    No skill videos yet
+                  </h3>
+                  <p className="text-xs sm:text-sm text-slate-500 max-w-xs mx-auto">
+                    {profile.isSelf
+                      ? 'Showcase your best highlights and drills to build your athlete profile.'
+                      : 'No skill videos uploaded yet.'}
+                  </p>
+                </div>
+                {profile.isSelf && (
+                  <button
+                    type="button"
+                    onClick={() => navigate('/skills')}
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full border-2 border-[#FF6B00] text-[#EA580C] hover:bg-orange-50 text-xs sm:text-sm font-bold active:scale-[.97] transition-all cursor-pointer"
+                  >
+                    <PlusCircle className="w-4 h-4" />
+                    <span>Upload Your First Skill</span>
+                  </button>
+                )}
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-1.5 sm:gap-2">
                   {skills.map((reel) => (
-                      <div
-                        key={reel.id}
-                        role="button"
-                        tabIndex={0}
-                        onClick={() => navigate(`/skills/${encodeURIComponent(reel.id)}`)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter' || e.key === ' ') {
-                            e.preventDefault();
-                            navigate(`/skills/${encodeURIComponent(reel.id)}`);
-                          }
-                        }}
-                        className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200/90 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FF6B00] transition-all"
-                      >
-                        <VideoThumbnail
-                          videoUrl={reel.playbackUrl || reel.dataSaverUrl}
-                          thumbnailUrl={reel.thumbnailUrl}
-                          alt={reel.caption || `${reel.sportType} skill`}
-                          maxWidth={480}
-                          className="w-full h-full"
-                          imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
-                          fallbackClassName="bg-slate-900 text-slate-400"
-                        />
+                    <div
+                      key={reel.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => navigate(`/skills/${encodeURIComponent(reel.id)}`)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          navigate(`/skills/${encodeURIComponent(reel.id)}`);
+                        }
+                      }}
+                      className="group relative aspect-[9/16] rounded-xl overflow-hidden bg-slate-900 border border-slate-200/90 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#FF6B00] transition-all"
+                    >
+                      <VideoThumbnail
+                        videoUrl={reel.playbackUrl || reel.dataSaverUrl}
+                        thumbnailUrl={reel.thumbnailUrl}
+                        alt={reel.caption || `${reel.sportType} skill`}
+                        maxWidth={480}
+                        className="w-full h-full"
+                        imgClassName="w-full h-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                        fallbackClassName="bg-slate-900 text-slate-400"
+                      />
 
-                        <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white flex items-center gap-1 pointer-events-none">
-                          <Play className="w-3 h-3 fill-white" />
-                        </div>
-
-                        {profile.isSelf && (
-                          <div
-                            onClick={(e) => e.stopPropagation()}
-                            className="absolute top-1.5 left-1.5 flex items-center gap-1 z-10"
-                          >
-                            <button
-                              type="button"
-                              onClick={() => setDeleteConfirmReel(reel)}
-                              aria-label="Delete skill video"
-                              title="Delete skill video"
-                              className="w-7 h-7 rounded-lg bg-black/70 hover:bg-red-600 text-white flex items-center justify-center backdrop-blur-sm transition-colors"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          </div>
-                        )}
-
-                        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 flex items-center justify-between gap-2 text-white text-[10px] font-bold">
-                          <span className="inline-flex items-center gap-1">
-                            <Eye className="w-3 h-3" />
-                            {reel.viewsCount}
-                          </span>
-                          <span className="inline-flex items-center gap-1">
-                            <Heart className="w-3 h-3 fill-white" />
-                            {reel.likesCount}
-                          </span>
-                        </div>
+                      <div className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/65 text-white flex items-center gap-1 pointer-events-none">
+                        <Play className="w-3 h-3 fill-white" />
                       </div>
+
+                      {profile.isSelf && (
+                        <div
+                          onClick={(e) => e.stopPropagation()}
+                          className="absolute top-1.5 left-1.5 flex items-center gap-1 z-10"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setDeleteConfirmReel(reel)}
+                            aria-label="Delete skill video"
+                            title="Delete skill video"
+                            className="w-7 h-7 rounded-lg bg-black/70 hover:bg-red-600 text-white flex items-center justify-center backdrop-blur-sm transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/80 via-black/30 to-transparent px-2 py-1.5 flex items-center justify-between gap-2 text-white text-[10px] font-bold">
+                        <span className="inline-flex items-center gap-1">
+                          <Eye className="w-3 h-3" />
+                          {reel.viewsCount}
+                        </span>
+                        <span className="inline-flex items-center gap-1">
+                          <Heart className="w-3 h-3 fill-white" />
+                          {reel.likesCount}
+                        </span>
+                      </div>
+                    </div>
                   ))}
                 </div>
 
@@ -1282,12 +1700,28 @@ export function UserProfilePage() {
               </div>
             )
           ) : posts.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-3 shadow-sm">
-              <p className="text-xs text-slate-500">
-                {profile.isSelf
-                  ? 'You have not shared any posts yet.'
-                  : 'No sports updates shared yet.'}
-              </p>
+            <div
+              className={`border rounded-[24px] px-6 py-12 text-center space-y-3.5 shadow-[0_4px_16px_rgba(15,23,42,0.04)] ${
+                isDarkArena ? 'bg-[#0F172A] border-slate-800' : 'bg-white border-slate-200/80'
+              }`}
+            >
+              <div className="w-16 h-16 rounded-[22px] bg-[#FFF2E5] mx-auto flex items-center justify-center">
+                <Images className="w-8 h-8 text-[#FF6B00]" />
+              </div>
+              <div className="space-y-1">
+                <h3
+                  className={`font-display text-base font-extrabold ${
+                    isDarkArena ? 'text-white' : 'text-slate-900'
+                  }`}
+                >
+                  No sports updates yet
+                </h3>
+                <p className="text-xs sm:text-sm text-slate-500 max-w-xs mx-auto">
+                  {profile.isSelf
+                    ? 'Share match photos, victories, and updates with the sports community.'
+                    : 'No sports updates shared yet.'}
+                </p>
+              </div>
               {profile.isSelf && (
                 <button
                   type="button"
@@ -1295,10 +1729,10 @@ export function UserProfilePage() {
                     setEditingPost(null);
                     setCreatingPostOpen(true);
                   }}
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-xs font-bold hover:opacity-95 shadow-md shadow-orange-600/20 active:scale-[.97] transition-all"
+                  className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full border-2 border-[#FF6B00] text-[#EA580C] hover:bg-orange-50 text-xs sm:text-sm font-bold active:scale-[.97] transition-all cursor-pointer"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Share Your First Post</span>
+                  <PlusCircle className="w-4 h-4" />
+                  <span>Create Your First Post</span>
                 </button>
               )}
             </div>
@@ -1805,6 +2239,36 @@ export function UserProfilePage() {
         }
         title={profile.name}
         onClose={() => setAvatarLightboxOpen(false)}
+      />
+
+      <MediaLightboxModal
+        open={coverLightboxOpen && Boolean(profile.coverPhotoUrl)}
+        items={
+          profile.coverPhotoUrl
+            ? [{ url: profile.coverPhotoUrl, caption: `${profile.name} cover photo` }]
+            : []
+        }
+        title={`${profile.name} · Cover`}
+        onClose={() => setCoverLightboxOpen(false)}
+      />
+
+      <ImageCropEditModal
+        open={Boolean(pendingCoverFile)}
+        file={pendingCoverFile}
+        title="Crop & Resize Cover Photo"
+        defaultAspect="2.5:1"
+        allowedAspects={['original', '16:9', '1.91:1', '2:1', '2.5:1', '3:1', '4:3']}
+        showSizeSelector
+        applyButtonLabel="Save Cover"
+        onCancel={() => setPendingCoverFile(null)}
+        onSkipOriginal={(orig) => {
+          setPendingCoverFile(null);
+          void handleSaveCroppedCover(orig);
+        }}
+        onApply={(edited) => {
+          setPendingCoverFile(null);
+          void handleSaveCroppedCover(edited);
+        }}
       />
 
       <CommentsSheetModal

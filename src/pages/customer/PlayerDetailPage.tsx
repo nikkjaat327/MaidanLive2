@@ -1,6 +1,6 @@
 import { useCallback, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { Award, BarChart3, BellPlus, Check, MessageCircle } from 'lucide-react';
+import { Award, BarChart3, BellPlus, Check, MessageCircle, User } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -212,6 +212,19 @@ export function PlayerDetailPage() {
             {isFollowing ? <Check className="w-4 h-4" /> : <BellPlus className="w-4 h-4" />}
             <span>{isFollowing ? 'Following Player' : 'Follow Player'}</span>
           </button>
+          {(player.username || player.userId) && (
+            <Link
+              to={
+                player.username
+                  ? `/u/${encodeURIComponent(player.username)}`
+                  : `/users/${encodeURIComponent(player.userId || '')}`
+              }
+              className="min-h-[42px] inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-slate-900 text-xs font-bold transition-colors"
+            >
+              <User className="w-4 h-4 text-[#FF6B00]" />
+              <span>View Profile</span>
+            </Link>
+          )}
           {player.userId && player.userId !== customerUser?.id && (
             <button
               type="button"

@@ -1367,6 +1367,55 @@ router.patch(
   }
 );
 
+router.patch(
+  '/academies/:id/cover',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id } = req.params;
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid academy ID.' });
+        return;
+      }
+      const academy = await Academy.findById(id);
+      if (!academy) {
+        res.status(404).json({ message: 'Academy not found.' });
+        return;
+      }
+      const isOwner = academy.ownerUserId.toString() === req.user!._id.toString();
+      const isAdmin =
+        req.authPortal === 'admin' && (await canVerifyAcademies(req.user!));
+      if (!isOwner && !isAdmin) {
+        res.status(403).json({
+          message: 'Forbidden: Only the academy owner or an authorized admin can update the cover photo.',
+        });
+        return;
+      }
+
+      const rawCover =
+        typeof req.body?.coverImageUrl === 'string' ? req.body.coverImageUrl.trim() : '';
+      if (rawCover) {
+        const sanitizedCover = sanitizeImageUrl(rawCover);
+        if (!sanitizedCover) {
+          res.status(400).json({
+            message: 'Invalid cover photo URL. Upload the image instead of submitting a temporary URL.',
+          });
+          return;
+        }
+        academy.coverImageUrl = sanitizedCover;
+      } else {
+        academy.coverImageUrl = '';
+      }
+
+      await academy.save();
+      res.json({ id: academy._id.toString(), coverImageUrl: academy.coverImageUrl || '' });
+    } catch (err) {
+      console.error('[AcademyCover] Update error:', err);
+      res.status(500).json({ message: 'Failed to update academy cover photo.' });
+    }
+  }
+);
+
 // ==================== PUBLIC ACADEMY DIRECTORY & DETAIL ====================
 
 router.get('/academies', async (req: Request, res: Response) => {
@@ -3128,7 +3177,10 @@ router.get(
       ]);
 
       res.json({
-        academy: sanitizePublicAcademy(academy, sports, coaches),
+        academy: {
+          ...sanitizePublicAcademy(academy, sports, coaches),
+          canEditCover: Boolean(isOwner || isAdmin),
+        },
       });
     } catch (err) {
       console.error('[AcademyDetail] Error:', err);

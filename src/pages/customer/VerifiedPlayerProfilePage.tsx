@@ -508,6 +508,22 @@ export function VerifiedPlayerProfilePage() {
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              {(player.username || player.userId) && (
+                <Link
+                  to={
+                    player.username
+                      ? `/u/${encodeURIComponent(player.username)}`
+                      : `/users/${encodeURIComponent(player.userId || "")}`
+                  }
+                  aria-label={
+                    isHi ? "सोशल प्रोफ़ाइल देखें" : "View social profile"
+                  }
+                  className="inline-flex items-center gap-1.5 h-9 px-2.5 sm:px-3 rounded-xl bg-white/15 border border-white/25 hover:bg-white/25 text-white text-xs font-bold backdrop-blur-sm transition-all active:scale-[.96] whitespace-nowrap"
+                >
+                  <User className="w-3.5 h-3.5 shrink-0" />
+                  <span>{isHi ? "प्रोफ़ाइल" : "Profile"}</span>
+                </Link>
+              )}
               {!isOwnCard && player.userId && (
                 <button
                   type="button"

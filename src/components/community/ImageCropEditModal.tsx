@@ -10,7 +10,18 @@ import {
   ZoomIn,
 } from 'lucide-react';
 
-export type CropAspectKey = 'original' | '3:4' | '4:5' | '1:1' | '1.91:1' | '9:16' | '16:9';
+export type CropAspectKey =
+  | 'original'
+  | '3:4'
+  | '4:5'
+  | '1:1'
+  | '4:3'
+  | '1.91:1'
+  | '2:1'
+  | '2.5:1'
+  | '3:1'
+  | '9:16'
+  | '16:9';
 
 interface ImageCropEditModalProps {
   open: boolean;
@@ -21,10 +32,18 @@ interface ImageCropEditModalProps {
   autoSelectClosestAspect?: boolean;
   outputSize?: { w: number; h: number };
   allowAspectSwitch?: boolean;
+  showSizeSelector?: boolean;
+  applyButtonLabel?: string;
   onCancel: () => void;
   onSkipOriginal?: (file: File) => void;
   onApply: (editedFile: File) => void;
 }
+
+const SIZE_PRESETS = [
+  { key: 'compact', label: 'Compact', scale: 0.75 },
+  { key: 'standard', label: 'Standard', scale: 1 },
+  { key: 'hd', label: 'HD', scale: 1.25 },
+] as const;
 
 const ASPECT_OPTIONS: Array<{
   key: CropAspectKey;
@@ -36,9 +55,13 @@ const ASPECT_OPTIONS: Array<{
   { key: '3:4', label: '3:4', ratio: 3 / 4, exportSize: { w: 1080, h: 1440 } },
   { key: '4:5', label: '4:5', ratio: 4 / 5, exportSize: { w: 1080, h: 1350 } },
   { key: '1:1', label: '1:1', ratio: 1, exportSize: { w: 1080, h: 1080 } },
+  { key: '4:3', label: '4:3', ratio: 4 / 3, exportSize: { w: 1200, h: 900 } },
   { key: '1.91:1', label: '1.91:1', ratio: 1080 / 566, exportSize: { w: 1080, h: 566 } },
+  { key: '2:1', label: '2:1', ratio: 2, exportSize: { w: 1280, h: 640 } },
+  { key: '2.5:1', label: '2.5:1', ratio: 2.5, exportSize: { w: 1500, h: 600 } },
+  { key: '3:1', label: '3:1', ratio: 3, exportSize: { w: 1500, h: 500 } },
   { key: '9:16', label: '9:16', ratio: 9 / 16, exportSize: { w: 1080, h: 1920 } },
-  { key: '16:9', label: '16:9', ratio: 16 / 9, exportSize: { w: 1080, h: 608 } },
+  { key: '16:9', label: '16:9', ratio: 16 / 9, exportSize: { w: 1280, h: 720 } },
 ];
 
 const FILTER_PRESETS = [
@@ -58,6 +81,8 @@ export function ImageCropEditModal({
   autoSelectClosestAspect = false,
   outputSize,
   allowAspectSwitch = true,
+  showSizeSelector = false,
+  applyButtonLabel = 'Apply & Continue',
   onCancel,
   onSkipOriginal,
   onApply,
@@ -65,6 +90,7 @@ export function ImageCropEditModal({
   const [imgUrl, setImgUrl] = useState('');
   const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({ w: 1, h: 1 });
   const [aspectKey, setAspectKey] = useState<CropAspectKey>(defaultAspect);
+  const [sizePresetKey, setSizePresetKey] = useState<(typeof SIZE_PRESETS)[number]['key']>('standard');
   const [zoom, setZoom] = useState(1);
   const [pan, setPan] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [rotation, setRotation] = useState(0);
@@ -113,6 +139,7 @@ export function ImageCropEditModal({
     const url = URL.createObjectURL(file);
     setImgUrl(url);
     setAspectKey(defaultAspect);
+    setSizePresetKey('standard');
     setZoom(1);
     setPan({ x: 0, y: 0 });
     setRotation(0);
@@ -171,11 +198,31 @@ export function ImageCropEditModal({
     return `brightness(${effBrightness}%) contrast(${effContrast}%) saturate(${activePreset.saturate}%) sepia(${activePreset.sepia}%) grayscale(${activePreset.grayscale}%)`;
   }, [brightness, contrast, activePreset]);
 
+  const sizeScale = useMemo(
+    () => (showSizeSelector ? SIZE_PRESETS.find((p) => p.key === sizePresetKey)?.scale || 1 : 1),
+    [showSizeSelector, sizePresetKey]
+  );
+
+  const computedOutputSize = useMemo(() => {
+    const opt = ASPECT_OPTIONS.find((o) => o.key === aspectKey);
+    const base =
+      outputSize ||
+      opt?.exportSize ||
+      (targetRatio >= 1
+        ? { w: 1200, h: Math.max(320, Math.round(1200 / targetRatio)) }
+        : { w: Math.max(320, Math.round(1440 * targetRatio)), h: 1440 });
+    return {
+      w: Math.max(320, Math.round(base.w * sizeScale)),
+      h: Math.max(200, Math.round(base.h * sizeScale)),
+    };
+  }, [aspectKey, outputSize, targetRatio, sizeScale]);
+
   const stageStyle = useMemo(() => {
     const viewportMaxW =
-      typeof window !== 'undefined' ? Math.max(260, window.innerWidth - 48) : 380;
-    const maxW = Math.min(390, viewportMaxW);
-    const maxH = 420;
+      typeof window !== 'undefined' ? Math.max(260, window.innerWidth - 48) : 440;
+    const isWideCover = targetRatio >= 2;
+    const maxW = Math.min(isWideCover ? 460 : 390, viewportMaxW);
+    const maxH = isWideCover ? 280 : 420;
     let w = maxW;
     let h = w / targetRatio;
     if (h > maxH) {
@@ -336,17 +383,8 @@ export function ImageCropEditModal({
       const stageW = parseFloat(stageStyle.width) || 320;
       const stageH = parseFloat(stageStyle.height) || 320;
 
-      const presetOut = outputSize || opt?.exportSize;
-      const outW = presetOut
-        ? presetOut.w
-        : effTargetRatio >= 1
-          ? 1080
-          : Math.max(320, Math.round(1440 * effTargetRatio));
-      const outH = presetOut
-        ? presetOut.h
-        : effTargetRatio >= 1
-          ? Math.max(320, Math.round(1080 / effTargetRatio))
-          : 1440;
+      const outW = computedOutputSize.w;
+      const outH = computedOutputSize.h;
 
       const canvas = document.createElement('canvas');
       canvas.width = outW;
@@ -492,15 +530,9 @@ export function ImageCropEditModal({
           </div>
 
           <p className="text-[11px] text-center text-slate-400">
-            {(() => {
-              const activeOpt = ASPECT_OPTIONS.find((o) => o.key === aspectKey);
-              const sizeInfo = outputSize || activeOpt?.exportSize;
-              return sizeInfo ? (
-                <span className="font-semibold text-slate-300 mr-1.5 tabular-nums">
-                  {sizeInfo.w} × {sizeInfo.h} px ·
-                </span>
-              ) : null;
-            })()}
+            <span className="font-semibold text-slate-300 mr-1.5 tabular-nums">
+              {computedOutputSize.w} × {computedOutputSize.h} px ·
+            </span>
             Pinch or slide to zoom · Double-tap 2× · Drag to fit frame
           </p>
 
@@ -612,6 +644,31 @@ export function ImageCropEditModal({
             </label>
           </div>
 
+          {/* Optional Output Size Selector */}
+          {showSizeSelector && (
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-slate-950/60 border border-slate-800 rounded-xl px-3 py-2">
+              <span className="text-[11px] font-semibold text-slate-300">
+                Output Size
+              </span>
+              <div className="flex items-center gap-1.5">
+                {SIZE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.key}
+                    type="button"
+                    onClick={() => setSizePresetKey(preset.key)}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                      sizePresetKey === preset.key
+                        ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                        : 'bg-slate-800 border-slate-700 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Filter Presets */}
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
             <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 shrink-0 mr-1">
@@ -651,7 +708,7 @@ export function ImageCropEditModal({
             className="min-h-[42px] px-5 py-2 rounded-xl bg-[#EA580C] hover:bg-[#DC4C04] text-white text-xs font-bold inline-flex items-center gap-1.5 disabled:opacity-50"
           >
             <Check className="w-4 h-4" />
-            {exporting ? 'Applying Edits...' : 'Apply & Continue'}
+            {exporting ? 'Applying Edits...' : applyButtonLabel}
           </button>
         </div>
       </div>

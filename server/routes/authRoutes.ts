@@ -333,6 +333,7 @@ export function serializeUser(user: any) {
       directMessages: user.notificationPreferences?.directMessages !== false,
     },
     avatarUrl: user.avatarUrl || '',
+    coverPhotoUrl: user.coverPhotoUrl || '',
     bio: user.bio || '',
     city: user.city || '',
     isPrivateProfile: Boolean(user.isPrivateProfile),
@@ -2794,6 +2795,22 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
         user.avatarUrl = '';
       }
     }
+    const prevCoverPhotoUrl = String(user.coverPhotoUrl || '');
+    if (req.body.coverPhotoUrl !== undefined) {
+      const rawCover = typeof req.body.coverPhotoUrl === 'string' ? req.body.coverPhotoUrl.trim() : '';
+      if (rawCover) {
+        const sanitizedCover = sanitizeImageUrl(rawCover);
+        if (!sanitizedCover) {
+          res.status(400).json({
+            message: 'Invalid cover photo URL. Upload the image instead of submitting a temporary URL.',
+          });
+          return;
+        }
+        user.coverPhotoUrl = sanitizedCover;
+      } else {
+        user.coverPhotoUrl = '';
+      }
+    }
     if (typeof req.body.isPrivateProfile === 'boolean') {
       user.isPrivateProfile = req.body.isPrivateProfile;
     }
@@ -2812,6 +2829,17 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
         resourceType: 'image',
       });
     }
+    if (
+      req.body.coverPhotoUrl !== undefined &&
+      prevCoverPhotoUrl &&
+      prevCoverPhotoUrl !== (user.coverPhotoUrl || '')
+    ) {
+      void cleanupReplacedMediaUrl({
+        prevUrl: prevCoverPhotoUrl,
+        nextUrl: user.coverPhotoUrl || '',
+        resourceType: 'image',
+      });
+    }
     invalidateAuthUserCache(user._id.toString());
     const serialized = serializeUser(user);
     emitCommunityEvent('user:profile-updated', {
@@ -2819,6 +2847,7 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
       name: serialized.name,
       username: serialized.username || '',
       avatarUrl: serialized.avatarUrl || '',
+      coverPhotoUrl: serialized.coverPhotoUrl || '',
       updatedAt: new Date().toISOString(),
     });
     res.json({ user: serialized });

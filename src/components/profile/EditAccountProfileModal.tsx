@@ -78,6 +78,7 @@ export function EditAccountProfileModal({
   const [bio, setBio] = useState('');
   const [city, setCity] = useState('');
   const [avatarUrl, setAvatarUrl] = useState('');
+  const [coverPhotoUrl, setCoverPhotoUrl] = useState('');
   const [isPrivateProfile, setIsPrivateProfile] = useState(false);
   const [chatPrivacy, setChatPrivacy] = useState<'everyone' | 'followers' | 'mutuals'>('everyone');
 
@@ -93,6 +94,11 @@ export function EditAccountProfileModal({
   const stagedBlobUrlRef = useRef<string | null>(null);
   const [uploadingAvatar, setUploadingAvatar] = useState(false);
   const [avatarUploadProgress, setAvatarUploadProgress] = useState<number | null>(null);
+  const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
+  const [stagedCoverFile, setStagedCoverFile] = useState<File | null>(null);
+  const stagedCoverBlobUrlRef = useRef<string | null>(null);
+  const [uploadingCover, setUploadingCover] = useState(false);
+  const [coverUploadProgress, setCoverUploadProgress] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
@@ -110,16 +116,26 @@ export function EditAccountProfileModal({
     }
   }
 
+  function revokeStagedCoverBlobUrl() {
+    if (stagedCoverBlobUrlRef.current) {
+      URL.revokeObjectURL(stagedCoverBlobUrlRef.current);
+      stagedCoverBlobUrlRef.current = null;
+    }
+  }
+
   useEffect(() => {
     return () => {
       revokeStagedBlobUrl();
+      revokeStagedCoverBlobUrl();
     };
   }, []);
 
   useEffect(() => {
     if (!open || !customerUser) return;
     revokeStagedBlobUrl();
+    revokeStagedCoverBlobUrl();
     setStagedAvatarFile(null);
+    setStagedCoverFile(null);
     setName(customerUser.name || '');
     setUsername(customerUser.username || '');
     setEmail(customerUser.email || '');
@@ -128,9 +144,11 @@ export function EditAccountProfileModal({
     setBio(customerUser.bio || '');
     setCity(customerUser.city || '');
     setAvatarUrl(customerUser.avatarUrl || '');
+    setCoverPhotoUrl(customerUser.coverPhotoUrl || '');
     setIsPrivateProfile(Boolean(customerUser.isPrivateProfile));
     setChatPrivacy(customerUser.chatPrivacy || 'everyone');
     setPendingAvatarFile(null);
+    setPendingCoverFile(null);
     setError(null);
     setDiscardConfirmOpen(false);
     setUsernameSuggestions([]);
@@ -147,6 +165,7 @@ export function EditAccountProfileModal({
     if (!customerUser) return false;
     return (
       stagedAvatarFile !== null ||
+      stagedCoverFile !== null ||
       name !== (customerUser.name || '') ||
       username !== (customerUser.username || '') ||
       email !== (customerUser.email || '') ||
@@ -155,12 +174,14 @@ export function EditAccountProfileModal({
       bio !== (customerUser.bio || '') ||
       city !== (customerUser.city || '') ||
       avatarUrl !== (customerUser.avatarUrl || '') ||
+      coverPhotoUrl !== (customerUser.coverPhotoUrl || '') ||
       isPrivateProfile !== Boolean(customerUser.isPrivateProfile) ||
       chatPrivacy !== (customerUser.chatPrivacy || 'everyone')
     );
   }, [
     customerUser,
     stagedAvatarFile,
+    stagedCoverFile,
     name,
     username,
     email,
@@ -169,18 +190,19 @@ export function EditAccountProfileModal({
     bio,
     city,
     avatarUrl,
+    coverPhotoUrl,
     isPrivateProfile,
     chatPrivacy,
   ]);
 
   const requestClose = useCallback(() => {
-    if (saving || uploadingAvatar) return;
+    if (saving || uploadingAvatar || uploadingCover) return;
     if (isDirty) {
       setDiscardConfirmOpen(true);
       return;
     }
     onClose();
-  }, [isDirty, onClose, saving, uploadingAvatar]);
+  }, [isDirty, onClose, saving, uploadingAvatar, uploadingCover]);
 
   useEffect(() => {
     if (!open) return;
@@ -251,6 +273,8 @@ export function EditAccountProfileModal({
     const onCloseOverlay = () => {
       if (pendingAvatarFile) {
         setPendingAvatarFile(null);
+      } else if (pendingCoverFile) {
+        setPendingCoverFile(null);
       } else if (discardConfirmOpen) {
         setDiscardConfirmOpen(false);
       } else {
@@ -270,7 +294,7 @@ export function EditAccountProfileModal({
       window.removeEventListener('maidanlive:close-modal-overlay', onCloseOverlay);
       window.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, pendingAvatarFile, discardConfirmOpen, requestClose]);
+  }, [open, pendingAvatarFile, pendingCoverFile, discardConfirmOpen, requestClose]);
 
   if (!open || !customerUser) return null;
 
@@ -324,9 +348,50 @@ export function EditAccountProfileModal({
     }
   }
 
+  async function stageCroppedCover(file: File) {
+    setUploadingCover(true);
+    setError(null);
+    try {
+      const normalized = await normalizeImageFileForUpload(file, 1600, 0.9);
+      revokeStagedCoverBlobUrl();
+      const previewUrl = URL.createObjectURL(normalized);
+      stagedCoverBlobUrlRef.current = previewUrl;
+      setStagedCoverFile(normalized);
+      setCoverPhotoUrl(previewUrl);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to prepare cover photo.'));
+    } finally {
+      setUploadingCover(false);
+    }
+  }
+
+  function handleCoverPick(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setError(null);
+    setPendingCoverFile(file);
+  }
+
+  async function handleNativeCoverPick(source: 'CAMERA' | 'PHOTOS') {
+    try {
+      setError(null);
+      const file = await pickNativeImageAsFile({
+        source,
+        quality: 90,
+        fileNamePrefix: 'cover',
+      });
+      if (file) {
+        setPendingCoverFile(file);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (saving || uploadingAvatar) return;
+    if (saving || uploadingAvatar || uploadingCover) return;
 
     if (!name.trim()) {
       setError('Full name is required.');
@@ -373,7 +438,9 @@ export function EditAccountProfileModal({
       setSaving(true);
       setError(null);
       const prevAvatarUrl = customerUser?.avatarUrl || '';
+      const prevCoverPhotoUrl = customerUser?.coverPhotoUrl || '';
       let nextAvatarUrl = avatarUrl;
+      let nextCoverPhotoUrl = coverPhotoUrl;
       if (stagedAvatarFile) {
         setUploadingAvatar(true);
         setAvatarUploadProgress(0);
@@ -390,6 +457,22 @@ export function EditAccountProfileModal({
           setAvatarUploadProgress(null);
         }
       }
+      if (stagedCoverFile) {
+        setUploadingCover(true);
+        setCoverUploadProgress(0);
+        try {
+          const uploaded = await communityService.uploadMedia(
+            stagedCoverFile,
+            'avatar',
+            undefined,
+            (pct) => setCoverUploadProgress(pct),
+          );
+          nextCoverPhotoUrl = uploaded.url;
+        } finally {
+          setUploadingCover(false);
+          setCoverUploadProgress(null);
+        }
+      }
       const updatedUser = await authService.updateCustomerProfile({
         name: name.trim(),
         username: clientCheck.normalized,
@@ -399,13 +482,19 @@ export function EditAccountProfileModal({
         bio,
         city,
         avatarUrl: nextAvatarUrl,
+        coverPhotoUrl: nextCoverPhotoUrl,
         isPrivateProfile,
         chatPrivacy,
       });
       revokeStagedBlobUrl();
+      revokeStagedCoverBlobUrl();
       setStagedAvatarFile(null);
+      setStagedCoverFile(null);
       if (prevAvatarUrl && prevAvatarUrl !== updatedUser.avatarUrl) {
         invalidateCachedImageUrl(prevAvatarUrl);
+      }
+      if (prevCoverPhotoUrl && prevCoverPhotoUrl !== updatedUser.coverPhotoUrl) {
+        invalidateCachedImageUrl(prevCoverPhotoUrl);
       }
       syncUserAvatarInQueryCaches({
         userId: updatedUser.id,
@@ -443,7 +532,7 @@ export function EditAccountProfileModal({
         aria-modal="true"
         aria-label="Account & Community Profile"
         onClick={(e) => {
-          if (e.target === e.currentTarget && !pendingAvatarFile) {
+          if (e.target === e.currentTarget && !pendingAvatarFile && !pendingCoverFile) {
             requestClose();
           }
         }}
@@ -467,7 +556,7 @@ export function EditAccountProfileModal({
             </div>
             <button
               type="button"
-              disabled={saving || uploadingAvatar}
+              disabled={saving || uploadingAvatar || uploadingCover}
               onClick={requestClose}
               aria-label="Close edit profile modal"
               className="min-h-[38px] min-w-[38px] rounded-lg inline-flex items-center justify-center text-slate-500 hover:bg-slate-100 disabled:opacity-40"
@@ -485,6 +574,93 @@ export function EditAccountProfileModal({
             className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-6 pb-8 space-y-4"
           >
             <FeedbackBanner type="error" message={error} onDismiss={() => setError(null)} />
+
+            {/* Cover Photo Editor */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-slate-700">Cover Photo</label>
+                <span className="text-[11px] text-slate-500">Recommended 2.5:1 wide banner</span>
+              </div>
+              <div className="relative h-28 sm:h-32 w-full rounded-xl overflow-hidden border border-slate-200 bg-gradient-to-br from-[#0A1633] via-[#132952] to-[#0D213F]">
+                {coverPhotoUrl ? (
+                  <AppImage
+                    src={coverPhotoUrl}
+                    alt="Profile cover preview"
+                    variant="banner"
+                    maxWidth={960}
+                    allowTransientBlob={coverPhotoUrl.startsWith('blob:')}
+                    showSkeleton={false}
+                    className="w-full h-full"
+                    imgClassName="w-full h-full object-cover"
+                    fallbackClassName="bg-[#0A1633] text-white/60"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-white/75 text-xs font-medium">
+                    Default athletic sport banner active
+                  </div>
+                )}
+                {uploadingCover && coverUploadProgress !== null && (
+                  <div className="absolute inset-0 bg-slate-950/65 flex items-center justify-center text-white text-xs font-bold tabular-nums">
+                    Uploading cover… {coverUploadProgress}%
+                  </div>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {Capacitor.isNativePlatform() ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={uploadingCover || saving}
+                      onClick={() => void handleNativeCoverPick('CAMERA')}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Camera className="w-3.5 h-3.5 text-[#EA580C]" />
+                      <span>Cover Camera</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={uploadingCover || saving}
+                      onClick={() => void handleNativeCoverPick('PHOTOS')}
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5 text-[#EA580C]" />
+                      <span>Cover Gallery</span>
+                    </button>
+                  </>
+                ) : (
+                  <label className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer">
+                    {uploadingCover ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin text-[#EA580C]" />
+                    ) : (
+                      <ImagePlus className="w-3.5 h-3.5 text-[#EA580C]" />
+                    )}
+                    <span>{coverPhotoUrl ? 'Change Cover Photo' : 'Upload Cover Photo'}</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      disabled={uploadingCover || saving}
+                      onChange={handleCoverPick}
+                      className="hidden"
+                    />
+                  </label>
+                )}
+                {coverPhotoUrl && (
+                  <button
+                    type="button"
+                    disabled={uploadingCover || saving}
+                    onClick={() => {
+                      revokeStagedCoverBlobUrl();
+                      setStagedCoverFile(null);
+                      setCoverPhotoUrl('');
+                    }}
+                    className="min-h-[38px] px-3 py-1.5 rounded-xl border border-red-200 bg-red-50 hover:bg-red-100 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 disabled:opacity-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Reset Cover</span>
+                  </button>
+                )}
+              </div>
+            </div>
 
             <div className="space-y-2.5">
               <div className="flex flex-wrap items-center gap-3.5">
@@ -822,7 +998,7 @@ export function EditAccountProfileModal({
             <div className="shrink-0 bg-white border-t border-slate-200 px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] flex items-center justify-end gap-2.5">
               <button
                 type="button"
-                disabled={saving || uploadingAvatar}
+                disabled={saving || uploadingAvatar || uploadingCover}
                 onClick={requestClose}
                 className="min-h-[44px] px-4 py-2 text-sm font-semibold text-slate-700 bg-white border border-slate-300 rounded-xl hover:bg-slate-50 disabled:opacity-50"
               >
@@ -834,6 +1010,7 @@ export function EditAccountProfileModal({
                 disabled={
                   saving ||
                   uploadingAvatar ||
+                  uploadingCover ||
                   usernameStatus === 'taken' ||
                   usernameStatus === 'invalid' ||
                   usernameStatus === 'checking'
@@ -863,6 +1040,25 @@ export function EditAccountProfileModal({
         onApply={(edited) => {
           setPendingAvatarFile(null);
           void stageCroppedAvatar(edited);
+        }}
+      />
+
+      <ImageCropEditModal
+        open={Boolean(pendingCoverFile)}
+        file={pendingCoverFile}
+        title="Crop & Resize Cover Photo"
+        defaultAspect="2.5:1"
+        allowedAspects={['original', '16:9', '1.91:1', '2:1', '2.5:1', '3:1', '4:3']}
+        showSizeSelector
+        applyButtonLabel="Apply Cover"
+        onCancel={() => setPendingCoverFile(null)}
+        onSkipOriginal={(orig) => {
+          setPendingCoverFile(null);
+          void stageCroppedCover(orig);
+        }}
+        onApply={(edited) => {
+          setPendingCoverFile(null);
+          void stageCroppedCover(edited);
         }}
       />
     </>

@@ -28,6 +28,7 @@ import { LiveScore } from '../models/LiveScore.ts';
 import { TeamMembership } from '../models/TeamSocial.ts';
 import { Tournament } from '../models/Tournament.ts';
 import { TournamentRegistration } from '../models/TournamentRegistration.ts';
+import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import {
   VerificationAuditLog,
@@ -508,6 +509,7 @@ function sanitizePublicPlayerProfile(
     followersCount?: number;
     followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
     verifiedAchievementProofCount?: number;
+    username?: string;
   }
 ) {
   const privacy = profile.privacySettings || {
@@ -536,6 +538,7 @@ function sanitizePublicPlayerProfile(
   return {
     id: profile._id.toString(),
     userId: profile.userId ? String(profile.userId) : undefined,
+    username: extra?.username || undefined,
     uniquePlayerId: profile.uniquePlayerId || null,
     fullName: profile.fullName,
     profilePhotoUrl: profile.profilePhotoUrl || '',
@@ -2705,8 +2708,9 @@ router.get(
 
       let followersCount = 0;
       let followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' = 'NONE';
+      let linkedUsername = '';
       if (profile.userId) {
-        const [fCount, myFollow] = await Promise.all([
+        const [fCount, myFollow, linkedUser] = await Promise.all([
           UserFollow.countDocuments({ followingUserId: profile.userId, status: 'ACCEPTED' }),
           req.user?._id
             ? UserFollow.findOne({
@@ -2716,11 +2720,16 @@ router.get(
                 .select('status')
                 .lean()
             : Promise.resolve(null),
+          User.findById(profile.userId)
+            .select('username')
+            .lean()
+            .catch(() => null),
         ]);
         followersCount = Number(fCount || 0);
         if (myFollow?.status === 'ACCEPTED' || myFollow?.status === 'PENDING') {
           followStatus = myFollow.status;
         }
+        linkedUsername = String((linkedUser as any)?.username || '');
       }
 
       res.json({
@@ -2734,6 +2743,7 @@ router.get(
             followersCount,
             followStatus,
             verifiedAchievementProofCount,
+            username: linkedUsername || undefined,
           }
         ),
       });

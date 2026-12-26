@@ -246,6 +246,7 @@ export const authService = {
     bio?: string;
     city?: string;
     avatarUrl?: string;
+    coverPhotoUrl?: string;
     isPrivateProfile?: boolean;
     chatPrivacy?: 'everyone' | 'followers' | 'mutuals';
   }): Promise<AuthUser> {
