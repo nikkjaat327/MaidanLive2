@@ -1,1 +1,0 @@
-var e=`/assets/stadium_floodlight_hero_1795011087164-CihMCNjP.jpg`;export{e as t};

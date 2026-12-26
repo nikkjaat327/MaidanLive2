@@ -9,9 +9,15 @@ import {
   Radio,
   Trophy,
   UserPlus,
+  BadgeCheck,
+  Bookmark,
+  Flame,
+  GraduationCap,
   Users,
 } from 'lucide-react';
 import type { StoryStickerLayer } from './types.ts';
+import { LiveScoreStickerCard, PlayerStatsStickerCard } from './LiveScoreStickerCard.tsx';
+import { EntityMentionStickerView } from './EntityMentionStickerView.tsx';
 
 export function StoryStickerCardView({ sticker }: { sticker: StoryStickerLayer }) {
   const title = sticker.primaryText || sticker.label;
@@ -232,6 +238,93 @@ export function StoryStickerCardView({ sticker }: { sticker: StoryStickerLayer }
             <p className="text-xs font-black">{title}</p>
             {sticker.secondaryText && <p className="text-[10px] text-white/90">{sticker.secondaryText}</p>}
           </div>
+        </div>
+      );
+
+    case 'live_score':
+      if (sticker.scoreSnapshot) {
+        return (
+          <LiveScoreStickerCard
+            snapshot={sticker.scoreSnapshot}
+            displayMode={sticker.displayMode || 'expanded'}
+          />
+        );
+      }
+      return null;
+
+    case 'player_stats':
+      if (sticker.statsSnapshot) {
+        return <PlayerStatsStickerCard stats={sticker.statsSnapshot} />;
+      }
+      return null;
+
+    case 'entity_mention':
+      return (
+        <EntityMentionStickerView
+          entityType={sticker.entityType || 'team'}
+          name={sticker.label}
+          logoUrl={sticker.logoUrl}
+          isVerified={sticker.isVerified}
+          styleVariant={sticker.styleVariant || 'glass-dark'}
+        />
+      );
+
+    case 'academy_spotlight':
+      return (
+        <div className="w-[248px] rounded-2xl border border-white/30 bg-[#101624]/92 p-3.5 text-white shadow-2xl backdrop-blur-md">
+          <div className="flex items-center gap-2">
+            <GraduationCap className="h-5 w-5 text-[#FF6B00] shrink-0" />
+            <span
+              className="rounded px-2 py-0.5 text-[9px] font-black uppercase tracking-wider text-white"
+              style={{ backgroundColor: sticker.accentColor || '#FF6B00' }}
+            >
+              {sticker.secondaryText || 'ACADEMY SPOTLIGHT'}
+            </span>
+          </div>
+          <p className="mt-2 text-sm font-black leading-snug">{title}</p>
+          {sticker.subtitle && <p className="mt-0.5 text-xs text-slate-300 truncate">{sticker.subtitle}</p>}
+          <div className="mt-2.5 rounded-xl bg-[#FF6B00] px-3 py-1.5 text-center text-xs font-extrabold text-white">
+            {sticker.ctaLabel || 'View Academy'}
+          </div>
+        </div>
+      );
+
+    case 'challenge_card':
+      return (
+        <div className="w-[238px] rounded-2xl border border-orange-500/50 bg-gradient-to-br from-[#23120B]/95 to-[#121622]/95 p-3.5 text-white shadow-2xl">
+          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-orange-400">
+            <Flame className="h-3.5 w-3.5" />
+            <span>Open Challenge</span>
+          </div>
+          <p className="mt-1.5 text-sm font-black leading-snug">{title}</p>
+          {sticker.subtitle && <p className="mt-0.5 text-[11px] text-slate-300">{sticker.subtitle}</p>}
+          <div className="mt-2.5 rounded-xl bg-[#FF6B00] px-3 py-1.5 text-center text-[11px] font-extrabold">
+            {sticker.ctaLabel || 'Accept Challenge'}
+          </div>
+        </div>
+      );
+
+    case 'sports_moment':
+      return (
+        <div className="w-[248px] rounded-2xl border border-amber-400/60 bg-gradient-to-br from-[#1F180D]/95 to-[#0F1420]/95 p-3.5 text-white shadow-2xl">
+          <div className="flex items-center gap-1 text-[10px] font-black uppercase tracking-wider text-amber-400">
+            <BadgeCheck className="h-3.5 w-3.5 text-[#0095F6]" />
+            <span>Verified Sports Moment</span>
+          </div>
+          <p className="mt-1.5 text-base font-black leading-tight text-white">{title}</p>
+          {sticker.subtitle && <p className="mt-0.5 text-[11px] text-slate-300">{sticker.subtitle}</p>}
+        </div>
+      );
+
+    case 'match_memory_card':
+      return (
+        <div className="w-[238px] rounded-2xl border border-purple-400/50 bg-[#141224]/95 p-3.5 text-white shadow-2xl">
+          <div className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider text-purple-300">
+            <Bookmark className="h-3.5 w-3.5" />
+            <span>Match Memory</span>
+          </div>
+          <p className="mt-1.5 text-sm font-black leading-snug">{title}</p>
+          {sticker.subtitle && <p className="mt-0.5 text-[11px] text-slate-300 truncate">{sticker.subtitle}</p>}
         </div>
       );
 

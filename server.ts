@@ -32,6 +32,7 @@ import communityMediaRoutes from './server/routes/communityMediaRoutes.ts';
 import communityRoutes from './server/routes/communityRoutes.ts';
 import reelRoutes from './server/routes/reelRoutes.ts';
 import huddleRoutes from './server/routes/huddleRoutes.ts';
+import huddleEcosystemRoutes from './server/routes/huddleEcosystemRoutes.ts';
 import socialProfileRoutes from './server/routes/socialProfileRoutes.ts';
 import directChatRoutes from './server/routes/directChatRoutes.ts';
 import teamSocialRoutes from './server/routes/teamSocialRoutes.ts';
@@ -678,6 +679,7 @@ async function startServer() {
   app.use('/api', communityMediaRoutes);
   app.use('/api', communityRoutes);
   app.use('/api', reelRoutes);
+  app.use('/api', huddleEcosystemRoutes);
   app.use('/api', huddleRoutes);
   app.use('/api', socialProfileRoutes);
   app.use('/api', directChatRoutes);

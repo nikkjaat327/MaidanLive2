@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import {
   AtSign,
@@ -33,6 +33,7 @@ import { prefetchImage } from '../../utils/imageCache.ts';
 import { markOwnHuddleSeenLocally } from '../../utils/huddleSeen.ts';
 import { AppImage } from '../common/AppImage.tsx';
 import { ShareContentModal } from './ShareContentModal.tsx';
+import { HuddleInteractiveOverlays } from './huddleEditor/HuddleInteractiveOverlays.tsx';
 
 interface HuddleViewerModalProps {
   groups: HuddleGroup[];
@@ -69,6 +70,7 @@ export function HuddleViewerModal({
 }: HuddleViewerModalProps) {
   const { customerUser } = useAuth();
   const { isDarkArena } = useCustomerTheme();
+  const navigate = useNavigate();
   const [sessionGroups, setSessionGroups] = useState<HuddleGroup[]>([]);
   const [groupIdx, setGroupIdx] = useState(initialGroupIndex);
   const [itemIdx, setItemIdx] = useState(0);
@@ -692,6 +694,15 @@ export function HuddleViewerModal({
     setShareOpen(true);
   }
 
+  function navigateFromViewer(path: string) {
+    setTimerStoppedByButton(true);
+    // Avoid history.back() in the overlay cleanup racing against React Router navigation
+    closedViaPopStateRef.current = true;
+    pushedHistoryRef.current = false;
+    onClose();
+    navigate(path);
+  }
+
   async function handleDeleteCurrent() {
     if (!currentItem || deleting) return;
     const deletedId = currentItem.id;
@@ -1213,6 +1224,14 @@ export function HuddleViewerModal({
               <ChevronRight className="w-5 h-5" />
             </span>
           </button>
+
+          {/* Interactive Sports Ecosystem Overlays (entity mentions, live scores, stats, polls, predictions, Q&A, CTAs) */}
+          <HuddleInteractiveOverlays
+            huddle={currentItem}
+            isLoggedIn={Boolean(customerUser)}
+            onNavigate={navigateFromViewer}
+            onPauseChange={(p) => setPaused(p)}
+          />
         </div>
 
         {/* Top-left clickable mentioner/original creator attribution for baked reshared Huddles */}

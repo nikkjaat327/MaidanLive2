@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="ml-booting">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#F47719" />
+    <meta name="theme-color" content="#070D1A" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="MaidanLive" />
@@ -12,6 +12,8 @@
     <link rel="icon" type="image/png" sizes="64x64" href="/favicon-64.png" />
     <link rel="icon" type="image/png" sizes="512x512" href="/favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="preload" as="image" href="/splash-players.webp" type="image/webp" fetchpriority="high" />
+    <link rel="preload" as="image" href="/brand-logo-white-sm.webp" type="image/webp" fetchpriority="high" />
     <title>MaidanLive — Live Sports Streaming &amp; Real-Time Scoreboards</title>
     <meta name="description" content="Watch live grassroots and tournament sports on MaidanLive with real-time Cricket, Kabaddi, Football, and Volleyball scoreboards." />
     <meta property="og:title" content="MaidanLive — Live Sports Streaming &amp; Real-Time Scoreboards" />
@@ -22,45 +24,376 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Antonio:wght@600;700&family=Archivo:wght@500;600;700;800&family=Barlow+Condensed:wght@600;700;800&family=JetBrains+Mono:wght@500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600;700&family=Oswald:wght@500;600;700&family=Outfit:wght@500;600;700;800&family=Playfair+Display:wght@600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <script type="module" crossorigin src="/assets/index-D3coFxMt.js"></script>
-    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-Dd404Og2.js">
-    <link rel="modulepreload" crossorigin href="/assets/dist-B4EQz5qx.js">
-    <link rel="modulepreload" crossorigin href="/assets/icons-vendor-CSNqTjn3.js">
-    <link rel="modulepreload" crossorigin href="/assets/react-vendor-B6yqZZ-l.js">
-    <link rel="modulepreload" crossorigin href="/assets/maidanNativePlugin-CMgPv4sE.js">
-    <link rel="modulepreload" crossorigin href="/assets/permissionService-CVz1wKwc.js">
-    <link rel="modulepreload" crossorigin href="/assets/queryKeys-H_jqNF7M.js">
-    <link rel="modulepreload" crossorigin href="/assets/httpClient-B0lQ_8Il.js">
-    <link rel="modulepreload" crossorigin href="/assets/dedupe-C76c43-t.js">
-    <link rel="modulepreload" crossorigin href="/assets/platformOpsService-CsyNTX0Y.js">
-    <link rel="modulepreload" crossorigin href="/assets/communityService-BG72Xwtx.js">
-    <link rel="modulepreload" crossorigin href="/assets/media-vendor-2RMMhWJr.js">
-    <link rel="modulepreload" crossorigin href="/assets/socketClient-CrGgPEdF.js">
-    <link rel="modulepreload" crossorigin href="/assets/query-BkCELCdm.js">
-    <link rel="modulepreload" crossorigin href="/assets/imageOptimize-CfHB5qyM.js">
-    <link rel="modulepreload" crossorigin href="/assets/imageCache-CADjUeIS.js">
-    <link rel="modulepreload" crossorigin href="/assets/useAuth-CUKov-t8.js">
-    <link rel="modulepreload" crossorigin href="/assets/LanguageContext-D7hlsqln.js">
-    <link rel="modulepreload" crossorigin href="/assets/liveStreamService-CzH3Y_XP.js">
-    <link rel="modulepreload" crossorigin href="/assets/activeMatchSelection-CuE5b6aJ.js">
-    <link rel="modulepreload" crossorigin href="/assets/youtube-DHhMsxfY.js">
-    <link rel="modulepreload" crossorigin href="/assets/ui-vendor-C90OpCPq.js">
-    <link rel="modulepreload" crossorigin href="/assets/stadium_floodlight_hero_1795011087164-nDHWkojg.js">
-    <link rel="modulepreload" crossorigin href="/assets/useEnvAssets-C3tf3fD3.js">
-    <link rel="modulepreload" crossorigin href="/assets/cricketScoring-NzbrfLuO.js">
-    <link rel="modulepreload" crossorigin href="/assets/KabaddiAnimations-DIuBwP4F.js">
-    <link rel="modulepreload" crossorigin href="/assets/volleyballScoring-B7kDfhNt.js">
-    <link rel="modulepreload" crossorigin href="/assets/matchStatus-C5P3_4CZ.js">
-    <link rel="modulepreload" crossorigin href="/assets/AppImage-D3gZMfwL.js">
-    <link rel="modulepreload" crossorigin href="/assets/definitions-SkoswUOv.js">
-    <link rel="modulepreload" crossorigin href="/assets/fileAndShareService-OpYFleKV.js">
-    <link rel="modulepreload" crossorigin href="/assets/useQuery-BHe0UxAs.js">
-    <link rel="modulepreload" crossorigin href="/assets/entityService-_IRR2Vmk.js">
-    <link rel="modulepreload" crossorigin href="/assets/Modal-CgIg9DhS.js">
-    <link rel="modulepreload" crossorigin href="/assets/engagementService-CTVTdVvl.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-BVqAocGp.css">
+    <style>
+      html.ml-booting,
+      html.ml-booting body {
+        background-color: #070d1a !important;
+      }
+      #ml-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 99999;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+        background: radial-gradient(circle at 50% 42%, #13223d 0%, #070d1a 72%);
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+        transition: opacity 390ms cubic-bezier(0.22, 1, 0.36, 1), transform 410ms cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: opacity, transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+        contain: strict;
+      }
+      #ml-boot-splash.ml-boot-splash--exit {
+        opacity: 0;
+        transform: translate3d(0, 0, 0) scale3d(1.03, 1.03, 1);
+        pointer-events: none;
+      }
+      .ml-boot-bg-ambient {
+        display: none;
+      }
+      @media (min-width: 701px) {
+        .ml-boot-bg-ambient {
+          display: block;
+          position: absolute;
+          inset: -16px;
+          background-image: url('/splash-players-bg.webp');
+          background-size: cover;
+          background-position: center 26%;
+          opacity: 0.42;
+          pointer-events: none;
+          transform: translateZ(0);
+        }
+      }
+      .ml-boot-stage {
+        position: relative;
+        width: 100%;
+        height: 100%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        overflow: hidden;
+      }
+      .ml-boot-hero-picture {
+        display: block;
+        width: 100%;
+        height: 100%;
+        max-width: 620px;
+        overflow: hidden;
+        transform: translateZ(0);
+      }
+      .ml-boot-hero-img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center 28%;
+        display: block;
+        opacity: 0;
+        transform: translate3d(0, 0, 0) scale3d(1.055, 1.055, 1);
+        transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1), transform 780ms cubic-bezier(0.22, 1, 0.36, 1);
+        will-change: opacity, transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+      }
+      #ml-boot-splash.ml-splash-ready .ml-boot-hero-img {
+        opacity: 1;
+        transform: translate3d(0, 0, 0) scale3d(1, 1, 1);
+      }
+      @media (min-width: 701px) {
+        /* Apply mask to static wrapper so scaling the image stays on a pure GPU compositor layer */
+        .ml-boot-hero-picture {
+          -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+          mask-image: linear-gradient(90deg, transparent 0%, #000 14%, #000 86%, transparent 100%);
+        }
+      }
+      .ml-boot-vignette {
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        background: linear-gradient(180deg, rgba(7, 13, 26, 0.5) 0%, rgba(7, 13, 26, 0.06) 28%, rgba(7, 13, 26, 0.04) 68%, rgba(7, 13, 26, 0.88) 100%);
+      }
+      .ml-boot-brand {
+        position: absolute;
+        top: max(env(safe-area-inset-top, 0px), 10%);
+        left: 50%;
+        transform: translate3d(-50%, 10px, 0);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 6px;
+        z-index: 3;
+        pointer-events: none;
+        opacity: 0;
+        transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1) 90ms, transform 520ms cubic-bezier(0.22, 1, 0.36, 1) 90ms;
+        will-change: opacity, transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+      }
+      #ml-boot-splash.ml-splash-ready .ml-boot-brand {
+        opacity: 1;
+        transform: translate3d(-50%, 0, 0);
+      }
+      .ml-boot-logo-wrap {
+        position: relative;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+      .ml-boot-logo-glow {
+        position: absolute;
+        width: 136px;
+        height: 68px;
+        border-radius: 999px;
+        background: radial-gradient(circle, rgba(249, 115, 22, 0.36) 0%, rgba(249, 115, 22, 0) 72%);
+        pointer-events: none;
+      }
+      .ml-boot-logo {
+        position: relative;
+        height: 54px;
+        width: 54px;
+        object-fit: contain;
+        display: block;
+      }
+      .ml-boot-wordmark {
+        font-family: ui-sans-serif, system-ui, -apple-system, "Outfit", sans-serif;
+        font-weight: 800;
+        font-size: 24px;
+        letter-spacing: 0.08em;
+        line-height: 1;
+        color: #ffffff;
+        text-shadow: 0 3px 12px rgba(0, 0, 0, 0.65);
+        white-space: nowrap;
+      }
+      .ml-boot-wordmark span {
+        color: #f97316;
+      }
+      .ml-boot-accent-bar {
+        margin-top: 2px;
+        width: 56px;
+        height: 3px;
+        border-radius: 999px;
+        background: linear-gradient(90deg, rgba(249, 115, 22, 0), #f97316, rgba(249, 115, 22, 0));
+      }
+      .ml-boot-tagline {
+        position: absolute;
+        bottom: max(env(safe-area-inset-bottom, 0px), 6%);
+        left: 50%;
+        transform: translate3d(-50%, 6px, 0);
+        z-index: 3;
+        pointer-events: none;
+        font-family: ui-sans-serif, system-ui, -apple-system, "Plus Jakarta Sans", sans-serif;
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        color: rgba(255, 255, 255, 0.8);
+        white-space: nowrap;
+        opacity: 0;
+        transition: opacity 380ms cubic-bezier(0.22, 1, 0.36, 1) 180ms, transform 480ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
+        will-change: opacity, transform;
+        backface-visibility: hidden;
+        -webkit-backface-visibility: hidden;
+      }
+      #ml-boot-splash.ml-splash-ready .ml-boot-tagline {
+        opacity: 1;
+        transform: translate3d(-50%, 0, 0);
+      }
+      @media (max-width: 700px) {
+        .ml-boot-hero-picture {
+          max-width: none;
+          width: 100vw;
+          height: 100dvh;
+        }
+        .ml-boot-vignette {
+          background: linear-gradient(180deg, rgba(7, 13, 26, 0.45) 0%, rgba(7, 13, 26, 0.05) 26%, rgba(7, 13, 26, 0.04) 70%, rgba(7, 13, 26, 0.85) 100%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .ml-boot-hero-img,
+        .ml-boot-brand,
+        .ml-boot-tagline {
+          transition: none !important;
+          opacity: 1 !important;
+        }
+        .ml-boot-hero-img {
+          transform: none !important;
+        }
+        .ml-boot-brand,
+        .ml-boot-tagline {
+          transform: translate3d(-50%, 0, 0) !important;
+        }
+      }
+    </style>
+    <script>
+      if (window.location.pathname.indexOf("/broadcast/overlay/view/") === 0) {
+        document.documentElement.classList.remove("ml-booting");
+      }
+    </script>
+    <script type="module" crossorigin src="/assets/index-qbwMYAnc.js"></script>
+    <link rel="modulepreload" crossorigin href="/assets/rolldown-runtime-IU03mCrw.js">
+    <link rel="modulepreload" crossorigin href="/assets/dist-CFkD9yQB.js">
+    <link rel="modulepreload" crossorigin href="/assets/maidanNativePlugin-DM3P7zRJ.js">
+    <link rel="modulepreload" crossorigin href="/assets/icons-vendor-BrH_wgPl.js">
+    <link rel="modulepreload" crossorigin href="/assets/react-vendor-jU9SdhP0.js">
+    <link rel="modulepreload" crossorigin href="/assets/permissionService-SvsZlVYQ.js">
+    <link rel="modulepreload" crossorigin href="/assets/QueryClientProvider-DWxwSZOq.js">
+    <link rel="modulepreload" crossorigin href="/assets/httpClient-DDeKIgOY.js">
+    <link rel="modulepreload" crossorigin href="/assets/dedupe-BJFKg7vu.js">
+    <link rel="modulepreload" crossorigin href="/assets/platformOpsService-YNQKld8F.js">
+    <link rel="modulepreload" crossorigin href="/assets/communityService-Df31C-LT.js">
+    <link rel="modulepreload" crossorigin href="/assets/media-vendor-DdYr1Q45.js">
+    <link rel="modulepreload" crossorigin href="/assets/socketClient-DkPELn5k.js">
+    <link rel="modulepreload" crossorigin href="/assets/queryKeys-soaF7rxF.js">
+    <link rel="modulepreload" crossorigin href="/assets/imageOptimize-CM4IdrI7.js">
+    <link rel="modulepreload" crossorigin href="/assets/imageCache-BtfK9BUu.js">
+    <link rel="modulepreload" crossorigin href="/assets/useAuth-GOldhoGN.js">
+    <link rel="modulepreload" crossorigin href="/assets/LanguageContext-Db6ZSFJJ.js">
+    <link rel="modulepreload" crossorigin href="/assets/CustomerThemeContext-B71lyaxd.js">
+    <link rel="modulepreload" crossorigin href="/assets/liveStreamService-DA9mJbO2.js">
+    <link rel="modulepreload" crossorigin href="/assets/activeMatchSelection-C0xs_aRD.js">
+    <link rel="modulepreload" crossorigin href="/assets/youtube-9rLgtghM.js">
+    <link rel="modulepreload" crossorigin href="/assets/ui-vendor-BJa1GZWm.js">
+    <link rel="modulepreload" crossorigin href="/assets/useEnvAssets-DVi7RE78.js">
+    <link rel="modulepreload" crossorigin href="/assets/live_broadcasts_hero_branded_1798034995121-DXEYSKxt.js">
+    <link rel="modulepreload" crossorigin href="/assets/cricketScoring-C4pU0HTA.js">
+    <link rel="modulepreload" crossorigin href="/assets/KabaddiAnimations-BRNSeMJ_.js">
+    <link rel="modulepreload" crossorigin href="/assets/volleyballScoring-CIjS47Ym.js">
+    <link rel="modulepreload" crossorigin href="/assets/AnimatePresence-LTdkCm5T.js">
+    <link rel="modulepreload" crossorigin href="/assets/AppImage-BqjOXrmq.js">
+    <link rel="modulepreload" crossorigin href="/assets/definitions-CNm_Q92W.js">
+    <link rel="modulepreload" crossorigin href="/assets/fileAndShareService-YtZAx3M0.js">
+    <link rel="modulepreload" crossorigin href="/assets/useQuery-D7AyWc7o.js">
+    <link rel="modulepreload" crossorigin href="/assets/reelService-Bt2W9BTb.js">
+    <link rel="modulepreload" crossorigin href="/assets/useAuthScope-DJGmB7Di.js">
+    <link rel="modulepreload" crossorigin href="/assets/entityService-C8057SqB.js">
+    <link rel="modulepreload" crossorigin href="/assets/sports-lzkNNMOk.js">
+    <link rel="modulepreload" crossorigin href="/assets/mediaProcessing-BWzO9SPc.js">
+    <link rel="modulepreload" crossorigin href="/assets/VideoThumbnail-DYxrY-8E.js">
+    <link rel="modulepreload" crossorigin href="/assets/smartTabScroll-CW_gIuob.js">
+    <link rel="modulepreload" crossorigin href="/assets/haptics-DdpXvzSq.js">
+    <link rel="modulepreload" crossorigin href="/assets/shareUrl-DbZ8Pzn8.js">
+    <link rel="modulepreload" crossorigin href="/assets/useOutsideClick-CMFbZ9ND.js">
+    <link rel="modulepreload" crossorigin href="/assets/MediaGalleryCarousel-Dm8GhLmm.js">
+    <link rel="modulepreload" crossorigin href="/assets/CommentsSheetModal-B_zeWhTx.js">
+    <link rel="stylesheet" crossorigin href="/assets/index-Bo6kujUC.css">
   <link rel="manifest" href="/manifest.webmanifest"></head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-[#EA580C] selection:text-white">
+    <div id="ml-boot-splash" aria-hidden="true">
+      <div class="ml-boot-bg-ambient"></div>
+      <div class="ml-boot-stage">
+        <picture class="ml-boot-hero-picture">
+          <source srcset="/splash-players.webp" type="image/webp" />
+          <img class="ml-boot-hero-img" src="/splash-players-opt.jpg" alt="MaidanLive Players" width="720" height="1290" decoding="async" fetchpriority="high" />
+        </picture>
+        <div class="ml-boot-vignette"></div>
+        <div class="ml-boot-brand">
+          <div class="ml-boot-logo-wrap">
+            <span class="ml-boot-logo-glow"></span>
+            <picture>
+              <source srcset="/brand-logo-white-sm.webp" type="image/webp" />
+              <img class="ml-boot-logo" src="/brand-logo-white-sm.png" alt="MaidanLive Logo" width="54" height="54" decoding="async" fetchpriority="high" />
+            </picture>
+          </div>
+          <div class="ml-boot-wordmark">MAIDAN<span>LIVE</span></div>
+          <div class="ml-boot-accent-bar"></div>
+        </div>
+        <div class="ml-boot-tagline">Live Sports &bull; Scoreboards</div>
+      </div>
+    </div>
+    <script>
+      (function () {
+        var el = document.getElementById("ml-boot-splash");
+        if (!el) return;
+        if (window.location.pathname.indexOf("/broadcast/overlay/view/") === 0) {
+          el.remove();
+          document.documentElement.classList.remove("ml-booting");
+          return;
+        }
+        var marked = false;
+        function markReady() {
+          if (marked) return;
+          marked = true;
+          window.requestAnimationFrame(function () {
+            el.classList.add("ml-splash-ready");
+          });
+        }
+        var hero = el.querySelector("img.ml-boot-hero-img");
+        var picture = el.querySelector("picture.ml-boot-hero-picture");
+        var ambient = el.querySelector(".ml-boot-bg-ambient");
+        var STORAGE_KEY = "ml_splash_config_v1";
+        var splashCfg = null;
+        try {
+          if (window.__ML_SPLASH_CONFIG__ && typeof window.__ML_SPLASH_CONFIG__ === "object") {
+            splashCfg = window.__ML_SPLASH_CONFIG__;
+            window.localStorage.setItem(STORAGE_KEY, JSON.stringify({
+              imageUrl: typeof splashCfg.imageUrl === "string" ? splashCfg.imageUrl : "",
+              effectiveImageUrl: typeof splashCfg.effectiveImageUrl === "string" ? splashCfg.effectiveImageUrl : "",
+              durationMs: Number(splashCfg.durationMs) || 4000,
+              updatedAt: Date.now()
+            }));
+          } else {
+            var rawStored = window.localStorage.getItem(STORAGE_KEY);
+            if (rawStored) {
+              var parsed = JSON.parse(rawStored);
+              if (parsed && typeof parsed === "object") {
+                splashCfg = parsed;
+                window.__ML_SPLASH_CONFIG__ = parsed;
+              }
+            }
+          }
+        } catch (_e) {
+          splashCfg = window.__ML_SPLASH_CONFIG__ || null;
+        }
+        splashCfg = splashCfg || {};
+        var customUrl = typeof splashCfg.imageUrl === "string" ? splashCfg.imageUrl.trim() : "";
+        if (hero && customUrl) {
+          var srcEl = picture ? picture.querySelector("source") : null;
+          if (srcEl) srcEl.remove();
+          if (hero.getAttribute("src") !== customUrl) {
+            hero.setAttribute("src", customUrl);
+          }
+          if (ambient) {
+            ambient.style.backgroundImage = "url(\"" + customUrl.replace(/"/g, "%22") + "\")";
+          }
+        }
+        if (hero) {
+          var onReady = function () {
+            if (typeof hero.decode === "function") {
+              hero.decode().then(markReady, markReady);
+            } else {
+              markReady();
+            }
+          };
+          if (hero.complete) {
+            onReady();
+          } else {
+            hero.addEventListener("load", onReady, { once: true });
+            hero.addEventListener("error", markReady, { once: true });
+          }
+        } else {
+          markReady();
+        }
+        // Reveal brand smoothly even on very slow connections
+        window.setTimeout(markReady, 650);
+        // Fallback safety cleanup if app bootstrap ever stalls (honors configured splash duration)
+        var configuredMs = Number(splashCfg.durationMs);
+        if (!isFinite(configuredMs) || configuredMs <= 0) configuredMs = 4000;
+        configuredMs = Math.max(500, Math.min(15000, configuredMs));
+        window.setTimeout(function () {
+          if (window.__ML_SPLASH_MANAGED__) return;
+          var stale = document.getElementById("ml-boot-splash");
+          if (stale && !stale.classList.contains("ml-boot-splash--exit")) {
+            stale.classList.add("ml-boot-splash--exit");
+            window.setTimeout(function () {
+              stale.remove();
+              document.documentElement.classList.remove("ml-booting");
+            }, 420);
+          }
+        }, Math.max(6500, configuredMs + 4500));
+      })();
+    </script>
     <div id="root"></div>
   </body>
 </html>

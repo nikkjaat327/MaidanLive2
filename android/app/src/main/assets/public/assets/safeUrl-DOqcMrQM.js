@@ -1,1 +1,0 @@
-function e(e){let t=(e||``).trim();if(!t)return null;try{let e=new URL(t);return e.protocol===`https:`||e.protocol===`http:`?t:null}catch{return null}}export{e as t};

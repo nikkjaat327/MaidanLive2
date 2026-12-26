@@ -25,6 +25,11 @@ import {
   Sparkles,
   Trophy,
   UserPlus,
+  BadgeCheck,
+  Bookmark,
+  Flame,
+  GraduationCap,
+  Repeat2,
   Users,
   X,
 } from 'lucide-react';
@@ -44,6 +49,10 @@ interface StoryStickerDrawerProps {
   onOpenMention: () => void;
   onMusicTap: () => void;
   onTriggerAddMedia: () => void;
+  onOpenLiveScore?: () => void;
+  onOpenPlayerStats?: () => void;
+  onOpenAcademySpotlight?: () => void;
+  onOpenEcosystemHub?: (tab: 'replay' | 'team' | 'memories' | 'challenges' | 'moments') => void;
   defaultPlayerName?: string;
 }
 
@@ -64,6 +73,14 @@ type GeneralActionId =
   | 'hashtag';
 
 type SportsActionId =
+  | 'live_score'
+  | 'player_stats'
+  | 'huddle_replay'
+  | 'team_huddle'
+  | 'match_memories'
+  | 'academy_spotlight'
+  | 'open_challenges'
+  | 'sports_moments'
   | 'match_prediction'
   | 'watch_live'
   | 'join_tournament'
@@ -102,6 +119,14 @@ const GENERAL_TILES: DrawerTile[] = [
 ];
 
 const SPORTS_TILES: DrawerTile[] = [
+  { id: 'live_score', label: 'Live Score', colorClass: 'text-[#EF4444]', icon: Radio, keywords: 'live score match cricket football kabaddi scoreboard realtime' },
+  { id: 'player_stats', label: 'Player Stats', colorClass: 'text-[#0095F6]', icon: BadgeCheck, keywords: 'verified stats runs wickets goals raids profile' },
+  { id: 'huddle_replay', label: 'Huddle Replay', colorClass: 'text-[#FF9500]', icon: Repeat2, keywords: 'replay sequence clips highlights timeline' },
+  { id: 'team_huddle', label: 'Team Huddle', colorClass: 'text-[#22C55E]', icon: Users, keywords: 'team squad collaborative captain story' },
+  { id: 'match_memories', label: 'Match Memories', colorClass: 'text-[#A855F7]', icon: Bookmark, keywords: 'memories completed match archive photos' },
+  { id: 'academy_spotlight', label: 'Academy Spotlight', colorClass: 'text-[#38BDF8]', icon: GraduationCap, keywords: 'academy admissions trials coaching template' },
+  { id: 'open_challenges', label: 'Open Challenges', colorClass: 'text-[#F97316]', icon: Flame, keywords: 'challenge board trending video dare skill' },
+  { id: 'sports_moments', label: 'Sports Moments', colorClass: 'text-[#FACC15]', icon: Sparkles, keywords: 'auto achievement milestone century hat-trick mvp' },
   { id: 'match_prediction', label: 'Match Prediction', colorClass: 'text-[#FACC15]', icon: Trophy, keywords: 'vote winner predict team' },
   { id: 'watch_live', label: 'Watch Live', colorClass: 'text-[#EF4444]', icon: Radio, keywords: 'stream broadcast live match' },
   { id: 'join_tournament', label: 'Join Tournament', colorClass: 'text-[#FB923C]', icon: CalendarPlus, keywords: 'register cup league tournament' },
@@ -123,6 +148,10 @@ export function StoryStickerDrawer({
   onOpenMention,
   onMusicTap,
   onTriggerAddMedia,
+  onOpenLiveScore,
+  onOpenPlayerStats,
+  onOpenAcademySpotlight,
+  onOpenEcosystemHub,
   defaultPlayerName = 'Athlete',
 }: StoryStickerDrawerProps) {
   const [query, setQuery] = useState('');
@@ -240,7 +269,31 @@ export function StoryStickerDrawer({
   }
 
   function handleSportsClick(id: SportsActionId) {
-    if (id === 'match_prediction') {
+    if (id === 'live_score') {
+      onClose();
+      onOpenLiveScore?.();
+    } else if (id === 'player_stats') {
+      onClose();
+      onOpenPlayerStats?.();
+    } else if (id === 'academy_spotlight') {
+      onClose();
+      onOpenAcademySpotlight?.();
+    } else if (id === 'huddle_replay') {
+      onClose();
+      onOpenEcosystemHub?.('replay');
+    } else if (id === 'team_huddle') {
+      onClose();
+      onOpenEcosystemHub?.('team');
+    } else if (id === 'match_memories') {
+      onClose();
+      onOpenEcosystemHub?.('memories');
+    } else if (id === 'open_challenges') {
+      onClose();
+      onOpenEcosystemHub?.('challenges');
+    } else if (id === 'sports_moments') {
+      onClose();
+      onOpenEcosystemHub?.('moments');
+    } else if (id === 'match_prediction') {
       openForm('match_prediction', { title: 'Who will win?', optA: 'Team A', optB: 'Team B' });
     } else if (id === 'watch_live') {
       openForm('watch_live', { title: 'Watch Live Now', secondary: 'Tap to join broadcast' });

@@ -1,0 +1,1199 @@
+import mongoose from 'mongoose';
+import { Router } from 'express';
+import type { Response } from 'express';
+import {
+  authenticate,
+  optionalAuthenticate,
+  type AuthenticatedRequest,
+} from '../middleware/auth.ts';
+import { Huddle } from '../models/Huddle.ts';
+import {
+  HuddleStickerVote,
+  HuddleQuestionReply,
+  TeamHuddleSession,
+  TeamHuddleContribution,
+  MatchMemory,
+  SportsChallenge,
+  ChallengeResponse,
+} from '../models/HuddleEcosystem.ts';
+import { User } from '../models/User.ts';
+import { UserFollow } from '../models/UserFollow.ts';
+import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
+import { Team } from '../models/Team.ts';
+import { TeamMembership } from '../models/TeamSocial.ts';
+import { Academy, AcademyMembership } from '../models/Academy.ts';
+import { Tournament } from '../models/Tournament.ts';
+import { LiveStream } from '../models/LiveStream.ts';
+import { MatchHighlight } from '../models/MatchHighlight.ts';
+import { Reel } from '../models/Reel.ts';
+import { SocialPost } from '../models/SocialPost.ts';
+import {
+  buildAuthoritativeLiveScoreSnapshot,
+  computeVerifiedPlayerStats,
+  detectVerifiedAchievements,
+} from '../services/huddleEcosystemService.ts';
+import { emitCommunityEvent } from '../socket/index.ts';
+import { notifyUser } from '../utils/notifications.ts';
+import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
+import { deriveServerVideoThumbnailUrl } from '../services/communityMediaStorage.ts';
+
+const router = Router();
+
+function escapeRx(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function setNoStore(res: Response) {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+}
+
+async function isTeamLeaderOrCreator(teamId: string, userId: string): Promise<boolean> {
+  if (!mongoose.Types.ObjectId.isValid(teamId) || !mongoose.Types.ObjectId.isValid(userId)) return false;
+  const [team, mem] = await Promise.all([
+    Team.findOne({ _id: teamId, createdBy: userId }).select('_id').lean(),
+    TeamMembership.findOne({
+      teamId,
+      userId,
+      status: 'APPROVED',
+      roleInTeam: { $in: ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER', 'COACH'] },
+    })
+      .select('_id')
+      .lean(),
+  ]);
+  return Boolean(team || mem);
+}
+
+// 1. UNIVERSAL SMART MENTION SEARCH (Users/Players, Teams, Academies, Tournaments)
+router.get('/community/huddles/mention-search', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const qRaw = String(req.query.q || '').trim().slice(0, 80);
+    const filterType = String(req.query.type || 'all').toLowerCase();
+    const rx = qRaw ? new RegExp(escapeRx(qRaw), 'i') : null;
+    const meId = String(req.user!._id);
+    const limitPer = filterType === 'all' ? 8 : 20;
+
+    const results: Array<{
+      key: string;
+      entityType: 'user' | 'player' | 'team' | 'academy' | 'tournament';
+      entityId: string;
+      name: string;
+      username?: string;
+      subtitle: string;
+      sportType: string;
+      avatarUrl: string;
+      isVerified: boolean;
+    }> = [];
+
+    if (filterType === 'all' || filterType === 'players' || filterType === 'users') {
+      const userQuery: any = { isActive: true, _id: { $ne: req.user!._id } };
+      if (rx) {
+        userQuery.$or = [{ name: rx }, { username: rx }];
+      }
+      const [users, profiles]: [any[], any[]] = await Promise.all([
+        User.find(userQuery)
+          .select('name username avatarUrl city')
+          .limit(limitPer)
+          .lean(),
+        PlayerProfile.find({
+          approvalStatus: 'APPROVED',
+          ...(rx ? { fullName: rx } : {}),
+        })
+          .select('userId fullName profilePhotoUrl city approvalStatus')
+          .limit(limitPer)
+          .lean(),
+      ]);
+
+      const profileByUserId = new Map<string, any>();
+      const profileIds = profiles.map((p) => p._id);
+      const sportRows: any[] = profileIds.length
+        ? await PlayerSportProfile.find({ playerProfileId: { $in: profileIds } })
+            .select('playerProfileId sportName')
+            .lean()
+        : [];
+      const sportByProfileId = new Map<string, string>();
+      for (const s of sportRows) {
+        const pid = String(s.playerProfileId);
+        if (!sportByProfileId.has(pid) && s.sportName) {
+          sportByProfileId.set(pid, String(s.sportName));
+        }
+      }
+
+      const seenUserIds = new Set<string>();
+      for (const p of profiles) {
+        const uid = p.userId ? String(p.userId) : '';
+        if (uid === meId) continue;
+        if (uid) {
+          profileByUserId.set(uid, p);
+          seenUserIds.add(uid);
+        }
+        const sport = sportByProfileId.get(String(p._id)) || 'Sports';
+        results.push({
+          key: uid ? `user:${uid}` : `player:${String(p._id)}`,
+          entityType: 'player',
+          entityId: uid || String(p._id),
+          name: String(p.fullName || 'Verified Player'),
+          subtitle: `Player · ${sport}`,
+          sportType: sport,
+          avatarUrl: p.profilePhotoUrl ? sanitizeImageUrl(p.profilePhotoUrl) : '',
+          isVerified: true,
+        });
+      }
+
+      for (const u of users) {
+        const uid = String(u._id);
+        if (seenUserIds.has(uid)) continue;
+        results.push({
+          key: `user:${uid}`,
+          entityType: 'user',
+          entityId: uid,
+          name: String(u.name || u.username || 'Athlete'),
+          username: String(u.username || ''),
+          subtitle: u.username ? `@${u.username}` : u.city ? `Athlete · ${u.city}` : 'Athlete',
+          sportType: '',
+          avatarUrl: u.avatarUrl ? sanitizeImageUrl(u.avatarUrl) : '',
+          isVerified: false,
+        });
+      }
+    }
+
+    if (filterType === 'all' || filterType === 'teams') {
+      const teamQuery: any = { status: { $ne: 'DELETED' } };
+      if (rx) teamQuery.$or = [{ name: rx }, { shortName: rx }, { city: rx }];
+      const teams: any[] = await Team.find(teamQuery)
+        .select('name logoUrl sportType city')
+        .sort({ followersCount: -1, createdAt: -1 })
+        .limit(limitPer)
+        .lean();
+      for (const t of teams) {
+        results.push({
+          key: `team:${String(t._id)}`,
+          entityType: 'team',
+          entityId: String(t._id),
+          name: String(t.name),
+          subtitle: `Team${t.sportType ? ` · ${t.sportType}` : ''}`,
+          sportType: String(t.sportType || ''),
+          avatarUrl: t.logoUrl ? sanitizeImageUrl(t.logoUrl) : '',
+          isVerified: false,
+        });
+      }
+    }
+
+    if (filterType === 'all' || filterType === 'academies') {
+      const acQuery: any = { approvalStatus: 'APPROVED' };
+      if (rx) acQuery.$or = [{ name: rx }, { city: rx }, { state: rx }];
+      const academies: any[] = await Academy.find(acQuery)
+        .select('name logoUrl city')
+        .sort({ viewsCount: -1, createdAt: -1 })
+        .limit(limitPer)
+        .lean();
+      for (const a of academies) {
+        results.push({
+          key: `academy:${String(a._id)}`,
+          entityType: 'academy',
+          entityId: String(a._id),
+          name: String(a.name),
+          subtitle: `Academy${a.city ? ` · ${a.city}` : ' · Multi-Sport'}`,
+          sportType: 'Multi-Sport',
+          avatarUrl: a.logoUrl ? sanitizeImageUrl(a.logoUrl) : '',
+          isVerified: true,
+        });
+      }
+    }
+
+    if (filterType === 'all' || filterType === 'tournaments') {
+      const trQuery: any = { isPublished: true, approvalStatus: 'APPROVED' };
+      if (rx) trQuery.$or = [{ name: rx }, { location: rx }, { sportType: rx }];
+      const tournaments: any[] = await Tournament.find(trQuery)
+        .select('name logoUrl sportType status')
+        .sort({ createdAt: -1 })
+        .limit(limitPer)
+        .lean();
+      for (const t of tournaments) {
+        results.push({
+          key: `tournament:${String(t._id)}`,
+          entityType: 'tournament',
+          entityId: String(t._id),
+          name: String(t.name),
+          subtitle: `Tournament${t.sportType ? ` · ${t.sportType}` : ''}`,
+          sportType: String(t.sportType || ''),
+          avatarUrl: t.logoUrl ? sanitizeImageUrl(t.logoUrl) : '',
+          isVerified: true,
+        });
+      }
+    }
+
+    res.json({ results: results.slice(0, 40) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] mention-search error:', err);
+    res.status(500).json({ message: 'Failed to search mentions.' });
+  }
+});
+
+// 2. LIVE SCORE PICKER & AUTHORITATIVE SNAPSHOT
+router.get('/community/huddles/matches', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const qRaw = String(req.query.q || '').trim().slice(0, 80);
+    const statusFilter = String(req.query.status || 'all').toLowerCase();
+    const query: any = { broadcastPublished: true };
+    if (statusFilter === 'live') query.status = 'LIVE';
+    else if (statusFilter === 'completed' || statusFilter === 'ended') query.status = 'ENDED';
+    else if (statusFilter === 'upcoming') query.status = 'UPCOMING';
+    if (qRaw) {
+      const rx = new RegExp(escapeRx(qRaw), 'i');
+      query.$or = [
+        { matchTitle: rx },
+        { tournamentName: rx },
+        { teamAName: rx },
+        { teamBName: rx },
+        { location: rx },
+      ];
+    }
+
+    const streams: any[] = await LiveStream.find(query)
+      .sort({ status: 1, startedAt: -1, createdAt: -1 })
+      .limit(30)
+      .lean();
+
+    // Put LIVE matches first
+    streams.sort((a, b) => {
+      const rank = (s: string) => (s === 'LIVE' ? 0 : s === 'UPCOMING' ? 1 : 2);
+      const d = rank(a.status) - rank(b.status);
+      if (d !== 0) return d;
+      return new Date(b.startedAt || b.createdAt).getTime() - new Date(a.startedAt || a.createdAt).getTime();
+    });
+
+    const snapshots = await Promise.all(
+      streams.map((s) => buildAuthoritativeLiveScoreSnapshot(String(s._id)))
+    );
+
+    res.json({ matches: snapshots.filter(Boolean) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] matches error:', err);
+    res.status(500).json({ message: 'Failed to load matches.' });
+  }
+});
+
+router.get('/community/huddles/live-score/:matchId', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const snapshot = await buildAuthoritativeLiveScoreSnapshot(String(req.params.matchId || '').trim());
+    if (!snapshot) {
+      res.status(404).json({ message: 'Match not found.' });
+      return;
+    }
+    res.json({ snapshot });
+  } catch (err) {
+    console.error('[HuddleEcosystem] live-score error:', err);
+    res.status(500).json({ message: 'Failed to load live score.' });
+  }
+});
+
+// 3. VERIFIED PLAYER STATS
+router.get('/community/huddles/player-stats/me', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const sport = req.query.sport ? String(req.query.sport).trim() : undefined;
+    const stats = await computeVerifiedPlayerStats(String(req.user!._id), sport);
+    if (!stats) {
+      res.json({ stats: null, message: 'Register and verify your Player Profile to use Verified Player Stats.' });
+      return;
+    }
+    res.json({ stats });
+  } catch (err) {
+    console.error('[HuddleEcosystem] player-stats/me error:', err);
+    res.status(500).json({ message: 'Failed to load player stats.' });
+  }
+});
+
+// 4. SPORTS MOMENTS (Auto Achievement Suggestions — NEVER auto-published)
+router.get('/community/huddles/achievements/suggestions', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const suggestions = await detectVerifiedAchievements(String(req.user!._id));
+    res.json({ suggestions });
+  } catch (err) {
+    console.error('[HuddleEcosystem] achievements/suggestions error:', err);
+    res.status(500).json({ message: 'Failed to load achievement suggestions.' });
+  }
+});
+
+// 5. INTERACTIVE STICKER VOTING (Polls & Match Predictions) & QUESTION REPLIES
+router.get('/community/huddles/:id/sticker-votes', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const huddleId = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(huddleId)) {
+      res.status(404).json({ message: 'Huddle not found.' });
+      return;
+    }
+    const viewerId = req.user ? String(req.user._id) : '';
+    const votes: any[] = await HuddleStickerVote.find({ huddleId }).lean();
+    const tallies: Record<string, { countA: number; countB: number; total: number; myChoice: 'A' | 'B' | null }> = {};
+    for (const v of votes) {
+      const sid = String(v.stickerId);
+      if (!tallies[sid]) tallies[sid] = { countA: 0, countB: 0, total: 0, myChoice: null };
+      if (v.choice === 'A') tallies[sid].countA += 1;
+      else if (v.choice === 'B') tallies[sid].countB += 1;
+      tallies[sid].total += 1;
+      if (viewerId && String(v.userId) === viewerId) {
+        tallies[sid].myChoice = v.choice;
+      }
+    }
+    res.json({ tallies });
+  } catch (err) {
+    console.error('[HuddleEcosystem] sticker-votes GET error:', err);
+    res.status(500).json({ message: 'Failed to load votes.' });
+  }
+});
+
+router.post('/community/huddles/:id/stickers/:stickerId/vote', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const huddleId = String(req.params.id || '').trim();
+    const stickerId = String(req.params.stickerId || '').trim().slice(0, 80);
+    const choice = req.body.choice === 'A' ? 'A' : req.body.choice === 'B' ? 'B' : '';
+    if (!mongoose.Types.ObjectId.isValid(huddleId) || !stickerId || !choice) {
+      res.status(400).json({ message: 'Invalid vote request.' });
+      return;
+    }
+
+    const huddle: any = await Huddle.findById(huddleId).lean();
+    if (!huddle || huddle.isDeleted || new Date(huddle.expiresAt).getTime() <= Date.now()) {
+      res.status(404).json({ message: 'Huddle not found or expired.' });
+      return;
+    }
+
+    const userId = new mongoose.Types.ObjectId(String(req.user!._id));
+    await HuddleStickerVote.findOneAndUpdate(
+      { huddleId: new mongoose.Types.ObjectId(huddleId), stickerId, userId },
+      { $set: { choice } },
+      { upsert: true, new: true }
+    );
+
+    const allVotes: any[] = await HuddleStickerVote.find({ huddleId, stickerId }).lean();
+    let countA = 0;
+    let countB = 0;
+    for (const v of allVotes) {
+      if (v.choice === 'A') countA += 1;
+      else if (v.choice === 'B') countB += 1;
+    }
+    const result = { countA, countB, total: countA + countB, myChoice: choice as 'A' | 'B' };
+    emitCommunityEvent('community:huddle:sticker-vote', { huddleId, stickerId, countA, countB, total: result.total });
+    res.json({ ok: true, tally: result });
+  } catch (err) {
+    console.error('[HuddleEcosystem] vote error:', err);
+    res.status(500).json({ message: 'Failed to submit vote.' });
+  }
+});
+
+router.post('/community/huddles/:id/stickers/:stickerId/reply', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const huddleId = String(req.params.id || '').trim();
+    const stickerId = String(req.params.stickerId || '').trim().slice(0, 80);
+    const text = sanitizeText(req.body.text, 260);
+    if (!mongoose.Types.ObjectId.isValid(huddleId) || !stickerId || !text) {
+      res.status(400).json({ message: 'Please write a reply.' });
+      return;
+    }
+    const huddle: any = await Huddle.findById(huddleId).lean();
+    if (!huddle || huddle.isDeleted || new Date(huddle.expiresAt).getTime() <= Date.now()) {
+      res.status(404).json({ message: 'Huddle not found or expired.' });
+      return;
+    }
+    const reply = await HuddleQuestionReply.create({
+      huddleId: huddle._id,
+      stickerId,
+      authorUserId: huddle.authorUserId,
+      senderUserId: req.user!._id,
+      text,
+    });
+    if (String(huddle.authorUserId) !== String(req.user!._id)) {
+      await notifyUser({
+        userId: String(huddle.authorUserId),
+        type: 'COMMENT_REPLY',
+        title: 'New reply on your Huddle question',
+        message: `${req.user!.name || 'Someone'}: "${text.slice(0, 120)}"`,
+        entityType: 'huddle',
+        entityId: huddleId,
+        link: `/updates`,
+        dedupeKey: `huddle-q-reply:${String(reply._id)}`,
+      });
+    }
+    res.status(201).json({ ok: true, replyId: String(reply._id) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] question reply error:', err);
+    res.status(500).json({ message: 'Failed to send reply.' });
+  }
+});
+
+// 6. HUDDLE REPLAY (Multi-clip chronological sequence)
+router.get('/community/huddles/replay/clips', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const uid = req.user!._id;
+    const [reels, posts, activeHuddles] = await Promise.all([
+      Reel.find({ authorUserId: uid, isDeleted: { $ne: true } })
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean(),
+      SocialPost.find({ authorUserId: uid, isDeleted: { $ne: true }, 'mediaItems.0': { $exists: true } })
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean(),
+      Huddle.find({ authorUserId: uid, isDeleted: false, cleanupStatus: 'active', expiresAt: { $gt: new Date() } })
+        .sort({ createdAt: -1 })
+        .limit(15)
+        .lean(),
+    ]);
+
+    const clips: Array<{
+      id: string;
+      source: 'skill' | 'post' | 'huddle';
+      mediaType: 'image' | 'video';
+      mediaUrl: string;
+      thumbnailUrl: string;
+      durationSeconds?: number | null;
+      caption: string;
+      createdAt: string;
+    }> = [];
+
+    for (const r of reels as any[]) {
+      const url = r.playbackUrl || r.rawUrl;
+      if (!url) continue;
+      clips.push({
+        id: `skill:${String(r._id)}`,
+        source: 'skill',
+        mediaType: 'video',
+        mediaUrl: url,
+        thumbnailUrl: r.thumbnailUrl || deriveServerVideoThumbnailUrl(url),
+        durationSeconds: r.durationSeconds ?? null,
+        caption: String(r.caption || 'Skill clip'),
+        createdAt: new Date(r.createdAt).toISOString(),
+      });
+    }
+    for (const p of posts as any[]) {
+      const first = p.mediaItems?.[0];
+      if (!first?.url) continue;
+      clips.push({
+        id: `post:${String(p._id)}`,
+        source: 'post',
+        mediaType: first.type === 'video' ? 'video' : 'image',
+        mediaUrl: first.url,
+        thumbnailUrl: first.thumbnailUrl || (first.type === 'video' ? deriveServerVideoThumbnailUrl(first.url) : first.url),
+        durationSeconds: first.durationSeconds ?? null,
+        caption: String(p.caption || 'Community moment'),
+        createdAt: new Date(p.createdAt).toISOString(),
+      });
+    }
+    for (const h of activeHuddles as any[]) {
+      if (!h.mediaUrl || h.mediaType === 'text') continue;
+      clips.push({
+        id: `huddle:${String(h._id)}`,
+        source: 'huddle',
+        mediaType: h.mediaType,
+        mediaUrl: h.mediaUrl,
+        thumbnailUrl: h.thumbnailUrl || (h.mediaType === 'video' ? deriveServerVideoThumbnailUrl(h.mediaUrl) : h.mediaUrl),
+        durationSeconds: h.durationSeconds ?? null,
+        caption: String(h.caption || 'Huddle clip'),
+        createdAt: new Date(h.createdAt).toISOString(),
+      });
+    }
+
+    clips.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    res.json({ clips: clips.slice(0, 30) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] replay clips error:', err);
+    res.status(500).json({ message: 'Failed to load clips.' });
+  }
+});
+
+router.post('/community/huddles/replay', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rawItems: any[] = Array.isArray(req.body.items) ? req.body.items.slice(0, 10) : [];
+    const validItems = rawItems
+      .map((it) => ({
+        mediaType: it.mediaType === 'video' ? 'video' : 'image',
+        mediaUrl: sanitizeImageUrl(it.mediaUrl),
+        thumbnailUrl: it.thumbnailUrl ? sanitizeImageUrl(it.thumbnailUrl) : '',
+        caption: sanitizeText(it.caption || '', 260),
+        durationSeconds:
+          typeof it.durationSeconds === 'number' && Number.isFinite(it.durationSeconds)
+            ? Math.min(15, Math.max(1, it.durationSeconds))
+            : null,
+      }))
+      .filter((it) => Boolean(it.mediaUrl));
+
+    if (validItems.length < 2) {
+      res.status(400).json({ message: 'Select at least 2 clips or photos to publish a Huddle Replay.' });
+      return;
+    }
+
+    const replayGroupId = `rep_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const privacy = ['public', 'followers', 'team_only'].includes(req.body.privacy)
+      ? req.body.privacy
+      : 'public';
+    const sportType = sanitizeText(req.body.sportType || '', 50);
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const createdIds: string[] = [];
+
+    for (let i = 0; i < validItems.length; i++) {
+      const it = validItems[i];
+      const doc: any = await Huddle.create({
+        authorUserId: req.user!._id,
+        mediaType: it.mediaType,
+        mediaUrl: it.mediaUrl,
+        mediaPublicId: '', // Do not delete source library asset on expiry
+        mediaResourceType: it.mediaType,
+        thumbnailUrl: it.thumbnailUrl || (it.mediaType === 'video' ? deriveServerVideoThumbnailUrl(it.mediaUrl) : ''),
+        durationSeconds: it.durationSeconds,
+        caption: it.caption,
+        sportType,
+        privacy,
+        replayGroupId,
+        replayOrder: i + 1,
+        replayTotal: validItems.length,
+        expiresAt,
+        cleanupStatus: 'active',
+      });
+      createdIds.push(String(doc._id));
+    }
+
+    emitCommunityEvent('community:huddle:new', {
+      huddleId: createdIds[0],
+      authorUserId: String(req.user!._id),
+      privacy,
+      replayGroupId,
+    });
+    res.status(201).json({ ok: true, replayGroupId, huddleIds: createdIds });
+  } catch (err) {
+    console.error('[HuddleEcosystem] replay create error:', err);
+    res.status(500).json({ message: 'Failed to publish Huddle Replay.' });
+  }
+});
+
+// 7. TEAM HUDDLES (Collaborative Team Stories)
+router.get('/community/huddles/team', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const uid = String(req.user!._id);
+    const [ownedTeams, memberships] = await Promise.all([
+      Team.find({ createdBy: uid, status: { $ne: 'DELETED' } }).select('name logoUrl sportType').lean(),
+      TeamMembership.find({ userId: uid, status: 'APPROVED' }).select('teamId roleInTeam').lean(),
+    ]);
+    const myTeamIds = new Set<string>();
+    const leaderTeamIds = new Set<string>();
+    for (const t of ownedTeams as any[]) {
+      myTeamIds.add(String(t._id));
+      leaderTeamIds.add(String(t._id));
+    }
+    for (const m of memberships as any[]) {
+      const tid = String(m.teamId);
+      myTeamIds.add(tid);
+      if (['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER', 'COACH'].includes(m.roleInTeam)) {
+        leaderTeamIds.add(tid);
+      }
+    }
+
+    const myTeamIdList = Array.from(myTeamIds);
+    const teamsMeta = myTeamIdList.length
+      ? await Team.find({ _id: { $in: myTeamIdList }, status: { $ne: 'DELETED' } })
+          .select('name logoUrl sportType')
+          .lean()
+      : [];
+    const teamMap = new Map((teamsMeta as any[]).map((t) => [String(t._id), t]));
+
+    const sessions: any[] = myTeamIdList.length
+      ? await TeamHuddleSession.find({ teamId: { $in: myTeamIdList } })
+          .sort({ createdAt: -1 })
+          .limit(20)
+          .lean()
+      : [];
+    const sessionIds = sessions.map((s) => s._id);
+    const contributions: any[] = sessionIds.length
+      ? await TeamHuddleContribution.find({ sessionId: { $in: sessionIds } }).sort({ createdAt: -1 }).lean()
+      : [];
+
+    res.json({
+      myTeams: (teamsMeta as any[]).map((t) => ({
+        id: String(t._id),
+        name: t.name,
+        logoUrl: t.logoUrl || '',
+        sportType: t.sportType || '',
+        canManage: leaderTeamIds.has(String(t._id)),
+      })),
+      sessions: sessions.map((s) => {
+        const tid = String(s.teamId);
+        const t = teamMap.get(tid);
+        const list = contributions
+          .filter((c) => String(c.sessionId) === String(s._id))
+          .map((c) => ({
+            id: String(c._id),
+            contributorUserId: String(c.contributorUserId),
+            contributorName: c.contributorName,
+            contributorUsername: c.contributorUsername,
+            contributorAvatarUrl: c.contributorAvatarUrl,
+            mediaType: c.mediaType,
+            mediaUrl: c.mediaUrl,
+            thumbnailUrl: c.thumbnailUrl,
+            caption: c.caption,
+            status: c.status,
+            createdAt: c.createdAt,
+          }));
+        return {
+          id: String(s._id),
+          teamId: tid,
+          teamName: t?.name || 'Team',
+          teamLogo: t?.logoUrl || '',
+          title: s.title,
+          prompt: s.prompt || '',
+          status: s.status,
+          canManage: leaderTeamIds.has(tid),
+          invitedCount: Array.isArray(s.invitedUserIds) ? s.invitedUserIds.length : 0,
+          contributions: list,
+          expiresAt: s.expiresAt,
+          createdAt: s.createdAt,
+        };
+      }),
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] team list error:', err);
+    res.status(500).json({ message: 'Failed to load Team Huddles.' });
+  }
+});
+
+router.post('/community/huddles/team', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = String(req.user!._id);
+    const teamId = String(req.body.teamId || '').trim();
+    const title = sanitizeText(req.body.title, 120);
+    const prompt = sanitizeText(req.body.prompt || '', 240);
+    if (!title || !(await isTeamLeaderOrCreator(teamId, uid))) {
+      res.status(403).json({ message: 'Only a team captain or authorized admin can create a Team Huddle.' });
+      return;
+    }
+
+    const team: any = await Team.findById(teamId).select('name').lean();
+    const members: any[] = await TeamMembership.find({ teamId, status: 'APPROVED' })
+      .select('userId')
+      .lean();
+    const invitedIds = Array.from(
+      new Set(members.map((m) => String(m.userId)).filter((id) => mongoose.Types.ObjectId.isValid(id)))
+    );
+
+    const session: any = await TeamHuddleSession.create({
+      teamId: new mongoose.Types.ObjectId(teamId),
+      createdByUserId: req.user!._id,
+      title,
+      prompt,
+      invitedUserIds: invitedIds.map((id) => new mongoose.Types.ObjectId(id)),
+      status: 'OPEN',
+    });
+
+    for (const memberId of invitedIds) {
+      if (memberId === uid) continue;
+      await notifyUser({
+        userId: memberId,
+        type: 'TEAM_INVITE',
+        title: `${team?.name || 'Team'} Huddle Invite`,
+        message: `${req.user!.name || 'Captain'} invited you to add media to "${title}".`,
+        entityType: 'team_huddle',
+        entityId: String(session._id),
+        link: '/updates',
+        dedupeKey: `team-huddle-invite:${String(session._id)}:${memberId}`,
+      });
+    }
+
+    res.status(201).json({ ok: true, sessionId: String(session._id) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] team create error:', err);
+    res.status(500).json({ message: 'Failed to create Team Huddle.' });
+  }
+});
+
+router.post('/community/huddles/team/:id/contribute', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = String(req.user!._id);
+    const sessionId = String(req.params.id || '').trim();
+    const session: any = mongoose.Types.ObjectId.isValid(sessionId)
+      ? await TeamHuddleSession.findById(sessionId).lean()
+      : null;
+    if (!session || session.status !== 'OPEN') {
+      res.status(404).json({ message: 'Team Huddle session is closed or unavailable.' });
+      return;
+    }
+
+    const teamId = String(session.teamId);
+    const [isMem, isLeader] = await Promise.all([
+      TeamMembership.findOne({ teamId, userId: uid, status: 'APPROVED' }).select('_id').lean(),
+      isTeamLeaderOrCreator(teamId, uid),
+    ]);
+    if (!isMem && !isLeader) {
+      res.status(403).json({ message: 'Only approved squad members can contribute to this Team Huddle.' });
+      return;
+    }
+
+    const mediaUrl = sanitizeImageUrl(req.body.mediaUrl);
+    const mediaType = req.body.mediaType === 'video' ? 'video' : 'image';
+    if (!mediaUrl) {
+      res.status(400).json({ message: 'Media URL is required.' });
+      return;
+    }
+
+    const created: any = await TeamHuddleContribution.create({
+      sessionId: session._id,
+      teamId: session.teamId,
+      contributorUserId: req.user!._id,
+      contributorName: sanitizeText(req.user!.name || 'Teammate', 120),
+      contributorUsername: sanitizeText((req.user as any).username || '', 60),
+      contributorAvatarUrl: (req.user as any).avatarUrl ? sanitizeImageUrl((req.user as any).avatarUrl) : '',
+      mediaType,
+      mediaUrl,
+      thumbnailUrl: req.body.thumbnailUrl ? sanitizeImageUrl(req.body.thumbnailUrl) : '',
+      caption: sanitizeText(req.body.caption || '', 240),
+      status: isLeader ? 'APPROVED' : 'PENDING',
+    });
+
+    res.status(201).json({ ok: true, contributionId: String(created._id), status: created.status });
+  } catch (err) {
+    console.error('[HuddleEcosystem] team contribute error:', err);
+    res.status(500).json({ message: 'Failed to submit contribution.' });
+  }
+});
+
+router.patch('/community/huddles/team/:id/contributions/:cid', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = String(req.user!._id);
+    const sessionId = String(req.params.id || '').trim();
+    const cid = String(req.params.cid || '').trim();
+    const status = req.body.status === 'APPROVED' ? 'APPROVED' : req.body.status === 'REJECTED' ? 'REJECTED' : '';
+    if (!status || !mongoose.Types.ObjectId.isValid(sessionId) || !mongoose.Types.ObjectId.isValid(cid)) {
+      res.status(400).json({ message: 'Invalid review request.' });
+      return;
+    }
+    const session: any = await TeamHuddleSession.findById(sessionId).lean();
+    if (!session || !(await isTeamLeaderOrCreator(String(session.teamId), uid))) {
+      res.status(403).json({ message: 'Only team captain/admin can review contributions.' });
+      return;
+    }
+    await TeamHuddleContribution.findOneAndUpdate(
+      { _id: cid, sessionId },
+      { $set: { status, reviewedByUserId: req.user!._id, reviewedAt: new Date() } }
+    );
+    res.json({ ok: true, status });
+  } catch (err) {
+    console.error('[HuddleEcosystem] team review error:', err);
+    res.status(500).json({ message: 'Failed to update contribution status.' });
+  }
+});
+
+router.post('/community/huddles/team/:id/publish', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const uid = String(req.user!._id);
+    const sessionId = String(req.params.id || '').trim();
+    const session: any = mongoose.Types.ObjectId.isValid(sessionId)
+      ? await TeamHuddleSession.findById(sessionId)
+      : null;
+    if (!session || !(await isTeamLeaderOrCreator(String(session.teamId), uid))) {
+      res.status(403).json({ message: 'Only team captain/admin can publish the Team Huddle.' });
+      return;
+    }
+
+    const approved: any[] = await TeamHuddleContribution.find({ sessionId, status: 'APPROVED' })
+      .sort({ createdAt: 1 })
+      .lean();
+    if (!approved.length) {
+      res.status(400).json({ message: 'Approve at least one contribution before publishing.' });
+      return;
+    }
+
+    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    const createdIds: string[] = [];
+    for (const c of approved) {
+      const h: any = await Huddle.create({
+        authorUserId: req.user!._id,
+        mediaType: c.mediaType,
+        mediaUrl: c.mediaUrl,
+        mediaResourceType: c.mediaType,
+        thumbnailUrl: c.thumbnailUrl || (c.mediaType === 'video' ? deriveServerVideoThumbnailUrl(c.mediaUrl) : ''),
+        caption: c.caption || session.title,
+        privacy: 'public',
+        teamId: session.teamId,
+        teamHuddleId: session._id,
+        teamHuddleContributor: {
+          userId: c.contributorUserId,
+          name: c.contributorName,
+          username: c.contributorUsername,
+          avatarUrl: c.contributorAvatarUrl,
+        },
+        expiresAt,
+        cleanupStatus: 'active',
+      });
+      createdIds.push(String(h._id));
+    }
+
+    session.status = 'PUBLISHED';
+    session.publishedHuddleIds = createdIds.map((id) => new mongoose.Types.ObjectId(id));
+    await session.save();
+
+    emitCommunityEvent('community:huddle:new', {
+      huddleId: createdIds[0],
+      authorUserId: uid,
+      privacy: 'public',
+    });
+    res.json({ ok: true, huddleIds: createdIds });
+  } catch (err) {
+    console.error('[HuddleEcosystem] team publish error:', err);
+    res.status(500).json({ message: 'Failed to publish Team Huddle.' });
+  }
+});
+
+// 8. MATCH MEMORIES
+router.get('/community/huddles/memories', optionalAuthenticate, async (_req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const memories: any[] = await MatchMemory.find({ isPublic: true })
+      .sort({ createdAt: -1 })
+      .limit(24)
+      .lean();
+    res.json({
+      memories: memories.map((m) => ({
+        id: String(m._id),
+        matchId: m.matchId ? String(m.matchId) : null,
+        tournamentId: m.tournamentId ? String(m.tournamentId) : null,
+        title: m.title,
+        coverUrl: m.coverUrl || '',
+        date: m.date,
+        venue: m.venue || '',
+        sportType: m.sportType || '',
+        teamAName: m.teamAName || '',
+        teamALogo: m.teamALogo || '',
+        teamAScoreLabel: m.teamAScoreLabel || '',
+        teamBName: m.teamBName || '',
+        teamBLogo: m.teamBLogo || '',
+        teamBScoreLabel: m.teamBScoreLabel || '',
+        resultSummary: m.resultSummary || '',
+        mediaItems: Array.isArray(m.mediaItems) ? m.mediaItems : [],
+        achievements: Array.isArray(m.achievements) ? m.achievements : [],
+        createdAt: m.createdAt,
+      })),
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] memories GET error:', err);
+    res.status(500).json({ message: 'Failed to load match memories.' });
+  }
+});
+
+router.post('/community/huddles/memories', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const matchId = String(req.body.matchId || '').trim();
+    const snapshot = matchId ? await buildAuthoritativeLiveScoreSnapshot(matchId) : null;
+    if (!snapshot) {
+      res.status(400).json({ message: 'Please select a valid match to create a Match Memory.' });
+      return;
+    }
+
+    const highlights: any[] = await MatchHighlight.find({ liveStreamId: matchId })
+      .sort({ videoTimestampSeconds: 1 })
+      .limit(20)
+      .lean();
+    const mediaItems = [
+      ...(Array.isArray(req.body.extraMedia)
+        ? req.body.extraMedia
+            .slice(0, 8)
+            .map((it: any) => ({
+              mediaType: it.mediaType === 'video' ? 'video' : 'image',
+              url: sanitizeImageUrl(it.url),
+              thumbnailUrl: it.thumbnailUrl ? sanitizeImageUrl(it.thumbnailUrl) : '',
+              caption: sanitizeText(it.caption || '', 160),
+              uploadedAt: new Date().toISOString(),
+            }))
+            .filter((it: any) => Boolean(it.url))
+        : []),
+      ...highlights.map((hl) => ({
+        mediaType: 'highlight',
+        url: `/live/${matchId}?t=${Math.floor(Number(hl.videoTimestampSeconds || 0))}`,
+        caption: `${hl.eventType}: ${hl.description || hl.playerName || ''}`.trim(),
+        timestampSeconds: Number(hl.videoTimestampSeconds || 0),
+        sourceHighlightId: String(hl._id),
+        uploadedAt: new Date(hl.createdAt).toISOString(),
+      })),
+    ];
+
+    const created: any = await MatchMemory.create({
+      matchId: new mongoose.Types.ObjectId(matchId),
+      tournamentId: snapshot.tournamentId ? new mongoose.Types.ObjectId(snapshot.tournamentId) : null,
+      title: sanitizeText(req.body.title || snapshot.matchTitle, 160),
+      coverUrl: sanitizeImageUrl(req.body.coverUrl || snapshot.teamALogo || ''),
+      date: new Date(snapshot.updatedAt),
+      venue: snapshot.venue,
+      sportType: snapshot.sportType,
+      teamAName: snapshot.teamAName,
+      teamALogo: snapshot.teamALogo,
+      teamAScoreLabel: `${snapshot.teamAScoreLabel} ${snapshot.teamASubLabel}`.trim(),
+      teamBName: snapshot.teamBName,
+      teamBLogo: snapshot.teamBLogo,
+      teamBScoreLabel: `${snapshot.teamBScoreLabel} ${snapshot.teamBSubLabel}`.trim(),
+      resultSummary: snapshot.statusFooter,
+      createdByUserId: req.user!._id,
+      mediaItems,
+      achievements: [],
+      isPublic: true,
+    });
+
+    res.status(201).json({ ok: true, memoryId: String(created._id) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] memories POST error:', err);
+    res.status(500).json({ message: 'Failed to create match memory.' });
+  }
+});
+
+// 9. ACADEMY SPOTLIGHT OPTIONS (Only academies user owns/manages)
+router.get('/community/huddles/academy-spotlight/options', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const uid = String(req.user!._id);
+    const [owned, staff] = await Promise.all([
+      Academy.find({ ownerUserId: uid }).select('name logoUrl city state approvalStatus').lean(),
+      AcademyMembership.find({
+        userId: uid,
+        status: 'ACTIVE',
+        roleInAcademy: { $in: ['OWNER', 'MANAGER', 'COACH'] },
+      })
+        .select('academyId')
+        .lean(),
+    ]);
+    const staffIds = (staff as any[]).map((m) => String(m.academyId));
+    const extraAcademies = staffIds.length
+      ? await Academy.find({ _id: { $in: staffIds } }).select('name logoUrl city state approvalStatus').lean()
+      : [];
+
+    const map = new Map<string, any>();
+    for (const a of [...(owned as any[]), ...(extraAcademies as any[])]) {
+      map.set(String(a._id), {
+        id: String(a._id),
+        name: a.name,
+        logoUrl: a.logoUrl || '',
+        city: a.city || '',
+        state: a.state || '',
+        verified: a.approvalStatus === 'APPROVED',
+      });
+    }
+    res.json({ academies: Array.from(map.values()) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] academy spotlight options error:', err);
+    res.status(500).json({ message: 'Failed to load academies.' });
+  }
+});
+
+// 10. OPEN CHALLENGE BOARD
+router.get('/community/huddles/challenges', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const tab = String(req.query.tab || 'trending').toLowerCase();
+    const sport = String(req.query.sport || '').trim();
+    const query: any = {};
+    if (sport && sport.toLowerCase() !== 'all') {
+      query.sportType = new RegExp(`^${escapeRx(sport)}$`, 'i');
+    }
+    if (tab === 'completed') {
+      query.status = 'COMPLETED';
+    } else if (tab === 'following' && req.user) {
+      const follows: any[] = await UserFollow.find({
+        followerUserId: req.user._id,
+        status: 'ACCEPTED',
+      })
+        .select('followingUserId')
+        .lean();
+      query.creatorUserId = { $in: follows.map((f) => f.followingUserId) };
+    }
+
+    const sortSpec: Record<string, 1 | -1> =
+      tab === 'new'
+        ? { createdAt: -1 }
+        : { responsesCount: -1, participantsCount: -1, createdAt: -1 };
+
+    const challenges: any[] = await SportsChallenge.find(query).sort(sortSpec).limit(30).lean();
+    const creatorIds = Array.from(new Set(challenges.map((c) => String(c.creatorUserId))));
+    const creators: any[] = creatorIds.length
+      ? await User.find({ _id: { $in: creatorIds } }).select('name username avatarUrl').lean()
+      : [];
+    const creatorMap = new Map(creators.map((u) => [String(u._id), u]));
+
+    res.json({
+      challenges: challenges.map((c) => {
+        const u = creatorMap.get(String(c.creatorUserId));
+        return {
+          id: String(c._id),
+          title: c.title,
+          sportType: c.sportType,
+          description: c.description || '',
+          rules: c.rules || '',
+          difficulty: c.difficulty,
+          timeLimitSeconds: c.timeLimitSeconds,
+          mediaUrl: c.mediaUrl || '',
+          thumbnailUrl: c.thumbnailUrl || '',
+          status: c.status,
+          participantsCount: Number(c.participantsCount || 0),
+          responsesCount: Number(c.responsesCount || 0),
+          creator: {
+            id: String(c.creatorUserId),
+            name: u?.name || 'Athlete',
+            username: u?.username || '',
+            avatarUrl: u?.avatarUrl || '',
+          },
+          createdAt: c.createdAt,
+          expiresAt: c.expiresAt,
+        };
+      }),
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] challenges GET error:', err);
+    res.status(500).json({ message: 'Failed to load challenges.' });
+  }
+});
+
+router.post('/community/huddles/challenges', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const title = sanitizeText(req.body.title, 120);
+    const sportType = sanitizeText(req.body.sportType || 'Cricket', 50);
+    if (!title) {
+      res.status(400).json({ message: 'Challenge title is required.' });
+      return;
+    }
+    const difficulty = ['Beginner', 'Intermediate', 'Pro'].includes(req.body.difficulty)
+      ? req.body.difficulty
+      : 'Intermediate';
+    const timeLimitSeconds = Math.min(60, Math.max(5, Number(req.body.timeLimitSeconds) || 15));
+
+    const created: any = await SportsChallenge.create({
+      creatorUserId: req.user!._id,
+      title,
+      sportType,
+      description: sanitizeText(req.body.description || '', 500),
+      rules: sanitizeText(req.body.rules || '', 500),
+      difficulty,
+      timeLimitSeconds,
+      mediaUrl: req.body.mediaUrl ? sanitizeImageUrl(req.body.mediaUrl) : '',
+      thumbnailUrl: req.body.thumbnailUrl ? sanitizeImageUrl(req.body.thumbnailUrl) : '',
+      status: 'OPEN',
+      participantsCount: 1,
+      responsesCount: 0,
+    });
+
+    res.status(201).json({ ok: true, challengeId: String(created._id) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] challenges POST error:', err);
+    res.status(500).json({ message: 'Failed to create challenge.' });
+  }
+});
+
+router.post('/community/huddles/challenges/:id/respond', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const cid = String(req.params.id || '').trim();
+    const challenge: any = mongoose.Types.ObjectId.isValid(cid)
+      ? await SportsChallenge.findById(cid)
+      : null;
+    if (!challenge) {
+      res.status(404).json({ message: 'Challenge not found.' });
+      return;
+    }
+    const videoUrl = sanitizeImageUrl(req.body.videoUrl || req.body.mediaUrl);
+    if (!videoUrl) {
+      res.status(400).json({ message: 'Video URL is required to respond to a challenge.' });
+      return;
+    }
+    const already = await ChallengeResponse.findOne({ challengeId: cid, userId: req.user!._id })
+      .select('_id')
+      .lean();
+    const resp: any = await ChallengeResponse.create({
+      challengeId: challenge._id,
+      userId: req.user!._id,
+      videoUrl,
+      thumbnailUrl: req.body.thumbnailUrl ? sanitizeImageUrl(req.body.thumbnailUrl) : '',
+      caption: sanitizeText(req.body.caption || '', 240),
+    });
+    challenge.responsesCount = await ChallengeResponse.countDocuments({ challengeId: cid });
+    if (!already) {
+      const distinctUsers = await ChallengeResponse.find({ challengeId: cid }).select('userId').lean();
+      challenge.participantsCount = new Set(
+        [String(challenge.creatorUserId), ...distinctUsers.map((d: any) => String(d.userId))]
+      ).size;
+    }
+    await challenge.save();
+    res.status(201).json({
+      ok: true,
+      responseId: String(resp._id),
+      responsesCount: challenge.responsesCount,
+      participantsCount: challenge.participantsCount,
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] challenge respond error:', err);
+    res.status(500).json({ message: 'Failed to submit challenge response.' });
+  }
+});
+
+router.get('/community/huddles/challenges/:id', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const cid = String(req.params.id || '').trim();
+    const challenge: any = mongoose.Types.ObjectId.isValid(cid)
+      ? await SportsChallenge.findById(cid).lean()
+      : null;
+    if (!challenge) {
+      res.status(404).json({ message: 'Challenge not found.' });
+      return;
+    }
+    const responses: any[] = await ChallengeResponse.find({ challengeId: cid })
+      .sort({ createdAt: -1 })
+      .limit(30)
+      .lean();
+    const userIds = Array.from(new Set([String(challenge.creatorUserId), ...responses.map((r) => String(r.userId))]));
+    const users: any[] = await User.find({ _id: { $in: userIds } }).select('name username avatarUrl').lean();
+    const uMap = new Map(users.map((u) => [String(u._id), u]));
+
+    res.json({
+      challenge: {
+        id: String(challenge._id),
+        title: challenge.title,
+        sportType: challenge.sportType,
+        description: challenge.description || '',
+        rules: challenge.rules || '',
+        difficulty: challenge.difficulty,
+        timeLimitSeconds: challenge.timeLimitSeconds,
+        mediaUrl: challenge.mediaUrl || '',
+        thumbnailUrl: challenge.thumbnailUrl || '',
+        status: challenge.status,
+        participantsCount: Number(challenge.participantsCount || 0),
+        responsesCount: Number(challenge.responsesCount || 0),
+        creator: {
+          id: String(challenge.creatorUserId),
+          name: uMap.get(String(challenge.creatorUserId))?.name || 'Athlete',
+          username: uMap.get(String(challenge.creatorUserId))?.username || '',
+          avatarUrl: uMap.get(String(challenge.creatorUserId))?.avatarUrl || '',
+        },
+      },
+      responses: responses.map((r) => {
+        const u = uMap.get(String(r.userId));
+        return {
+          id: String(r._id),
+          videoUrl: r.videoUrl,
+          thumbnailUrl: r.thumbnailUrl || '',
+          caption: r.caption || '',
+          user: {
+            id: String(r.userId),
+            name: u?.name || 'Athlete',
+            username: u?.username || '',
+            avatarUrl: u?.avatarUrl || '',
+          },
+          createdAt: r.createdAt,
+        };
+      }),
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] challenge detail error:', err);
+    res.status(500).json({ message: 'Failed to load challenge details.' });
+  }
+});
+
+export default router;

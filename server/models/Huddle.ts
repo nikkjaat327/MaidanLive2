@@ -14,6 +14,55 @@ export interface IHuddleMentionedUser {
   avatarUrl: string;
 }
 
+export type HuddleEntityMentionType = 'team' | 'academy' | 'tournament';
+
+export interface IHuddleEntityMention {
+  entityType: HuddleEntityMentionType;
+  entityId: mongoose.Types.ObjectId;
+  name: string;
+  logoUrl: string;
+  subtitle: string;
+  sportType: string;
+  isVerified: boolean;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  styleVariant: string;
+}
+
+export interface IHuddleInteractiveSticker {
+  id: string;
+  type: string;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+  styleVariant?: string;
+  displayMode?: 'compact' | 'expanded';
+  matchId?: string;
+  streamId?: string;
+  tournamentId?: string;
+  academyId?: string;
+  teamId?: string;
+  playerProfileId?: string;
+  challengeId?: string;
+  matchMemoryId?: string;
+  question?: string;
+  optionA?: string;
+  optionB?: string;
+  title?: string;
+  subtitle?: string;
+  ctaLabel?: string;
+  ctaType?: string;
+  templateId?: string;
+  sport?: string;
+  selectedStatKeys?: string[];
+  statsSnapshot?: Record<string, unknown> | null;
+  scoreSnapshot?: Record<string, unknown> | null;
+  accent?: string;
+}
+
 export interface IHuddle extends Document {
   authorUserId: mongoose.Types.ObjectId;
   mediaType: HuddleMediaType;
@@ -37,6 +86,34 @@ export interface IHuddle extends Document {
   linkedAcademyId?: mongoose.Types.ObjectId | null;
   mentionedUsers: IHuddleMentionedUser[];
   showMentionedPeople: boolean;
+  entityMentions: IHuddleEntityMention[];
+  interactiveStickers: IHuddleInteractiveSticker[];
+  replayGroupId?: string;
+  replayOrder?: number | null;
+  replayTotal?: number | null;
+  teamHuddleId?: mongoose.Types.ObjectId | null;
+  teamHuddleContributor?: {
+    userId?: mongoose.Types.ObjectId | null;
+    name?: string;
+    username?: string;
+    avatarUrl?: string;
+  } | null;
+  matchMemoryId?: mongoose.Types.ObjectId | null;
+  challengeId?: mongoose.Types.ObjectId | null;
+  academySpotlight?: {
+    academyId?: mongoose.Types.ObjectId | null;
+    templateId?: string;
+    ctaType?: string;
+    ctaLabel?: string;
+  } | null;
+  achievementMeta?: {
+    sourceMatchId?: string;
+    milestoneKey?: string;
+    title?: string;
+    sport?: string;
+    statsSnapshot?: Record<string, unknown> | null;
+    verified?: boolean;
+  } | null;
   sharedFromReel?: {
     reelId?: mongoose.Types.ObjectId | null;
     creatorUserId?: mongoose.Types.ObjectId | null;
@@ -118,6 +195,54 @@ const huddleSchema = new Schema<IHuddle>(
       default: [],
     },
     showMentionedPeople: { type: Boolean, default: true },
+    entityMentions: {
+      type: [
+        new Schema(
+          {
+            entityType: {
+              type: String,
+              enum: ['team', 'academy', 'tournament'],
+              required: true,
+            },
+            entityId: { type: Schema.Types.ObjectId, required: true },
+            name: { type: String, trim: true, default: '', maxlength: 160 },
+            logoUrl: { type: String, trim: true, default: '', maxlength: 500 },
+            subtitle: { type: String, trim: true, default: '', maxlength: 160 },
+            sportType: { type: String, trim: true, default: '', maxlength: 60 },
+            isVerified: { type: Boolean, default: false },
+            x: { type: Number, default: 50 },
+            y: { type: Number, default: 50 },
+            scale: { type: Number, default: 1 },
+            rotation: { type: Number, default: 0 },
+            styleVariant: { type: String, trim: true, default: 'glass-dark', maxlength: 40 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    interactiveStickers: {
+      type: [Schema.Types.Mixed],
+      default: [],
+    },
+    replayGroupId: { type: String, trim: true, default: '', index: true },
+    replayOrder: { type: Number, default: null },
+    replayTotal: { type: Number, default: null },
+    teamHuddleId: { type: Schema.Types.ObjectId, ref: 'TeamHuddleSession', default: null, index: true },
+    teamHuddleContributor: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    matchMemoryId: { type: Schema.Types.ObjectId, ref: 'MatchMemory', default: null },
+    challengeId: { type: Schema.Types.ObjectId, ref: 'SportsChallenge', default: null },
+    academySpotlight: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
+    achievementMeta: {
+      type: Schema.Types.Mixed,
+      default: null,
+    },
     sharedFromReel: {
       reelId: { type: Schema.Types.ObjectId, ref: 'Reel', default: null },
       creatorUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },

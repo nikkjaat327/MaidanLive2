@@ -15,6 +15,19 @@ export type StoryFontStyle = 'classic' | 'serif' | 'boldItalic' | 'mono' | 'cond
 export type StoryTextBgStyle = 'none' | 'solid' | 'translucent' | 'warm' | 'neon';
 export type StoryTextAlign = 'left' | 'center' | 'right';
 
+export type EntityMentionStyleVariant =
+  | 'glass-dark'
+  | 'orange-accent'
+  | 'white-pill'
+  | 'outline-neon';
+
+export const ENTITY_STYLE_VARIANTS: EntityMentionStyleVariant[] = [
+  'glass-dark',
+  'orange-accent',
+  'white-pill',
+  'outline-neon',
+];
+
 export type StoryStickerType =
   | 'emoji'
   | 'badge'
@@ -38,7 +51,78 @@ export type StoryStickerType =
   | 'match_result'
   | 'scoreboard'
   | 'player_id_card'
-  | 'find_teammates';
+  | 'find_teammates'
+  | 'live_score'
+  | 'player_stats'
+  | 'entity_mention'
+  | 'academy_spotlight'
+  | 'challenge_card'
+  | 'sports_moment'
+  | 'match_memory_card';
+
+export interface LiveScoreStickerSnapshot {
+  matchId: string;
+  streamId: string;
+  tournamentId: string | null;
+  tournamentName: string;
+  matchTitle: string;
+  sportType: string;
+  status: 'UPCOMING' | 'LIVE' | 'ENDED';
+  isLive: boolean;
+  venue: string;
+  teamAName: string;
+  teamALogo: string;
+  teamAScoreLabel: string;
+  teamASubLabel: string;
+  teamBName: string;
+  teamBLogo: string;
+  teamBScoreLabel: string;
+  teamBSubLabel: string;
+  statusFooter: string;
+  updatedAt: string;
+}
+
+export interface VerifiedStatItem {
+  key: string;
+  label: string;
+  value: string | number;
+}
+
+export interface VerifiedPlayerStatsSnapshot {
+  hasVerifiedProfile: boolean;
+  playerProfileId: string | null;
+  uniquePlayerId: string | null;
+  fullName: string;
+  avatarUrl: string;
+  city: string;
+  verified: boolean;
+  availableSports: string[];
+  selectedSport: string;
+  matchesCount: number;
+  seasonLabel: string;
+  stats: VerifiedStatItem[];
+  verifiedAt: string;
+}
+
+export interface AcademySpotlightTemplate {
+  id: string;
+  label: string;
+  headline: string;
+  defaultCtaType: 'view_academy' | 'contact_academy' | 'book_trial' | 'explore_programs';
+  defaultCtaLabel: string;
+  accent: string;
+}
+
+export const ACADEMY_SPOTLIGHT_TEMPLATES: AcademySpotlightTemplate[] = [
+  { id: 'training_session', label: 'Training Session', headline: 'LIVE TRAINING SESSION', defaultCtaType: 'view_academy', defaultCtaLabel: 'View Academy', accent: '#FF6B00' },
+  { id: 'new_admissions', label: 'New Admissions', headline: 'ADMISSIONS OPEN', defaultCtaType: 'contact_academy', defaultCtaLabel: 'Contact Academy', accent: '#22C55E' },
+  { id: 'upcoming_trials', label: 'Upcoming Trials', headline: 'UPCOMING TRIALS', defaultCtaType: 'book_trial', defaultCtaLabel: 'Book Trial', accent: '#3B82F6' },
+  { id: 'player_achievements', label: 'Player Achievements', headline: 'ACADEMY PRIDE', defaultCtaType: 'view_academy', defaultCtaLabel: 'View Academy', accent: '#F59E0B' },
+  { id: 'facilities', label: 'Academy Facilities', headline: 'WORLD-CLASS FACILITIES', defaultCtaType: 'view_academy', defaultCtaLabel: 'View Academy', accent: '#06B6D4' },
+  { id: 'coaching_staff', label: 'Coaching Staff', headline: 'EXPERT COACHING STAFF', defaultCtaType: 'explore_programs', defaultCtaLabel: 'Explore Programs', accent: '#8B5CF6' },
+  { id: 'sports_programs', label: 'Sports Programs', headline: 'TRAINING PROGRAMS', defaultCtaType: 'explore_programs', defaultCtaLabel: 'Explore Programs', accent: '#EC4899' },
+  { id: 'announcements', label: 'Academy Announcements', headline: 'OFFICIAL ANNOUNCEMENT', defaultCtaType: 'view_academy', defaultCtaLabel: 'View Academy', accent: '#EF4444' },
+];
 
 export interface BaseCanvasItem {
   id: string;
@@ -70,6 +154,30 @@ export interface StoryStickerLayer extends BaseCanvasItem {
   scoreB?: string;
   accentColor?: string;
   subtitle?: string;
+  // Ecosystem interactive fields
+  isInteractiveOverlay?: boolean;
+  entityType?: 'team' | 'academy' | 'tournament';
+  entityId?: string;
+  logoUrl?: string;
+  isVerified?: boolean;
+  styleVariant?: EntityMentionStyleVariant;
+  matchId?: string;
+  streamId?: string;
+  tournamentId?: string;
+  academyId?: string;
+  teamId?: string;
+  playerProfileId?: string;
+  challengeId?: string;
+  matchMemoryId?: string;
+  displayMode?: 'compact' | 'expanded';
+  scoreSnapshot?: LiveScoreStickerSnapshot;
+  statsSnapshot?: VerifiedPlayerStatsSnapshot;
+  selectedStatKeys?: string[];
+  sport?: string;
+  templateId?: string;
+  ctaType?: string;
+  ctaLabel?: string;
+  milestoneKey?: string;
 }
 
 export type StoryMediaShape = 'rounded' | 'square' | 'circle' | 'pill' | 'heart' | 'star';

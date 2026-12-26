@@ -414,9 +414,214 @@ export const communityService = {
     reshareTransform?: { scale: number; panX: number; panY: number } | null;
     mentionedUsers?: Array<{ id: string; kind?: 'user' | 'player' }>;
     showMentionedPeople?: boolean;
+    entityMentions?: Array<{
+      entityType: 'team' | 'academy' | 'tournament';
+      entityId: string;
+      x: number;
+      y: number;
+      scale: number;
+      rotation: number;
+      styleVariant: string;
+    }>;
+    interactiveStickers?: Array<Record<string, unknown>>;
+    challengeId?: string | null;
+    matchMemoryId?: string | null;
+    academySpotlight?: {
+      academyId: string;
+      templateId: string;
+      ctaType: string;
+      ctaLabel: string;
+    } | null;
+    achievementMeta?: {
+      sourceMatchId: string;
+      milestoneKey: string;
+      title: string;
+      sport: string;
+    } | null;
   }): Promise<HuddleItem> {
     const { data } = await customerApi.post<{ huddle: HuddleItem }>('/community/huddles', payload);
     return data.huddle;
+  },
+
+  async searchHuddleMentions(
+    q: string,
+    type: 'all' | 'players' | 'teams' | 'academies' | 'tournaments' = 'all'
+  ): Promise<HuddleMentionSearchResult[]> {
+    const { data } = await customerApi.get<{ results: HuddleMentionSearchResult[] }>(
+      '/community/huddles/mention-search',
+      { params: { q, type } }
+    );
+    return data.results || [];
+  },
+
+  async getHuddleMatches(q = '', status: 'all' | 'live' | 'completed' | 'upcoming' = 'all'): Promise<any[]> {
+    const { data } = await customerApi.get<{ matches: any[] }>('/community/huddles/matches', {
+      params: { q, status },
+    });
+    return data.matches || [];
+  },
+
+  async getHuddleLiveScore(matchId: string): Promise<any | null> {
+    const { data } = await customerApi.get<{ snapshot: any }>(
+      `/community/huddles/live-score/${encodeURIComponent(matchId)}`
+    );
+    return data.snapshot || null;
+  },
+
+  async getMyVerifiedPlayerStats(sport?: string): Promise<any | null> {
+    const { data } = await customerApi.get<{ stats: any }>('/community/huddles/player-stats/me', {
+      params: sport ? { sport } : undefined,
+    });
+    return data.stats || null;
+  },
+
+  async getAchievementSuggestions(): Promise<HuddleAchievementSuggestion[]> {
+    const { data } = await customerApi.get<{ suggestions: HuddleAchievementSuggestion[] }>(
+      '/community/huddles/achievements/suggestions'
+    );
+    return data.suggestions || [];
+  },
+
+  async getHuddleStickerVotes(
+    huddleId: string,
+    isLoggedIn: boolean
+  ): Promise<Record<string, { countA: number; countB: number; total: number; myChoice: 'A' | 'B' | null }>> {
+    const client = authClientOrPublic(isLoggedIn);
+    const { data } = await client.get(`/community/huddles/${encodeURIComponent(huddleId)}/sticker-votes`);
+    return data.tallies || {};
+  },
+
+  async voteHuddleSticker(
+    huddleId: string,
+    stickerId: string,
+    choice: 'A' | 'B'
+  ): Promise<{ countA: number; countB: number; total: number; myChoice: 'A' | 'B' }> {
+    const { data } = await customerApi.post(
+      `/community/huddles/${encodeURIComponent(huddleId)}/stickers/${encodeURIComponent(stickerId)}/vote`,
+      { choice }
+    );
+    return data.tally;
+  },
+
+  async replyHuddleQuestion(huddleId: string, stickerId: string, text: string): Promise<void> {
+    await customerApi.post(
+      `/community/huddles/${encodeURIComponent(huddleId)}/stickers/${encodeURIComponent(stickerId)}/reply`,
+      { text }
+    );
+  },
+
+  async getReplayClips(): Promise<HuddleReplayClip[]> {
+    const { data } = await customerApi.get<{ clips: HuddleReplayClip[] }>('/community/huddles/replay/clips');
+    return data.clips || [];
+  },
+
+  async publishHuddleReplay(payload: {
+    items: Array<{
+      mediaType: 'image' | 'video';
+      mediaUrl: string;
+      thumbnailUrl?: string;
+      caption?: string;
+      durationSeconds?: number | null;
+    }>;
+    privacy?: 'public' | 'followers' | 'team_only';
+    sportType?: string;
+  }): Promise<{ replayGroupId: string; huddleIds: string[] }> {
+    const { data } = await customerApi.post('/community/huddles/replay', payload);
+    return data;
+  },
+
+  async getTeamHuddles(): Promise<{ myTeams: TeamHuddleTeamOption[]; sessions: TeamHuddleSessionItem[] }> {
+    const { data } = await customerApi.get('/community/huddles/team');
+    return data;
+  },
+
+  async createTeamHuddleSession(payload: {
+    teamId: string;
+    title: string;
+    prompt?: string;
+  }): Promise<{ sessionId: string }> {
+    const { data } = await customerApi.post('/community/huddles/team', payload);
+    return data;
+  },
+
+  async contributeToTeamHuddle(
+    sessionId: string,
+    payload: { mediaType: 'image' | 'video'; mediaUrl: string; thumbnailUrl?: string; caption?: string }
+  ): Promise<{ contributionId: string; status: string }> {
+    const { data } = await customerApi.post(
+      `/community/huddles/team/${encodeURIComponent(sessionId)}/contribute`,
+      payload
+    );
+    return data;
+  },
+
+  async reviewTeamHuddleContribution(
+    sessionId: string,
+    contributionId: string,
+    status: 'APPROVED' | 'REJECTED'
+  ): Promise<void> {
+    await customerApi.patch(
+      `/community/huddles/team/${encodeURIComponent(sessionId)}/contributions/${encodeURIComponent(contributionId)}`,
+      { status }
+    );
+  },
+
+  async publishTeamHuddle(sessionId: string): Promise<{ huddleIds: string[] }> {
+    const { data } = await customerApi.post(
+      `/community/huddles/team/${encodeURIComponent(sessionId)}/publish`
+    );
+    return data;
+  },
+
+  async getMatchMemories(): Promise<MatchMemoryItem[]> {
+    const { data } = await customerApi.get<{ memories: MatchMemoryItem[] }>('/community/huddles/memories');
+    return data.memories || [];
+  },
+
+  async createMatchMemory(payload: { matchId: string; title?: string; coverUrl?: string }): Promise<{ memoryId: string }> {
+    const { data } = await customerApi.post('/community/huddles/memories', payload);
+    return data;
+  },
+
+  async getAcademySpotlightOptions(): Promise<Array<{ id: string; name: string; logoUrl: string; city: string; state: string; verified: boolean }>> {
+    const { data } = await customerApi.get('/community/huddles/academy-spotlight/options');
+    return data.academies || [];
+  },
+
+  async getSportsChallenges(
+    tab: 'trending' | 'new' | 'following' | 'completed' = 'trending',
+    sport = 'all'
+  ): Promise<SportsChallengeItem[]> {
+    const { data } = await customerApi.get<{ challenges: SportsChallengeItem[] }>(
+      '/community/huddles/challenges',
+      { params: { tab, sport } }
+    );
+    return data.challenges || [];
+  },
+
+  async createSportsChallenge(payload: {
+    title: string;
+    sportType: string;
+    description?: string;
+    rules?: string;
+    difficulty?: 'Beginner' | 'Intermediate' | 'Pro';
+    timeLimitSeconds?: number;
+    mediaUrl?: string;
+    thumbnailUrl?: string;
+  }): Promise<{ challengeId: string }> {
+    const { data } = await customerApi.post('/community/huddles/challenges', payload);
+    return data;
+  },
+
+  async respondToSportsChallenge(
+    challengeId: string,
+    payload: { videoUrl: string; thumbnailUrl?: string; caption?: string }
+  ): Promise<{ responseId: string; responsesCount: number; participantsCount: number }> {
+    const { data } = await customerApi.post(
+      `/community/huddles/challenges/${encodeURIComponent(challengeId)}/respond`,
+      payload
+    );
+    return data;
   },
 
   async viewHuddle(huddleId: string): Promise<{ viewsCount: number; isNewView?: boolean }> {
@@ -1803,6 +2008,46 @@ export interface HuddleItem {
     username: string;
     avatarUrl: string;
   }>;
+  entityMentions?: Array<{
+    entityType: 'team' | 'academy' | 'tournament';
+    entityId: string;
+    name: string;
+    logoUrl: string;
+    subtitle: string;
+    sportType: string;
+    isVerified: boolean;
+    x: number;
+    y: number;
+    scale: number;
+    rotation: number;
+    styleVariant: string;
+  }>;
+  interactiveStickers?: Array<Record<string, any>>;
+  replayGroupId?: string;
+  replayOrder?: number | null;
+  replayTotal?: number | null;
+  teamHuddleId?: string | null;
+  teamHuddleContributor?: {
+    userId?: string;
+    name?: string;
+    username?: string;
+    avatarUrl?: string;
+  } | null;
+  matchMemoryId?: string | null;
+  challengeId?: string | null;
+  academySpotlight?: {
+    academyId?: string | null;
+    templateId?: string;
+    ctaType?: string;
+    ctaLabel?: string;
+  } | null;
+  achievementMeta?: {
+    sourceMatchId?: string;
+    milestoneKey?: string;
+    title?: string;
+    sport?: string;
+    verified?: boolean;
+  } | null;
   sharedFromReel?: {
     reelId: string;
     creatorUserId: string;
@@ -1822,6 +2067,127 @@ export interface HuddleItem {
     panX: number;
     panY: number;
   } | null;
+  createdAt: string;
+  expiresAt: string;
+}
+
+export interface HuddleMentionSearchResult {
+  key: string;
+  entityType: 'user' | 'player' | 'team' | 'academy' | 'tournament';
+  entityId: string;
+  name: string;
+  username?: string;
+  subtitle: string;
+  sportType: string;
+  avatarUrl: string;
+  isVerified: boolean;
+}
+
+export interface HuddleAchievementSuggestion {
+  milestoneKey: string;
+  sourceMatchId: string;
+  title: string;
+  subtitle: string;
+  sportType: string;
+  matchTitle: string;
+  date: string;
+  verified: boolean;
+  playerName: string;
+  avatarUrl: string;
+  stats: Array<{ key: string; label: string; value: string | number }>;
+}
+
+export interface HuddleReplayClip {
+  id: string;
+  source: 'skill' | 'post' | 'huddle';
+  mediaType: 'image' | 'video';
+  mediaUrl: string;
+  thumbnailUrl: string;
+  durationSeconds?: number | null;
+  caption: string;
+  createdAt: string;
+}
+
+export interface TeamHuddleTeamOption {
+  id: string;
+  name: string;
+  logoUrl: string;
+  sportType: string;
+  canManage: boolean;
+}
+
+export interface TeamHuddleSessionItem {
+  id: string;
+  teamId: string;
+  teamName: string;
+  teamLogo: string;
+  title: string;
+  prompt: string;
+  status: 'OPEN' | 'PUBLISHED' | 'CLOSED';
+  canManage: boolean;
+  invitedCount: number;
+  contributions: Array<{
+    id: string;
+    contributorUserId: string;
+    contributorName: string;
+    contributorUsername: string;
+    contributorAvatarUrl: string;
+    mediaType: 'image' | 'video';
+    mediaUrl: string;
+    thumbnailUrl: string;
+    caption: string;
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    createdAt: string;
+  }>;
+  expiresAt: string;
+  createdAt: string;
+}
+
+export interface MatchMemoryItem {
+  id: string;
+  matchId: string | null;
+  tournamentId: string | null;
+  title: string;
+  coverUrl: string;
+  date: string;
+  venue: string;
+  sportType: string;
+  teamAName: string;
+  teamALogo: string;
+  teamAScoreLabel: string;
+  teamBName: string;
+  teamBLogo: string;
+  teamBScoreLabel: string;
+  resultSummary: string;
+  mediaItems: Array<{
+    mediaType: 'image' | 'video' | 'highlight';
+    url: string;
+    thumbnailUrl?: string;
+    caption?: string;
+    timestampSeconds?: number | null;
+  }>;
+  createdAt: string;
+}
+
+export interface SportsChallengeItem {
+  id: string;
+  title: string;
+  sportType: string;
+  description: string;
+  rules: string;
+  difficulty: 'Beginner' | 'Intermediate' | 'Pro';
+  timeLimitSeconds: number;
+  mediaUrl: string;
+  thumbnailUrl: string;
+  status: 'OPEN' | 'COMPLETED';
+  participantsCount: number;
+  responsesCount: number;
+  creator: {
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl: string;
+  };
   createdAt: string;
   expiresAt: string;
 }

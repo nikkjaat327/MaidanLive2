@@ -25,6 +25,11 @@ import { notifyUser } from '../utils/notifications.ts';
 import { sendWebPushToUser } from '../utils/webPush.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
+import {
+  resolveVerifiedEntityMentions,
+  resolveAndSanitizeInteractiveStickers,
+  notifyEntityMentionAdmins,
+} from '../services/huddleEcosystemService.ts';
 
 const router = Router();
 const HUDDLE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -110,6 +115,32 @@ function serializeHuddleItem(h: any, viewedByMe: boolean, viewerId = '') {
     linkedAcademyId: h.linkedAcademyId ? String(h.linkedAcademyId) : null,
     showMentionedPeople,
     mentionedUsers: exposedMentions,
+    entityMentions: Array.isArray(h.entityMentions)
+      ? h.entityMentions.map((em: any) => ({
+          entityType: em.entityType,
+          entityId: em.entityId ? String(em.entityId) : '',
+          name: em.name || '',
+          logoUrl: em.logoUrl || '',
+          subtitle: em.subtitle || '',
+          sportType: em.sportType || '',
+          isVerified: Boolean(em.isVerified),
+          x: typeof em.x === 'number' ? em.x : 50,
+          y: typeof em.y === 'number' ? em.y : 58,
+          scale: typeof em.scale === 'number' ? em.scale : 1,
+          rotation: typeof em.rotation === 'number' ? em.rotation : 0,
+          styleVariant: em.styleVariant || 'glass-dark',
+        }))
+      : [],
+    interactiveStickers: Array.isArray(h.interactiveStickers) ? h.interactiveStickers : [],
+    replayGroupId: h.replayGroupId || '',
+    replayOrder: h.replayOrder ?? null,
+    replayTotal: h.replayTotal ?? null,
+    teamHuddleId: h.teamHuddleId ? String(h.teamHuddleId) : null,
+    teamHuddleContributor: h.teamHuddleContributor || null,
+    matchMemoryId: h.matchMemoryId ? String(h.matchMemoryId) : null,
+    challengeId: h.challengeId ? String(h.challengeId) : null,
+    academySpotlight: h.academySpotlight || null,
+    achievementMeta: h.achievementMeta || null,
     sharedFromReel:
       h.sharedFromReel &&
       (h.sharedFromReel.reelId ||
@@ -946,6 +977,11 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       String(user._id),
       authorBlockedIds
     );
+    const verifiedEntityMentions = await resolveVerifiedEntityMentions(req.body.entityMentions);
+    const sanitizedInteractiveStickers = await resolveAndSanitizeInteractiveStickers(
+      req.body.interactiveStickers,
+      String(user._id)
+    );
     const reshareTransform = rawSharedHuddleId
       ? sanitizeReshareTransform(req.body.reshareTransform)
       : null;
@@ -1196,6 +1232,39 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
           : null,
       mentionedUsers: verifiedMentions,
       showMentionedPeople,
+      entityMentions: verifiedEntityMentions,
+      interactiveStickers: sanitizedInteractiveStickers,
+      ...(req.body.challengeId && mongoose.Types.ObjectId.isValid(String(req.body.challengeId))
+        ? { challengeId: new mongoose.Types.ObjectId(String(req.body.challengeId)) }
+        : {}),
+      ...(req.body.matchMemoryId && mongoose.Types.ObjectId.isValid(String(req.body.matchMemoryId))
+        ? { matchMemoryId: new mongoose.Types.ObjectId(String(req.body.matchMemoryId)) }
+        : {}),
+      ...(req.body.academySpotlight && typeof req.body.academySpotlight === 'object'
+        ? {
+            academySpotlight: {
+              academyId:
+                req.body.academySpotlight.academyId &&
+                mongoose.Types.ObjectId.isValid(String(req.body.academySpotlight.academyId))
+                  ? new mongoose.Types.ObjectId(String(req.body.academySpotlight.academyId))
+                  : null,
+              templateId: sanitizeText(req.body.academySpotlight.templateId || '', 50),
+              ctaType: sanitizeText(req.body.academySpotlight.ctaType || 'view_academy', 40),
+              ctaLabel: sanitizeText(req.body.academySpotlight.ctaLabel || 'View Academy', 40),
+            },
+          }
+        : {}),
+      ...(req.body.achievementMeta && typeof req.body.achievementMeta === 'object'
+        ? {
+            achievementMeta: {
+              sourceMatchId: sanitizeText(req.body.achievementMeta.sourceMatchId || '', 60),
+              milestoneKey: sanitizeText(req.body.achievementMeta.milestoneKey || '', 80),
+              title: sanitizeText(req.body.achievementMeta.title || '', 120),
+              sport: sanitizeText(req.body.achievementMeta.sport || '', 40),
+              verified: true,
+            },
+          }
+        : {}),
       ...(sharedFromReel ? { sharedFromReel } : {}),
       ...(sharedFromHuddle ? { sharedFromHuddle } : {}),
       ...(reshareTransform ? { reshareTransform } : {}),
@@ -1217,6 +1286,13 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
         huddle: createdPlain,
         author: user,
         mentionedEntries: verifiedMentions,
+      });
+    }
+    if (verifiedEntityMentions.length > 0) {
+      void notifyEntityMentionAdmins({
+        huddle: createdPlain,
+        author: user,
+        entityMentions: verifiedEntityMentions,
       });
     }
 

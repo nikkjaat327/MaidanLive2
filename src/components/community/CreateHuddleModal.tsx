@@ -71,6 +71,8 @@ import {
   type StoryStickerLayer,
   type StoryTextAlign,
   type StoryTextBgStyle,
+  ENTITY_STYLE_VARIANTS,
+  type EntityMentionStyleVariant,
   type StoryTextLayer,
 } from './huddleEditor/types.ts';
 import { StoryTextEditOverlay } from './huddleEditor/StoryTextEditOverlay.tsx';
@@ -79,6 +81,15 @@ import {
   StoryStickerCardView,
   drawStickerOnCanvas,
 } from './huddleEditor/StoryStickerCardView.tsx';
+import { UniversalMentionModal } from './huddleEditor/UniversalMentionModal.tsx';
+import { LiveScorePickerModal } from './huddleEditor/LiveScorePickerModal.tsx';
+import { PlayerStatsPickerModal } from './huddleEditor/PlayerStatsPickerModal.tsx';
+import { AcademySpotlightPickerModal } from './huddleEditor/AcademySpotlightPickerModal.tsx';
+import {
+  SportsEcosystemHubModal,
+  type EcosystemHubTab,
+} from './huddleEditor/SportsEcosystemHubModal.tsx';
+import type { HuddleMentionSearchResult } from '../../services/community/communityService.ts';
 import {
   buildDraftThumbnail,
   deleteHuddleDraft,
@@ -340,6 +351,13 @@ export function CreateHuddleModal({
   const [mentionedUsers, setMentionedUsers] = useState<MentionCandidate[]>([]);
   const [mentionedListOpen, setMentionedListOpen] = useState(false);
   const [hideMentionsForOthers, setHideMentionsForOthers] = useState(false);
+
+  // Advanced Sports Huddle Ecosystem modal states
+  const [liveScorePickerOpen, setLiveScorePickerOpen] = useState(false);
+  const [playerStatsPickerOpen, setPlayerStatsPickerOpen] = useState(false);
+  const [academySpotlightOpen, setAcademySpotlightOpen] = useState(false);
+  const [ecosystemHubOpen, setEcosystemHubOpen] = useState(false);
+  const [ecosystemHubTab, setEcosystemHubTab] = useState<EcosystemHubTab>('replay');
 
   // Toasts & auxiliary dialogs
   const [musicToast, setMusicToast] = useState(false);
@@ -1395,6 +1413,90 @@ export function CreateHuddleModal({
     setSelectedLayerId(null);
   }
 
+  function handleStickerSingleTap(id: string) {
+    setLayers((prev) =>
+      prev.map((l) => {
+        if (l.id !== id || l.kind !== 'sticker') return l;
+        if (l.stickerType === 'entity_mention') {
+          const curIdx = ENTITY_STYLE_VARIANTS.indexOf(
+            (l.styleVariant || 'glass-dark') as EntityMentionStyleVariant
+          );
+          const nextVariant = ENTITY_STYLE_VARIANTS[(curIdx + 1) % ENTITY_STYLE_VARIANTS.length];
+          showSaveNotice(`Style: ${nextVariant.replace('-', ' ')}`);
+          return { ...l, styleVariant: nextVariant };
+        }
+        if (l.stickerType === 'live_score') {
+          const nextMode = l.displayMode === 'compact' ? 'expanded' : 'compact';
+          showSaveNotice(nextMode === 'compact' ? 'Compact score view' : 'Expanded score view');
+          return { ...l, displayMode: nextMode };
+        }
+        return l;
+      })
+    );
+  }
+
+  function handleUniversalMentionConfirm(selected: HuddleMentionSearchResult[]) {
+    if (!selected.length) return;
+    const peopleToAdd: MentionCandidate[] = [];
+    let entityOffset = 0;
+
+    for (const item of selected) {
+      if (item.entityType === 'user' || item.entityType === 'player') {
+        peopleToAdd.push({
+          key: item.key,
+          id: item.entityId,
+          kind: item.entityType === 'player' ? 'player' : 'user',
+          name: item.name,
+          username: item.username || '',
+          avatarUrl: item.avatarUrl || '',
+        });
+      } else {
+        // Teams, Academies & Tournaments appear as draggable/style-cycleable/trash-deletable canvas stickers
+        const exists = layers.some(
+          (l) =>
+            l.kind === 'sticker' &&
+            l.stickerType === 'entity_mention' &&
+            l.entityType === item.entityType &&
+            l.entityId === item.entityId
+        );
+        if (!exists) {
+          addStickerLayer({
+            kind: 'sticker',
+            stickerType: 'entity_mention',
+            isInteractiveOverlay: true,
+            entityType: item.entityType,
+            entityId: item.entityId,
+            label: item.name,
+            logoUrl: item.avatarUrl || '',
+            isVerified: item.isVerified,
+            subtitle: item.subtitle,
+            styleVariant: 'glass-dark',
+            x: 50,
+            y: Math.min(82, 54 + entityOffset * 9),
+            scale: 1,
+            rotation: 0,
+          });
+          entityOffset += 1;
+        }
+      }
+    }
+
+    if (peopleToAdd.length > 0) {
+      setMentionedUsers((prev) => {
+        const next = [...prev];
+        for (const p of peopleToAdd) {
+          if (!next.some((existing) => existing.key === p.key)) {
+            next.push(p);
+          }
+        }
+        return next;
+      });
+      showMentionNotice(
+        peopleToAdd.length === 1 ? peopleToAdd[0].name : `${peopleToAdd.length} people`
+      );
+    }
+  }
+
   // Base Canvas Gestures: pinch-zoom, pinch-shrink, twist-rotate, free pan, horizontal swipe filter, swipe-up drawer
   const isReshareActive = Boolean(reshareSource);
 
@@ -1708,6 +1810,9 @@ export function CreateHuddleModal({
       } else if (!drag.moved && elapsed < 320 && drag.kind === 'media') {
         // Single tap on additional image cycles its shape style (like Instagram!)
         cycleMediaLayerShape(drag.id);
+      } else if (!drag.moved && elapsed < 320 && drag.kind === 'sticker') {
+        // Single tap cycles entity_mention style variant or live_score compact/expanded
+        handleStickerSingleTap(drag.id);
       } else if (drag.moved && live && live.id === drag.id) {
         setLayers((prev) =>
           prev.map((l) => (l.id === live.id ? { ...l, x: live.x, y: live.y } : l))
@@ -1731,7 +1836,22 @@ export function CreateHuddleModal({
   }
 
   // Exact WYSIWYG 1080×1920 image bake — preserves exact media scale, position, rotation, filters, layers, stickers, texts!
-  async function bakeComposedPhotoFile(): Promise<File | null> {
+  const LIVE_OVERLAY_STICKER_TYPES = new Set([
+    'entity_mention',
+    'live_score',
+    'player_stats',
+    'poll',
+    'match_prediction',
+    'questions',
+    'watch_live',
+    'join_tournament',
+    'academy_spotlight',
+    'challenge_card',
+    'sports_moment',
+    'match_memory_card',
+  ]);
+
+  async function bakeComposedPhotoFile(skipInteractiveOverlays = false): Promise<File | null> {
     if (!pendingPreviewUrl && mode !== 'text') return pendingFile;
     const hasEdits =
       hasAnyEdits || Boolean(reshareSource) || mode === 'text';
@@ -1935,6 +2055,9 @@ export function CreateHuddleModal({
             // skip broken media layer
           }
         } else if (layer.kind === 'sticker') {
+          if (skipInteractiveOverlays && LIVE_OVERLAY_STICKER_TYPES.has(layer.stickerType)) {
+            continue;
+          }
           drawStickerOnCanvas(ctx, layer, outW, outH);
         } else if (layer.kind === 'text') {
           const fontOpt =
@@ -2070,18 +2193,75 @@ export function CreateHuddleModal({
       setSubmitting(true);
       setError(null);
 
+      const stickerLayers = layers.filter((l): l is StoryStickerLayer => l.kind === 'sticker');
+      const staticBakedLayersCount = layers.filter(
+        (l) => l.kind !== 'sticker' || !LIVE_OVERLAY_STICKER_TYPES.has(l.stickerType)
+      ).length;
+
+      const entityMentionsPayload = stickerLayers
+        .filter(
+          (s): s is StoryStickerLayer & { entityType: 'team' | 'academy' | 'tournament'; entityId: string } =>
+            s.stickerType === 'entity_mention' && Boolean(s.entityType && s.entityId)
+        )
+        .map((s) => ({
+          entityType: s.entityType,
+          entityId: s.entityId,
+          x: s.x,
+          y: s.y,
+          scale: s.scale,
+          rotation: s.rotation,
+          styleVariant: s.styleVariant || 'glass-dark',
+        }));
+
+      const interactiveStickersPayload = stickerLayers
+        .filter((s) => s.stickerType !== 'entity_mention' && LIVE_OVERLAY_STICKER_TYPES.has(s.stickerType))
+        .map((s) => ({
+          id: s.id,
+          type: s.stickerType,
+          x: s.x,
+          y: s.y,
+          scale: s.scale,
+          rotation: s.rotation,
+          styleVariant: s.styleVariant || 'glass-dark',
+          displayMode: s.displayMode,
+          matchId: s.matchId,
+          streamId: s.streamId,
+          tournamentId: s.tournamentId,
+          academyId: s.academyId,
+          teamId: s.teamId,
+          playerProfileId: s.playerProfileId,
+          challengeId: s.challengeId,
+          matchMemoryId: s.matchMemoryId,
+          question: s.primaryText || s.label,
+          optionA: s.optionA,
+          optionB: s.optionB,
+          title: s.primaryText || s.label,
+          subtitle: s.subtitle || s.secondaryText,
+          ctaLabel: s.ctaLabel,
+          ctaType: s.ctaType,
+          templateId: s.templateId,
+          sport: s.sport,
+          selectedStatKeys: s.selectedStatKeys,
+          accent: s.accentColor,
+        }));
+
+      const spotlightSticker = stickerLayers.find((s) => s.stickerType === 'academy_spotlight' && s.academyId);
+      const challengeSticker = stickerLayers.find((s) => s.stickerType === 'challenge_card' && s.challengeId);
+      const memorySticker = stickerLayers.find((s) => s.stickerType === 'match_memory_card' && s.matchMemoryId);
+      const momentSticker = stickerLayers.find((s) => s.stickerType === 'sports_moment' && s.matchId);
+
       const hasDestructivePhotoEdits =
         filterKey !== 'normal' ||
         effectKey !== 'none' ||
         Object.values(adjust).some((v) => v !== 0) ||
-        layers.length > 0 ||
+        staticBakedLayersCount > 0 ||
         Math.abs(baseTransform.rotation) > 1 ||
         (!reshareSource && (baseTransform.scale !== 1 || baseTransform.panX !== 0 || baseTransform.panY !== 0));
 
       const shouldReuseReshareMedia = Boolean(
         reshareSource && (mode !== 'image' || !hasDestructivePhotoEdits)
       );
-      const shouldBakeTextAsImage = mode === 'text' && layers.length > 0;
+      const shouldBakeTextAsImage = mode === 'text' && staticBakedLayersCount > 0;
 
       setUploadProgress((mode !== 'text' || shouldBakeTextAsImage) && !shouldReuseReshareMedia ? 1 : null);
       let uploadedUrl: string | undefined;
@@ -2100,7 +2280,7 @@ export function CreateHuddleModal({
         uploadedHeight = reshareSource.mediaHeight ?? uploadedHeight;
       } else if (shouldBakeTextAsImage || (mode !== 'text' && (pendingFile || reshareSource))) {
         const finalFile =
-          mode === 'video' ? pendingFile : (await bakeComposedPhotoFile()) || pendingFile;
+          mode === 'video' ? pendingFile : (await bakeComposedPhotoFile(true)) || pendingFile;
         if (finalFile) {
           const videoPosterBlob =
             mode === 'video'
@@ -2141,12 +2321,36 @@ export function CreateHuddleModal({
         mediaHeight: uploadedHeight,
         aspectRatio,
         caption: caption.trim(),
-        textCard: effectiveMediaType === 'text' ? { text: cardText.trim(), bgStyle } : undefined,
+        textCard: effectiveMediaType === 'text' ? { text: cardText.trim() || 'Huddle', bgStyle } : undefined,
         sportType,
         privacy,
         teamId: privacy === 'team_only' ? teamId : null,
         mentionedUsers: mentionedUsers.map((m) => ({ id: m.id, kind: m.kind })),
         showMentionedPeople: !hideMentionsForOthers,
+        entityMentions: entityMentionsPayload,
+        interactiveStickers: interactiveStickersPayload,
+        ...(challengeSticker?.challengeId ? { challengeId: challengeSticker.challengeId } : {}),
+        ...(memorySticker?.matchMemoryId ? { matchMemoryId: memorySticker.matchMemoryId } : {}),
+        ...(spotlightSticker?.academyId
+          ? {
+              academySpotlight: {
+                academyId: spotlightSticker.academyId,
+                templateId: spotlightSticker.templateId || 'training_session',
+                ctaType: spotlightSticker.ctaType || 'view_academy',
+                ctaLabel: spotlightSticker.ctaLabel || 'View Academy',
+              },
+            }
+          : {}),
+        ...(momentSticker?.matchId
+          ? {
+              achievementMeta: {
+                sourceMatchId: momentSticker.matchId,
+                milestoneKey: momentSticker.milestoneKey || '',
+                title: momentSticker.primaryText || momentSticker.label,
+                sport: momentSticker.sport || '',
+              },
+            }
+          : {}),
         ...(reshareSource
           ? {
               sharedHuddleId: reshareSource.huddleId,
@@ -3318,6 +3522,13 @@ export function CreateHuddleModal({
               onOpenMention={() => setMentionPromptOpen(true)}
               onMusicTap={triggerMusicComingSoon}
               onTriggerAddMedia={() => addMediaInputRef.current?.click()}
+              onOpenLiveScore={() => setLiveScorePickerOpen(true)}
+              onOpenPlayerStats={() => setPlayerStatsPickerOpen(true)}
+              onOpenAcademySpotlight={() => setAcademySpotlightOpen(true)}
+              onOpenEcosystemHub={(t) => {
+                setEcosystemHubTab(t);
+                setEcosystemHubOpen(true);
+              }}
               defaultPlayerName={customerUser?.name || 'Athlete'}
             />
 
@@ -3341,108 +3552,141 @@ export function CreateHuddleModal({
               onConfirm={confirmTextEdit}
             />
 
-            {/* @ Mention Search Sheet */}
-            {mentionPromptOpen && (
-              <div
-                onClick={(e) => {
-                  if (e.target === e.currentTarget) setMentionPromptOpen(false);
-                }}
-                onPointerDown={(e) => e.stopPropagation()}
-                className="absolute inset-0 z-[65] bg-black/55 backdrop-blur-[2px] flex items-start justify-center pt-16 px-3"
-              >
-                <div
-                  onClick={(e) => e.stopPropagation()}
-                  className={`w-full max-h-[70%] rounded-2xl border shadow-2xl flex flex-col overflow-hidden ${modalPanelClass}`}
-                >
-                  <div className="px-3.5 py-2.5 border-b border-white/10 flex items-center gap-2">
-                    <Search className="w-4 h-4 text-[#FF6B00] shrink-0" />
-                    <input
-                      type="text"
-                      autoFocus
-                      value={mentionQuery}
-                      onChange={(e) => setMentionQuery(e.target.value)}
-                      placeholder="Search username, name or Player ID..."
-                      className="flex-1 min-w-0 bg-transparent text-[13px] font-medium text-white focus:outline-none placeholder:text-slate-400"
-                    />
-                    <button type="button" onClick={() => setMentionPromptOpen(false)} className="p-1 rounded-full text-slate-400 cursor-pointer">
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-                  <div className="flex-1 overflow-y-auto p-2 space-y-2.5">
-                    {!mentionQuery.trim() ? (
-                      <>
-                        {mentionSections.lastMentioned.length > 0 && (
-                          <div>
-                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                              Last Mentioned
-                            </p>
-                            <div className="space-y-0.5">{mentionSections.lastMentioned.map(renderMentionRow)}</div>
-                          </div>
-                        )}
-                        {mentionLoadingSocial && mentionSections.friends.length === 0 && (
-                          <div className="py-5 flex items-center justify-center gap-2 text-xs text-slate-400">
-                            <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00]" />
-                            <span>Loading friends...</span>
-                          </div>
-                        )}
-                        {mentionSections.friends.length > 0 && (
-                          <div>
-                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
-                              Friends
-                            </p>
-                            <div className="space-y-0.5">{mentionSections.friends.map(renderMentionRow)}</div>
-                          </div>
-                        )}
-                        {!mentionLoadingSocial &&
-                          mentionSections.lastMentioned.length === 0 &&
-                          mentionSections.friends.length === 0 && (
-                            <p className="text-xs text-center py-8 text-slate-400">
-                              Type a name, @username, or Player ID to mention someone.
-                            </p>
-                          )}
-                      </>
-                    ) : (
-                      <>
-                        {mentionSections.following.length > 0 && (
-                          <div>
-                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Following</p>
-                            <div className="space-y-0.5">{mentionSections.following.map(renderMentionRow)}</div>
-                          </div>
-                        )}
-                        {mentionSections.followers.length > 0 && (
-                          <div>
-                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">Followers</p>
-                            <div className="space-y-0.5">{mentionSections.followers.map(renderMentionRow)}</div>
-                          </div>
-                        )}
-                        {(mentionSearching || mentionSections.everyone.length > 0) && (
-                          <div>
-                            <p className="px-2.5 pb-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">All Users &amp; Players</p>
-                            {mentionSearching && mentionSections.everyone.length === 0 ? (
-                              <div className="py-3 flex items-center justify-center gap-1.5 text-xs text-slate-400">
-                                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF6B00]" />
-                                <span>Searching...</span>
-                              </div>
-                            ) : (
-                              <div className="space-y-0.5">{mentionSections.everyone.map(renderMentionRow)}</div>
-                            )}
-                          </div>
-                        )}
-                        {!mentionLoadingSocial &&
-                          !mentionSearching &&
-                          mentionSections.following.length === 0 &&
-                          mentionSections.followers.length === 0 &&
-                          mentionSections.everyone.length === 0 && (
-                            <p className="text-xs text-center py-6 text-slate-400">
-                              No matching users or players found.
-                            </p>
-                          )}
-                      </>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
+            {/* Full-screen Multi-Select Universal @ Mention Prompt */}
+            <UniversalMentionModal
+              open={mentionPromptOpen}
+              onClose={() => setMentionPromptOpen(false)}
+              onConfirm={handleUniversalMentionConfirm}
+            />
+
+            {/* Live Score Sticker Picker */}
+            <LiveScorePickerModal
+              open={liveScorePickerOpen}
+              onClose={() => setLiveScorePickerOpen(false)}
+              onSelect={(snapshot, displayMode) => {
+                addStickerLayer({
+                  kind: 'sticker',
+                  stickerType: 'live_score',
+                  isInteractiveOverlay: true,
+                  label: snapshot.matchTitle,
+                  matchId: snapshot.matchId,
+                  streamId: snapshot.streamId,
+                  tournamentId: snapshot.tournamentId || undefined,
+                  displayMode,
+                  scoreSnapshot: snapshot,
+                  x: 50,
+                  y: 52,
+                  scale: 1,
+                  rotation: 0,
+                });
+              }}
+            />
+
+            {/* Verified Player Stats Sticker Picker */}
+            <PlayerStatsPickerModal
+              open={playerStatsPickerOpen}
+              onClose={() => setPlayerStatsPickerOpen(false)}
+              onSelect={(snapshot, selectedKeys) => {
+                addStickerLayer({
+                  kind: 'sticker',
+                  stickerType: 'player_stats',
+                  isInteractiveOverlay: true,
+                  label: snapshot.fullName,
+                  playerProfileId: snapshot.playerProfileId || undefined,
+                  sport: snapshot.selectedSport,
+                  selectedStatKeys: selectedKeys,
+                  statsSnapshot: snapshot,
+                  x: 50,
+                  y: 50,
+                  scale: 1,
+                  rotation: 0,
+                });
+              }}
+            />
+
+            {/* Academy Spotlight Template Picker */}
+            <AcademySpotlightPickerModal
+              open={academySpotlightOpen}
+              onClose={() => setAcademySpotlightOpen(false)}
+              onSelect={({ academy, template, ctaType, ctaLabel }) => {
+                addStickerLayer({
+                  kind: 'sticker',
+                  stickerType: 'academy_spotlight',
+                  isInteractiveOverlay: true,
+                  academyId: academy.id,
+                  templateId: template.id,
+                  label: academy.name,
+                  primaryText: template.headline,
+                  secondaryText: template.label,
+                  subtitle: `${academy.name}${academy.city ? ` · ${academy.city}` : ''}`,
+                  accentColor: template.accent,
+                  ctaType,
+                  ctaLabel,
+                  x: 50,
+                  y: 52,
+                  scale: 1,
+                  rotation: 0,
+                });
+              }}
+            />
+
+            {/* MaidanLive Sports Ecosystem Hub (Replay, Team Huddle, Memories, Challenges, Moments) */}
+            <SportsEcosystemHubModal
+              open={ecosystemHubOpen}
+              initialTab={ecosystemHubTab}
+              onClose={() => setEcosystemHubOpen(false)}
+              onPublishedHuddles={() => {
+                onClose();
+              }}
+              onInsertAchievement={(sg) => {
+                addStickerLayer({
+                  kind: 'sticker',
+                  stickerType: 'sports_moment',
+                  isInteractiveOverlay: true,
+                  label: sg.title,
+                  primaryText: sg.title,
+                  subtitle: sg.matchTitle,
+                  matchId: sg.sourceMatchId,
+                  sport: sg.sportType,
+                  milestoneKey: sg.milestoneKey,
+                  x: 50,
+                  y: 48,
+                  scale: 1,
+                  rotation: 0,
+                });
+              }}
+              onInsertChallenge={(ch) => {
+                addStickerLayer({
+                  kind: 'sticker',
+                  stickerType: 'challenge_card',
+                  isInteractiveOverlay: true,
+                  challengeId: ch.id,
+                  label: ch.title,
+                  primaryText: ch.title,
+                  subtitle: `${ch.sportType} · ${ch.difficulty}`,
+                  ctaLabel: 'Accept Challenge',
+                  x: 50,
+                  y: 52,
+                  scale: 1,
+                  rotation: 0,
+                });
+              }}
+              onInsertMatchMemory={(mm) => {
+                addStickerLayer({
+                  kind: 'sticker',
+                  stickerType: 'match_memory_card',
+                  isInteractiveOverlay: true,
+                  matchMemoryId: mm.id,
+                  label: mm.title,
+                  primaryText: mm.title,
+                  subtitle: mm.resultSummary || mm.sportType,
+                  x: 50,
+                  y: 52,
+                  scale: 1,
+                  rotation: 0,
+                });
+              }}
+            />
 
             {/* Back Exit Confirmation Prompt: Save Draft / Discard / Cancel */}
             {discardConfirmOpen && (
