@@ -592,7 +592,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         msg.text ||
         (msg.messageType === 'shared_huddle'
           ? 'Shared a Huddle'
-          : msg.messageType === 'shared_post'
+          : msg.messageType === 'huddle_mention'
+            ? 'Mentioned you in their Huddle'
+            : msg.messageType === 'shared_post'
             ? 'Shared a post'
             : msg.messageType === 'shared_reel'
               ? 'Shared a Skill'

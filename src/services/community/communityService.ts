@@ -366,6 +366,33 @@ export const communityService = {
     return data;
   },
 
+  async getHuddleReshareInfo(huddleId: string): Promise<{
+    huddle: {
+      id: string;
+      mediaType: 'image' | 'video' | 'text';
+      mediaUrl: string;
+      thumbnailUrl?: string;
+      durationSeconds?: number | null;
+      mediaWidth?: number | null;
+      mediaHeight?: number | null;
+      aspectRatio?: string;
+      textCard?: { text: string; bgStyle: string } | null;
+      sportType?: string;
+      expiresAt: string;
+    };
+    creator: {
+      id: string;
+      name: string;
+      username: string;
+      avatarUrl: string;
+    };
+  }> {
+    const { data } = await customerApi.get(
+      `/community/huddles/${encodeURIComponent(huddleId)}/reshare-info`
+    );
+    return data;
+  },
+
   async createHuddle(payload: {
     mediaType: 'image' | 'video' | 'text';
     mediaUrl?: string;
@@ -383,6 +410,10 @@ export const communityService = {
     linkedTournamentId?: string | null;
     linkedAcademyId?: string | null;
     sharedReelId?: string;
+    sharedHuddleId?: string;
+    reshareTransform?: { scale: number; panX: number; panY: number } | null;
+    mentionedUsers?: Array<{ id: string; kind?: 'user' | 'player' }>;
+    showMentionedPeople?: boolean;
   }): Promise<HuddleItem> {
     const { data } = await customerApi.post<{ huddle: HuddleItem }>('/community/huddles', payload);
     return data.huddle;
@@ -1287,6 +1318,7 @@ export type DirectMessageType =
   | 'video'
   | 'audio'
   | 'shared_huddle'
+  | 'huddle_mention'
   | 'shared_post'
   | 'shared_reel'
   | 'shared_match'
@@ -1358,6 +1390,26 @@ export interface SharedHuddlePayload {
   mediaWidth?: number | null;
   mediaHeight?: number | null;
   aspectRatio?: string;
+  expiresAt: string;
+}
+
+export interface HuddleMentionPayload {
+  kind: 'huddle_mention';
+  huddleId: string;
+  authorUserId: string;
+  authorName: string;
+  authorUsername: string;
+  authorAvatarUrl: string;
+  mediaType: 'image' | 'video' | 'text';
+  mediaUrl: string;
+  thumbnailUrl: string;
+  caption: string;
+  textCard?: { text: string; bgStyle: string } | null;
+  sportType: string;
+  mediaWidth?: number | null;
+  mediaHeight?: number | null;
+  aspectRatio?: string;
+  createdAt?: string;
   expiresAt: string;
 }
 
@@ -1544,6 +1596,7 @@ export interface DirectMessageItem {
   durationSeconds?: number | null;
   sharedPayload?:
     | SharedHuddlePayload
+    | HuddleMentionPayload
     | SharedPostPayload
     | SharedReelPayload
     | SharedMatchPayload
@@ -1738,12 +1791,33 @@ export interface HuddleItem {
   linkedAcademyId?: string | null;
   viewsCount: number;
   viewedByMe?: boolean;
+  showMentionedPeople?: boolean;
+  mentionedUsers?: Array<{
+    id: string;
+    userId?: string | null;
+    playerProfileId?: string | null;
+    name: string;
+    username: string;
+    avatarUrl: string;
+  }>;
   sharedFromReel?: {
     reelId: string;
     creatorUserId: string;
     creatorName: string;
     creatorUsername: string;
     creatorAvatarUrl: string;
+  } | null;
+  sharedFromHuddle?: {
+    huddleId: string | null;
+    creatorUserId: string | null;
+    creatorName: string;
+    creatorUsername: string;
+    creatorAvatarUrl: string;
+  } | null;
+  reshareTransform?: {
+    scale: number;
+    panX: number;
+    panY: number;
   } | null;
   createdAt: string;
   expiresAt: string;

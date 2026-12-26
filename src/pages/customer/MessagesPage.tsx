@@ -8,6 +8,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowLeft,
+  AtSign,
   BadgeCheck,
   Ban,
   Bell,
@@ -20,6 +21,7 @@ import {
   ChevronDown,
   Clock,
   Copy,
+  CopyPlus,
   Crown,
   Eraser,
   FileText,
@@ -72,6 +74,7 @@ import {
   type GroupInvitePayload,
   type HuddleGroup,
   type HuddleItem,
+  type HuddleMentionPayload,
   type SharedAcademyPayload,
   type SharedHuddlePayload,
   type SharedMatchPayload,
@@ -101,7 +104,10 @@ import { ImageCropEditModal } from '../../components/community/ImageCropEditModa
 import { VideoTrimmerModal } from '../../components/community/VideoTrimmerModal.tsx';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
 import { HuddleViewerModal } from '../../components/community/HuddleViewerModal.tsx';
-import { CreateHuddleModal } from '../../components/community/CreateHuddleModal.tsx';
+import {
+  CreateHuddleModal,
+  type HuddleReshareSource,
+} from '../../components/community/CreateHuddleModal.tsx';
 import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
 import { ChatQuickStrip } from '../../components/messages/ChatQuickStrip.tsx';
@@ -335,6 +341,8 @@ export function MessagesPage() {
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [sidebarMenuOpen, setSidebarMenuOpen] = useState(false);
   const [createHuddleOpen, setCreateHuddleOpen] = useState(false);
+  const [reshareHuddleSource, setReshareHuddleSource] = useState<HuddleReshareSource | null>(null);
+  const [loadingReshareHuddleId, setLoadingReshareHuddleId] = useState<string | null>(null);
   const [dismissedBannerIds, setDismissedBannerIds] = useState<string[]>([]);
 
   const conversationsQuery = useConversationsListQuery(
@@ -610,7 +618,10 @@ export function MessagesPage() {
       else if (addGroupMembersOpen) setAddGroupMembersOpen(false);
       else if (groupInfoOpen) setGroupInfoOpen(false);
       else if (createGroupOpen) setCreateGroupOpen(false);
-      else if (createHuddleOpen) setCreateHuddleOpen(false);
+      else if (createHuddleOpen) {
+        setCreateHuddleOpen(false);
+        setReshareHuddleSource(null);
+      }
       else if (viewingPostId) setViewingPostId(null);
       else if (lightboxUrl) setLightboxUrl(null);
       else if (mutePickerTarget) setMutePickerTarget(null);
@@ -2134,6 +2145,35 @@ export function MessagesPage() {
       showToast(extractApiError(err, 'This Huddle has expired or is no longer available.'));
     } finally {
       setOpeningHuddleId(null);
+    }
+  }
+
+  async function handleAddMentionToHuddle(huddleId: string) {
+    if (!huddleId || loadingReshareHuddleId === huddleId) return;
+    setLoadingReshareHuddleId(huddleId);
+    try {
+      const res = await communityService.getHuddleReshareInfo(huddleId);
+      setReshareHuddleSource({
+        huddleId: res.huddle.id,
+        mediaType: res.huddle.mediaType,
+        mediaUrl: res.huddle.mediaUrl,
+        thumbnailUrl: res.huddle.thumbnailUrl,
+        durationSeconds: res.huddle.durationSeconds ?? null,
+        mediaWidth: res.huddle.mediaWidth ?? null,
+        mediaHeight: res.huddle.mediaHeight ?? null,
+        aspectRatio: res.huddle.aspectRatio,
+        textCard: res.huddle.textCard ?? null,
+        sportType: res.huddle.sportType,
+        creatorUserId: res.creator.id,
+        creatorName: res.creator.name,
+        creatorUsername: res.creator.username,
+        creatorAvatarUrl: res.creator.avatarUrl,
+      });
+      setCreateHuddleOpen(true);
+    } catch (err) {
+      showToast(extractApiError(err, 'This Huddle has expired or is no longer available.'));
+    } finally {
+      setLoadingReshareHuddleId(null);
     }
   }
 
@@ -3743,6 +3783,10 @@ export function MessagesPage() {
                         m.messageType === 'shared_huddle' && m.sharedPayload
                           ? (m.sharedPayload as SharedHuddlePayload)
                           : null;
+                      const huddleMentionPayload =
+                        m.messageType === 'huddle_mention' && m.sharedPayload
+                          ? (m.sharedPayload as HuddleMentionPayload)
+                          : null;
                       const postPayload =
                         m.messageType === 'shared_post' && m.sharedPayload
                           ? (m.sharedPayload as SharedPostPayload)
@@ -4063,6 +4107,173 @@ export function MessagesPage() {
                               )}
                             </button>
                           )}
+
+                          {/* Interactive Huddle Mention Card with Add to your Huddle CTA */}
+                          {huddleMentionPayload && (() => {
+                            const mentionHandle =
+                              huddleMentionPayload.authorUsername || huddleMentionPayload.authorName || 'Someone';
+                            const mentionAgeMin = huddleMentionPayload.createdAt
+                              ? Math.floor((Date.now() - new Date(huddleMentionPayload.createdAt).getTime()) / 60000)
+                              : null;
+                            const mentionTimeLabel =
+                              mentionAgeMin === null || !Number.isFinite(mentionAgeMin) || mentionAgeMin < 0
+                                ? ''
+                                : mentionAgeMin < 1
+                                  ? 'now'
+                                  : mentionAgeMin < 60
+                                    ? `${mentionAgeMin}m`
+                                    : `${Math.floor(mentionAgeMin / 60)}h`;
+                            const mentionAspect =
+                              huddleMentionPayload.aspectRatio ||
+                              (huddleMentionPayload.mediaType === 'text'
+                                ? '9:16'
+                                : huddleMentionPayload.mediaWidth && huddleMentionPayload.mediaHeight
+                                  ? huddleMentionPayload.mediaHeight > huddleMentionPayload.mediaWidth * 1.35
+                                    ? '9:16'
+                                    : huddleMentionPayload.mediaWidth > huddleMentionPayload.mediaHeight * 1.35
+                                      ? '16:9'
+                                      : huddleMentionPayload.mediaHeight > huddleMentionPayload.mediaWidth
+                                        ? '4:5'
+                                        : '1:1'
+                                  : '9:16');
+                            const mentionSizeClass =
+                              mentionAspect === '9:16'
+                                ? 'w-[180px] sm:w-[200px] aspect-[9/16]'
+                                : mentionAspect === '4:5'
+                                  ? 'w-[190px] sm:w-[210px] aspect-[4/5]'
+                                  : mentionAspect === '1:1'
+                                    ? 'w-[196px] sm:w-[216px] aspect-square'
+                                    : 'w-[228px] sm:w-[252px] aspect-video';
+                            const isExpiredMention = Boolean(
+                              huddleMentionPayload.expiresAt &&
+                                new Date(huddleMentionPayload.expiresAt).getTime() <= Date.now()
+                            );
+                            const isLoadingReshare = loadingReshareHuddleId === huddleMentionPayload.huddleId;
+                            return (
+                              <div className="p-3 w-[236px] sm:w-[260px] space-y-2.5">
+                                <div className="flex items-start gap-2.5">
+                                  <span className="w-7 h-7 rounded-full bg-[#FF6B00] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                                    <AtSign className="w-4 h-4 stroke-[2.6]" />
+                                  </span>
+                                  <p
+                                    className={`text-[12.5px] leading-snug font-semibold ${
+                                      isMine || isDarkArena ? 'text-slate-100' : 'text-slate-800'
+                                    }`}
+                                  >
+                                    <span className="font-extrabold text-[#FF6B00]">
+                                      {mentionHandle.startsWith('@') ? mentionHandle : `@${mentionHandle}`}
+                                    </span>{' '}
+                                    mentioned you in their Huddle
+                                  </p>
+                                </div>
+
+                                <div className="flex justify-center">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (suppressNextClickRef.current) return;
+                                      openSharedHuddle(huddleMentionPayload.huddleId);
+                                    }}
+                                    aria-label="Preview mentioned Huddle"
+                                    className={`relative block overflow-hidden rounded-2xl bg-slate-950 text-left group shadow-md ring-1 ring-white/15 cursor-pointer ${mentionSizeClass}`}
+                                  >
+                                    {huddleMentionPayload.mediaType === 'text' ? (
+                                      <div
+                                        className={`w-full h-full flex items-center justify-center p-4 text-center text-white ${
+                                          HUDDLE_CARD_BG_MAP[huddleMentionPayload.textCard?.bgStyle || 'ember'] ||
+                                          HUDDLE_CARD_BG_MAP.ember
+                                        }`}
+                                      >
+                                        <p className="font-display text-sm font-bold leading-snug line-clamp-5 break-words">
+                                          {huddleMentionPayload.textCard?.text || huddleMentionPayload.caption || 'Huddle'}
+                                        </p>
+                                      </div>
+                                    ) : huddleMentionPayload.mediaType === 'video' ? (
+                                      <>
+                                        <VideoThumbnail
+                                          videoUrl={huddleMentionPayload.mediaUrl}
+                                          thumbnailUrl={huddleMentionPayload.thumbnailUrl}
+                                          alt={huddleMentionPayload.authorName || 'Huddle video'}
+                                          maxWidth={480}
+                                          className="w-full h-full"
+                                          imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                                        />
+                                        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                                          <span className="w-9 h-9 rounded-full bg-black/55 backdrop-blur-xs text-white flex items-center justify-center border border-white/25">
+                                            <Play className="w-4 h-4 fill-white ml-0.5" />
+                                          </span>
+                                        </div>
+                                      </>
+                                    ) : (
+                                      <AppImage
+                                        src={huddleMentionPayload.mediaUrl || huddleMentionPayload.thumbnailUrl}
+                                        alt={huddleMentionPayload.authorName || 'Mentioned Huddle'}
+                                        variant="post"
+                                        maxWidth={540}
+                                        showRetryButton
+                                        onLoadSuccess={() => {
+                                          if (stickToBottomRef.current) scrollToLatestMessage(true);
+                                        }}
+                                        className="w-full h-full"
+                                        imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
+                                      />
+                                    )}
+
+                                    <div className="absolute top-0 inset-x-0 p-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center gap-1.5 text-white">
+                                      <AppImage
+                                        src={huddleMentionPayload.authorAvatarUrl}
+                                        alt={huddleMentionPayload.authorName || 'User'}
+                                        name={huddleMentionPayload.authorName || 'User'}
+                                        variant="avatar"
+                                        maxWidth={80}
+                                        className="w-5 h-5 rounded-full border border-white/40 text-[9px] font-bold shrink-0"
+                                      />
+                                      <span className="text-[10px] font-bold truncate">
+                                        {huddleMentionPayload.authorUsername || huddleMentionPayload.authorName}
+                                      </span>
+                                      {mentionTimeLabel && (
+                                        <span className="text-[10px] text-white/75 font-medium shrink-0">
+                                          {mentionTimeLabel}
+                                        </span>
+                                      )}
+                                    </div>
+
+                                    {isExpiredMention && (
+                                      <div className="absolute inset-0 bg-black/60 flex items-center justify-center p-2 text-center">
+                                        <span className="text-[11px] font-bold text-white/90">
+                                          Huddle expired
+                                        </span>
+                                      </div>
+                                    )}
+
+                                    {openingHuddleId === huddleMentionPayload.huddleId && (
+                                      <div className="absolute inset-0 bg-black/50 flex items-center justify-center">
+                                        <Loader2 className="w-5 h-5 animate-spin text-white" />
+                                      </div>
+                                    )}
+                                  </button>
+                                </div>
+
+                                <button
+                                  type="button"
+                                  disabled={isLoadingReshare}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (suppressNextClickRef.current) return;
+                                    handleAddMentionToHuddle(huddleMentionPayload.huddleId);
+                                  }}
+                                  className="w-full py-2.5 px-4 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-65 text-white text-[12.5px] font-extrabold shadow-[0_6px_18px_rgba(255,107,0,0.34)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                                >
+                                  {isLoadingReshare ? (
+                                    <Loader2 className="w-4 h-4 animate-spin" />
+                                  ) : (
+                                    <CopyPlus className="w-4 h-4" />
+                                  )}
+                                  <span>Add to your Huddle</span>
+                                </button>
+                              </div>
+                            );
+                          })()}
 
                           {/* Interactive Shared Post Card (Instagram DM style, NO link below) */}
                           {postPayload && (
@@ -4625,7 +4836,7 @@ export function MessagesPage() {
                                 )}
                             </div>
                           )}
-                          {m.text && (
+                          {m.text && !huddleMentionPayload && (
                             <p className={`px-3.5 ${isGroupMsg && !isMine && isFirstInGroup ? 'pt-1 pb-1' : 'pt-2.5 pb-1'} text-[15px] leading-snug font-medium whitespace-pre-wrap break-words`}>
                               {m.text}
                             </p>
@@ -4859,7 +5070,9 @@ export function MessagesPage() {
                           {replyingTo.text ||
                             (replyingTo.messageType === 'shared_huddle'
                               ? 'Shared Huddle'
-                              : replyingTo.messageType === 'shared_post'
+                              : replyingTo.messageType === 'huddle_mention'
+                                ? 'Huddle Mention'
+                                : replyingTo.messageType === 'shared_post'
                                 ? 'Shared Post'
                                 : replyingTo.messageType === 'shared_reel'
                                   ? 'Shared Skill'
@@ -6823,9 +7036,14 @@ export function MessagesPage() {
 
       <CreateHuddleModal
         open={createHuddleOpen}
-        onClose={() => setCreateHuddleOpen(false)}
+        reshareSource={reshareHuddleSource}
+        onClose={() => {
+          setCreateHuddleOpen(false);
+          setReshareHuddleSource(null);
+        }}
         onCreated={(created: HuddleItem) => {
           setCreateHuddleOpen(false);
+          setReshareHuddleSource(null);
           if (customerUser?.id && created?.id) {
             markOwnHuddleUnseenLocally(customerUser.id, created.id);
             queryClient.setQueryData<{ groups: HuddleGroup[]; totalHuddles: number }>(

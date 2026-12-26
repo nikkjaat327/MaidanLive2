@@ -182,6 +182,8 @@ function messageSummaryLabel(msg: { messageType?: string; text?: string }, forRe
       return forReply ? 'Voice note' : 'Sent a voice note';
     case 'shared_huddle':
       return 'Shared a Huddle';
+    case 'huddle_mention':
+      return 'Mentioned you in their Huddle';
     case 'shared_post':
       return 'Shared a post';
     case 'shared_reel':

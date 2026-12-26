@@ -6,6 +6,14 @@ export type HuddleMediaType = 'image' | 'video' | 'text';
 export type HuddlePrivacy = 'public' | 'followers' | 'team_only';
 export type HuddleCleanupStatus = 'active' | 'cleanup_pending' | 'deleted';
 
+export interface IHuddleMentionedUser {
+  userId?: mongoose.Types.ObjectId | null;
+  playerProfileId?: mongoose.Types.ObjectId | null;
+  name: string;
+  username: string;
+  avatarUrl: string;
+}
+
 export interface IHuddle extends Document {
   authorUserId: mongoose.Types.ObjectId;
   mediaType: HuddleMediaType;
@@ -27,12 +35,26 @@ export interface IHuddle extends Document {
   teamId?: mongoose.Types.ObjectId | null;
   linkedTournamentId?: mongoose.Types.ObjectId | null;
   linkedAcademyId?: mongoose.Types.ObjectId | null;
+  mentionedUsers: IHuddleMentionedUser[];
+  showMentionedPeople: boolean;
   sharedFromReel?: {
     reelId?: mongoose.Types.ObjectId | null;
     creatorUserId?: mongoose.Types.ObjectId | null;
     creatorName?: string;
     creatorUsername?: string;
     creatorAvatarUrl?: string;
+  } | null;
+  sharedFromHuddle?: {
+    huddleId?: mongoose.Types.ObjectId | null;
+    creatorUserId?: mongoose.Types.ObjectId | null;
+    creatorName?: string;
+    creatorUsername?: string;
+    creatorAvatarUrl?: string;
+  } | null;
+  reshareTransform?: {
+    scale: number;
+    panX: number;
+    panY: number;
   } | null;
   expiresAt: Date;
   cleanupStatus: HuddleCleanupStatus;
@@ -80,12 +102,40 @@ const huddleSchema = new Schema<IHuddle>(
     teamId: { type: Schema.Types.ObjectId, ref: 'Team', default: null },
     linkedTournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null },
     linkedAcademyId: { type: Schema.Types.ObjectId, ref: 'Academy', default: null },
+    mentionedUsers: {
+      type: [
+        new Schema(
+          {
+            userId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+            playerProfileId: { type: Schema.Types.ObjectId, ref: 'PlayerProfile', default: null },
+            name: { type: String, trim: true, default: '', maxlength: 120 },
+            username: { type: String, trim: true, default: '', maxlength: 60 },
+            avatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    showMentionedPeople: { type: Boolean, default: true },
     sharedFromReel: {
       reelId: { type: Schema.Types.ObjectId, ref: 'Reel', default: null },
       creatorUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
       creatorName: { type: String, trim: true, default: '', maxlength: 120 },
       creatorUsername: { type: String, trim: true, default: '', maxlength: 60 },
       creatorAvatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+    },
+    sharedFromHuddle: {
+      huddleId: { type: Schema.Types.ObjectId, ref: 'Huddle', default: null },
+      creatorUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      creatorName: { type: String, trim: true, default: '', maxlength: 120 },
+      creatorUsername: { type: String, trim: true, default: '', maxlength: 60 },
+      creatorAvatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+    },
+    reshareTransform: {
+      scale: { type: Number, default: 1 },
+      panX: { type: Number, default: 0 },
+      panY: { type: Number, default: 0 },
     },
     expiresAt: {
       type: Date,

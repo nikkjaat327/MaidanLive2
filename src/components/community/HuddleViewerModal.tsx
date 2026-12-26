@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { Capacitor } from '@capacitor/core';
 import {
+  AtSign,
   ChevronLeft,
   ChevronRight,
   Eye,
@@ -23,8 +24,10 @@ import {
   type HuddleViewer,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { resolveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
+import { computeReshareLayerLayout } from '../../utils/huddleReshareLayout.ts';
 import { hapticLight } from '../../utils/haptics.ts';
 import { prefetchImage } from '../../utils/imageCache.ts';
 import { markOwnHuddleSeenLocally } from '../../utils/huddleSeen.ts';
@@ -65,6 +68,7 @@ export function HuddleViewerModal({
   onHuddleDeleted,
 }: HuddleViewerModalProps) {
   const { customerUser } = useAuth();
+  const { isDarkArena } = useCustomerTheme();
   const [sessionGroups, setSessionGroups] = useState<HuddleGroup[]>([]);
   const [groupIdx, setGroupIdx] = useState(initialGroupIndex);
   const [itemIdx, setItemIdx] = useState(0);
@@ -75,6 +79,7 @@ export function HuddleViewerModal({
   const [videoBuffering, setVideoBuffering] = useState(false);
   const [videoMuted, setVideoMuted] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
+  const [mentionsOpen, setMentionsOpen] = useState(false);
   const [viewers, setViewers] = useState<HuddleViewer[]>([]);
   const [loadingViewers, setLoadingViewers] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -82,15 +87,18 @@ export function HuddleViewerModal({
   const [isDraggingY, setIsDraggingY] = useState(false);
   const [isDismissing, setIsDismissing] = useState(false);
   const [storySlideDir, setStorySlideDir] = useState<'next' | 'prev' | null>(null);
+  const [canvasSize, setCanvasSize] = useState({ width: 390, height: 680 });
 
   const backdropRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  const contentCanvasRef = useRef<HTMLDivElement>(null);
   const dragOffsetYRef = useRef(0);
   const dragRafRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
   const onCloseRef = useRef(onClose);
   const viewersOpenRef = useRef(viewersOpen);
+  const mentionsOpenRef = useRef(mentionsOpen);
   const shareOpenRef = useRef(shareOpen);
   const wasOpenRef = useRef(false);
   const pushedHistoryRef = useRef(false);
@@ -140,9 +148,10 @@ export function HuddleViewerModal({
 
   onCloseRef.current = onClose;
   viewersOpenRef.current = viewersOpen;
+  mentionsOpenRef.current = mentionsOpen;
   shareOpenRef.current = shareOpen;
 
-  const anySheetOpen = viewersOpen || shareOpen;
+  const anySheetOpen = viewersOpen || mentionsOpen || shareOpen;
 
   // Initialize session snapshot ONLY when transitioning closed -> open
   useEffect(() => {
@@ -162,6 +171,7 @@ export function HuddleViewerModal({
       setIsDismissing(false);
       setShareOpen(false);
       setViewersOpen(false);
+      setMentionsOpen(false);
       setTimerStoppedByButton(false);
       setMediaReady(false);
       setVideoBuffering(false);
@@ -189,6 +199,7 @@ export function HuddleViewerModal({
       setMediaReady(snapshot[safeGroupIdx]?.items?.[resolvedItemIdx]?.mediaType === 'text');
       setVideoBuffering(false);
       setViewersOpen(false);
+      setMentionsOpen(false);
       setShareOpen(false);
       setIsDraggingY(false);
       setIsDismissing(false);
@@ -248,6 +259,8 @@ export function HuddleViewerModal({
     const onCloseHuddle = () => {
       if (shareOpenRef.current) {
         setShareOpen(false);
+      } else if (mentionsOpenRef.current) {
+        setMentionsOpen(false);
       } else if (viewersOpenRef.current) {
         setViewersOpen(false);
       } else {
@@ -327,6 +340,7 @@ export function HuddleViewerModal({
     if (!open || !currentItem) return;
     setProgress(0);
     setTimerStoppedByButton(false);
+    setMentionsOpen(false);
     setVideoBuffering(false);
     if (currentItem.mediaType === 'text' || !currentItem.mediaUrl) {
       setMediaReady(true);
@@ -334,6 +348,23 @@ export function HuddleViewerModal({
       setMediaReady(false);
     }
   }, [open, currentItem?.id, currentItem?.mediaType, currentItem?.mediaUrl]);
+
+  useEffect(() => {
+    if (!open) return;
+    const el = contentCanvasRef.current;
+    if (!el) return;
+    const update = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setCanvasSize({ width: rect.width, height: rect.height });
+      }
+    };
+    update();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(update);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [open, currentGroup?.author?.id]);
 
   let nextPreloadItem =
     currentGroup && safeItemIndex + 1 < currentGroup.items.length
@@ -382,6 +413,7 @@ export function HuddleViewerModal({
       setItemIdx(safeItemIndex + 1);
       setProgress(0);
       setViewersOpen(false);
+      setMentionsOpen(false);
       setShareOpen(false);
       return;
     }
@@ -396,6 +428,7 @@ export function HuddleViewerModal({
       setItemIdx(0);
       setProgress(0);
       setViewersOpen(false);
+      setMentionsOpen(false);
       setShareOpen(false);
     } else {
       onClose();
@@ -408,6 +441,7 @@ export function HuddleViewerModal({
       setItemIdx(safeItemIndex - 1);
       setProgress(0);
       setViewersOpen(false);
+      setMentionsOpen(false);
       setShareOpen(false);
     } else if (safeGroupIndex > 0) {
       const prevGroup = activeGroups[safeGroupIndex - 1];
@@ -416,6 +450,7 @@ export function HuddleViewerModal({
       setItemIdx(Math.max(0, prevGroup.items.length - 1));
       setProgress(0);
       setViewersOpen(false);
+      setMentionsOpen(false);
       setShareOpen(false);
     }
   }
@@ -618,6 +653,7 @@ export function HuddleViewerModal({
     if (!currentItem) return;
     setTimerStoppedByButton(true);
     setShareOpen(false);
+    setMentionsOpen(false);
     setViewersOpen(true);
     setLoadingViewers(true);
     try {
@@ -630,9 +666,18 @@ export function HuddleViewerModal({
     }
   }
 
+  function openMentionsSheet() {
+    if (!currentItem) return;
+    setTimerStoppedByButton(true);
+    setShareOpen(false);
+    setViewersOpen(false);
+    setMentionsOpen(true);
+  }
+
   function openShareSheet() {
     setTimerStoppedByButton(true);
     setViewersOpen(false);
+    setMentionsOpen(false);
     setShareOpen(true);
   }
 
@@ -670,6 +715,41 @@ export function HuddleViewerModal({
   const showLoadingMediaSpinner =
     currentItem.mediaType !== 'text' &&
     (!mediaReady || (currentItem.mediaType === 'video' && videoBuffering && !isTimerStopped));
+
+  const visibleMentionedUsers =
+    currentItem.showMentionedPeople !== false && Array.isArray(currentItem.mentionedUsers)
+      ? currentItem.mentionedUsers
+      : [];
+
+  const reshareCreator = currentItem.sharedFromHuddle || null;
+  const reshareCreatorHref = reshareCreator
+    ? reshareCreator.creatorUsername
+      ? `/u/${encodeURIComponent(reshareCreator.creatorUsername)}`
+      : reshareCreator.creatorUserId
+        ? `/users/${encodeURIComponent(reshareCreator.creatorUserId)}`
+        : null
+    : null;
+  const reshareCreatorLabel = reshareCreator
+    ? reshareCreator.creatorUsername
+      ? `@${reshareCreator.creatorUsername}`
+      : reshareCreator.creatorName
+    : '';
+  const hasReshareCardLayout = Boolean(reshareCreator && currentItem.reshareTransform);
+  const reshareLayout =
+    hasReshareCardLayout && currentItem.reshareTransform
+      ? computeReshareLayerLayout({
+          stageWidth: canvasSize.width,
+          stageHeight: canvasSize.height,
+          mediaWidth: currentItem.mediaWidth,
+          mediaHeight: currentItem.mediaHeight,
+          aspectRatio: currentItem.aspectRatio,
+          transform: currentItem.reshareTransform,
+          safeTop: 68,
+          safeBottom: 92,
+          safeSide: 14,
+          badgeInset: 10,
+        })
+      : null;
 
   return createPortal(
     <div
@@ -847,8 +927,147 @@ export function HuddleViewerModal({
         </div>
 
         {/* Content canvas */}
-        <div className="relative flex-1 flex items-center justify-center overflow-hidden">
-          {currentItem.mediaType === 'text' ? (
+        <div
+          ref={contentCanvasRef}
+          className="relative flex-1 flex items-center justify-center overflow-hidden bg-black"
+        >
+          {reshareLayout && reshareCreator ? (
+            <>
+              {/* Blurred ambient backdrop for reshared Huddles */}
+              {currentItem.mediaType === 'text' ? (
+                <div
+                  className={`absolute inset-0 scale-110 blur-2xl opacity-65 ${
+                    CARD_BG_MAP[currentItem.textCard?.bgStyle || 'ember'] || CARD_BG_MAP.ember
+                  }`}
+                />
+              ) : (currentItem.thumbnailUrl || currentItem.mediaUrl) ? (
+                <img
+                  src={resolveApiMediaUrl(
+                    currentItem.mediaType === 'video'
+                      ? currentItem.thumbnailUrl || ''
+                      : currentItem.mediaUrl
+                  )}
+                  alt=""
+                  aria-hidden="true"
+                  className="absolute inset-0 w-full h-full object-cover scale-110 blur-2xl opacity-50 pointer-events-none"
+                />
+              ) : null}
+              <div className="absolute inset-0 bg-black/30 pointer-events-none" />
+
+              {/* Layer 1: Resized & positioned rounded media preview card */}
+              <div
+                style={{
+                  left: `${reshareLayout.rect.left}px`,
+                  top: `${reshareLayout.rect.top}px`,
+                  width: `${reshareLayout.rect.width}px`,
+                  height: `${reshareLayout.rect.height}px`,
+                }}
+                className="absolute rounded-[22px] overflow-hidden shadow-[0_18px_48px_rgba(0,0,0,0.55)] ring-1 ring-white/20 bg-black z-[5]"
+              >
+                {currentItem.mediaType === 'text' ? (
+                  <div
+                    className={`w-full h-full flex items-center justify-center p-6 text-center text-white ${
+                      CARD_BG_MAP[currentItem.textCard?.bgStyle || 'ember'] || CARD_BG_MAP.ember
+                    }`}
+                  >
+                    <p className="font-display text-2xl font-bold leading-snug break-words">
+                      {currentItem.textCard?.text || currentItem.caption}
+                    </p>
+                  </div>
+                ) : currentItem.mediaType === 'video' ? (
+                  (() => {
+                    const huddlePoster = resolveVideoPosterUrl(
+                      currentItem.mediaUrl,
+                      currentItem.thumbnailUrl
+                    );
+                    return (
+                      <video
+                        key={currentItem.id}
+                        ref={videoRef}
+                        src={resolveApiMediaUrl(currentItem.mediaUrl)}
+                        poster={huddlePoster || undefined}
+                        preload="auto"
+                        muted={videoMuted}
+                        playsInline
+                        onLoadedData={() => {
+                          setMediaReady(true);
+                          setVideoBuffering(false);
+                        }}
+                        onCanPlay={() => {
+                          setMediaReady(true);
+                          setVideoBuffering(false);
+                        }}
+                        onPlaying={() => {
+                          setMediaReady(true);
+                          setVideoBuffering(false);
+                        }}
+                        onWaiting={() => setVideoBuffering(true)}
+                        onError={() => setVideoBuffering(false)}
+                        onTimeUpdate={(e) => {
+                          const v = e.currentTarget;
+                          if (mediaReady && !isTimerStopped && v.duration > 0) {
+                            setProgress((v.currentTime / v.duration) * 100);
+                          }
+                        }}
+                        onEnded={() => {
+                          if (!isTimerStopped) goNext(false);
+                        }}
+                        className="w-full h-full object-cover bg-black"
+                      />
+                    );
+                  })()
+                ) : (
+                  <AppImage
+                    key={currentItem.id}
+                    src={currentItem.mediaUrl}
+                    alt={currentItem.caption || 'Reshared Huddle'}
+                    variant="post"
+                    maxWidth={1280}
+                    loading="eager"
+                    fetchPriority="high"
+                    showRetryButton
+                    showSkeleton={false}
+                    draggable={false}
+                    onLoadSuccess={() => setMediaReady(true)}
+                    onLoadError={() => setMediaReady(false)}
+                    className="w-full h-full bg-black"
+                    imgClassName="w-full h-full object-cover bg-black"
+                    fallbackClassName="bg-black text-white/70"
+                  />
+                )}
+              </div>
+
+              {/* Layer 2: Permanent coordinated attribution badge (clickable to creator profile) */}
+              {reshareCreatorLabel &&
+                (reshareCreatorHref ? (
+                  <Link
+                    to={reshareCreatorHref}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setTimerStoppedByButton(true);
+                      onClose();
+                    }}
+                    style={{
+                      top: `${reshareLayout.attribution.top}px`,
+                      right: `${reshareLayout.attribution.right}px`,
+                    }}
+                    className="absolute z-[22] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 hover:bg-black/85 backdrop-blur-md border border-white/25 text-white text-[11px] font-bold shadow-[0_4px_14px_rgba(0,0,0,0.4)] max-w-[65%] truncate transition"
+                  >
+                    <span className="truncate">{reshareCreatorLabel}</span>
+                  </Link>
+                ) : (
+                  <span
+                    style={{
+                      top: `${reshareLayout.attribution.top}px`,
+                      right: `${reshareLayout.attribution.right}px`,
+                    }}
+                    className="absolute z-[22] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-md border border-white/25 text-white text-[11px] font-bold shadow-[0_4px_14px_rgba(0,0,0,0.4)] max-w-[65%] truncate pointer-events-none"
+                  >
+                    <span className="truncate">{reshareCreatorLabel}</span>
+                  </span>
+                ))}
+            </>
+          ) : currentItem.mediaType === 'text' ? (
             <div
               className={`w-full h-full flex items-center justify-center p-8 text-center text-white ${
                 CARD_BG_MAP[currentItem.textCard?.bgStyle || 'ember'] || CARD_BG_MAP.ember
@@ -973,8 +1192,46 @@ export function HuddleViewerModal({
           </button>
         </div>
 
-        {/* Bottom Caption, Shared Skill Creator Attribution, Viewer Count & Instagram-style Share Button */}
+        {/* Floating @ button over story media when mentions are visible */}
+        {visibleMentionedUsers.length > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              openMentionsSheet();
+            }}
+            aria-label="View mentioned people"
+            className="absolute bottom-[74px] right-4 z-[25] w-11 h-11 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] active:scale-95 text-white border-2 border-white/90 shadow-[0_6px_22px_rgba(255,107,0,0.48)] flex items-center justify-center transition cursor-pointer"
+          >
+            <AtSign className="w-5 h-5 stroke-[2.6]" />
+          </button>
+        )}
+
+        {/* Bottom Caption, Shared Creator Attribution, Viewer Count & Share Button */}
         <div className="absolute bottom-0 left-0 right-0 z-20 p-4 pb-[max(1rem,calc(0.75rem+env(safe-area-inset-bottom,0px)))] bg-gradient-to-t from-black/85 via-black/45 to-transparent text-white space-y-2.5">
+          {currentItem.sharedFromHuddle && !hasReshareCardLayout && reshareCreatorLabel && (
+            <div className="flex items-center flex-wrap gap-2">
+              {reshareCreatorHref ? (
+                <Link
+                  to={reshareCreatorHref}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setTimerStoppedByButton(true);
+                    onClose();
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 hover:bg-black/80 border border-white/25 text-xs text-white backdrop-blur-xs"
+                >
+                  <AtSign className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                  <span className="font-mono font-bold truncate">{reshareCreatorLabel}</span>
+                </Link>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/60 border border-white/25 text-xs text-white backdrop-blur-xs">
+                  <AtSign className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                  <span className="font-mono font-bold truncate">{reshareCreatorLabel}</span>
+                </span>
+              )}
+            </div>
+          )}
           {currentItem.sharedFromReel && (
             <div className="flex items-center flex-wrap gap-2">
               <Link
@@ -1112,6 +1369,132 @@ export function HuddleViewerModal({
                     </Link>
                   ))
                 )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Mentioned People Bottom Sheet */}
+        {mentionsOpen && visibleMentionedUsers.length > 0 && (
+          <div
+            onPointerDown={(e) => e.stopPropagation()}
+            onPointerMove={(e) => e.stopPropagation()}
+            onPointerUp={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMentionsOpen(false);
+            }}
+            className="absolute inset-0 z-30 bg-black/55 backdrop-blur-[1px] flex items-end"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`w-full rounded-t-3xl max-h-[58%] flex flex-col border-t shadow-2xl pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] ${
+                isDarkArena
+                  ? 'bg-[#0F1623] text-white border-white/10'
+                  : 'bg-white text-slate-900 border-slate-200'
+              }`}
+            >
+              <div className="flex justify-center pt-2.5 pb-1 shrink-0">
+                <span
+                  className={`w-10 h-1 rounded-full ${
+                    isDarkArena ? 'bg-slate-600' : 'bg-slate-300'
+                  }`}
+                />
+              </div>
+              <div
+                className={`px-5 pt-2 pb-3 flex items-center justify-between shrink-0 border-b ${
+                  isDarkArena ? 'border-white/[0.08]' : 'border-slate-100'
+                }`}
+              >
+                <h3 className="font-display text-lg font-extrabold tracking-tight">
+                  Mentioned People
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setMentionsOpen(false)}
+                  aria-label="Close Mentioned People"
+                  className={`p-1.5 rounded-full transition cursor-pointer ${
+                    isDarkArena
+                      ? 'text-slate-400 hover:bg-white/10 hover:text-white'
+                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                  }`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-2 space-y-1">
+                {visibleMentionedUsers.map((person) => {
+                  const targetHref = person.username
+                    ? `/u/${encodeURIComponent(person.username)}`
+                    : person.userId
+                      ? `/users/${encodeURIComponent(person.userId)}`
+                      : person.playerProfileId
+                        ? `/players/${encodeURIComponent(person.playerProfileId)}`
+                        : null;
+                  const rowInner = (
+                    <>
+                      <div className="flex items-center gap-3 min-w-0">
+                        <AppImage
+                          src={person.avatarUrl}
+                          name={person.name}
+                          alt={person.name}
+                          variant="avatar"
+                          maxWidth={112}
+                          showSkeleton={false}
+                          className={`w-11 h-11 rounded-full shrink-0 text-sm font-bold border ${
+                            isDarkArena ? 'border-white/15' : 'border-slate-200'
+                          }`}
+                          fallbackClassName="bg-[#FF6B00] text-white"
+                        />
+                        <div className="min-w-0">
+                          <p
+                            className={`text-sm font-bold truncate ${
+                              isDarkArena ? 'text-white' : 'text-slate-900'
+                            }`}
+                          >
+                            {person.username || person.name}
+                          </p>
+                          <p
+                            className={`text-xs truncate ${
+                              isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                            }`}
+                          >
+                            {person.name}
+                          </p>
+                        </div>
+                      </div>
+                      <ChevronRight
+                        className={`w-4 h-4 shrink-0 ${
+                          isDarkArena ? 'text-slate-400' : 'text-slate-400'
+                        }`}
+                      />
+                    </>
+                  );
+
+                  return targetHref ? (
+                    <Link
+                      key={person.id}
+                      to={targetHref}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setTimerStoppedByButton(true);
+                        onClose();
+                      }}
+                      className={`flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl transition ${
+                        isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
+                      }`}
+                    >
+                      {rowInner}
+                    </Link>
+                  ) : (
+                    <div
+                      key={person.id}
+                      className="flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl"
+                    >
+                      {rowInner}
+                    </div>
+                  );
+                })}
               </div>
             </div>
           </div>

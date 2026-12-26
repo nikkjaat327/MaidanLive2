@@ -10,6 +10,7 @@ export type DirectMessageType =
   | 'video'
   | 'audio'
   | 'shared_huddle'
+  | 'huddle_mention'
   | 'shared_post'
   | 'shared_reel'
   | 'shared_match'
@@ -139,6 +140,7 @@ const directConversationSchema = new Schema<IDirectConversation>(
         'video',
         'audio',
         'shared_huddle',
+        'huddle_mention',
         'shared_post',
         'shared_reel',
         'shared_match',
@@ -243,6 +245,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
         'video',
         'audio',
         'shared_huddle',
+        'huddle_mention',
         'shared_post',
         'shared_reel',
         'shared_match',

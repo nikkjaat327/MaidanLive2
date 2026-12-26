@@ -21,11 +21,23 @@ export async function deleteHuddleWithMedia(huddleId: string): Promise<{
   const hasCloudOrLocalMedia = Boolean(doc.mediaPublicId || doc.mediaUrl);
   let mediaDeleted = true;
   if (hasCloudOrLocalMedia && doc.mediaType !== 'text') {
-    mediaDeleted = await deleteStoredCommunityMedia({
-      url: doc.mediaUrl,
-      publicId: doc.mediaPublicId,
-      resourceType: doc.mediaResourceType || (doc.mediaType === 'video' ? 'video' : 'image'),
-    });
+    const cleanUrl = String(doc.mediaUrl || '').trim();
+    const stillReferenced = cleanUrl
+      ? await Huddle.exists({
+          _id: { $ne: doc._id },
+          mediaUrl: cleanUrl,
+          isDeleted: { $ne: true },
+          cleanupStatus: 'active',
+          expiresAt: { $gt: new Date() },
+        }).catch(() => false)
+      : false;
+    if (!stillReferenced) {
+      mediaDeleted = await deleteStoredCommunityMedia({
+        url: doc.mediaUrl,
+        publicId: doc.mediaPublicId,
+        resourceType: doc.mediaResourceType || (doc.mediaType === 'video' ? 'video' : 'image'),
+      });
+    }
   }
 
   if (!mediaDeleted) {

@@ -6,15 +6,23 @@ import {
   optionalAuthenticate,
   type AuthenticatedRequest,
 } from '../middleware/auth.ts';
-import { Huddle, HuddleView, type HuddlePrivacy } from '../models/Huddle.ts';
+import { Huddle, HuddleView, type HuddlePrivacy, type IHuddleMentionedUser } from '../models/Huddle.ts';
 import { Reel } from '../models/Reel.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { User } from '../models/User.ts';
+import { PlayerProfile } from '../models/PlayerProfile.ts';
 import { Team } from '../models/Team.ts';
 import { TeamMembership } from '../models/TeamSocial.ts';
+import { DirectConversation, DirectMessage } from '../models/DirectChat.ts';
 import { deleteHuddleWithMedia } from '../services/huddleCleanupWorker.ts';
 import { deriveServerVideoThumbnailUrl } from '../services/communityMediaStorage.ts';
-import { emitCommunityEvent } from '../socket/index.ts';
+import {
+  emitCommunityEvent,
+  emitDirectChatEvent,
+  isUserInDmConversation,
+} from '../socket/index.ts';
+import { notifyUser } from '../utils/notifications.ts';
+import { sendWebPushToUser } from '../utils/webPush.ts';
 import { sanitizeImageUrl, sanitizeText } from '../utils/sanitize.ts';
 import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
 
@@ -49,7 +57,39 @@ function resolveHuddleAspectRatio(
   return '';
 }
 
-function serializeHuddleItem(h: any, viewedByMe: boolean) {
+function makeDmParticipantKey(userA: string, userB: string): string {
+  return [userA, userB].sort().join('_');
+}
+
+function sanitizeReshareTransform(raw: any): { scale: number; panX: number; panY: number } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const scale = Number(raw.scale);
+  const panX = Number(raw.panX);
+  const panY = Number(raw.panY);
+  if (!Number.isFinite(scale)) return null;
+  return {
+    scale: Math.max(0.35, Math.min(4, Number(scale.toFixed(4)))),
+    panX: Number.isFinite(panX) ? Math.max(-120, Math.min(120, Number(panX.toFixed(3)))) : 0,
+    panY: Number.isFinite(panY) ? Math.max(-120, Math.min(120, Number(panY.toFixed(3)))) : 0,
+  };
+}
+
+function serializeHuddleItem(h: any, viewedByMe: boolean, viewerId = '') {
+  const isOwner = Boolean(viewerId && String(h.authorUserId) === viewerId);
+  const showMentionedPeople = h.showMentionedPeople !== false;
+  const rawMentions: any[] = Array.isArray(h.mentionedUsers) ? h.mentionedUsers : [];
+  const exposedMentions =
+    isOwner || showMentionedPeople
+      ? rawMentions.map((m) => ({
+          id: m.userId ? String(m.userId) : String(m.playerProfileId || ''),
+          userId: m.userId ? String(m.userId) : null,
+          playerProfileId: m.playerProfileId ? String(m.playerProfileId) : null,
+          name: m.name || 'Athlete',
+          username: m.username || '',
+          avatarUrl: m.avatarUrl || '',
+        }))
+      : [];
+
   return {
     id: String(h._id),
     authorUserId: String(h.authorUserId),
@@ -68,6 +108,8 @@ function serializeHuddleItem(h: any, viewedByMe: boolean) {
     teamId: h.teamId ? String(h.teamId) : null,
     linkedTournamentId: h.linkedTournamentId ? String(h.linkedTournamentId) : null,
     linkedAcademyId: h.linkedAcademyId ? String(h.linkedAcademyId) : null,
+    showMentionedPeople,
+    mentionedUsers: exposedMentions,
     sharedFromReel:
       h.sharedFromReel &&
       (h.sharedFromReel.reelId ||
@@ -83,11 +125,356 @@ function serializeHuddleItem(h: any, viewedByMe: boolean) {
             creatorAvatarUrl: h.sharedFromReel.creatorAvatarUrl || '',
           }
         : null,
+    sharedFromHuddle:
+      h.sharedFromHuddle &&
+      (h.sharedFromHuddle.huddleId ||
+        h.sharedFromHuddle.creatorUsername ||
+        h.sharedFromHuddle.creatorName)
+        ? {
+            huddleId: h.sharedFromHuddle.huddleId ? String(h.sharedFromHuddle.huddleId) : null,
+            creatorUserId: h.sharedFromHuddle.creatorUserId
+              ? String(h.sharedFromHuddle.creatorUserId)
+              : null,
+            creatorName: h.sharedFromHuddle.creatorName || '',
+            creatorUsername: h.sharedFromHuddle.creatorUsername || '',
+            creatorAvatarUrl: h.sharedFromHuddle.creatorAvatarUrl || '',
+          }
+        : null,
+    reshareTransform:
+      h.reshareTransform && typeof h.reshareTransform.scale === 'number'
+        ? {
+            scale: Number(h.reshareTransform.scale),
+            panX: Number(h.reshareTransform.panX || 0),
+            panY: Number(h.reshareTransform.panY || 0),
+          }
+        : null,
     viewsCount: Number(h.viewsCount || 0),
     viewedByMe,
     createdAt: h.createdAt,
     expiresAt: h.expiresAt,
   };
+}
+
+async function resolveVerifiedHuddleMentions(
+  rawMentions: unknown,
+  authorId: string,
+  authorBlockedIds: string[]
+): Promise<IHuddleMentionedUser[]> {
+  if (!Array.isArray(rawMentions) || rawMentions.length === 0) return [];
+  const authorBlockedSet = new Set(authorBlockedIds.map(String));
+
+  const userIds = new Set<string>();
+  const playerIds = new Set<string>();
+
+  for (const item of rawMentions.slice(0, 30)) {
+    if (!item || typeof item !== 'object') continue;
+    const rawId = String((item as any).id || (item as any).userId || '').trim();
+    const kind = (item as any).kind === 'player' ? 'player' : 'user';
+    if (!mongoose.Types.ObjectId.isValid(rawId)) continue;
+    if (kind === 'player') playerIds.add(rawId);
+    else userIds.add(rawId);
+  }
+
+  const resolved: IHuddleMentionedUser[] = [];
+  const seenUserIds = new Set<string>();
+  const seenPlayerIds = new Set<string>();
+
+  if (playerIds.size > 0) {
+    const profiles: any[] = await PlayerProfile.find({ _id: { $in: Array.from(playerIds) } })
+      .select('userId fullName profilePhotoUrl')
+      .lean();
+    for (const p of profiles) {
+      if (p.userId && mongoose.Types.ObjectId.isValid(String(p.userId))) {
+        userIds.add(String(p.userId));
+      } else {
+        const pid = String(p._id);
+        if (!seenPlayerIds.has(pid)) {
+          seenPlayerIds.add(pid);
+          resolved.push({
+            userId: null,
+            playerProfileId: new mongoose.Types.ObjectId(pid),
+            name: sanitizeText(p.fullName || 'Player', 120),
+            username: '',
+            avatarUrl: p.profilePhotoUrl ? sanitizeImageUrl(p.profilePhotoUrl) : '',
+          });
+        }
+      }
+    }
+  }
+
+  if (userIds.size > 0) {
+    const users: any[] = await User.find({
+      _id: { $in: Array.from(userIds) },
+      isActive: true,
+    })
+      .select('name username avatarUrl blockedUserIds suspendedUntil')
+      .lean();
+    const userMap = new Map<string, any>(users.map((u) => [String(u._id), u]));
+
+    for (const uid of userIds) {
+      if (uid === authorId || seenUserIds.has(uid)) continue;
+      if (authorBlockedSet.has(uid)) continue;
+      const u = userMap.get(uid);
+      if (!u) continue;
+      if (u.suspendedUntil && new Date(u.suspendedUntil).getTime() > Date.now()) continue;
+      if ((u.blockedUserIds || []).some((bid: any) => String(bid) === authorId)) continue;
+      seenUserIds.add(uid);
+      resolved.push({
+        userId: new mongoose.Types.ObjectId(uid),
+        playerProfileId: null,
+        name: sanitizeText(u.name || u.username || 'Athlete', 120),
+        username: sanitizeText(u.username || '', 60),
+        avatarUrl: u.avatarUrl ? sanitizeImageUrl(u.avatarUrl) : '',
+      });
+    }
+  }
+
+  return resolved.slice(0, 20);
+}
+
+async function computeDmUnreadSummaryForUser(userId: string): Promise<{
+  unreadCount: number;
+  unreadUsersCount: number;
+}> {
+  if (!mongoose.Types.ObjectId.isValid(userId)) return { unreadCount: 0, unreadUsersCount: 0 };
+  const oid = new mongoose.Types.ObjectId(userId);
+  const convs: any[] = await DirectConversation.find({
+    $or: [{ participantIds: oid }, { invitedUserIds: oid }],
+  })
+    .select(
+      'conversationType status requestedByUserId participantIds invitedUserIds archivedByUser unreadByUser markedUnreadByUser deletedForUser'
+    )
+    .lean();
+
+  let unreadCount = 0;
+  let unreadUsersCount = 0;
+  for (const c of convs) {
+    if (c.deletedForUser?.[userId] || c.archivedByUser?.[userId]) continue;
+    const participantList = Array.isArray(c.participantIds) ? c.participantIds.map(String) : [];
+    const invitedList = Array.isArray(c.invitedUserIds) ? c.invitedUserIds.map(String) : [];
+    if (c.conversationType === 'group') {
+      if (!participantList.includes(userId) && invitedList.includes(userId)) {
+        unreadCount += 1;
+        unreadUsersCount += 1;
+        continue;
+      }
+      if (!participantList.includes(userId)) continue;
+    } else {
+      const visible =
+        c.status === 'ACTIVE' ||
+        (c.status === 'REQUEST' &&
+          Boolean(c.requestedByUserId) &&
+          String(c.requestedByUserId) !== userId);
+      if (!visible) continue;
+    }
+    const count = Number(c.unreadByUser?.[userId] || 0);
+    const markedUnread = Boolean(c.markedUnreadByUser?.[userId]);
+    if (count > 0 || markedUnread) {
+      unreadCount += count > 0 ? count : 1;
+      unreadUsersCount += 1;
+    }
+  }
+  return { unreadCount, unreadUsersCount };
+}
+
+async function sendHuddleMentionChatMessages(params: {
+  huddle: any;
+  author: any;
+  mentionedEntries: IHuddleMentionedUser[];
+}): Promise<void> {
+  const { huddle, author, mentionedEntries } = params;
+  const authorId = String(author._id);
+  const authorUsername = String(author.username || '').trim();
+  const handleLabel = authorUsername ? `@${authorUsername}` : author.name || 'Someone';
+  const mentionText = `${handleLabel} mentioned you in their Huddle.`;
+  const recipientUserIds = Array.from(
+    new Set(
+      mentionedEntries
+        .map((m) => (m.userId ? String(m.userId) : ''))
+        .filter((uid) => uid && uid !== authorId && mongoose.Types.ObjectId.isValid(uid))
+    )
+  );
+  if (recipientUserIds.length === 0) return;
+
+  const sharedPayload = {
+    kind: 'huddle_mention',
+    huddleId: String(huddle._id),
+    authorUserId: authorId,
+    authorName: author.name || 'Athlete',
+    authorUsername,
+    authorAvatarUrl: author.avatarUrl || '',
+    mediaType: huddle.mediaType,
+    mediaUrl: huddle.mediaUrl || '',
+    thumbnailUrl:
+      huddle.thumbnailUrl ||
+      (huddle.mediaType === 'video' ? deriveServerVideoThumbnailUrl(huddle.mediaUrl) : ''),
+    caption: huddle.caption || '',
+    textCard: huddle.textCard || null,
+    sportType: huddle.sportType || '',
+    mediaWidth: huddle.mediaWidth ?? null,
+    mediaHeight: huddle.mediaHeight ?? null,
+    aspectRatio: resolveHuddleAspectRatio(
+      huddle.mediaWidth,
+      huddle.mediaHeight,
+      huddle.aspectRatio,
+      huddle.mediaType
+    ),
+    createdAt: huddle.createdAt,
+    expiresAt: huddle.expiresAt,
+  };
+
+  for (const targetUserId of recipientUserIds) {
+    try {
+      const participantKey = makeDmParticipantKey(authorId, targetUserId);
+      let conv: any = await DirectConversation.findOne({ participantKey });
+      const now = new Date();
+      const nowIso = now.toISOString();
+
+      if (!conv) {
+        const [meFollows, targetFollows] = await Promise.all([
+          UserFollow.findOne({
+            followerUserId: authorId,
+            followingUserId: targetUserId,
+            status: 'ACCEPTED',
+          }).lean(),
+          UserFollow.findOne({
+            followerUserId: targetUserId,
+            followingUserId: authorId,
+            status: 'ACCEPTED',
+          }).lean(),
+        ]);
+        const isRequest = !meFollows && !targetFollows;
+        conv = await DirectConversation.create({
+          conversationType: 'direct',
+          participantIds: [
+            new mongoose.Types.ObjectId(authorId),
+            new mongoose.Types.ObjectId(targetUserId),
+          ],
+          participantKey,
+          status: isRequest ? 'REQUEST' : 'ACTIVE',
+          requestedByUserId: isRequest ? new mongoose.Types.ObjectId(authorId) : null,
+          lastMessageText: mentionText,
+          lastMessageType: 'huddle_mention',
+          lastMessageSenderId: new mongoose.Types.ObjectId(authorId),
+          lastMessageAt: now,
+          unreadByUser: { [authorId]: 0, [targetUserId]: 0 },
+          lastReadAtByUser: { [authorId]: nowIso },
+          mutedByUser: {},
+          mutedUntilByUser: {},
+          pinnedByUser: {},
+          archivedByUser: {},
+          markedUnreadByUser: {},
+          clearedAtByUser: {},
+          deletedForUser: {},
+        });
+      }
+
+      const convIdStr = String(conv._id);
+      const createdMsg: any = await DirectMessage.create({
+        conversationId: conv._id,
+        senderUserId: new mongoose.Types.ObjectId(authorId),
+        recipientUserId: new mongoose.Types.ObjectId(targetUserId),
+        messageType: 'huddle_mention',
+        text: mentionText,
+        sharedPayload,
+        reactions: [],
+        deletedForUserIds: [],
+        deliveredByUser: { [authorId]: nowIso },
+        seenByUser: { [authorId]: nowIso },
+        deliveredAt: now,
+      });
+
+      const nextUnread = {
+        ...(conv.unreadByUser || {}),
+        [authorId]: Number(conv.unreadByUser?.[authorId] || 0),
+        [targetUserId]: Number(conv.unreadByUser?.[targetUserId] || 0) + 1,
+      };
+      const nextDeleted = { ...(conv.deletedForUser || {}) };
+      delete nextDeleted[targetUserId];
+
+      conv.lastMessageText = mentionText;
+      conv.lastMessageType = 'huddle_mention';
+      conv.lastMessageSenderId = new mongoose.Types.ObjectId(authorId);
+      conv.lastMessageAt = now;
+      conv.unreadByUser = nextUnread;
+      conv.deletedForUser = nextDeleted;
+      conv.markModified?.('unreadByUser');
+      conv.markModified?.('deletedForUser');
+      await conv.save();
+
+      const serializedMsg = {
+        id: String(createdMsg._id),
+        conversationId: convIdStr,
+        senderUserId: authorId,
+        sender: {
+          id: authorId,
+          name: author.name || 'Athlete',
+          username: authorUsername,
+          avatarUrl: author.avatarUrl || '',
+        },
+        recipientUserId: targetUserId,
+        messageType: 'huddle_mention',
+        text: mentionText,
+        mediaUrl: '',
+        thumbnailUrl: '',
+        durationSeconds: null,
+        sharedPayload,
+        replyTo: null,
+        reactions: [],
+        deliveredByUser: createdMsg.deliveredByUser || {},
+        seenByUser: createdMsg.seenByUser || {},
+        deliveredAt: now,
+        seenAt: null,
+        createdAt: createdMsg.createdAt,
+      };
+
+      const targetInConv = isUserInDmConversation(targetUserId, convIdStr);
+      emitDirectChatEvent(
+        { userIds: [authorId, targetUserId], conversationId: convIdStr },
+        'dm:message',
+        {
+          conversationId: convIdStr,
+          message: serializedMsg,
+          senderName: author.name || 'Athlete',
+          conversationStatus: conv.status || 'ACTIVE',
+          lastMessageText: mentionText,
+          lastMessageType: 'huddle_mention',
+          lastMessageAt: nowIso,
+          unreadByUser: nextUnread,
+          shouldNotifyPeer: !targetInConv,
+        }
+      );
+
+      const summary = await computeDmUnreadSummaryForUser(targetUserId);
+      emitDirectChatEvent({ userIds: [targetUserId] }, 'dm:unread-update', {
+        userId: targetUserId,
+        unreadCount: summary.unreadCount,
+        unreadUsersCount: summary.unreadUsersCount,
+      });
+
+      notifyUser({
+        userId: targetUserId,
+        type: 'USER_MENTION',
+        title: `${handleLabel} mentioned you`,
+        message: mentionText,
+        entityType: 'Huddle',
+        entityId: String(huddle._id),
+        link: `/messages/${convIdStr}`,
+        dedupeKey: `huddle-mention-${String(huddle._id)}-${targetUserId}`,
+        metadata: { conversationId: convIdStr, huddleId: String(huddle._id) },
+      }).catch(() => {});
+
+      if (!targetInConv) {
+        sendWebPushToUser(targetUserId, {
+          title: `${handleLabel} mentioned you`,
+          body: mentionText,
+          url: `/messages/${convIdStr}`,
+        }).catch(() => {});
+      }
+    } catch (err) {
+      console.warn('[Huddles] Failed sending mention chat message:', err);
+    }
+  }
 }
 
 // List active (< 24h) Huddles grouped by author
@@ -221,7 +608,7 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
       const itemIso = new Date(h.createdAt).toISOString();
       if (itemIso > group.latestAt) group.latestAt = itemIso;
 
-      group.items.push(serializeHuddleItem(h, viewedByMe));
+      group.items.push(serializeHuddleItem(h, viewedByMe, viewerId));
     }
 
     const groups = Array.from(groupMap.values()).sort((a, b) => {
@@ -333,7 +720,7 @@ router.get('/community/huddles/:id', optionalAuthenticate, async (req: Authentic
       ? await HuddleView.findOne({ huddleId, viewerUserId: viewerId }).select('_id').lean()
       : null;
     const viewedByMe = aid === viewerId ? true : Boolean(myView);
-    const serialized = serializeHuddleItem(h, viewedByMe);
+    const serialized = serializeHuddleItem(h, viewedByMe, viewerId);
 
     res.json({
       huddle: serialized,
@@ -354,6 +741,140 @@ router.get('/community/huddles/:id', optionalAuthenticate, async (req: Authentic
   } catch (err) {
     console.error('[Huddles] Get single error:', err);
     res.status(500).json({ message: 'Failed to load Huddle.' });
+  }
+});
+
+// Validate & return reshare info for "Add to Your Huddle"
+router.get('/community/huddles/:id/reshare-info', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStoreHeaders(res);
+  try {
+    const huddleId = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(huddleId)) {
+      res.status(404).json({ message: 'This Huddle is no longer available.', expired: true });
+      return;
+    }
+
+    const h: any = await Huddle.findById(huddleId).lean();
+    if (
+      !h ||
+      h.isDeleted ||
+      h.isHidden ||
+      h.cleanupStatus !== 'active' ||
+      new Date(h.expiresAt).getTime() <= Date.now()
+    ) {
+      res.status(404).json({
+        message: 'This Huddle has expired or is no longer available.',
+        expired: true,
+      });
+      return;
+    }
+
+    const viewerId = String(req.user!._id);
+    const aid = String(h.authorUserId);
+    const author: any = await User.findById(aid)
+      .select('name username avatarUrl isActive isPrivateProfile blockedUserIds suspendedUntil')
+      .lean();
+    if (
+      !author ||
+      !author.isActive ||
+      (author.suspendedUntil && new Date(author.suspendedUntil).getTime() > Date.now())
+    ) {
+      res.status(404).json({ message: 'This Huddle is no longer available.', expired: true });
+      return;
+    }
+
+    if (viewerId !== aid) {
+      const viewerDoc: any = await User.findById(viewerId).select('blockedUserIds').lean();
+      const blocked =
+        (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
+        (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === aid);
+      if (blocked) {
+        res.status(403).json({ message: 'You cannot reshare this Huddle.', restricted: true });
+        return;
+      }
+
+      const isMentioned = Array.isArray(h.mentionedUsers)
+        ? h.mentionedUsers.some((m: any) => m.userId && String(m.userId) === viewerId)
+        : false;
+
+      if (!isMentioned) {
+        if (h.privacy === 'followers' || author.isPrivateProfile) {
+          const follow = await UserFollow.findOne({
+            followerUserId: viewerId,
+            followingUserId: aid,
+            status: 'ACCEPTED',
+          }).lean();
+          if (!follow) {
+            res.status(403).json({
+              message: 'You do not have permission to reshare this private Huddle.',
+              restricted: true,
+            });
+            return;
+          }
+        } else if (h.privacy === 'team_only') {
+          const [teamOwn, mem] = h.teamId
+            ? await Promise.all([
+                Team.findOne({ _id: h.teamId, createdBy: viewerId }).select('_id').lean(),
+                TeamMembership.findOne({ teamId: h.teamId, userId: viewerId, status: 'APPROVED' })
+                  .select('_id')
+                  .lean(),
+              ])
+            : [null, null];
+          if (!teamOwn && !mem) {
+            res.status(403).json({
+              message: 'This Huddle is restricted to team squad members.',
+              restricted: true,
+            });
+            return;
+          }
+        }
+      }
+    }
+
+    if (h.mediaType !== 'text' && !h.mediaUrl) {
+      res.status(404).json({
+        message: 'Original media for this Huddle is no longer available.',
+        expired: true,
+      });
+      return;
+    }
+
+    // Preserve root creator attribution when resharing a reshared Huddle
+    const rootCreator =
+      h.sharedFromHuddle && h.sharedFromHuddle.creatorUserId
+        ? {
+            id: String(h.sharedFromHuddle.creatorUserId),
+            name: h.sharedFromHuddle.creatorName || author.name || 'Athlete',
+            username: h.sharedFromHuddle.creatorUsername || author.username || '',
+            avatarUrl: h.sharedFromHuddle.creatorAvatarUrl || author.avatarUrl || '',
+          }
+        : {
+            id: aid,
+            name: author.name || 'Athlete',
+            username: author.username || '',
+            avatarUrl: author.avatarUrl || '',
+          };
+
+    res.json({
+      huddle: {
+        id: String(h._id),
+        mediaType: h.mediaType,
+        mediaUrl: h.mediaUrl || '',
+        thumbnailUrl:
+          h.thumbnailUrl || (h.mediaType === 'video' ? deriveServerVideoThumbnailUrl(h.mediaUrl) : ''),
+        durationSeconds: h.durationSeconds ?? null,
+        mediaWidth: h.mediaWidth ?? null,
+        mediaHeight: h.mediaHeight ?? null,
+        aspectRatio: resolveHuddleAspectRatio(h.mediaWidth, h.mediaHeight, h.aspectRatio, h.mediaType),
+        textCard: h.textCard || null,
+        sportType: h.sportType || '',
+        expiresAt: h.expiresAt,
+      },
+      creator: rootCreator,
+    });
+  } catch (err) {
+    console.error('[Huddles] Reshare info error:', err);
+    res.status(500).json({ message: 'Failed to load Huddle for resharing.' });
   }
 });
 
@@ -408,6 +929,20 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
     let textCard: { text: string; bgStyle: string } | undefined;
 
     const rawSharedReelId = String(req.body.sharedReelId || '').trim();
+    const rawSharedHuddleId = String(req.body.sharedHuddleId || '').trim();
+    const showMentionedPeople = req.body.showMentionedPeople !== false;
+    const authorBlockedIds = Array.isArray((user as any).blockedUserIds)
+      ? (user as any).blockedUserIds.map(String)
+      : [];
+    const verifiedMentions = await resolveVerifiedHuddleMentions(
+      req.body.mentionedUsers,
+      String(user._id),
+      authorBlockedIds
+    );
+    const reshareTransform = rawSharedHuddleId
+      ? sanitizeReshareTransform(req.body.reshareTransform)
+      : null;
+
     let sharedFromReel: {
       reelId: any;
       creatorUserId: any;
@@ -415,8 +950,138 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       creatorUsername: string;
       creatorAvatarUrl: string;
     } | null = null;
+    let sharedFromHuddle: {
+      huddleId: any;
+      creatorUserId: any;
+      creatorName: string;
+      creatorUsername: string;
+      creatorAvatarUrl: string;
+    } | null = null;
+    let resolvedMediaType: 'image' | 'video' | 'text' = mediaType;
 
-    if (mediaType === 'text') {
+    if (rawSharedHuddleId) {
+      if (!mongoose.Types.ObjectId.isValid(rawSharedHuddleId)) {
+        res.status(400).json({ message: 'Invalid Huddle ID for reshare.' });
+        return;
+      }
+      const sourceHuddle: any = await Huddle.findById(rawSharedHuddleId).lean();
+      if (
+        !sourceHuddle ||
+        sourceHuddle.isDeleted ||
+        sourceHuddle.isHidden ||
+        sourceHuddle.cleanupStatus !== 'active' ||
+        new Date(sourceHuddle.expiresAt).getTime() <= Date.now()
+      ) {
+        res.status(404).json({
+          message: 'This Huddle has expired or is no longer available to reshare.',
+          expired: true,
+        });
+        return;
+      }
+
+      const meId = String(user._id);
+      const sourceAuthorId = String(sourceHuddle.authorUserId);
+      const sourceAuthor: any = await User.findById(sourceAuthorId)
+        .select('name username avatarUrl isActive isPrivateProfile blockedUserIds suspendedUntil')
+        .lean();
+      if (
+        !sourceAuthor ||
+        sourceAuthor.isActive === false ||
+        (sourceAuthor.suspendedUntil && new Date(sourceAuthor.suspendedUntil).getTime() > Date.now())
+      ) {
+        res.status(404).json({ message: 'Original creator is unavailable.', expired: true });
+        return;
+      }
+
+      if (meId !== sourceAuthorId) {
+        const blocked =
+          (sourceAuthor.blockedUserIds || []).some((id: any) => String(id) === meId) ||
+          authorBlockedIds.includes(sourceAuthorId);
+        if (blocked) {
+          res.status(403).json({ message: 'You cannot reshare this Huddle.' });
+          return;
+        }
+        const isMentioned = Array.isArray(sourceHuddle.mentionedUsers)
+          ? sourceHuddle.mentionedUsers.some((m: any) => m.userId && String(m.userId) === meId)
+          : false;
+        if (!isMentioned) {
+          if (sourceHuddle.privacy === 'followers' || sourceAuthor.isPrivateProfile) {
+            const follows = await UserFollow.findOne({
+              followerUserId: meId,
+              followingUserId: sourceAuthorId,
+              status: 'ACCEPTED',
+            }).lean();
+            if (!follows) {
+              res.status(403).json({ message: 'You cannot reshare this private Huddle.' });
+              return;
+            }
+          } else if (sourceHuddle.privacy === 'team_only') {
+            const [teamOwn, mem] = sourceHuddle.teamId
+              ? await Promise.all([
+                  Team.findOne({ _id: sourceHuddle.teamId, createdBy: meId }).select('_id').lean(),
+                  TeamMembership.findOne({ teamId: sourceHuddle.teamId, userId: meId, status: 'APPROVED' })
+                    .select('_id')
+                    .lean(),
+                ])
+              : [null, null];
+            if (!teamOwn && !mem) {
+              res.status(403).json({ message: 'You cannot reshare a team-only Huddle you are not in.' });
+              return;
+            }
+          }
+        }
+      }
+
+      // Preserve root creator attribution even if resharing an already-reshared Huddle
+      sharedFromHuddle =
+        sourceHuddle.sharedFromHuddle && sourceHuddle.sharedFromHuddle.creatorUserId
+          ? {
+              huddleId: sourceHuddle._id,
+              creatorUserId: sourceHuddle.sharedFromHuddle.creatorUserId,
+              creatorName: sanitizeText(sourceHuddle.sharedFromHuddle.creatorName || 'Athlete', 120),
+              creatorUsername: sanitizeText(sourceHuddle.sharedFromHuddle.creatorUsername || '', 60),
+              creatorAvatarUrl: sourceHuddle.sharedFromHuddle.creatorAvatarUrl
+                ? sanitizeImageUrl(sourceHuddle.sharedFromHuddle.creatorAvatarUrl)
+                : '',
+            }
+          : {
+              huddleId: sourceHuddle._id,
+              creatorUserId: sourceAuthor._id,
+              creatorName: sanitizeText(sourceAuthor.name || 'Athlete', 120),
+              creatorUsername: sanitizeText(sourceAuthor.username || '', 60),
+              creatorAvatarUrl: sourceAuthor.avatarUrl ? sanitizeImageUrl(sourceAuthor.avatarUrl) : '',
+            };
+
+      const suppliedEditedUrl = req.body.mediaUrl ? sanitizeImageUrl(req.body.mediaUrl) : '';
+      if (suppliedEditedUrl && suppliedEditedUrl !== sourceHuddle.mediaUrl) {
+        // User baked visual edits (filters/stickers/draw/text) into a fresh image
+        mediaUrl = suppliedEditedUrl;
+        mediaPublicId = sanitizeText(req.body.mediaPublicId, 200);
+        resolvedMediaType = mediaType;
+        mediaResourceType = mediaType === 'video' ? 'video' : 'image';
+        thumbnailUrl = req.body.thumbnailUrl ? sanitizeImageUrl(req.body.thumbnailUrl) : '';
+      } else {
+        // Reuse original media directly without duplicating storage!
+        resolvedMediaType = sourceHuddle.mediaType;
+        mediaUrl = sourceHuddle.mediaUrl || '';
+        mediaPublicId = ''; // Never let reshared Huddle delete the original asset
+        mediaResourceType =
+          resolvedMediaType === 'video' ? 'video' : resolvedMediaType === 'image' ? 'image' : '';
+        thumbnailUrl =
+          sourceHuddle.thumbnailUrl ||
+          (resolvedMediaType === 'video' ? deriveServerVideoThumbnailUrl(mediaUrl) : '');
+        durationSeconds = sourceHuddle.durationSeconds ?? null;
+        if (resolvedMediaType === 'text') {
+          textCard = {
+            text: sanitizeText(sourceHuddle.textCard?.text || caption || 'Huddle', 260),
+            bgStyle: sanitizeText(sourceHuddle.textCard?.bgStyle || 'ember', 40) || 'ember',
+          };
+        } else if (!mediaUrl) {
+          res.status(404).json({ message: 'Original Huddle media is unavailable.', expired: true });
+          return;
+        }
+      }
+    } else if (mediaType === 'text') {
       const cardText = sanitizeText(req.body.textCard?.text || caption, 260);
       if (!cardText) {
         res.status(400).json({ message: 'Please enter text for your Huddle card.' });
@@ -498,7 +1163,7 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
 
     const created: any = await Huddle.create({
       authorUserId: user._id,
-      mediaType,
+      mediaType: resolvedMediaType,
       mediaUrl,
       mediaPublicId,
       mediaResourceType,
@@ -506,7 +1171,7 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       durationSeconds,
       mediaWidth,
       mediaHeight,
-      aspectRatio,
+      aspectRatio: resolveHuddleAspectRatio(mediaWidth, mediaHeight, req.body.aspectRatio, resolvedMediaType),
       caption,
       textCard,
       sportType,
@@ -522,10 +1187,16 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
         mongoose.Types.ObjectId.isValid(String(req.body.linkedAcademyId))
           ? String(req.body.linkedAcademyId)
           : null,
+      mentionedUsers: verifiedMentions,
+      showMentionedPeople,
       ...(sharedFromReel ? { sharedFromReel } : {}),
+      ...(sharedFromHuddle ? { sharedFromHuddle } : {}),
+      ...(reshareTransform ? { reshareTransform } : {}),
       expiresAt,
       cleanupStatus: 'active',
     });
+
+    const createdPlain = created.toObject ? created.toObject() : created;
 
     emitCommunityEvent('community:huddle:new', {
       huddleId: String(created._id),
@@ -534,8 +1205,16 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       isPrivateAuthor: Boolean(user.isPrivateProfile),
     });
 
+    if (verifiedMentions.length > 0) {
+      void sendHuddleMentionChatMessages({
+        huddle: createdPlain,
+        author: user,
+        mentionedEntries: verifiedMentions,
+      });
+    }
+
     res.status(201).json({
-      huddle: serializeHuddleItem(created.toObject ? created.toObject() : created, true),
+      huddle: serializeHuddleItem(createdPlain, true, String(user._id)),
     });
   } catch (err) {
     console.error('[Huddles] Create error:', err);
