@@ -9,12 +9,14 @@ export interface RecentGalleryItem {
   thumbnailDataUrl: string;
   durationSeconds: number | null;
   addedAt: number;
+  albumName?: string;
+  sizeBytes?: number;
 }
 
 const DB_NAME = 'maidanlive_recent_gallery_db';
 const STORE_NAME = 'media';
 const DB_VERSION = 1;
-const MAX_ITEMS = 48;
+const MAX_ITEMS = 96;
 
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
@@ -118,15 +120,18 @@ export async function listRecentGalleryMedia(): Promise<RecentGalleryItem[]> {
   }
 }
 
-export async function addFilesToRecentGallery(files: File[]): Promise<RecentGalleryItem[]> {
+export async function addFilesToRecentGallery(
+  files: File[],
+  options?: { albumName?: string }
+): Promise<RecentGalleryItem[]> {
   if (!files.length) return listRecentGalleryMedia();
   const existing = await listRecentGalleryMedia();
   const newItems: RecentGalleryItem[] = [];
 
-  for (let i = 0; i < Math.min(files.length, 24); i += 1) {
+  for (let i = 0; i < Math.min(files.length, 36); i += 1) {
     const f = files[i];
-    const isVideo = f.type.startsWith('video/');
-    const isImage = f.type.startsWith('image/');
+    const isVideo = f.type.startsWith('video/') || /\.(mp4|m4v|mov|webm|3gp|mkv|avi)$/i.test(f.name);
+    const isImage = f.type.startsWith('image/') || /\.(jpe?g|png|webp|heic|heif|avif)$/i.test(f.name);
     if (!isVideo && !isImage) continue;
 
     // Avoid storing exact duplicate file name + size at the very top
@@ -145,6 +150,8 @@ export async function addFilesToRecentGallery(files: File[]): Promise<RecentGall
       thumbnailDataUrl,
       durationSeconds,
       addedAt: Date.now() - i,
+      albumName: options?.albumName?.trim() || undefined,
+      sizeBytes: f.size || 0,
     });
   }
 

@@ -83,6 +83,7 @@ import {
   saveBase64OrDataUrl,
   shareNativeOrWeb,
 } from '../../services/native/fileAndShareService.ts';
+import { InAppGalleryPickerModal } from '../../components/mediaPicker/InAppGalleryPickerModal.tsx';
 import { ShareButton } from '../../components/common/ShareButton.tsx';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus.ts';
 import { buildTeamInviteUrl, buildTeamUrl } from '../../utils/shareUrl.ts';
@@ -213,6 +214,7 @@ export function TeamDetailPage() {
     avatarPublicId: '',
   });
   const [uploadingPlayerPhoto, setUploadingPlayerPhoto] = useState(false);
+  const [squadPhotoGalleryOpen, setSquadPhotoGalleryOpen] = useState(false);
   const [savingPlayer, setSavingPlayer] = useState(false);
   const [playerModalError, setPlayerModalError] = useState<string | null>(null);
   const [deletePlayerTarget, setDeletePlayerTarget] = useState<PlayerData | null>(null);
@@ -946,9 +948,7 @@ export function TeamDetailPage() {
     setPlayerModalOpen(true);
   }
 
-  async function handleSquadPlayerPhotoUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = '';
+  async function uploadSquadPlayerPhotoFile(file: File | null | undefined) {
     if (!file) return;
     if (!file.type.startsWith('image/')) {
       setPlayerModalError('Please choose an image file (JPG, PNG, WebP).');
@@ -3694,17 +3694,15 @@ export function TeamDetailPage() {
                 Without a photo, the player&apos;s first letter shows cleanly on cards &amp; share exports.
               </p>
               <div className="flex flex-wrap items-center gap-2">
-                <label className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer">
+                <button
+                  type="button"
+                  disabled={uploadingPlayerPhoto}
+                  onClick={() => setSquadPhotoGalleryOpen(true)}
+                  className="min-h-[34px] inline-flex items-center gap-1.5 px-3 rounded-lg bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold text-slate-700 cursor-pointer disabled:opacity-50"
+                >
                   <Camera className="w-3.5 h-3.5 text-[#EA580C]" />
                   <span>{playerDraft.avatarUrl ? 'Change Photo' : 'Upload Photo'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    disabled={uploadingPlayerPhoto}
-                    onChange={handleSquadPlayerPhotoUpload}
-                    className="sr-only"
-                  />
-                </label>
+                </button>
                 {playerDraft.avatarUrl && (
                   <button
                     type="button"
@@ -3863,6 +3861,20 @@ export function TeamDetailPage() {
         formationLabel={team.startingLineup?.formationLabel || 'Starting Lineup'}
         squadPlayers={shareSquadPlayers}
         lineupPlayers={shareLineupPlayers}
+      />
+
+      <InAppGalleryPickerModal
+        open={squadPhotoGalleryOpen}
+        mode="image"
+        multiple={false}
+        maxSelection={1}
+        maxFileSizeMb={6}
+        title="Select Player Photo"
+        onClose={() => setSquadPhotoGalleryOpen(false)}
+        onConfirm={(files) => {
+          const picked = files[0];
+          if (picked) void uploadSquadPlayerPhotoFile(picked);
+        }}
       />
     </div>
   );

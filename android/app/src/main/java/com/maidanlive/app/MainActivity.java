@@ -43,6 +43,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(MaidanNativePlugin.class);
+        registerPlugin(MaidanMediaLibraryPlugin.class);
         super.onCreate(savedInstanceState);
         handleNotificationIntent(getIntent());
 

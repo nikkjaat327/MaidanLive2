@@ -97,6 +97,7 @@ import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
 import { invalidateCachedImageUrl } from '../../utils/imageCache.ts';
+import { InAppGalleryPickerModal } from '../../components/mediaPicker/InAppGalleryPickerModal.tsx';
 
 type AcademySectionId = 'programs' | 'roster' | 'fees' | 'facilities' | 'about';
 const ACADEMY_SECTION_IDS: AcademySectionId[] = [
@@ -143,6 +144,7 @@ export function AcademyDetailPage() {
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [galleryPaused, setGalleryPaused] = useState(false);
   const [pendingCoverFile, setPendingCoverFile] = useState<File | null>(null);
+  const [coverGalleryOpen, setCoverGalleryOpen] = useState(false);
   const [uploadingCover, setUploadingCover] = useState(false);
   const [coverMenuOpen, setCoverMenuOpen] = useState(false);
   const coverMenuRef = useRef<HTMLDivElement | null>(null);
@@ -560,9 +562,13 @@ export function AcademyDetailPage() {
       }
       return;
     }
+    if (source === 'PHOTOS') {
+      setCoverGalleryOpen(true);
+      return;
+    }
     try {
       const picked = await pickNativeImageAsFile({
-        source,
+        source: 'CAMERA',
         quality: 90,
         fileNamePrefix: 'academy-cover',
       });
@@ -2275,6 +2281,18 @@ export function AcademyDetailPage() {
         applyButtonLabel={isHi ? 'कवर सेव करें' : 'Save Cover'}
         onCancel={() => setPendingCoverFile(null)}
         onApply={(editedFile) => void handleSaveCroppedCover(editedFile)}
+      />
+      <InAppGalleryPickerModal
+        open={coverGalleryOpen}
+        mode="image"
+        multiple={false}
+        maxSelection={1}
+        title={isHi ? 'अकादमी कवर फ़ोटो चुनें' : 'Select Academy Cover Photo'}
+        onClose={() => setCoverGalleryOpen(false)}
+        onConfirm={(files) => {
+          const picked = files[0];
+          if (picked) setPendingCoverFile(picked);
+        }}
       />
     </div>
   );

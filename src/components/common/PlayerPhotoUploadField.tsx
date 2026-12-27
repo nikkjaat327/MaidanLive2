@@ -4,8 +4,8 @@ import { Capacitor } from '@capacitor/core';
 import { compressPlayerPhoto } from '../../utils/imageCompression.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
-import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { AppImage } from './AppImage.tsx';
+import { InAppGalleryPickerModal } from '../mediaPicker/InAppGalleryPickerModal.tsx';
 
 interface PlayerPhotoUploadFieldProps {
   playerName?: string;
@@ -29,6 +29,7 @@ export function PlayerPhotoUploadField({
   const [stage, setStage] = useState<'idle' | 'compressing' | 'uploading'>('idle');
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const [galleryOpen, setGalleryOpen] = useState(false);
 
   useEffect(() => {
     return () => {
@@ -102,21 +103,9 @@ export function PlayerPhotoUploadField({
 
   async function handlePickTrigger() {
     if (Capacitor.isNativePlatform()) {
-      try {
-        setError(null);
-        const file = await pickNativeImageAsFile({
-          source: 'PROMPT',
-          quality: 88,
-          fileNamePrefix: 'player-photo',
-        });
-        if (file) {
-          await processAndUpload(file);
-        }
-        return;
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Unable to capture or select photo.');
-        return;
-      }
+      setError(null);
+      setGalleryOpen(true);
+      return;
     }
     inputRef.current?.click();
   }
@@ -195,6 +184,18 @@ export function PlayerPhotoUploadField({
       </div>
 
       {error && <p className="text-[11px] font-medium text-red-600">{error}</p>}
+      <InAppGalleryPickerModal
+        open={galleryOpen}
+        mode="image"
+        multiple={false}
+        maxSelection={1}
+        title="Select Player Photo"
+        onClose={() => setGalleryOpen(false)}
+        onConfirm={(files) => {
+          const picked = files[0];
+          if (picked) void processAndUpload(picked);
+        }}
+      />
     </div>
   );
 }

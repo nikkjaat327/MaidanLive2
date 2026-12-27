@@ -149,6 +149,7 @@ import { ControlRoomCameraGrid } from "../../components/obsStudio/ControlRoomCam
 import { ControlRoomRightPanel } from "../../components/obsStudio/ControlRoomRightPanel.tsx";
 import { ControlRoomSceneBar } from "../../components/obsStudio/ControlRoomSceneBar.tsx";
 import { ControlRoomReadinessStrip } from "../../components/obsStudio/ControlRoomReadinessStrip.tsx";
+import { BroadcastControlRoomDesk } from "../../components/obsStudio/BroadcastControlRoomDesk.tsx";
 import { ObsAudioPeakMeter } from "../../components/obsStudio/ObsAudioPeakMeter.tsx";
 import { QuickLiveScoreControls } from "../../components/obs/QuickLiveScoreControls.tsx";
 import { SavedAdsLibraryPanel } from "../../components/obsGraphics/SavedAdsLibraryPanel.tsx";
@@ -3544,12 +3545,24 @@ export function AdminObsBroadcastStudioPage() {
     }
   }
 
+  const isNewControlRoomDesk =
+    activeTab === "control_room" &&
+    !loading &&
+    !loadingMatches &&
+    !recoveringStaleMatch &&
+    Boolean(studio && profile);
+
   return (
     <div
       data-admin-theme="dark"
-      className="rounded-xl border border-slate-800 bg-[#070A10] text-slate-100 overflow-hidden shadow-2xl"
+      className={
+        isNewControlRoomDesk
+          ? "min-h-screen w-full bg-[#080B12] text-slate-100 overflow-x-hidden"
+          : "rounded-xl border border-slate-800 bg-[#070A10] text-slate-100 overflow-hidden shadow-2xl"
+      }
     >
-      {/* Top Broadcast Control Room Header */}
+      {/* Top Broadcast Control Room Header (hidden on redesigned Control Room Desk) */}
+      {!isNewControlRoomDesk && (
       <header className="bg-[#0B101B] border-b border-slate-800/90 px-3 py-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-2 min-w-0">
@@ -3854,11 +3867,11 @@ export function AdminObsBroadcastStudioPage() {
           </button>
         </div>
       </header>
+      )}
 
-      {/* Main Control Room Content (single sidebar handles tab navigation cleanly) */}
-      <div className="min-h-[760px]">
-        <div className="p-2 space-y-2.5 bg-[#070A10]">
-          {/* Banners */}
+      {/* Floating subtle feedback toast on full-bleed Control Room Desk */}
+      {isNewControlRoomDesk && (visibleBannerError || actionSuccess) && (
+        <div className="fixed bottom-4 left-4 z-[90] max-w-md space-y-2">
           <FeedbackBanner
             type="error"
             message={visibleBannerError}
@@ -3873,9 +3886,34 @@ export function AdminObsBroadcastStudioPage() {
             message={actionSuccess}
             onDismiss={() => setActionSuccess(null)}
           />
+        </div>
+      )}
+
+      {/* Main Control Room Content (single sidebar handles tab navigation cleanly) */}
+      <div className={isNewControlRoomDesk ? "min-h-screen" : "min-h-[760px]"}>
+        <div className={isNewControlRoomDesk ? "bg-[#080B12]" : "p-2 space-y-2.5 bg-[#070A10]"}>
+          {/* Banners */}
+          {!isNewControlRoomDesk && (
+            <>
+              <FeedbackBanner
+                type="error"
+                message={visibleBannerError}
+                onDismiss={() => {
+                  setActionError(null);
+                  clearStudioError();
+                  clearLiveErrorToast();
+                }}
+              />
+              <FeedbackBanner
+                type="success"
+                message={actionSuccess}
+                onDismiss={() => setActionSuccess(null)}
+              />
+            </>
+          )}
 
           {/* Admin Override Warning Banner */}
-          {profile?.adminOverrideLocked && (
+          {!isNewControlRoomDesk && profile?.adminOverrideLocked && (
             <div className="p-3 rounded-xl bg-red-950/75 border border-red-500/45 flex flex-wrap items-center justify-between gap-3 text-xs text-red-100">
               <div className="flex items-center gap-2.5">
                 <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
@@ -4019,173 +4057,81 @@ export function AdminObsBroadcastStudioPage() {
               {/* PRIMARY VIEW: PRO MULTI-CAMERA CONTROL ROOM (MAX 6 CAMERAS)    */}
               {/* ============================================================== */}
               {activeTab === "control_room" && (
-                <div className="space-y-3">
-                  <ControlRoomReadinessStrip
-                    obsConnected={obsConnected}
-                    bridgeOnline={Boolean(profile?.agentOnline)}
-                    onlineCameraCount={onlineCameraCount}
-                    totalCameraCount={enabledCameras.length}
-                    audioMeter={audioMeter}
-                    streamTargetReady={streamTargetReady}
-                    streamTargetLabel={streamTargetLabel}
-                    hotkeysEnabled={hotkeysEnabled}
-                    onToggleHotkeys={() => setHotkeysEnabled((prev) => !prev)}
-                    shortcutsHelpOpen={shortcutsHelpOpen}
-                    onToggleShortcutsHelp={() =>
-                      setShortcutsHelpOpen((prev) => !prev)
+                <BroadcastControlRoomDesk
+                  matchId={matchId}
+                  matches={matches}
+                  matchStream={studio.match}
+                  profile={profile}
+                  cameras={cameras}
+                  scenes={scenes}
+                  obsConnected={obsConnected}
+                  liveScore={liveMatchScore}
+                  onScoreChange={setLiveMatchScore}
+                  overlayConfig={currentOverlay}
+                  previewSnapshots={previewSnapshots}
+                  stagedCameraIds={stagedCameraIds}
+                  stagedMainCameraId={stagedMainCameraId}
+                  audioMeter={audioMeter}
+                  transitioningMode={transitioningMode}
+                  switchingKey={switchingKey}
+                  mutingCamId={mutingCamId}
+                  savingOverlay={savingOverlay}
+                  activatingBroadcast={activatingBroadcast}
+                  endingBroadcast={endingBroadcast}
+                  togglingScoreboard={togglingScoreboardOnYoutube}
+                  onSelectMatch={(nextId) => {
+                    if (nextId && nextId !== matchId) {
+                      setStickyMatchId(nextId);
+                      void handleOneClickSwitchObsBroadcast(nextId, matchId);
                     }
-                    quickScorerOpen={quickScorerOpen}
-                    onToggleQuickScorer={() =>
-                      setQuickScorerOpen((prev) => !prev)
-                    }
-                    canQuickScore={canQuickScore && Boolean(studio?.match)}
-                    onJumpToSettings={() => setActiveTab("settings")}
-                    onJumpToCameras={() => setActiveTab("cameras")}
-                    onJumpToWorkflow={() => setActiveTab("scoreboard")}
-                  />
-                  <div className="grid grid-cols-1 xl:grid-cols-12 gap-3 items-start">
-                    <div className="xl:col-span-9 space-y-3 min-w-0">
-                      <ControlRoomMonitors
-                        cameras={cameras}
-                        profile={profile}
-                        obsConnected={obsConnected}
-                        matchStream={studio.match}
-                        liveScore={liveMatchScore}
-                        overlayConfig={currentOverlay}
-                        previewSnapshots={previewSnapshots}
-                        programSnapshotError={programSnapshotError}
-                        capturingProgramPreview={capturingProgramPreview}
-                        programMonitorMode={programMonitorMode}
-                        onChangeProgramMonitorMode={setProgramMonitorMode}
-                        onRefreshProgramPreview={() =>
-                          handleCaptureActiveScenePreview()
-                        }
-                        onOpenSettings={() => setActiveTab("settings")}
-                        stagedCameraIds={stagedCameraIds}
-                        stagedMainCameraId={stagedMainCameraId}
-                        stagedLayoutType={stagedLayoutType}
-                        stagedPipPosition={stagedPipPosition}
-                        stagedPipSize={stagedPipSize}
-                        autoFitEnabled={autoFitEnabled}
-                        obsTransforms={obsTransforms}
-                        detectedContentMap={detectedContentMap}
-                        onFrameContentDetected={handleFrameContentDetected}
-                      />
-
-                      <ControlRoomCameraGrid
-                        cameras={cameras}
-                        profile={profile}
-                        obsConnected={obsConnected}
-                        canManageCameras={canManageCameras}
-                        previewSnapshots={previewSnapshots}
-                        previewErrors={previewErrors}
-                        switchingKey={switchingKey}
-                        mutingCamId={mutingCamId}
-                        reconnectingCamId={reconnectingCamId}
-                        refreshingAllPreviews={refreshingAllPreviews}
-                        selectedCameraIds={stagedCameraIds}
-                        mainCameraId={stagedMainCameraId}
-                        stagedLayoutType={stagedLayoutType}
-                        autoFitEnabled={autoFitEnabled}
-                        onToggleAutoFit={setAutoFitEnabled}
-                        onSelectMultiViewLayout={
-                          handleSelectLayoutAndAutoPopulate
-                        }
-                        onToggleSelectCamera={handleToggleSelectCamera}
-                        onCutCameraLive={handleSwitchCamera}
-                        onToggleAudio={handleToggleCameraAudio}
-                        onReconnectCamera={handleReconnectCamera}
-                        onRefreshAllPreviews={handleRefreshAllPreviews}
-                        onOpenQrWizard={(cam) => {
-                          setWizardCamera(cam);
-                          setWizardConnectUrl(null);
-                        }}
-                        onOpenLarixWizard={(cam) => {
-                          setLarixTargetCamera(cam);
-                          setLarixModalOpen(true);
-                          void loadMediaMTXConfig();
-                        }}
-                        onOpenMapSourcesModal={() =>
-                          setMapSourcesModalOpen(true)
-                        }
-                        onOpenCamerasTab={() => setActiveTab("cameras")}
-                        obsTransforms={obsTransforms}
-                        detectedContentMap={detectedContentMap}
-                        onFrameContentDetected={handleFrameContentDetected}
-                      />
-                    </div>
-
-                    <div className="xl:col-span-3">
-                      <ControlRoomRightPanel
-                        cameras={cameras}
-                        profile={profile}
-                        matchStream={studio.match}
-                        obsConnected={obsConnected}
-                        canManageCameras={canManageCameras}
-                        stagedLayoutType={stagedLayoutType}
-                        stagedCameraIds={stagedCameraIds}
-                        stagedMainCameraId={stagedMainCameraId}
-                        applyingLayout={applyingLayout}
-                        transitioningMode={transitioningMode}
-                        refreshingCams={refreshingCams}
-                        disconnectingAll={disconnectingAll}
-                        onSelectLayoutType={handleSelectLayoutAndAutoPopulate}
-                        onSlotClick={handleSlotClick}
-                        onApplyToLive={() =>
-                          void handleApplyStagedComposition()
-                        }
-                        onCutInstant={() => void handleCutOrFade("cut")}
-                        onFadeTransition={() => void handleCutOrFade("fade")}
-                        onRefreshCams={() => void handleRefreshAllCams()}
-                        onDisconnectAll={() =>
-                          setDisconnectAllConfirmOpen(true)
-                        }
-                        audioMeter={audioMeter}
-                        selectingAudioInput={selectingAudioInput}
-                        togglingAudioMute={togglingAudioMute}
-                        onSelectPrimaryAudioInput={(name) =>
-                          void handleSelectPrimaryAudioInput(name)
-                        }
-                        onTogglePrimaryAudioMute={(name, next) =>
-                          void handleTogglePrimaryAudioMute(name, next)
-                        }
-                      />
-                    </div>
-                  </div>
-
-                  {/* Bottom Live Layouts & Scene Switcher Bar */}
-                  <ControlRoomSceneBar
-                    profile={profile}
-                    scenes={scenes}
-                    obsConnected={obsConnected}
-                    switchingKey={switchingKey}
-                    applyingLayout={applyingLayout}
-                    triggeringTransition={triggeringObsTransition}
-                    onSwitchObsScene={(sceneName) =>
-                      void handleSwitchSceneName(sceneName)
-                    }
-                    onTriggerSceneTransition={() =>
-                      void handleTriggerObsSceneTransition()
-                    }
-                    onApplySavedScene={(sc) =>
-                      void handleApplyLayout({
-                        layoutType: sc.layoutType,
-                        cameraIds: sc.cameraIds,
-                        mainCameraId: sc.mainCameraId || undefined,
-                        pipPosition: sc.pipPosition || undefined,
-                        pipSize: sc.pipSize || undefined,
-                        sceneName: sc.obsSceneName,
-                        includeScoreboardOverlay: sc.includeScoreboardOverlay,
-                      })
-                    }
-                    onAddSceneClick={() => {
-                      setNewSceneNameDraft(
-                        stagedSceneName || `Scene ${scenes.length + 1}`,
-                      );
-                      setAddSceneModalOpen(true);
-                    }}
-                  />
-                </div>
+                  }}
+                  onSelectCameraPreview={handleToggleSelectCamera}
+                  onCutCameraLive={(cam) => void handleSwitchCamera(cam)}
+                  onCutInstant={() => void handleCutOrFade("cut")}
+                  onFadeTransition={() => void handleCutOrFade("fade")}
+                  onRefreshProgramPreview={() =>
+                    void handleCaptureActiveScenePreview()
+                  }
+                  onRefreshAllPreviews={() => void handleRefreshAllPreviews()}
+                  onSwitchObsScene={(sceneName) =>
+                    void handleSwitchSceneName(sceneName)
+                  }
+                  onApplySavedScene={(sc) =>
+                    void handleApplyLayout({
+                      layoutType: sc.layoutType,
+                      cameraIds: sc.cameraIds,
+                      mainCameraId: sc.mainCameraId || undefined,
+                      pipPosition: sc.pipPosition || undefined,
+                      pipSize: sc.pipSize || undefined,
+                      sceneName: sc.obsSceneName,
+                      includeScoreboardOverlay: sc.includeScoreboardOverlay,
+                    })
+                  }
+                  onAddScene={() => {
+                    setNewSceneNameDraft(
+                      stagedSceneName || `Scene ${scenes.length + 1}`,
+                    );
+                    setAddSceneModalOpen(true);
+                  }}
+                  onToggleCameraAudio={(cam) => void handleToggleCameraAudio(cam)}
+                  onSelectPrimaryAudioInput={(name) =>
+                    void handleSelectPrimaryAudioInput(name)
+                  }
+                  onTogglePrimaryAudioMute={(name, next) =>
+                    void handleTogglePrimaryAudioMute(name, next)
+                  }
+                  onToggleScoreboardVisibility={(nextVisible) =>
+                    void handleToggleScoreboardOnYoutube(nextVisible)
+                  }
+                  onUpdateOverlay={(patch) => void handleUpdateOverlay(patch)}
+                  onActivateBroadcast={() => void handleActivateBroadcast()}
+                  onRequestEndBroadcast={() => setEndConfirmOpen(true)}
+                  onOpenSettings={() => setActiveTab("settings")}
+                  onOpenSponsorsTab={() => setActiveTab("ads")}
+                  onOpenCamerasTab={() => setActiveTab("cameras")}
+                  onOpenGraphicsTab={() => setActiveTab("graphics")}
+                  onOpenMapSources={() => setMapSourcesModalOpen(true)}
+                />
               )}
 
               {/* ============================================================== */}

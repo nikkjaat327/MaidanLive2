@@ -37,6 +37,7 @@ interface InAppGalleryPickerProps {
   onResumeDraft?: (id: string) => void;
   onDeleteDraft?: (id: string) => void;
   compact?: boolean;
+  onOpenFullPicker?: () => void;
 }
 
 export function InAppGalleryPicker({
@@ -54,6 +55,7 @@ export function InAppGalleryPicker({
   onResumeDraft,
   onDeleteDraft,
   compact = false,
+  onOpenFullPicker,
 }: InAppGalleryPickerProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
 
@@ -185,7 +187,7 @@ export function InAppGalleryPicker({
 
           <button
             type="button"
-            onClick={() => inputRef.current?.click()}
+            onClick={() => (onOpenFullPicker ? onOpenFullPicker() : inputRef.current?.click())}
             className={`min-w-[96px] h-[68px] rounded-2xl border flex flex-col items-center justify-center gap-1 shrink-0 transition cursor-pointer ${
               isDarkArena
                 ? 'border-[#FF6B00]/45 bg-[#FF6B00]/12 hover:bg-[#FF6B00]/20 text-white'
@@ -193,7 +195,7 @@ export function InAppGalleryPicker({
             }`}
           >
             <FolderOpen className="w-5 h-5 text-[#FF6B00]" />
-            <span className="text-[11px] font-bold">Browse All</span>
+            <span className="text-[11px] font-bold">Albums</span>
           </button>
         </div>
       )}
@@ -205,11 +207,11 @@ export function InAppGalleryPicker({
         </span>
         <button
           type="button"
-          onClick={() => inputRef.current?.click()}
-          className="text-[11px] font-extrabold text-[#0095F6] hover:underline inline-flex items-center gap-1 cursor-pointer"
+          onClick={() => (onOpenFullPicker ? onOpenFullPicker() : inputRef.current?.click())}
+          className="text-[11px] font-extrabold text-[#FF6B00] hover:underline inline-flex items-center gap-1 cursor-pointer"
         >
           <ImagePlus className="w-3.5 h-3.5" />
-          <span>Select Files</span>
+          <span>{onOpenFullPicker ? 'Browse Albums' : 'Select Files'}</span>
         </button>
       </div>
 
@@ -227,7 +229,7 @@ export function InAppGalleryPicker({
         ) : items.length === 0 ? (
           <button
             type="button"
-            onClick={() => inputRef.current?.click()}
+            onClick={() => (onOpenFullPicker ? onOpenFullPicker() : inputRef.current?.click())}
             className={`w-full my-2 py-8 px-4 rounded-2xl border border-dashed flex flex-col items-center justify-center gap-2 text-center transition cursor-pointer ${
               isDarkArena
                 ? 'border-white/15 bg-white/[0.03] hover:bg-white/[0.06] text-white'
@@ -249,7 +251,7 @@ export function InAppGalleryPicker({
             {/* Quick first "+" tile to import more photos/videos anytime */}
             <button
               type="button"
-              onClick={() => inputRef.current?.click()}
+              onClick={() => (onOpenFullPicker ? onOpenFullPicker() : inputRef.current?.click())}
               className={`aspect-square rounded-md flex flex-col items-center justify-center gap-1 border border-dashed transition cursor-pointer ${
                 isDarkArena
                   ? 'border-white/18 bg-white/[0.04] hover:bg-white/[0.09] text-slate-200'
@@ -257,7 +259,7 @@ export function InAppGalleryPicker({
               }`}
             >
               <ImagePlus className="w-5 h-5 text-[#FF6B00]" />
-              <span className="text-[10px] font-bold">Add</span>
+              <span className="text-[10px] font-bold">{onOpenFullPicker ? 'Albums' : 'Add'}</span>
             </button>
 
             {items.map((item) => {

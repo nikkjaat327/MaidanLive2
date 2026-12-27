@@ -38,10 +38,7 @@ import {
   getVideoDurationSeconds,
   normalizeImageFileForUpload,
 } from '../../utils/mediaProcessing.ts';
-import {
-  pickNativeGalleryImagesAsFiles,
-  pickNativeImageAsFile,
-} from '../../services/native/cameraMediaService.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import kabaddiBannerImg from '../../assets/images/player_card_kabaddi_1797860701866.jpg';
 import { BrandLogo } from '../common/BrandLogo.tsx';
 import { VideoThumbnail } from '../common/VideoThumbnail.tsx';
@@ -49,6 +46,7 @@ import { PostCard } from './PostCard.tsx';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 import { InAppGalleryPicker } from './InAppGalleryPicker.tsx';
+import { InAppGalleryPickerModal } from '../mediaPicker/InAppGalleryPickerModal.tsx';
 import {
   addFilesToRecentGallery,
   listRecentGalleryMedia,
@@ -132,6 +130,7 @@ export function CreatePostModal({
   const [draftRestored, setDraftRestored] = useState(false);
   const [recentGallery, setRecentGallery] = useState<RecentGalleryItem[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
+  const [galleryPickerMode, setGalleryPickerMode] = useState<'both' | 'image' | 'video' | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const pendingMediaRef = useRef<PendingPostMediaItem[]>([]);
@@ -496,14 +495,7 @@ export function CreatePostModal({
           setCropQueue((prev) => [...prev, file].slice(0, remainingSlots));
         }
       } else {
-        const files = await pickNativeGalleryImagesAsFiles({
-          limit: remainingSlots,
-          quality: 88,
-          fileNamePrefix: 'post',
-        });
-        if (files.length > 0) {
-          setCropQueue((prev) => [...prev, ...files.slice(0, remainingSlots)]);
-        }
+        setGalleryPickerMode('image');
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
@@ -1012,28 +1004,49 @@ export function CreatePostModal({
                       </label>
                     )}
 
-                    <label
-                      className={`min-h-[62px] px-3 py-2.5 rounded-xl border border-dashed flex items-center gap-2.5 cursor-pointer transition-colors ${dropCardClass}`}
-                    >
-                      <span className="w-9 h-9 rounded-xl bg-[#FF6B00]/12 flex items-center justify-center shrink-0">
-                        <Film className="w-5 h-5 text-[#FF6B00]" />
-                      </span>
-                      <span className="min-w-0">
-                        <span className="block text-[12.5px] font-extrabold leading-tight truncate">
-                          Add Short Video
-                        </span>
-                        <span className={`block text-[10.5px] mt-0.5 truncate ${mutedLabelClass}`}>
-                          ≤ 15 seconds
-                        </span>
-                      </span>
-                      <input
-                        type="file"
-                        accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
+                    {Capacitor.isNativePlatform() ? (
+                      <button
+                        type="button"
                         disabled={preparingMedia || submitting}
-                        onChange={(e) => handleFilesSelected(e, 'video')}
-                        className="hidden"
-                      />
-                    </label>
+                        onClick={() => setGalleryPickerMode('video')}
+                        className={`min-h-[62px] px-3 py-2.5 rounded-xl border border-dashed flex items-center gap-2.5 cursor-pointer transition-colors disabled:opacity-50 ${dropCardClass}`}
+                      >
+                        <span className="w-9 h-9 rounded-xl bg-[#FF6B00]/12 flex items-center justify-center shrink-0">
+                          <Film className="w-5 h-5 text-[#FF6B00]" />
+                        </span>
+                        <span className="min-w-0 text-left">
+                          <span className="block text-[12.5px] font-extrabold leading-tight truncate">
+                            Add Short Video
+                          </span>
+                          <span className={`block text-[10.5px] mt-0.5 truncate ${mutedLabelClass}`}>
+                            ≤ 15 seconds
+                          </span>
+                        </span>
+                      </button>
+                    ) : (
+                      <label
+                        className={`min-h-[62px] px-3 py-2.5 rounded-xl border border-dashed flex items-center gap-2.5 cursor-pointer transition-colors ${dropCardClass}`}
+                      >
+                        <span className="w-9 h-9 rounded-xl bg-[#FF6B00]/12 flex items-center justify-center shrink-0">
+                          <Film className="w-5 h-5 text-[#FF6B00]" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[12.5px] font-extrabold leading-tight truncate">
+                            Add Short Video
+                          </span>
+                          <span className={`block text-[10.5px] mt-0.5 truncate ${mutedLabelClass}`}>
+                            ≤ 15 seconds
+                          </span>
+                        </span>
+                        <input
+                          type="file"
+                          accept="video/*,video/mp4,video/webm,video/quicktime,.mp4,.m4v,.mov,.webm,.3gp,.mkv"
+                          disabled={preparingMedia || submitting}
+                          onChange={(e) => handleFilesSelected(e, 'video')}
+                          className="hidden"
+                        />
+                      </label>
+                    )}
                   </div>
 
                   {/* In-app Instagram-style recent photos & videos gallery */}
@@ -1044,6 +1057,7 @@ export function CreatePostModal({
                       loading={galleryLoading}
                       compact={true}
                       allowMultiple={true}
+                      onOpenFullPicker={() => setGalleryPickerMode('both')}
                       onSelectFile={(f) => void handleUnifiedGalleryFile(f)}
                       onAddDeviceFiles={(files) => {
                         void addFilesToRecentGallery(files).then((updated) => setRecentGallery(updated));
@@ -1373,6 +1387,47 @@ export function CreatePostModal({
         onApply={(trimmed, trimmedDur) => {
           setPendingTrimVideo(null);
           stagePostVideo(trimmed, trimmedDur);
+        }}
+      />
+
+      <InAppGalleryPickerModal
+        open={Boolean(galleryPickerMode)}
+        mode={galleryPickerMode || 'both'}
+        multiple={galleryPickerMode !== 'video'}
+        maxSelection={Math.max(1, 10 - totalMediaCount)}
+        maxVideoDurationSec={15}
+        title={
+          galleryPickerMode === 'video'
+            ? 'Select Short Video'
+            : galleryPickerMode === 'image'
+              ? 'Select Photos'
+              : 'Select Media'
+        }
+        onClose={() => setGalleryPickerMode(null)}
+        onConfirm={(files) => {
+          if (!files.length) return;
+          void addFilesToRecentGallery(files).then((updated) => setRecentGallery(updated));
+          setError(null);
+          const remainingSlots = Math.max(0, 10 - totalMediaCount);
+          if (remainingSlots <= 0) {
+            setError('Maximum 10 media items allowed per update.');
+            return;
+          }
+          const videos = files.filter((f) => f.type.startsWith('video/'));
+          const images = files.filter((f) => !f.type.startsWith('video/'));
+          if (images.length > 0) {
+            setCropQueue((prev) => [...prev, ...images].slice(0, remainingSlots));
+          }
+          if (videos.length > 0) {
+            const firstVideo = videos[0];
+            void getVideoDurationSeconds(firstVideo).then((duration) => {
+              if (duration > 15.2) {
+                setPendingTrimVideo(firstVideo);
+              } else {
+                stagePostVideo(firstVideo, duration);
+              }
+            });
+          }
         }}
       />
     </>

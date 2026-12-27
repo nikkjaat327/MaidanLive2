@@ -35,6 +35,7 @@ import { deriveVideoPosterUrl, extractVideoPosterBlob } from '../../utils/mediaP
 import cricketBannerImg from '../../assets/images/player_card_cricket_1797860700148.jpg';
 import { BrandLogo } from '../common/BrandLogo.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
+import { InAppGalleryPickerModal } from '../mediaPicker/InAppGalleryPickerModal.tsx';
 
 interface CreateReelModalProps {
   open: boolean;
@@ -244,6 +245,7 @@ export function CreateReelModal({
 
   const [pendingTrimFile, setPendingTrimFile] = useState<File | null>(null);
   const [trimModalOpen, setTrimModalOpen] = useState(false);
+  const [galleryPickerOpen, setGalleryPickerOpen] = useState(false);
 
   const draftStorageKey = `maidanlive_reel_draft_v1_${isDrillMode ? 'drill' : 'video'}`;
   const [caption, setCaption] = useState('');
@@ -695,12 +697,21 @@ export function CreateReelModal({
                     if (dropped) void handleFilePicked(dropped);
                   }}
                   onClick={() => {
-                    if (!quotaBlocked && !busy) fileInputRef.current?.click();
+                    if (quotaBlocked || busy) return;
+                    if (Capacitor.isNativePlatform()) {
+                      setGalleryPickerOpen(true);
+                    } else {
+                      fileInputRef.current?.click();
+                    }
                   }}
                   onKeyDown={(e) => {
                     if ((e.key === 'Enter' || e.key === ' ') && !quotaBlocked && !busy) {
                       e.preventDefault();
-                      fileInputRef.current?.click();
+                      if (Capacitor.isNativePlatform()) {
+                        setGalleryPickerOpen(true);
+                      } else {
+                        fileInputRef.current?.click();
+                      }
                     }
                   }}
                   className={`relative w-full min-h-[212px] rounded-2xl border-[1.5px] border-dashed overflow-hidden flex flex-col items-center justify-center gap-2.5 p-6 text-center transition-all cursor-pointer select-none ${
@@ -1074,6 +1085,21 @@ export function CreateReelModal({
           }}
         />
       )}
+      <InAppGalleryPickerModal
+        open={galleryPickerOpen}
+        mode="video"
+        multiple={false}
+        maxSelection={1}
+        maxFileSizeMb={config.maxSizeMb}
+        maxVideoDurationSec={config.maxDurationSeconds}
+        allowCamera={false}
+        title={isDrillMode ? 'Select Skill Drill Video' : 'Select Skill Video'}
+        onClose={() => setGalleryPickerOpen(false)}
+        onConfirm={(files) => {
+          const picked = files[0];
+          if (picked) void handleFilePicked(picked);
+        }}
+      />
     </>
   );
 }

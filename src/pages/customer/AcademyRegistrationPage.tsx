@@ -38,10 +38,8 @@ import { AppImage } from '../../components/common/AppImage.tsx';
 import { MapPinPicker } from '../../components/common/MapPinPicker.tsx';
 import { useFormDraft } from '../../hooks/useFormDraft.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
-import {
-  pickNativeGalleryImagesAsFiles,
-  pickNativeImageAsFile,
-} from '../../services/native/cameraMediaService.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
+import { InAppGalleryPickerModal } from '../../components/mediaPicker/InAppGalleryPickerModal.tsx';
 
 const DEFAULT_FACILITIES: AcademyFacilities = {
   hostelAvailable: false,
@@ -86,6 +84,7 @@ export function AcademyRegistrationPage() {
   const [existingAcademy, setExistingAcademy] = useState<AcademyData | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [uploadingImages, setUploadingImages] = useState(false);
+  const [academyGalleryPicker, setAcademyGalleryPicker] = useState<{ kind: 'academy' } | { kind: 'coach'; idx: number } | null>(null);
   const [uploadingCoachPhotoIdx, setUploadingCoachPhotoIdx] = useState<number | null>(null);
   const [uploadingIdDoc, setUploadingIdDoc] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1012,17 +1011,7 @@ export function AcademyRegistrationPage() {
                   <button
                     type="button"
                     disabled={uploadingImages}
-                    onClick={() => {
-                      void pickNativeGalleryImagesAsFiles({
-                        limit: Math.max(1, 5 - images.length),
-                        quality: 86,
-                        fileNamePrefix: 'academy',
-                      })
-                        .then((fs) => {
-                          if (fs.length > 0) void handleGalleryFiles(fs);
-                        })
-                        .catch((err) => setError(err instanceof Error ? err.message : 'Gallery error.'));
-                    }}
+                    onClick={() => setAcademyGalleryPicker({ kind: 'academy' })}
                     className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold disabled:opacity-50"
                   >
                     <ImagePlus className="w-4 h-4" />
@@ -1458,13 +1447,7 @@ export function AcademyRegistrationPage() {
                         onClick={(e) => {
                           if (Capacitor.isNativePlatform()) {
                             e.preventDefault();
-                            void pickNativeImageAsFile({
-                              source: 'PROMPT',
-                              quality: 86,
-                              fileNamePrefix: 'coach',
-                            })
-                              .then((f) => f && handleCoachPhotoUpload(idx, f))
-                              .catch((err) => setError(err instanceof Error ? err.message : 'Camera/Gallery error.'));
+                            setAcademyGalleryPicker({ kind: 'coach', idx });
                           }
                         }}
                         onChange={(e) => handleCoachPhotoUpload(idx, e.target.files?.[0] || null)}
@@ -1792,6 +1775,30 @@ export function AcademyRegistrationPage() {
           </button>
         </div>
       </form>
+      <InAppGalleryPickerModal
+        open={Boolean(academyGalleryPicker)}
+        mode="image"
+        multiple={academyGalleryPicker?.kind === 'academy'}
+        maxSelection={academyGalleryPicker?.kind === 'academy' ? Math.max(1, 5 - images.length) : 1}
+        title={
+          academyGalleryPicker?.kind === 'coach'
+            ? isHi
+              ? 'कोच फ़ोटो चुनें'
+              : 'Select Coach Photo'
+            : isHi
+              ? 'अकादमी फ़ोटो चुनें'
+              : 'Select Academy Photos'
+        }
+        onClose={() => setAcademyGalleryPicker(null)}
+        onConfirm={(files) => {
+          if (!files.length || !academyGalleryPicker) return;
+          if (academyGalleryPicker.kind === 'academy') {
+            void handleGalleryFiles(files);
+          } else {
+            void handleCoachPhotoUpload(academyGalleryPicker.idx, files[0]);
+          }
+        }}
+      />
     </div>
   );
 }

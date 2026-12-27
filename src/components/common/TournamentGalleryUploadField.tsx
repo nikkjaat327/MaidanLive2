@@ -4,11 +4,9 @@ import { Capacitor } from '@capacitor/core';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { playerProfileService } from '../../services/players/playerProfileService.ts';
 import { normalizeImageFileForUpload } from '../../utils/mediaProcessing.ts';
-import {
-  pickNativeGalleryImagesAsFiles,
-  pickNativeImageAsFile,
-} from '../../services/native/cameraMediaService.ts';
+import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { AppImage } from './AppImage.tsx';
+import { InAppGalleryPickerModal } from '../mediaPicker/InAppGalleryPickerModal.tsx';
 
 interface TournamentGalleryUploadFieldProps {
   images: string[];
@@ -27,6 +25,7 @@ export function TournamentGalleryUploadField({
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [galleryOpen, setGalleryOpen] = useState(false);
 
   const safeImages = Array.isArray(images) ? images.slice(0, maxCount) : [];
   const remaining = Math.max(0, maxCount - safeImages.length);
@@ -85,12 +84,7 @@ export function TournamentGalleryUploadField({
         });
         if (file) await uploadRawFiles([file]);
       } else {
-        const files = await pickNativeGalleryImagesAsFiles({
-          limit: remaining,
-          quality: 86,
-          fileNamePrefix: 'tournament',
-        });
-        if (files.length > 0) await uploadRawFiles(files);
+        setGalleryOpen(true);
       }
     } catch (err) {
       setUploadError(err instanceof Error ? err.message : 'Unable to access camera or gallery.');
@@ -193,6 +187,17 @@ export function TournamentGalleryUploadField({
           ))}
         </div>
       )}
+      <InAppGalleryPickerModal
+        open={galleryOpen}
+        mode="image"
+        multiple={remaining > 1}
+        maxSelection={Math.max(1, remaining)}
+        title="Select Tournament Photos"
+        onClose={() => setGalleryOpen(false)}
+        onConfirm={(files) => {
+          if (files.length > 0) void uploadRawFiles(files);
+        }}
+      />
     </div>
   );
 }

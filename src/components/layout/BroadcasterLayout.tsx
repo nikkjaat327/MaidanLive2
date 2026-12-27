@@ -449,6 +449,10 @@ export function BroadcasterLayout() {
     ? normalizeTabParam(new URLSearchParams(location.search).get('tab'))
     : '';
 
+  if (isControlRoomRoute && (!activeControlTab || activeControlTab === 'control_room')) {
+    return <Outlet key={routeRefreshKey} />;
+  }
+
   const navItems: BroadcasterNavItem[] = [
     {
       id: 'broadcast_dashboard',

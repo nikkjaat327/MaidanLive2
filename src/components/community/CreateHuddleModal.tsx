@@ -103,6 +103,7 @@ import {
   traceMediaShapePath,
 } from './huddleEditor/mediaShapeUtils.ts';
 import { InAppGalleryPicker } from './InAppGalleryPicker.tsx';
+import { InAppGalleryPickerModal } from '../mediaPicker/InAppGalleryPickerModal.tsx';
 import {
   addFilesToRecentGallery,
   listRecentGalleryMedia,
@@ -337,6 +338,7 @@ export function CreateHuddleModal({
   const [savingDraft, setSavingDraft] = useState(false);
   const [recentGallery, setRecentGallery] = useState<RecentGalleryItem[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
+  const [galleryPickerOpen, setGalleryPickerOpen] = useState(false);
 
   // Mention search state
   const [mentionPromptOpen, setMentionPromptOpen] = useState(false);
@@ -2522,6 +2524,7 @@ export function CreateHuddleModal({
                 items={recentGallery}
                 loading={galleryLoading}
                 allowMultiple={true}
+                onOpenFullPicker={() => setGalleryPickerOpen(true)}
                 onSelectFile={(f) => void handleUnifiedMediaFile(f)}
                 onAddDeviceFiles={(files) => void handleAddDeviceFilesToPicker(files)}
                 onOpenCamera={
@@ -2569,6 +2572,20 @@ export function CreateHuddleModal({
           onApply={(trimmed, trimmedDur) => {
             setPendingTrimFile(null);
             void stageVideoFile(trimmed, trimmedDur);
+          }}
+        />
+
+        <InAppGalleryPickerModal
+          open={galleryPickerOpen}
+          mode="both"
+          multiple={false}
+          maxSelection={1}
+          maxVideoDurationSec={15}
+          title="Select Media for Huddle"
+          onClose={() => setGalleryPickerOpen(false)}
+          onConfirm={(files) => {
+            const first = files[0];
+            if (first) void handleUnifiedMediaFile(first);
           }}
         />
       </>,

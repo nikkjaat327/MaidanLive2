@@ -65,6 +65,7 @@ import { CreatePostModal } from '../../components/community/CreatePostModal.tsx'
 import { PostViewerModal } from '../../components/community/PostViewerModal.tsx';
 import { MediaLightboxModal } from '../../components/community/MediaLightboxModal.tsx';
 import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
+import { InAppGalleryPickerModal } from '../../components/mediaPicker/InAppGalleryPickerModal.tsx';
 import { EditAccountProfileModal } from '../../components/profile/EditAccountProfileModal.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
 import { VideoThumbnail } from '../../components/common/VideoThumbnail.tsx';
@@ -107,6 +108,7 @@ export function UserProfilePage() {
 
   const profileQuery = useUserProfileQuery(identifier, Boolean(identifier));
   const profile = profileQuery.data ?? null;
+  const [coverGalleryOpen, setCoverGalleryOpen] = useState(false);
 
   const userPostsFilters = useMemo(
     () => ({ authorId: profile?.id, limit: 36 }),
@@ -738,9 +740,13 @@ export function UserProfilePage() {
 
   async function handleNativeCoverPick(source: 'CAMERA' | 'PHOTOS') {
     setCoverMenuOpen(false);
+    if (source === 'PHOTOS') {
+      setCoverGalleryOpen(true);
+      return;
+    }
     try {
       const file = await pickNativeImageAsFile({
-        source,
+        source: 'CAMERA',
         quality: 90,
         fileNamePrefix: 'cover',
       });
@@ -2420,6 +2426,18 @@ export function UserProfilePage() {
           <span>{toastMsg}</span>
         </div>
       )}
+      <InAppGalleryPickerModal
+        open={coverGalleryOpen}
+        mode="image"
+        multiple={false}
+        maxSelection={1}
+        title="Select Cover Photo"
+        onClose={() => setCoverGalleryOpen(false)}
+        onConfirm={(files) => {
+          const picked = files[0];
+          if (picked) setPendingCoverFile(picked);
+        }}
+      />
     </div>
   );
 }

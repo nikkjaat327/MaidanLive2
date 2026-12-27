@@ -40,6 +40,7 @@ import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { AppImage } from '../../components/common/AppImage.tsx';
 import { Modal } from '../../components/common/Modal.tsx';
 import { ImageCropEditModal } from '../../components/community/ImageCropEditModal.tsx';
+import { InAppGalleryPickerModal } from '../../components/mediaPicker/InAppGalleryPickerModal.tsx';
 import { useFormDraft } from '../../hooks/useFormDraft.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
@@ -127,6 +128,7 @@ export function PlayerRegistrationPage() {
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [pendingCropFile, setPendingCropFile] = useState<File | null>(null);
+  const [idPhotoGalleryOpen, setIdPhotoGalleryOpen] = useState(false);
   const [uploadingIdDoc, setUploadingIdDoc] = useState(false);
   const [deletingIdDoc, setDeletingIdDoc] = useState(false);
   const [uploadingAchIdx, setUploadingAchIdx] = useState<number | null>(null);
@@ -1450,17 +1452,7 @@ export function PlayerRegistrationPage() {
                       <button
                         type="button"
                         disabled={uploadingPhoto}
-                        onClick={() => {
-                          void pickNativeImageAsFile({
-                            source: 'PHOTOS',
-                            quality: 90,
-                            fileNamePrefix: 'player-profile',
-                          })
-                            .then((f) => f && setPendingCropFile(f))
-                            .catch((err) =>
-                              setError(err instanceof Error ? err.message : 'Gallery access failed.')
-                            );
-                        }}
+                        onClick={() => setIdPhotoGalleryOpen(true)}
                         className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold disabled:opacity-50 cursor-pointer ${secondaryBtnCls}`}
                       >
                         <Crop className="w-4 h-4" />
@@ -2906,6 +2898,18 @@ export function PlayerRegistrationPage() {
           )
         ) : null}
       </Modal>
+      <InAppGalleryPickerModal
+        open={idPhotoGalleryOpen}
+        mode="image"
+        multiple={false}
+        maxSelection={1}
+        title={isHi ? 'खिलाड़ी आईडी फ़ोटो चुनें' : 'Select Player ID Photo'}
+        onClose={() => setIdPhotoGalleryOpen(false)}
+        onConfirm={(files) => {
+          const picked = files[0];
+          if (picked) setPendingCropFile(picked);
+        }}
+      />
     </div>
   );
 }

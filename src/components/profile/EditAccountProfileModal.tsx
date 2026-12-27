@@ -25,6 +25,7 @@ import { AppImage } from '../common/AppImage.tsx';
 import { appQueryClient } from '../../cache/queryClient.ts';
 import { syncUserAvatarInQueryCaches } from '../../cache/socketCacheSync.ts';
 import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
+import { InAppGalleryPickerModal } from '../mediaPicker/InAppGalleryPickerModal.tsx';
 
 interface EditAccountProfileModalProps {
   open: boolean;
@@ -102,6 +103,7 @@ export function EditAccountProfileModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const [galleryPickerTarget, setGalleryPickerTarget] = useState<'avatar' | 'cover' | null>(null);
 
   const formScrollRef = useRef<HTMLFormElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
@@ -333,10 +335,15 @@ export function EditAccountProfileModal({
   }
 
   async function handleNativeAvatarPick(source: 'CAMERA' | 'PHOTOS') {
+    if (source === 'PHOTOS') {
+      setError(null);
+      setGalleryPickerTarget('avatar');
+      return;
+    }
     try {
       setError(null);
       const file = await pickNativeImageAsFile({
-        source,
+        source: 'CAMERA',
         quality: 90,
         fileNamePrefix: 'avatar',
       });
@@ -374,10 +381,15 @@ export function EditAccountProfileModal({
   }
 
   async function handleNativeCoverPick(source: 'CAMERA' | 'PHOTOS') {
+    if (source === 'PHOTOS') {
+      setError(null);
+      setGalleryPickerTarget('cover');
+      return;
+    }
     try {
       setError(null);
       const file = await pickNativeImageAsFile({
-        source,
+        source: 'CAMERA',
         quality: 90,
         fileNamePrefix: 'cover',
       });
@@ -1059,6 +1071,20 @@ export function EditAccountProfileModal({
         onApply={(edited) => {
           setPendingCoverFile(null);
           void stageCroppedCover(edited);
+        }}
+      />
+      <InAppGalleryPickerModal
+        open={Boolean(galleryPickerTarget)}
+        mode="image"
+        multiple={false}
+        maxSelection={1}
+        title={galleryPickerTarget === 'cover' ? 'Select Cover Photo' : 'Select Profile Photo'}
+        onClose={() => setGalleryPickerTarget(null)}
+        onConfirm={(files) => {
+          const file = files[0];
+          if (!file) return;
+          if (galleryPickerTarget === 'cover') setPendingCoverFile(file);
+          else setPendingAvatarFile(file);
         }}
       />
     </>
