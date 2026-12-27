@@ -7504,37 +7504,3 @@ export async function ensurePersistentGraphicsBrowserSource(params: {
   return { ok: true, sceneName: targetScene, sourceName: params.sourceName };
 }
 
-/**
- * Configures the single persistent transparent OBS Browser Source (`MAIDANLIVE_GRAPHICS_PROGRAM`)
- * through the existing Direct WebSocket or Local Windows OBS Bridge connection.
- */
-export async function ensurePersistentGraphicsBrowserSource(params: {
-  matchId: string;
-  sceneName?: string;
-  sourceName: string;
-  url: string;
-  width?: number;
-  height?: number;
-  visible?: boolean;
-  refreshCache?: boolean;
-}): Promise<{ ok: boolean; sceneName: string; sourceName: string }> {
-  const profile: any = await ObsControllerProfile.findOne({ matchId: params.matchId }).lean();
-  const targetScene =
-    params.sceneName ||
-    String(profile?.activeObsScene || '').trim() ||
-    (Array.isArray(profile?.obsScenes) && profile.obsScenes[0] ? String(profile.obsScenes[0]) : '');
-  if (!targetScene) {
-    throw new Error('No active OBS scene found. Open a scene in OBS Studio first.');
-  }
-  await callObsRpc(params.matchId, 'switch_scene', {
-    sceneName: targetScene,
-    scoreboardOverlay: {
-      enabled: params.visible !== false,
-      sourceName: params.sourceName,
-      url: params.url,
-      refreshBrowserCache: Boolean(params.refreshCache),
-    },
-  });
-  return { ok: true, sceneName: targetScene, sourceName: params.sourceName };
-}
-
