@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeftRight,
   AudioLines,
@@ -48,6 +48,7 @@ import type {
   ObsStudioMatchSummary,
 } from '../../types/obs.ts';
 import type { CameraPreviewSnapshot } from './CameraPreviewGrid.tsx';
+import { ScaledScoreboardOverlayLayer } from './ControlRoomMonitors.tsx';
 import { ObsAudioPeakMeter } from './ObsAudioPeakMeter.tsx';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { resolveCameraLiveWebUrl } from '../../utils/obsTransformGeometry.ts';
@@ -254,6 +255,25 @@ export function BroadcastControlRoomDesk({
   const [activeQuickScene, setActiveQuickScene] = useState<string>('match_live');
   const [ftbActive, setFtbActive] = useState(false);
   const [matchPickerOpen, setMatchPickerOpen] = useState(false);
+  const matchPickerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!matchPickerOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (matchPickerRef.current && !matchPickerRef.current.contains(e.target as Node)) {
+        setMatchPickerOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMatchPickerOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [matchPickerOpen]);
 
   // Live broadcast clock (ticks when stream active)
   const isLiveStreaming = Boolean(
@@ -539,7 +559,7 @@ export function BroadcastControlRoomDesk({
       className="min-h-screen w-full bg-[#080B12] text-slate-100 flex flex-col select-none"
     >
       {/* 1. EXACT TOP HEADER BAR */}
-      <header className="h-14 shrink-0 bg-[#0D1119] border-b border-white/10 px-3 lg:px-4 flex items-center justify-between gap-3">
+      <header className="relative z-40 h-14 shrink-0 bg-[#0D1119] border-b border-white/10 px-3 lg:px-4 flex items-center justify-between gap-3">
         {/* Left Brand */}
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="flex items-center gap-2 shrink-0">
@@ -554,10 +574,10 @@ export function BroadcastControlRoomDesk({
           </span>
         </div>
 
-        {/* Center Match Status Pill & Title */}
-        <div className="relative flex items-center gap-3 min-w-0">
+        {/* Center Match Status Pill & Switchable Match Title */}
+        <div ref={matchPickerRef} className="relative flex items-center gap-2.5 sm:gap-3 min-w-0">
           <span
-            className={`px-3 py-1 rounded-full text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 ${
+            className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] sm:text-xs font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 shrink-0 ${
               isLiveStreaming
                 ? 'bg-emerald-500 text-slate-950 shadow-[0_0_16px_rgba(16,185,129,0.4)]'
                 : obsConnected
@@ -575,43 +595,81 @@ export function BroadcastControlRoomDesk({
 
           <button
             type="button"
+            aria-expanded={matchPickerOpen}
+            aria-haspopup="listbox"
             onClick={() => setMatchPickerOpen((v) => !v)}
-            className="text-left min-w-0 hidden md:flex flex-col hover:opacity-85 transition-opacity cursor-pointer"
+            className="text-left min-w-0 flex flex-col px-2 py-1 -mx-2 rounded-lg hover:bg-white/6 transition-colors cursor-pointer"
             title="Switch active match"
           >
-            <span className="text-sm font-bold text-white leading-tight truncate max-w-[260px] flex items-center gap-1">
+            <span className="text-xs sm:text-sm font-bold text-white leading-tight truncate max-w-[160px] sm:max-w-[260px] flex items-center gap-1">
               <span className="truncate">{tournamentLabel}</span>
-              {matches.length > 1 && <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />}
+              <ChevronDown
+                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform ${
+                  matchPickerOpen ? 'rotate-180 text-[#FF9B54]' : ''
+                }`}
+              />
             </span>
-            <span className="text-[11px] text-slate-400 leading-tight truncate max-w-[260px]">
+            <span className="text-[10.5px] sm:text-[11px] text-slate-400 leading-tight truncate max-w-[160px] sm:max-w-[260px]">
               {teamAName} vs {teamBName} &nbsp;•&nbsp; {sportLabel}
             </span>
           </button>
 
-          {matchPickerOpen && matches.length > 0 && (
-            <div className="absolute left-0 top-full mt-2 w-72 max-h-72 overflow-y-auto rounded-xl bg-[#131926] border border-white/15 shadow-2xl z-50 py-1">
-              {matches.map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    setMatchPickerOpen(false);
-                    onSelectMatch(m.id);
-                  }}
-                  className={`w-full px-3 py-2 text-left text-xs flex items-center justify-between gap-2 cursor-pointer ${
-                    m.id === matchId
-                      ? 'bg-[#F97316]/20 text-[#FF9B54] font-bold'
-                      : 'text-slate-200 hover:bg-white/6'
-                  }`}
-                >
-                  <span className="truncate">
-                    {m.matchTitle || `${m.teamAName || 'Team A'} vs ${m.teamBName || 'Team B'}`}
-                  </span>
-                  {m.broadcastPublished && (
-                    <span className="text-[10px] font-bold text-emerald-400 shrink-0">LIVE</span>
-                  )}
-                </button>
-              ))}
+          {matchPickerOpen && (
+            <div
+              role="listbox"
+              aria-label="Select broadcast match"
+              className="absolute left-0 top-full mt-2 w-80 max-w-[calc(100vw-2rem)] max-h-80 overflow-y-auto rounded-xl bg-[#131926] border border-white/15 shadow-2xl z-[60] py-1"
+            >
+              {matches.length === 0 ? (
+                <div className="px-3 py-3 text-xs text-slate-400">No matches available.</div>
+              ) : (
+                matches.map((m) => {
+                  const isCurrent = m.id === matchId;
+                  const title =
+                    m.matchTitle ||
+                    `${m.teamAName || 'Team A'} vs ${m.teamBName || 'Team B'}`;
+                  const teamsSub =
+                    m.teamAName && m.teamBName ? `${m.teamAName} vs ${m.teamBName}` : '';
+                  return (
+                    <button
+                      key={m.id}
+                      type="button"
+                      role="option"
+                      aria-selected={isCurrent}
+                      onClick={() => {
+                        setMatchPickerOpen(false);
+                        if (m.id !== matchId) {
+                          onSelectMatch(m.id);
+                        }
+                      }}
+                      className={`w-full px-3 py-2.5 text-left flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[#F97316]/20 text-[#FF9B54]'
+                          : 'text-slate-200 hover:bg-white/8'
+                      }`}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className={`text-xs truncate ${isCurrent ? 'font-bold' : 'font-semibold'}`}>
+                          {title}
+                        </div>
+                        {teamsSub && teamsSub !== title && (
+                          <div className="text-[10.5px] text-slate-400 truncate mt-0.5">
+                            {teamsSub}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {m.broadcastPublished && (
+                          <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-[9.5px] font-bold text-emerald-300">
+                            LIVE
+                          </span>
+                        )}
+                        {isCurrent && <Check className="w-3.5 h-3.5 text-[#FF9B54]" />}
+                      </div>
+                    </button>
+                  );
+                })
+              )}
             </div>
           )}
         </div>
@@ -820,94 +878,76 @@ export function BroadcastControlRoomDesk({
             </div>
 
             {/* LARGE PROGRAM (LIVE) MONITOR */}
-            <div
-              className={`relative rounded-2xl overflow-hidden bg-black aspect-video lg:aspect-auto lg:min-h-[250px] border-2 ${
-                isLiveStreaming ? 'border-[#EF4444]' : 'border-white/20'
-              } shadow-[0_0_24px_rgba(239,68,68,0.18)]`}
-            >
-              {ftbActive ? (
-                <div className="w-full h-full bg-black flex items-center justify-center text-xs font-bold tracking-widest text-slate-500 uppercase">
-                  Fade To Black Active
-                </div>
-              ) : programLiveUrl ? (
-                <iframe
-                  src={programLiveUrl}
-                  title="Program Output"
-                  allow="autoplay; fullscreen; encrypted-media"
-                  className="w-full h-full border-0 pointer-events-none bg-black"
-                />
-              ) : programFeedSnap?.imageData ? (
-                <img
-                  src={programFeedSnap.imageData}
-                  alt="Program Output"
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <img
-                  src={stadiumFloodlightImg}
-                  alt="Program Standby"
-                  className="w-full h-full object-cover opacity-55"
-                />
-              )}
+            {(() => {
+              const hasObsCompositeSnapshot =
+                obsConnected && Boolean(programSnapshot?.imageData) && !programLiveUrl;
+              const shouldRenderActualOverlay = !ftbActive && !hasObsCompositeSnapshot;
 
-              {/* Top-left Red PROGRAM (LIVE) Pill */}
-              <div className="absolute top-2.5 left-2.5 px-3 py-1 rounded-lg bg-[#DC2626] text-white text-xs font-extrabold tracking-wide inline-flex items-center gap-1.5 shadow-lg">
-                <span className={`w-2 h-2 rounded-full bg-white ${isLiveStreaming ? 'animate-pulse' : ''}`} />
-                <span>{isLiveStreaming ? 'PROGRAM (LIVE)' : 'PROGRAM'}</span>
-              </div>
+              return (
+                <div
+                  className={`relative rounded-2xl overflow-hidden bg-black aspect-video lg:aspect-auto lg:min-h-[250px] border-2 ${
+                    isLiveStreaming ? 'border-[#EF4444]' : 'border-white/20'
+                  } shadow-[0_0_24px_rgba(239,68,68,0.18)]`}
+                >
+                  {ftbActive ? (
+                    <div className="w-full h-full bg-black flex items-center justify-center text-xs font-bold tracking-widest text-slate-500 uppercase">
+                      Fade To Black Active
+                    </div>
+                  ) : programLiveUrl ? (
+                    <iframe
+                      src={programLiveUrl}
+                      title="Program Output"
+                      allow="autoplay; fullscreen; encrypted-media"
+                      className="w-full h-full border-0 pointer-events-none bg-black"
+                    />
+                  ) : programFeedSnap?.imageData ? (
+                    <img
+                      src={programFeedSnap.imageData}
+                      alt="Program Output"
+                      className={`w-full h-full ${hasObsCompositeSnapshot ? 'object-contain bg-black' : 'object-cover'}`}
+                    />
+                  ) : (
+                    <img
+                      src={stadiumFloodlightImg}
+                      alt="Program Standby"
+                      className="w-full h-full object-cover opacity-50"
+                    />
+                  )}
 
-              {/* Top-right MaidanLive Brand Bug */}
-              <div className="absolute top-2.5 right-2.5 flex flex-col items-end gap-0.5 pointer-events-none">
-                <div className="flex items-center gap-1.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
-                  <MaidanLiveMark className="w-5 h-5" />
-                  <span className="font-display text-sm font-extrabold text-white tracking-tight">
-                    Maidan<span className="text-[#FF7A1A]">Live</span>
-                  </span>
-                </div>
-                {isLiveStreaming && (
-                  <span className="px-2 py-0.5 rounded bg-[#DC2626] text-white text-[9.5px] font-black tracking-wider">
-                    LIVE
-                  </span>
-                )}
-              </div>
+                  {/* Actual Selected Broadcast Scoreboard Overlay (never mock!) */}
+                  {shouldRenderActualOverlay && (
+                    <ScaledScoreboardOverlayLayer
+                      stream={matchStream}
+                      score={liveScore}
+                      config={overlayConfig}
+                    />
+                  )}
 
-              {/* Bottom Scoreboard Overlay Bar (exact match to reference!) */}
-              {showScoreboardBar && !ftbActive && (
-                <div className="absolute inset-x-3 sm:inset-x-6 bottom-2.5 flex flex-col items-center pointer-events-none">
-                  <div className="px-4 py-0.5 rounded-t-lg bg-[#0D1528]/95 border border-b-0 border-white/25 text-[10px] font-bold text-slate-200 tracking-wide truncate max-w-[85%]">
-                    {tournamentLabel}
+                  {/* Top-left Red PROGRAM (LIVE) Pill */}
+                  <div className="absolute top-2.5 left-2.5 z-30 px-3 py-1 rounded-lg bg-[#DC2626] text-white text-xs font-extrabold tracking-wide inline-flex items-center gap-1.5 shadow-lg">
+                    <span className={`w-2 h-2 rounded-full bg-white ${isLiveStreaming ? 'animate-pulse' : ''}`} />
+                    <span>{isLiveStreaming ? 'PROGRAM (LIVE)' : 'PROGRAM'}</span>
                   </div>
-                  <div className="w-full max-w-[520px] rounded-xl bg-gradient-to-r from-[#0B1222]/95 via-[#131E36]/95 to-[#0B1222]/95 border border-white/30 px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2 shadow-2xl">
-                    {/* Team A */}
-                    <div className="flex items-center gap-2 min-w-0 flex-1">
-                      <TeamCrest name={teamAName} logoUrl={teamALogo} />
-                      <span className="text-xs sm:text-[13px] font-bold text-white truncate">
-                        {teamAName}
-                      </span>
-                    </div>
 
-                    {/* Score Box */}
-                    <div className="px-3 py-0.5 rounded-md bg-gradient-to-b from-[#FDE047] to-[#EAB308] text-slate-950 font-black text-base sm:text-lg leading-none tabular-nums shadow shrink-0">
-                      {scoreA} - {scoreB}
+                  {/* Top-right Brand Bug (only when not already composited inside OBS snapshot) */}
+                  {!hasObsCompositeSnapshot && (
+                    <div className="absolute top-2.5 right-2.5 z-30 flex flex-col items-end gap-0.5 pointer-events-none">
+                      <div className="flex items-center gap-1.5 drop-shadow-[0_2px_6px_rgba(0,0,0,0.9)]">
+                        <MaidanLiveMark className="w-5 h-5" />
+                        <span className="font-display text-sm font-extrabold text-white tracking-tight">
+                          Maidan<span className="text-[#FF7A1A]">Live</span>
+                        </span>
+                      </div>
+                      {isLiveStreaming && (
+                        <span className="px-2 py-0.5 rounded bg-[#DC2626] text-white text-[9.5px] font-black tracking-wider">
+                          LIVE
+                        </span>
+                      )}
                     </div>
-
-                    {/* Team B */}
-                    <div className="flex items-center justify-end gap-2 min-w-0 flex-1">
-                      <span className="text-xs sm:text-[13px] font-bold text-white truncate">
-                        {teamBName}
-                      </span>
-                      <TeamCrest name={teamBName} logoUrl={teamBLogo} />
-                    </div>
-
-                    {/* Period + Clock */}
-                    <div className="hidden sm:flex items-center gap-1.5 pl-2 border-l border-white/20 shrink-0 text-[10.5px] font-bold tabular-nums">
-                      <span className="text-slate-300">{selectedPeriod}</span>
-                      <span className="text-white">{formatMmSsCompact(matchTimeSec)}</span>
-                    </div>
-                  </div>
+                  )}
                 </div>
-              )}
-            </div>
+              );
+            })()}
           </div>
 
           {/* 3. MIDDLE SWITCHER ACTION BAR */}

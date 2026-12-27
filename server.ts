@@ -24,6 +24,7 @@ import platformOpsRoutes from './server/routes/platformOpsRoutes.ts';
 import v1Routes from './server/routes/v1Routes.ts';
 import obsBroadcastRoutes from './server/routes/obsBroadcastRoutes.ts';
 import broadcastGraphicsRoutes from './server/routes/broadcastGraphicsRoutes.ts';
+import graphicsRoutes from './server/modules/graphics/graphics.routes.ts';
 import scoreboardTemplateRoutes from './server/routes/scoreboardTemplateRoutes.ts';
 import approvalCelebrationRoutes from './server/routes/approvalCelebrationRoutes.ts';
 import playerDirectoryRoutes from './server/routes/playerDirectoryRoutes.ts';
@@ -671,6 +672,7 @@ async function startServer() {
   app.use('/api', engagementRoutes);
   app.use('/api', platformOpsRoutes);
   app.use('/api/obs/graphics', broadcastGraphicsRoutes);
+  app.use('/api/graphics', graphicsRoutes);
   app.use('/api/obs/scoreboard-templates', scoreboardTemplateRoutes);
   app.use('/api/obs', obsBroadcastRoutes);
   app.use('/api', approvalCelebrationRoutes);

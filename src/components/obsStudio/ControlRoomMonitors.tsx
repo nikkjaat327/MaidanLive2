@@ -74,7 +74,7 @@ interface ControlRoomMonitorsProps {
   onFrameContentDetected?: (cameraKey: string, info: DetectedFrameContentInfo) => void;
 }
 
-function ScaledScoreboardOverlayLayer({
+export function ScaledScoreboardOverlayLayer({
   stream,
   score,
   config,

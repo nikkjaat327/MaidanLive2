@@ -752,6 +752,34 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       socket.leave(`broadcast-studio:${matchId.trim()}`);
     });
 
+    // Dedicated read-only Program output room for OBS Browser Source (NEVER receives Preview events)
+    socket.on('graphics-program:join', (matchId: string) => {
+      if (typeof matchId !== 'string') return;
+      const cleanMatchId = matchId.trim();
+      if (!/^[a-fA-F0-9]{24}$/.test(cleanMatchId)) return;
+      socket.join(`graphics-program:${cleanMatchId}`);
+      socket.emit('graphics-program:joined', attachMeta({ matchId: cleanMatchId }));
+    });
+
+    socket.on('graphics-program:leave', (matchId: string) => {
+      if (typeof matchId !== 'string' || !matchId.trim()) return;
+      socket.leave(`graphics-program:${matchId.trim()}`);
+    });
+
+    // Dedicated public-safe OBS Program Graphics Renderer room (NEVER receives Preview events)
+    socket.on('graphics-program:join', (payload: { matchId?: string } | string) => {
+      const rawId = typeof payload === 'string' ? payload : payload?.matchId;
+      if (typeof rawId !== 'string' || !rawId.trim()) return;
+      const cleanMatchId = rawId.trim();
+      socket.join(`graphics-program:${cleanMatchId}`);
+      socket.emit('graphics-program:joined', attachMeta({ matchId: cleanMatchId }));
+    });
+
+    socket.on('graphics-program:leave', (matchId: string) => {
+      if (typeof matchId !== 'string' || !matchId.trim()) return;
+      socket.leave(`graphics-program:${matchId.trim()}`);
+    });
+
     // Scoped Smartphone Camera Companion room (remote Admin Rear <-> Front lens sync)
     socket.on(
       'camera-companion:join',
@@ -1164,6 +1192,17 @@ export function getSocketIO(): SocketIOServer | null {
   return io;
 }
 
+const streamEventObservers = new Set<(streamId: string, event: string) => void>();
+
+export function registerStreamEventObserver(
+  listener: (streamId: string, event: string) => void
+): () => void {
+  streamEventObservers.add(listener);
+  return () => {
+    streamEventObservers.delete(listener);
+  };
+}
+
 export function emitStreamEvent(
   streamId: string,
   event: string,
@@ -1178,6 +1217,15 @@ export function emitStreamEvent(
   const feedPayload = trimPayloadForFeed(payload);
   const feedEnriched = feedPayload === payload ? enriched : attachMeta(feedPayload, meta);
   io.to('feed').emit(event, feedEnriched);
+  if (streamEventObservers.size > 0) {
+    for (const observer of streamEventObservers) {
+      try {
+        observer(streamId, event);
+      } catch {
+        // Keep primary socket dispatch resilient
+      }
+    }
+  }
 }
 
 export function emitRoomOnlyEvent(

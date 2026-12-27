@@ -223,6 +223,8 @@ const AdminBroadcastersPage = lazyNamed(() => import("./pages/admin/AdminBroadca
 const BroadcasterDashboardPage = lazyNamed(() => import("./pages/broadcaster/BroadcasterDashboardPage.tsx"), "BroadcasterDashboardPage");
 const BroadcasterStudioPage = lazyNamed(() => import("./pages/broadcaster/BroadcasterStudioPage.tsx"), "BroadcasterStudioPage");
 const CameraCompanionPage = lazyNamed(() => import("./pages/broadcast/CameraCompanionPage.tsx"), "CameraCompanionPage");
+const GraphicsStudioPage = lazyNamed(() => import("./pages/graphics/GraphicsStudioPage.tsx"), "GraphicsStudioPage");
+const GraphicsProgramRendererPage = lazyNamed(() => import("./pages/graphics/GraphicsProgramRendererPage.tsx"), "GraphicsProgramRendererPage");
 
 // Android Back Button Handler (non-blocking double-back exit toast instead of blocking window.confirm)
 function AndroidBackButtonHandler() {
@@ -662,6 +664,12 @@ export default function App() {
                         element={<ObsOverlayViewerPage />}
                       />
 
+                      {/* Isolated Public OBS Hybrid Graphics Program Renderer (Program ONLY, never Preview) */}
+                      <Route
+                        path="/graphics/program/:matchId"
+                        element={<GraphicsProgramRendererPage />}
+                      />
+
                   {/* Standalone Mobile Camera Companion Route */}
                   <Route
                     path="/camera-connect/:cameraDocId"
@@ -708,8 +716,17 @@ export default function App() {
                     </Route>
                   </Route>
 
+                  {/* Hybrid Graphics Studio (Full-Bleed, Authenticated) */}
+                  <Route path="/broadcaster/graphics-studio" element={<RequireAdminAuth />}>
+                    <Route index element={<GraphicsStudioPage />} />
+                  </Route>
+
                   {/* Admin Portal Routes */}
                   <Route path="/admin/login" element={<AdminLoginPage />} />
+
+                  <Route path="/admin/graphics-studio" element={<RequireAdminAuth />}>
+                    <Route index element={<GraphicsStudioPage />} />
+                  </Route>
 
                   <Route path="/admin" element={<RequireAdminAuth />}>
                     <Route element={<AdminLayout />}>

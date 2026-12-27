@@ -763,10 +763,10 @@ export function AdminLayout() {
         },
         {
           id: 'graphics_studio',
-          to: `${studioBase}?tab=graphics`,
+          to: isBroadcaster ? '/broadcaster/graphics-studio' : '/admin/graphics-studio',
           label: 'Graphics Studio',
           icon: Sparkles,
-          studioTab: 'graphics',
+          matchPaths: ['/admin/graphics-studio', '/broadcaster/graphics-studio'],
           show: canAccessStudio,
         },
         {

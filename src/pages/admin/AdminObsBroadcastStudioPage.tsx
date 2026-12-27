@@ -153,6 +153,7 @@ import { BroadcastControlRoomDesk } from "../../components/obsStudio/BroadcastCo
 import { ObsAudioPeakMeter } from "../../components/obsStudio/ObsAudioPeakMeter.tsx";
 import { QuickLiveScoreControls } from "../../components/obs/QuickLiveScoreControls.tsx";
 import { SavedAdsLibraryPanel } from "../../components/obsGraphics/SavedAdsLibraryPanel.tsx";
+import { GraphicsControlRoomPanel } from "../../components/graphicsStudio/GraphicsControlRoomPanel.tsx";
 import { MatchSetupFormModal } from "../../components/broadcast/MatchSetupFormModal.tsx";
 import { LiveStreamPlayer } from "../../components/broadcast/LiveStreamPlayer.tsx";
 import { FeedbackBanner } from "../../components/common/FeedbackBanner.tsx";
@@ -4081,8 +4082,15 @@ export function AdminObsBroadcastStudioPage() {
                   togglingScoreboard={togglingScoreboardOnYoutube}
                   onSelectMatch={(nextId) => {
                     if (nextId && nextId !== matchId) {
+                      const prevId = matchId;
+                      prevStudioMatchIdRef.current = prevId;
                       setStickyMatchId(nextId);
-                      void handleOneClickSwitchObsBroadcast(nextId, matchId);
+                      clearStudioError();
+                      setActionError(null);
+                      navigate(`${studioBaseRoute}/${nextId}${location.search}`);
+                      if (autoSwitchObsOnSelect) {
+                        void handleOneClickSwitchObsBroadcast(nextId, prevId);
+                      }
                     }
                   }}
                   onSelectCameraPreview={handleToggleSelectCamera}
@@ -4979,6 +4987,7 @@ export function AdminObsBroadcastStudioPage() {
               {/* ============================================================== */}
               {activeTab === "graphics" && matchId && (
                 <div className="space-y-4 text-slate-900">
+                  <GraphicsControlRoomPanel matchId={matchId} obsConnected={obsConnected} />
                   {graphicsStudioView === "library" ? (
                     <SavedAdsLibraryPanel
                       matchId={matchId}
