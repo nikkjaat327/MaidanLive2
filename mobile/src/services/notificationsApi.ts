@@ -1,4 +1,4 @@
-import { api } from '../api/client';
+import { customerApi } from '../api/client';
 
 export interface NotificationData {
   id: string;
@@ -277,7 +277,7 @@ export function resolveNotificationMobileRoute(n: NotificationData): string {
 
 export const notificationsApi = {
   async list(): Promise<{ notifications: NotificationData[]; unreadCount: number }> {
-    const { data } = await api.get<{
+    const { data } = await customerApi.get<{
       notifications: NotificationData[];
       unreadCount: number;
     }>('/notifications');
@@ -290,19 +290,19 @@ export const notificationsApi = {
   },
 
   async markRead(id: string): Promise<{ unreadCount?: number }> {
-    const { data } = await api.patch<{ unreadCount?: number }>(
+    const { data } = await customerApi.patch<{ unreadCount?: number }>(
       `/notifications/${encodeURIComponent(id)}/read`
     );
     return data || {};
   },
 
   async markAllRead(): Promise<{ unreadCount?: number }> {
-    const { data } = await api.post<{ unreadCount?: number }>('/notifications/read-all');
+    const { data } = await customerApi.post<{ unreadCount?: number }>('/notifications/read-all');
     return data || {};
   },
 
   async remove(id: string): Promise<{ ok: boolean; id: string; unreadCount?: number }> {
-    const { data } = await api.delete<{ ok: boolean; id: string; unreadCount?: number }>(
+    const { data } = await customerApi.delete<{ ok: boolean; id: string; unreadCount?: number }>(
       `/notifications/${encodeURIComponent(id)}`
     );
     return data;

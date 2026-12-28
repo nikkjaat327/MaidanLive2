@@ -224,7 +224,7 @@ export default function TeamsScreen() {
 
     setBannerError(null);
     setUser({ ...user, followedTeamIds: nextIds });
-    qc.setQueryData<TeamItem[]>(['teams', 'list'], (old) =>
+    qc.setQueryData<TeamItem[]>(['teams', 'list'], (old: TeamItem[] | undefined) =>
       Array.isArray(old)
         ? old.map((tm) =>
             tm.id === team.id
@@ -240,7 +240,7 @@ export default function TeamsScreen() {
         ? await teamsApi.unfollowTeam(team.id)
         : await teamsApi.followTeam(team.id);
       setUser({ ...user, followedTeamIds: res.followedTeamIds });
-      qc.setQueryData<TeamItem[]>(['teams', 'list'], (old) =>
+      qc.setQueryData<TeamItem[]>(['teams', 'list'], (old: TeamItem[] | undefined) =>
         Array.isArray(old)
           ? old.map((tm) =>
               tm.id === team.id ? { ...tm, followersCount: res.followersCount } : tm

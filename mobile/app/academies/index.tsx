@@ -353,7 +353,7 @@ export default function AcademyDirectoryScreen() {
     );
     try {
       const res = await academiesApi.toggleBookmark(ac.id);
-      qc.setQueryData<string[]>(key, (curr = []) => {
+      qc.setQueryData<string[]>(key, (curr: string[] = []) => {
         const has = curr.includes(ac.id);
         if (res.bookmarked && !has) return [...curr, ac.id];
         if (!res.bookmarked && has) return curr.filter((id) => id !== ac.id);

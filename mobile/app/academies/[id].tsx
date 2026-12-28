@@ -355,7 +355,7 @@ export default function AcademyDetailScreen() {
     );
     try {
       const res = await academiesApi.toggleBookmark(academy.id);
-      qc.setQueryData<string[]>(key, (curr = []) => {
+      qc.setQueryData<string[]>(key, (curr: string[] = []) => {
         const has = curr.includes(academy.id);
         if (res.bookmarked && !has) return [...curr, academy.id];
         if (!res.bookmarked && has) return curr.filter((x) => x !== academy.id);

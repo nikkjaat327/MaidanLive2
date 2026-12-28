@@ -84,7 +84,7 @@ export default function FollowingScreen() {
     const handleEnded = (ended: LiveStreamData & { streamId?: string }) => {
       const targetId = ended?.id || ended?._id || ended?.streamId;
       if (!targetId) return;
-      queryClient.setQueryData<FollowingFeedPayload>(key, (prev) => {
+      queryClient.setQueryData<FollowingFeedPayload>(key, (prev: FollowingFeedPayload | undefined) => {
         if (!prev) return prev;
         let capturedItem: LiveStreamData | null = null;
         const nextLive = prev.liveMatches.filter((s) => {
@@ -131,7 +131,7 @@ export default function FollowingScreen() {
       if (!targetId) return;
       const patch = (s: LiveStreamData) =>
         matchStreamId(s, targetId) ? { ...s, ...updated, score: updated.score ?? s.score } : s;
-      queryClient.setQueryData<FollowingFeedPayload>(key, (prev) =>
+      queryClient.setQueryData<FollowingFeedPayload>(key, (prev: FollowingFeedPayload | undefined) =>
         prev
           ? {
               ...prev,
@@ -149,7 +149,7 @@ export default function FollowingScreen() {
         void queryClient.invalidateQueries({ queryKey: key });
         return;
       }
-      queryClient.setQueryData<FollowingFeedPayload>(key, (prev) =>
+      queryClient.setQueryData<FollowingFeedPayload>(key, (prev: FollowingFeedPayload | undefined) =>
         prev
           ? {
               ...prev,
@@ -165,7 +165,7 @@ export default function FollowingScreen() {
     const handleDeleted = (deleted: { id?: string; _id?: string; streamId?: string }) => {
       const targetId = deleted?.id || deleted?._id || deleted?.streamId;
       if (!targetId) return;
-      queryClient.setQueryData<FollowingFeedPayload>(key, (prev) =>
+      queryClient.setQueryData<FollowingFeedPayload>(key, (prev: FollowingFeedPayload | undefined) =>
         prev
           ? {
               ...prev,
@@ -186,7 +186,7 @@ export default function FollowingScreen() {
       if (!payload?.streamId || !payload?.score) return;
       const patch = (s: LiveStreamData) =>
         matchStreamId(s, payload.streamId) ? { ...s, score: payload.score } : s;
-      queryClient.setQueryData<FollowingFeedPayload>(key, (prev) =>
+      queryClient.setQueryData<FollowingFeedPayload>(key, (prev: FollowingFeedPayload | undefined) =>
         prev
           ? {
               ...prev,
@@ -235,7 +235,7 @@ export default function FollowingScreen() {
     try {
       const res = await followingApi.unfollowTeam(teamId);
       setUser({ ...user, followedTeamIds: res.followedTeamIds });
-      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev) =>
+      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev: FollowingFeedPayload | undefined) =>
         prev ? { ...prev, teams: prev.teams.filter((t) => t.id !== teamId) } : prev
       );
       void queryClient.invalidateQueries({ queryKey: feedKey });
@@ -253,7 +253,7 @@ export default function FollowingScreen() {
     try {
       const res = await followingApi.unfollowPlayer(playerId);
       setUser({ ...user, followedPlayerIds: res.followedPlayerIds });
-      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev) =>
+      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev: FollowingFeedPayload | undefined) =>
         prev ? { ...prev, players: prev.players.filter((p) => p.id !== playerId) } : prev
       );
       void queryClient.invalidateQueries({ queryKey: feedKey });
@@ -271,7 +271,7 @@ export default function FollowingScreen() {
     try {
       const res = await followingApi.unfollowTournament(tournamentId);
       setUser({ ...user, followedTournamentIds: res.followedTournamentIds });
-      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev) =>
+      queryClient.setQueryData<FollowingFeedPayload>(feedKey, (prev: FollowingFeedPayload | undefined) =>
         prev
           ? {
               ...prev,

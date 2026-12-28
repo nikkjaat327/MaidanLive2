@@ -89,7 +89,7 @@ export default function PostDetailScreen() {
 
   const setPostCache = useCallback(
     (updater: (curr: SocialPostData) => SocialPostData) => {
-      queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
+      queryClient.setQueryData<SocialPostData>(postKey, (curr: SocialPostData | undefined) =>
         curr ? updater(curr) : curr
       );
     },

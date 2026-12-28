@@ -224,7 +224,7 @@ export default function UpdatesScreen() {
     (updater: (prev: SocialPostData[]) => SocialPostData[]) => {
       queryClient.setQueriesData<InfiniteData<PostsListResponse>>(
         { queryKey: ['community-posts', scope] },
-        (curr) => {
+        (curr: InfiniteData<PostsListResponse> | undefined) => {
           if (!curr?.pages) return curr;
           return {
             ...curr,
@@ -241,7 +241,7 @@ export default function UpdatesScreen() {
 
   const prependPost = useCallback(
     (incoming: SocialPostData) => {
-      queryClient.setQueryData<InfiniteData<PostsListResponse>>(feedKey, (curr) => {
+      queryClient.setQueryData<InfiniteData<PostsListResponse>>(feedKey, (curr: InfiniteData<PostsListResponse> | undefined) => {
         if (!curr?.pages?.length) return curr;
         const exists = curr.pages.some((pg) =>
           (pg.posts || []).some((p) => p.id === incoming.id)
