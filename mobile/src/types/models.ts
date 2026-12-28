@@ -35,6 +35,7 @@ export interface LiveStreamData {
   youtubeVideoId?: string;
   youtubeInput?: string;
   activeViewers?: number | null;
+  viewerCountVisibility?: 'public' | 'hidden' | 'private' | string;
   totalViewsCount?: number;
   teamAName: string;
   teamBName: string;
@@ -143,4 +144,90 @@ export interface SponsorData {
   placement?: SponsorPlacement;
   tagline?: string;
   ctaText?: string;
+}
+
+export interface ScoreHistoryItem {
+  _id: string;
+  liveStreamId: string;
+  entryType?: 'SCORE_UPDATE' | 'COMMENTARY' | 'RESULT' | 'CORRECTION' | 'UNDO' | 'RULES';
+  sportType?: string;
+  teamSide?: 'A' | 'B' | '';
+  eventCategory?: string;
+  eventType?: string;
+  pointsAwarded?: number;
+  playerName?: string;
+  assistPlayerName?: string;
+  eventPhase?: string;
+  details?: Record<string, any>;
+  isCorrection?: boolean;
+  reverted?: boolean;
+  action: string;
+  createdAt: string;
+}
+
+export interface MatchHighlightData {
+  id?: string;
+  _id?: string;
+  liveStreamId: string;
+  eventType: string;
+  videoTimestampSeconds: number;
+  description: string;
+  teamSide?: 'A' | 'B' | '';
+  playerName?: string;
+  createdAt: string;
+}
+
+export interface PlayerSummary {
+  id?: string;
+  _id?: string;
+  name: string;
+  position?: string;
+  jerseyNumber?: number | string | null;
+  photoUrl?: string;
+  isVerified?: boolean;
+}
+
+export interface PlayerMatchStatRecord {
+  _id?: string;
+  id?: string;
+  liveStreamId: string;
+  teamId?: string | { _id?: string; id?: string; name?: string; shortName?: string } | null;
+  playerId: string | { _id?: string; id?: string; name?: string };
+  sportType: string;
+  runs?: number;
+  ballsFaced?: number;
+  fours?: number;
+  sixes?: number;
+  wickets?: number;
+  oversBowledBalls?: number;
+  runsConceded?: number;
+  catches?: number;
+  raidPoints?: number;
+  tacklePoints?: number;
+  bonusPoints?: number;
+  superRaids?: number;
+  superTackles?: number;
+  attackPoints?: number;
+  blockPoints?: number;
+  serveAces?: number;
+  goals?: number;
+  assists?: number;
+  yellowCards?: number;
+  redCards?: number;
+  saves?: number;
+  isMvp?: boolean;
+}
+
+export interface MatchDetailBundleResponse {
+  stream: LiveStreamData;
+  score: LiveScoreData | null;
+  history: ScoreHistoryItem[];
+  highlights: MatchHighlightData[];
+  publicSponsors: SponsorData[];
+  playerStats: PlayerMatchStatRecord[];
+  lineupPlayers: {
+    teamA: PlayerSummary[];
+    teamB: PlayerSummary[];
+  };
+  serverNowIso?: string;
 }

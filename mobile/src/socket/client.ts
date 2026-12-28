@@ -6,6 +6,7 @@ const SOCKET_URL = RAW_SOCKET_URL || API_ORIGIN || 'http://10.0.2.2:3000';
 
 let socketInstance: Socket | null = null;
 let feedRoomRefCount = 0;
+const matchRoomRefCounts = new Map<string, number>();
 
 export function getSocketClient(): Socket {
   if (!socketInstance) {
@@ -21,6 +22,11 @@ export function getSocketClient(): Socket {
     socketInstance.on('connect', () => {
       if (feedRoomRefCount > 0) {
         socketInstance?.emit('feed:join');
+      }
+      for (const [matchId, count] of matchRoomRefCounts.entries()) {
+        if (count > 0) {
+          socketInstance?.emit('match:join', matchId);
+        }
       }
     });
   }
@@ -41,6 +47,34 @@ export function retainFeedRoom(): () => void {
     feedRoomRefCount = Math.max(0, feedRoomRefCount - 1);
     if (feedRoomRefCount === 0 && socketInstance?.connected) {
       socketInstance.emit('feed:leave');
+    }
+  };
+}
+
+export function retainMatchRoom(matchId?: string | null): () => void {
+  const cleanId = typeof matchId === 'string' ? matchId.trim() : '';
+  if (!cleanId) return () => {};
+
+  const sock = getSocketClient();
+  const nextCount = (matchRoomRefCounts.get(cleanId) || 0) + 1;
+  matchRoomRefCounts.set(cleanId, nextCount);
+  if (nextCount === 1 && sock.connected) {
+    sock.emit('match:join', cleanId);
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const prev = matchRoomRefCounts.get(cleanId) || 0;
+    const remaining = Math.max(0, prev - 1);
+    if (remaining === 0) {
+      matchRoomRefCounts.delete(cleanId);
+      if (socketInstance?.connected) {
+        socketInstance.emit('match:leave', cleanId);
+      }
+    } else {
+      matchRoomRefCounts.set(cleanId, remaining);
     }
   };
 }
