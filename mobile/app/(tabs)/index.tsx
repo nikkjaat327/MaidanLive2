@@ -15,7 +15,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { AlertCircle, Radio, RefreshCw } from 'lucide-react-native';
+import { AlertCircle, Radio, RefreshCw, Search } from 'lucide-react-native';
 import { homeApi } from '../../src/services/homeApi';
 import { extractApiError } from '../../src/api/client';
 import { getSocketClient, retainFeedRoom } from '../../src/socket/client';
@@ -239,15 +239,25 @@ export default function HomeScreen() {
             </View>
           ) : null}
         </View>
-        {selectedSport !== 'ALL' ? (
+        <View style={styles.headerActions}>
+          {selectedSport !== 'ALL' ? (
+            <Pressable
+              onPress={() => setSelectedSport('ALL')}
+              style={styles.clearFilterBtn}
+              hitSlop={8}
+            >
+              <Text style={styles.clearFilterText}>Clear filter</Text>
+            </Pressable>
+          ) : null}
           <Pressable
-            onPress={() => setSelectedSport('ALL')}
-            style={styles.clearFilterBtn}
+            onPress={() => router.push('/search')}
+            style={styles.searchIconBtn}
             hitSlop={8}
+            accessibilityLabel="Search MaidanLive"
           >
-            <Text style={styles.clearFilterText}>Clear filter</Text>
+            <Search size={18} color={COLORS.textPrimary} />
           </Pressable>
-        ) : null}
+        </View>
       </View>
 
       <ScrollView
@@ -556,6 +566,21 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 0.5,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  searchIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   clearFilterBtn: {
     paddingHorizontal: 10,

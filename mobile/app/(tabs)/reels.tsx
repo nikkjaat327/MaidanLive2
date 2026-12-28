@@ -1,11 +1,770 @@
-import { ComingNextScreen } from '../../src/components/ComingNextScreen';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  FlatList,
+  Image,
+  Linking,
+  Modal,
+  Pressable,
+  RefreshControl,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+  ViewToken,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { useInfiniteQuery } from '@tanstack/react-query';
+import {
+  AlertCircle,
+  ExternalLink,
+  Film,
+  Heart,
+  MessageCircle,
+  Play,
+  RefreshCw,
+  Share2,
+  ShieldCheck,
+  SlidersHorizontal,
+  X,
+} from 'lucide-react-native';
+import { reelsApi } from '../../src/services/reelsApi';
+import {
+  extractApiError,
+  getStoredToken,
+  resolveApiMediaUrl,
+} from '../../src/api/client';
+import { ReelItem } from '../../src/types/models';
+import { COLORS } from '../../src/theme/colors';
+import { formatCompactCount } from '../../src/utils/formatters';
+import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { ReelCommentsSheet } from '../../src/components/reels/ReelCommentsSheet';
 
-export default function ReelsTabStub() {
+type FeedMode = 'for-you' | 'verified' | 'following';
+const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
+
+export default function ReelsScreen() {
+  const [feedMode, setFeedMode] = useState<FeedMode>('for-you');
+  const [sportFilter, setSportFilter] = useState<string>('ALL');
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [stageHeight, setStageHeight] = useState(0);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
+  const [overrides, setOverrides] = useState<
+    Record<
+      string,
+      { likedByMe?: boolean; likesCount?: number; commentsCount?: number; sharesCount?: number }
+    >
+  >({});
+
+  const viewedIdsRef = useRef<Set<string>>(new Set());
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const showNotice = useCallback((msg: string) => {
+    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    setNotice(msg);
+    noticeTimerRef.current = setTimeout(() => setNotice(null), 2800);
+  }, []);
+
+  useEffect(() => {
+    void getStoredToken().then((tok) => setSignedIn(Boolean(tok)));
+    return () => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+    };
+  }, []);
+
+  const feedQuery = useInfiniteQuery({
+    queryKey: ['reels-tab', feedMode, sportFilter],
+    initialPageParam: null as string | null,
+    enabled: !(feedMode === 'following' && !signedIn),
+    queryFn: ({ pageParam }) =>
+      reelsApi.listReels({
+        cursor: pageParam,
+        limit: 8,
+        feedMode,
+        sportType: sportFilter,
+      }),
+    getNextPageParam: (lastPage) => (lastPage?.hasMore ? lastPage.nextCursor : undefined),
+    staleTime: 25_000,
+  });
+
+  const reels = useMemo(() => {
+    const seen = new Set<string>();
+    const list: ReelItem[] = [];
+    for (const page of feedQuery.data?.pages || []) {
+      for (const r of page.reels || []) {
+        if (!seen.has(r.id)) {
+          seen.add(r.id);
+          const ov = overrides[r.id];
+          list.push(ov ? { ...r, ...ov } : r);
+        }
+      }
+    }
+    return list;
+  }, [feedQuery.data, overrides]);
+
+  useEffect(() => {
+    const current = reels[activeIndex];
+    if (!current || viewedIdsRef.current.has(current.id)) return;
+    viewedIdsRef.current.add(current.id);
+    void reelsApi.recordView(current.id);
+  }, [activeIndex, reels]);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await feedQuery.refetch();
+    } finally {
+      setRefreshing(false);
+    }
+  }, [feedQuery]);
+
+  const handleToggleLike = useCallback(
+    async (reel: ReelItem) => {
+      const token = await getStoredToken();
+      if (!token) {
+        showNotice('Sign in from the Profile tab to like reels.');
+        return;
+      }
+      const nextLiked = !reel.likedByMe;
+      const nextCount = Math.max(0, (reel.likesCount || 0) + (nextLiked ? 1 : -1));
+      setOverrides((prev) => ({
+        ...prev,
+        [reel.id]: { ...prev[reel.id], likedByMe: nextLiked, likesCount: nextCount },
+      }));
+      try {
+        const res = await reelsApi.toggleLike(reel.id);
+        setOverrides((prev) => ({
+          ...prev,
+          [reel.id]: {
+            ...prev[reel.id],
+            likedByMe: res.liked,
+            likesCount: res.likesCount,
+          },
+        }));
+      } catch (err) {
+        setOverrides((prev) => ({
+          ...prev,
+          [reel.id]: {
+            ...prev[reel.id],
+            likedByMe: reel.likedByMe,
+            likesCount: reel.likesCount,
+          },
+        }));
+        showNotice(extractApiError(err, 'Could not update like.'));
+      }
+    },
+    [showNotice]
+  );
+
+  const handleShare = useCallback(async (reel: ReelItem) => {
+    const url = resolveApiMediaUrl(reel.playbackUrl || reel.dataSaverUrl);
+    try {
+      await Share.share({
+        title: reel.caption || `${reel.sportType} Reel`,
+        message: `${reel.caption || `${reel.sportType} highlight`} · MaidanLive${
+          url ? `\n${url}` : ''
+        }`,
+      });
+      const nextShares = await reelsApi.recordShare(reel.id);
+      if (nextShares !== null) {
+        setOverrides((prev) => ({
+          ...prev,
+          [reel.id]: { ...prev[reel.id], sharesCount: nextShares },
+        }));
+      }
+    } catch {
+      // Share dismissed
+    }
+  }, []);
+
+  const handleOpenVideo = useCallback(
+    (reel: ReelItem) => {
+      const videoUrl = resolveApiMediaUrl(reel.playbackUrl || reel.dataSaverUrl);
+      if (/^https?:\/\//i.test(videoUrl)) {
+        void Linking.openURL(videoUrl).catch(() =>
+          showNotice('Could not open video player.')
+        );
+      } else {
+        showNotice('Video link is unavailable for this reel.');
+      }
+    },
+    [showNotice]
+  );
+
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
+  const onViewableItemsChanged = useRef(
+    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+      if (viewableItems.length > 0 && typeof viewableItems[0].index === 'number') {
+        setActiveIndex(viewableItems[0].index);
+      }
+    }
+  ).current;
+
+  const isLoading = feedQuery.isPending && reels.length === 0;
+  const errorMessage =
+    feedQuery.isError && reels.length === 0
+      ? extractApiError(feedQuery.error, 'Could not load reels.')
+      : null;
+
+  const renderReel = ({ item }: { item: ReelItem }) => {
+    const thumb = resolveApiMediaUrl(item.thumbnailUrl);
+    const cardHeight = stageHeight > 0 ? stageHeight : 560;
+    const authorLabel = item.author?.username
+      ? `@${item.author.username}`
+      : item.author?.name || 'Athlete';
+
+    return (
+      <View style={[styles.reelSlide, { height: cardHeight }]}>
+        {thumb ? (
+          <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        ) : (
+          <View style={[StyleSheet.absoluteFill, styles.fallbackBg]}>
+            <Film size={44} color={COLORS.textMuted} />
+          </View>
+        )}
+        <View style={styles.reelScrim} />
+
+        {/* Center Play Trigger */}
+        <Pressable
+          onPress={() => handleOpenVideo(item)}
+          style={styles.playOverlayBtn}
+          accessibilityLabel="Play reel video"
+        >
+          <View style={styles.playCircle}>
+            <Play size={28} color={COLORS.white} fill={COLORS.white} style={{ marginLeft: 3 }} />
+          </View>
+          <View style={styles.playCaptionRow}>
+            <Text style={styles.playCaption}>Watch video</Text>
+            <ExternalLink size={12} color={COLORS.white} />
+          </View>
+        </Pressable>
+
+        {/* Bottom Info + Right Action Rail */}
+        <View style={styles.bottomRow}>
+          <View style={styles.authorBlock}>
+            <View style={styles.authorLine}>
+              <TeamAvatar
+                name={item.author?.name || 'Athlete'}
+                logoUrl={item.author?.avatarUrl}
+                size={34}
+              />
+              <View style={styles.authorNameWrap}>
+                <View style={styles.authorTitleLine}>
+                  <Text style={styles.authorName} numberOfLines={1}>
+                    {authorLabel}
+                  </Text>
+                  {item.author?.isVerifiedPlayer ? (
+                    <ShieldCheck size={14} color={COLORS.brand} />
+                  ) : null}
+                </View>
+                <Text style={styles.authorSub}>
+                  {[item.sportType, item.skillTag].filter(Boolean).join(' · ')}
+                </Text>
+              </View>
+            </View>
+
+            {item.caption ? (
+              <Text style={styles.caption} numberOfLines={3}>
+                {item.caption}
+              </Text>
+            ) : null}
+
+            <Text style={styles.viewsText}>
+              {formatCompactCount(item.viewsCount)} views
+              {item.durationSeconds ? ` · ${Math.round(item.durationSeconds)}s` : ''}
+            </Text>
+          </View>
+
+          <View style={styles.actionRail}>
+            <Pressable
+              onPress={() => void handleToggleLike(item)}
+              style={styles.railBtn}
+              accessibilityLabel="Like reel"
+            >
+              <Heart
+                size={26}
+                color={item.likedByMe ? COLORS.live : COLORS.white}
+                fill={item.likedByMe ? COLORS.live : 'transparent'}
+              />
+              <Text style={styles.railCount}>{formatCompactCount(item.likesCount)}</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => setCommentsReel(item)}
+              style={styles.railBtn}
+              accessibilityLabel="Open comments"
+            >
+              <MessageCircle size={25} color={COLORS.white} />
+              <Text style={styles.railCount}>{formatCompactCount(item.commentsCount)}</Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => void handleShare(item)}
+              style={styles.railBtn}
+              accessibilityLabel="Share reel"
+            >
+              <Share2 size={24} color={COLORS.white} />
+              <Text style={styles.railCount}>{formatCompactCount(item.sharesCount)}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    );
+  };
+
   return (
-    <ComingNextScreen
-      pageNumber={4}
-      title="Reels Feed"
-      description="Full-screen vertical sports reels feed with likes, comments, and shares is queued."
-    />
+    <SafeAreaView style={styles.container} edges={['top']}>
+      {/* Top Overlay Header */}
+      <View style={styles.topBar}>
+        <View style={styles.modeTabs}>
+          {([
+            { key: 'for-you', label: 'For You' },
+            { key: 'verified', label: 'Verified' },
+            { key: 'following', label: 'Following' },
+          ] as const).map((tab) => {
+            const active = feedMode === tab.key;
+            return (
+              <Pressable
+                key={tab.key}
+                onPress={() => {
+                  setFeedMode(tab.key);
+                  setActiveIndex(0);
+                }}
+                style={[styles.modeBtn, active && styles.modeBtnActive]}
+              >
+                <Text style={[styles.modeText, active && styles.modeTextActive]}>
+                  {tab.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </View>
+
+        <Pressable
+          onPress={() => setFilterOpen(true)}
+          style={[
+            styles.filterBtn,
+            sportFilter !== 'ALL' && styles.filterBtnActive,
+          ]}
+          accessibilityLabel="Filter reels by sport"
+        >
+          <SlidersHorizontal
+            size={17}
+            color={sportFilter !== 'ALL' ? COLORS.white : COLORS.textPrimary}
+          />
+        </Pressable>
+      </View>
+
+      {notice ? (
+        <View style={styles.noticeToast}>
+          <Text style={styles.noticeText}>{notice}</Text>
+        </View>
+      ) : null}
+
+      {/* Full-height Paged Stage */}
+      <View
+        style={styles.stage}
+        onLayout={(e) => {
+          const h = Math.round(e.nativeEvent.layout.height);
+          if (h > 0 && h !== stageHeight) setStageHeight(h);
+        }}
+      >
+        {feedMode === 'following' && !signedIn ? (
+          <View style={styles.centerBox}>
+            <Film size={28} color={COLORS.brand} />
+            <Text style={styles.emptyTitle}>Sign in to view Following</Text>
+            <Text style={styles.emptyDesc}>
+              Switch to For You or Verified to browse reels publicly.
+            </Text>
+          </View>
+        ) : isLoading ? (
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="small" color={COLORS.brand} />
+            <Text style={styles.emptyDesc}>Loading reels...</Text>
+          </View>
+        ) : errorMessage ? (
+          <View style={styles.centerBox}>
+            <AlertCircle size={24} color={COLORS.live} />
+            <Text style={styles.emptyTitle}>Couldn't load reels</Text>
+            <Text style={styles.emptyDesc}>{errorMessage}</Text>
+            <Pressable onPress={() => void feedQuery.refetch()} style={styles.retryBtn}>
+              <RefreshCw size={14} color={COLORS.white} />
+              <Text style={styles.retryBtnText}>Retry</Text>
+            </Pressable>
+          </View>
+        ) : reels.length === 0 ? (
+          <View style={styles.centerBox}>
+            <Film size={26} color={COLORS.textMuted} />
+            <Text style={styles.emptyTitle}>No reels found</Text>
+            <Text style={styles.emptyDesc}>
+              {sportFilter === 'ALL'
+                ? 'Pull down to refresh for newly uploaded clips.'
+                : `No ${sportFilter} reels published yet.`}
+            </Text>
+            {sportFilter !== 'ALL' ? (
+              <Pressable onPress={() => setSportFilter('ALL')} style={styles.retryBtn}>
+                <Text style={styles.retryBtnText}>All Sports</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : (
+          <FlatList
+            data={reels}
+            keyExtractor={(item) => item.id}
+            renderItem={renderReel}
+            pagingEnabled
+            showsVerticalScrollIndicator={false}
+            decelerationRate="fast"
+            onViewableItemsChanged={onViewableItemsChanged}
+            viewabilityConfig={viewabilityConfig}
+            onEndReached={() => {
+              if (feedQuery.hasNextPage && !feedQuery.isFetchingNextPage) {
+                void feedQuery.fetchNextPage();
+              }
+            }}
+            onEndReachedThreshold={0.4}
+            refreshControl={
+              <RefreshControl
+                refreshing={refreshing}
+                onRefresh={onRefresh}
+                tintColor={COLORS.brand}
+                colors={[COLORS.brand]}
+              />
+            }
+          />
+        )}
+      </View>
+
+      {/* Comments Drawer Modal */}
+      <ReelCommentsSheet
+        reel={commentsReel}
+        onClose={() => setCommentsReel(null)}
+        onCommentsCountChange={(reelId, nextCount) => {
+          setOverrides((prev) => ({
+            ...prev,
+            [reelId]: { ...prev[reelId], commentsCount: nextCount },
+          }));
+          setCommentsReel((prev) =>
+            prev && prev.id === reelId ? { ...prev, commentsCount: nextCount } : prev
+          );
+        }}
+      />
+
+      {/* Sport Filter Sheet */}
+      <Modal
+        visible={filterOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterOpen(false)}
+      >
+        <Pressable style={styles.modalOverlay} onPress={() => setFilterOpen(false)}>
+          <Pressable style={styles.modalSheet} onPress={() => {}}>
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Filter Reels by Sport</Text>
+              <Pressable onPress={() => setFilterOpen(false)} hitSlop={8}>
+                <X size={20} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
+            <View style={styles.modalGrid}>
+              {SPORTS.map((sp) => {
+                const active = sportFilter === sp;
+                return (
+                  <Pressable
+                    key={sp}
+                    onPress={() => {
+                      setSportFilter(sp);
+                      setActiveIndex(0);
+                      setFilterOpen(false);
+                    }}
+                    style={[styles.modalOption, active && styles.modalOptionActive]}
+                  >
+                    <Text
+                      style={[
+                        styles.modalOptionText,
+                        active && styles.modalOptionTextActive,
+                      ]}
+                    >
+                      {sp === 'ALL' ? 'All Sports' : sp}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </SafeAreaView>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.black,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    backgroundColor: COLORS.bg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.border,
+  },
+  modeTabs: {
+    flex: 1,
+    flexDirection: 'row',
+    gap: 6,
+  },
+  modeBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 9,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  modeBtnActive: {
+    backgroundColor: COLORS.brandSoft,
+    borderColor: COLORS.brand,
+  },
+  modeText: {
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  modeTextActive: {
+    color: COLORS.brand,
+  },
+  filterBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filterBtnActive: {
+    backgroundColor: COLORS.brand,
+    borderColor: COLORS.brand,
+  },
+  noticeToast: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.brand,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+  },
+  noticeText: {
+    color: COLORS.textPrimary,
+    fontSize: 12,
+    fontWeight: '600',
+    textAlign: 'center',
+  },
+  stage: {
+    flex: 1,
+    backgroundColor: COLORS.black,
+  },
+  centerBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 28,
+    gap: 10,
+    backgroundColor: COLORS.bg,
+  },
+  emptyTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 17,
+    fontWeight: '800',
+  },
+  emptyDesc: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 18,
+  },
+  retryBtn: {
+    marginTop: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: COLORS.brand,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+  },
+  retryBtnText: {
+    color: COLORS.white,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  reelSlide: {
+    width: '100%',
+    backgroundColor: COLORS.surface,
+    justifyContent: 'flex-end',
+    overflow: 'hidden',
+  },
+  fallbackBg: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  reelScrim: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(7,13,26,0.34)',
+  },
+  playOverlayBtn: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '38%',
+    alignItems: 'center',
+    gap: 8,
+  },
+  playCircle: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: 'rgba(7,13,26,0.72)',
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.75)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  playCaptionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(7,13,26,0.72)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 8,
+  },
+  playCaption: {
+    color: COLORS.white,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  bottomRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingBottom: 22,
+    paddingTop: 18,
+    gap: 14,
+    backgroundColor: 'rgba(7,13,26,0.58)',
+  },
+  authorBlock: {
+    flex: 1,
+    gap: 8,
+  },
+  authorLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  authorNameWrap: {
+    flex: 1,
+    gap: 1,
+  },
+  authorTitleLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  authorName: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  authorSub: {
+    color: COLORS.brand,
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  caption: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  viewsText: {
+    color: COLORS.textSecondary,
+    fontSize: 11,
+    fontWeight: '600',
+  },
+  actionRail: {
+    alignItems: 'center',
+    gap: 18,
+    paddingBottom: 2,
+  },
+  railBtn: {
+    alignItems: 'center',
+    gap: 3,
+  },
+  railCount: {
+    color: COLORS.white,
+    fontSize: 11,
+    fontWeight: '700',
+    fontVariant: ['tabular-nums'],
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(2,6,23,0.72)',
+    justifyContent: 'flex-end',
+  },
+  modalSheet: {
+    backgroundColor: COLORS.surface,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderColor: COLORS.borderStrong,
+    padding: 20,
+    paddingBottom: 32,
+    gap: 16,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  modalTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  modalGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  modalOption: {
+    width: '48%',
+    paddingVertical: 13,
+    borderRadius: 12,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+    alignItems: 'center',
+  },
+  modalOptionActive: {
+    backgroundColor: COLORS.brand,
+    borderColor: COLORS.brand,
+  },
+  modalOptionText: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  modalOptionTextActive: {
+    color: COLORS.white,
+  },
+});

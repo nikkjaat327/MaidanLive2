@@ -203,13 +203,22 @@ export default function LiveStreamsScreen() {
         <View style={styles.headerTitleWrap}>
           <Text style={styles.eyebrow}>LIVE COVERAGE</Text>
           <View style={styles.titleRow}>
-            <Text style={styles.title}>Broadcasts</Text>
-            {totalLiveCount > 0 ? (
-              <View style={styles.liveCountChip}>
-                <View style={styles.liveDot} />
-                <Text style={styles.liveCountText}>{totalLiveCount} LIVE</Text>
-              </View>
-            ) : null}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+              <Text style={styles.title}>Broadcasts</Text>
+              {totalLiveCount > 0 ? (
+                <View style={styles.liveCountChip}>
+                  <View style={styles.liveDot} />
+                  <Text style={styles.liveCountText}>{totalLiveCount} LIVE</Text>
+                </View>
+              ) : null}
+            </View>
+            <Pressable
+              onPress={() => router.push('/replays')}
+              style={styles.replaysLinkBtn}
+              hitSlop={8}
+            >
+              <Text style={styles.replaysLinkText}>Replays</Text>
+            </Pressable>
           </View>
         </View>
       </View>
@@ -619,6 +628,19 @@ const styles = StyleSheet.create({
     color: COLORS.live,
     fontSize: 10,
     fontWeight: '800',
+  },
+  replaysLinkBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 9,
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+  },
+  replaysLinkText: {
+    color: COLORS.brand,
+    fontSize: 12,
+    fontWeight: '700',
   },
   controlsBlock: {
     paddingTop: 12,

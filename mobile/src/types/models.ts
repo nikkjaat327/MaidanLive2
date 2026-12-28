@@ -126,6 +126,22 @@ export interface ReelsFeedPage {
   hasMore: boolean;
 }
 
+export interface ReelCommentItem {
+  id: string;
+  reelId: string;
+  userId: string;
+  user: {
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl?: string;
+  } | null;
+  text: string;
+  commentKind?: 'COMMENT' | 'COACH_FEEDBACK';
+  feedbackFocus?: string;
+  createdAt: string;
+}
+
 export type SponsorPlacement =
   | 'home_feed'
   | 'live_page'

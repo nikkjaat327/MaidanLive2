@@ -29,6 +29,14 @@ export const homeApi = {
     return dedupeById(Array.isArray(data?.streams) ? data.streams : []);
   },
 
+  async getReplays(gameName?: string): Promise<LiveStreamData[]> {
+    const client = await getViewerApi();
+    const { data } = await client.get<{ replays?: LiveStreamData[] }>('/live/replays', {
+      params: gameName && gameName !== 'ALL' ? { gameName } : undefined,
+    });
+    return dedupeById(Array.isArray(data?.replays) ? data.replays : []);
+  },
+
   async getTournaments(params?: {
     sportType?: string;
     status?: string;
