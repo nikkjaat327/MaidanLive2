@@ -53,6 +53,7 @@ import { ObsAudioPeakMeter } from './ObsAudioPeakMeter.tsx';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { resolveCameraLiveWebUrl } from '../../utils/obsTransformGeometry.ts';
 import { scoreboardService } from '../../services/scoreboard/scoreboardService.ts';
+import { useSocket } from '../../hooks/useSocket.ts';
 import { BrandLogo } from '../common/BrandLogo.tsx';
 
 function MaidanLiveMark({ className = 'w-5 h-5' }: { className?: string }) {
@@ -65,12 +66,6 @@ function MaidanLiveMark({ className = 'w-5 h-5' }: { className?: string }) {
     />
   );
 }
-import stadiumFloodlightImg from '../../assets/images/stadium_floodlight_hero_1795011087164.jpg';
-import liveBroadcastHeroImg from '../../assets/images/live_broadcasts_hero_1797835428626.jpg';
-import arenaTurfImg from '../../assets/images/arena_turf_empty_1795011087551.jpg';
-import footballActionImg from '../../assets/images/player_card_football_clean_1797860812873.jpg';
-import tournamentsTrophyImg from '../../assets/images/tournaments_trophy_hero_1797836384801.jpg';
-import leaderboardsTrophyImg from '../../assets/images/leaderboards_trophy_hero_1797838694792.jpg';
 
 type DeckTab = 'scoreboard' | 'graphics' | 'scenes' | 'replay' | 'audio';
 type SportKey = 'football' | 'cricket' | 'kabaddi' | 'volleyball';
@@ -102,6 +97,9 @@ interface BroadcastControlRoomDeskProps {
   activatingBroadcast: boolean;
   endingBroadcast: boolean;
   togglingScoreboard: boolean;
+  canControlRecord?: boolean;
+  executingObsAction?: 'start_stream' | 'stop_stream' | 'start_record' | 'stop_record' | null;
+  onControlObsOutput?: (action: 'start_stream' | 'stop_stream' | 'start_record' | 'stop_record') => void;
   onSelectMatch: (matchId: string) => void;
   onSelectCameraPreview: (cam: BroadcastCameraData) => void;
   onCutCameraLive: (cam: BroadcastCameraData) => void;
@@ -163,11 +161,27 @@ function formatMmSs(totalSeconds: number): string {
   return `${String(m).padStart(2, '0')} : ${String(s).padStart(2, '0')}`;
 }
 
-function formatMmSsCompact(totalSeconds: number): string {
-  const safe = Math.max(0, Math.floor(totalSeconds));
-  const m = Math.floor(safe / 60);
-  const s = safe % 60;
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+function formatEventTime(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false });
+}
+
+function formatRealEventText(ev: ScoreHistoryItem, teamAName: string, teamBName: string): string {
+  const raw = String(ev.action || ev.details?.summary || ev.details?.snippet || '').trim();
+  if (!raw) return ev.eventType ? ev.eventType.replace(/_/g, ' ') : 'Match update';
+  return raw
+    .replace(/\bTeam A\b/g, teamAName)
+    .replace(/\bTeam B\b/g, teamBName);
+}
+
+function formatBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes >= 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${Math.round(bytes)} B`;
 }
 
 function SignalBars({ tone }: { tone: 'good' | 'warn' | 'off' }) {
@@ -227,6 +241,9 @@ export function BroadcastControlRoomDesk({
   activatingBroadcast,
   endingBroadcast,
   togglingScoreboard,
+  canControlRecord = false,
+  executingObsAction = null,
+  onControlObsOutput,
   onSelectMatch,
   onSelectCameraPreview,
   onCutCameraLive,
@@ -252,7 +269,6 @@ export function BroadcastControlRoomDesk({
 }: BroadcastControlRoomDeskProps) {
   const [sourceTab, setSourceTab] = useState<'cameras' | 'inputs'>('cameras');
   const [deckTab, setDeckTab] = useState<DeckTab>('scoreboard');
-  const [activeQuickScene, setActiveQuickScene] = useState<string>('match_live');
   const [ftbActive, setFtbActive] = useState(false);
   const [matchPickerOpen, setMatchPickerOpen] = useState(false);
   const matchPickerRef = useRef<HTMLDivElement | null>(null);
@@ -275,39 +291,63 @@ export function BroadcastControlRoomDesk({
     };
   }, [matchPickerOpen]);
 
-  // Live broadcast clock (ticks when stream active)
+  // Live broadcast clock (strictly derived from real OBS stream duration / match startedAt)
   const isLiveStreaming = Boolean(
     (obsConnected && profile.obsStreamActive) || matchStream?.broadcastPublished
   );
   const [streamElapsedSec, setStreamElapsedSec] = useState(0);
   useEffect(() => {
+    if (!isLiveStreaming) {
+      setStreamElapsedSec(0);
+      return;
+    }
+    const obsDurationSec =
+      obsConnected &&
+      typeof profile.obsStreamDurationMs === 'number' &&
+      Number.isFinite(profile.obsStreamDurationMs) &&
+      profile.obsStreamDurationMs >= 0
+        ? Math.floor(profile.obsStreamDurationMs / 1000)
+        : null;
     const startIso =
       (matchStream as any)?.startedAt ||
+      (matchStream as any)?.activatedAt ||
       (matchStream as any)?.broadcastStartedAt ||
-      (matchStream as any)?.actualStartTime ||
       null;
-    if (!isLiveStreaming) return;
     const baseMs = startIso ? new Date(startIso).getTime() : NaN;
-    if (Number.isFinite(baseMs) && baseMs <= Date.now()) {
-      setStreamElapsedSec(Math.floor((Date.now() - baseMs) / 1000));
-    }
-    const id = window.setInterval(() => {
-      if (Number.isFinite(baseMs) && baseMs <= Date.now()) {
+    const syncClock = () => {
+      if (obsDurationSec !== null) {
+        setStreamElapsedSec(obsDurationSec);
+      } else if (Number.isFinite(baseMs) && baseMs <= Date.now()) {
         setStreamElapsedSec(Math.floor((Date.now() - baseMs) / 1000));
       } else {
+        setStreamElapsedSec(0);
+      }
+    };
+    syncClock();
+    const id = window.setInterval(() => {
+      if (Number.isFinite(baseMs) && baseMs <= Date.now() && obsDurationSec === null) {
+        setStreamElapsedSec(Math.floor((Date.now() - baseMs) / 1000));
+      } else if (obsDurationSec !== null) {
         setStreamElapsedSec((prev) => prev + 1);
       }
     }, 1000);
     return () => window.clearInterval(id);
-  }, [isLiveStreaming, matchStream]);
+  }, [isLiveStreaming, matchId, obsConnected, profile.obsStreamDurationMs, matchStream]);
 
-  // Local Match Time clock inside Scoreboard panel
+  // Match Time clock synced from real server score details
   const [matchTimeSec, setMatchTimeSec] = useState(0);
   const [matchClockRunning, setMatchClockRunning] = useState(false);
   useEffect(() => {
-    const clockFromDetails = Number((liveScore?.sportSpecificDetails as any)?.clockSeconds);
-    if (Number.isFinite(clockFromDetails) && clockFromDetails > 0) {
-      setMatchTimeSec(clockFromDetails);
+    setMatchTimeSec(0);
+    setMatchClockRunning(false);
+  }, [matchId]);
+  useEffect(() => {
+    const details = (liveScore?.sportSpecificDetails || {}) as Record<string, any>;
+    const clockFromDetails = Number(
+      details.clockSeconds ?? details.kabaddi?.clock?.remainingSeconds ?? NaN
+    );
+    if (Number.isFinite(clockFromDetails) && clockFromDetails >= 0) {
+      setMatchTimeSec(Math.floor(clockFromDetails));
     }
   }, [liveScore?.sportSpecificDetails]);
   useEffect(() => {
@@ -316,19 +356,19 @@ export function BroadcastControlRoomDesk({
     return () => window.clearInterval(id);
   }, [matchClockRunning]);
 
-  // Recording toggle state (tracks local timer if OBS doesn't push recording bytes)
-  const [localRecording, setLocalRecording] = useState(false);
-  const [recordingSec, setRecordingSec] = useState(0);
-  const isRecording = Boolean((profile as any)?.obsRecordingActive || localRecording);
-  useEffect(() => {
-    if (!isRecording) return;
-    const id = window.setInterval(() => setRecordingSec((v) => v + 1), 1000);
-    return () => window.clearInterval(id);
-  }, [isRecording]);
-  const estimatedRecMb = ((recordingSec * 0.78) / 10).toFixed(1);
+  // Real OBS Recording state (no simulated local timer or estimated MB)
+  const isRecording = Boolean(obsConnected && profile.obsRecordActive);
+  const recordTimecodeDisplay = isRecording
+    ? profile.obsRecordTimecode?.trim() || 'Recording'
+    : '00:00:00';
+  const recordBusy = executingObsAction === 'start_record' || executingObsAction === 'stop_record';
 
-  // Sport & period state
-  const detectedSport = normalizeSportKey(matchStream?.sportType || liveScore?.sportType);
+  // Sport & period state (ObsStudioMatchSummary uses gameName)
+  const rawMatchSport =
+    (matchStream as LiveStreamData | null)?.sportType ||
+    (matchStream as ObsStudioMatchSummary | null)?.gameName ||
+    liveScore?.sportType;
+  const detectedSport = normalizeSportKey(rawMatchSport);
   const [selectedSport, setSelectedSport] = useState<SportKey>(detectedSport);
   useEffect(() => setSelectedSport(detectedSport), [detectedSport]);
 
@@ -343,21 +383,21 @@ export function BroadcastControlRoomDesk({
     setSelectedPeriod(serverPeriod || PERIOD_OPTIONS[selectedSport][0]);
   }, [selectedSport, liveScore?.sportSpecificDetails]);
 
-  // Score editing helpers
+  // Score editing & period persistence helpers
   const scoreA = liveScore?.teamAScore ?? 0;
   const scoreB = liveScore?.teamBScore ?? 0;
   const teamAName = matchStream?.teamAName || 'Team A';
   const teamBName = matchStream?.teamBName || 'Team B';
-  const teamALogo = (matchStream as LiveStreamData | null)?.teamALogo || '';
-  const teamBLogo = (matchStream as LiveStreamData | null)?.teamBLogo || '';
+  const teamALogo = (matchStream as LiveStreamData | ObsStudioMatchSummary | null)?.teamALogo || '';
+  const teamBLogo = (matchStream as LiveStreamData | ObsStudioMatchSummary | null)?.teamBLogo || '';
   const tournamentLabel =
     (matchStream as any)?.tournamentName ||
     matchStream?.matchTitle ||
     `${teamAName} vs ${teamBName}`;
   const sportLabel =
     SPORT_META.find((s) => s.key === selectedSport)?.label ||
-    matchStream?.sportType ||
-    'Football';
+    rawMatchSport ||
+    'Match';
 
   const [savingScore, setSavingScore] = useState(false);
   const applyScoreDelta = useCallback(
@@ -370,7 +410,7 @@ export function BroadcastControlRoomDesk({
         const res = await scoreboardService.updateScore(matchId, {
           teamAScore: nextA,
           teamBScore: nextB,
-          sportType: matchStream?.sportType || sportLabel,
+          sportType: rawMatchSport || sportLabel,
           sportSpecificDetails: {
             ...(liveScore?.sportSpecificDetails || {}),
             period: selectedPeriod,
@@ -379,68 +419,209 @@ export function BroadcastControlRoomDesk({
         });
         onScoreChange(res.score);
       } catch {
-        // Silent keep current score on error
+        // Keep authoritative server score on error
       } finally {
         setSavingScore(false);
       }
     },
-    [matchId, savingScore, scoreA, scoreB, matchStream?.sportType, sportLabel, liveScore?.sportSpecificDetails, selectedPeriod, matchTimeSec, onScoreChange]
+    [matchId, savingScore, scoreA, scoreB, rawMatchSport, sportLabel, liveScore?.sportSpecificDetails, selectedPeriod, matchTimeSec, onScoreChange]
   );
 
-  // Match Events (real score history + inline Add / Delete)
+  const handlePeriodChange = useCallback(
+    async (nextPeriod: string) => {
+      setSelectedPeriod(nextPeriod);
+      if (!matchId || savingScore) return;
+      try {
+        const res = await scoreboardService.updateScore(matchId, {
+          sportType: rawMatchSport || sportLabel,
+          sportSpecificDetails: {
+            ...(liveScore?.sportSpecificDetails || {}),
+            period: nextPeriod,
+            clockSeconds: matchTimeSec,
+          },
+        });
+        onScoreChange(res.score);
+      } catch {
+        // Ignore network error, UI will re-sync on next server update
+      }
+    },
+    [matchId, savingScore, rawMatchSport, sportLabel, liveScore?.sportSpecificDetails, matchTimeSec, onScoreChange]
+  );
+
+  // Match Events (authoritative server ScoreHistory + live socket updates)
   const [events, setEvents] = useState<ScoreHistoryItem[]>([]);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsError, setEventsError] = useState<string | null>(null);
   const [addEventOpen, setAddEventOpen] = useState(false);
   const [eventTeam, setEventTeam] = useState<'A' | 'B'>('A');
-  const [eventLabel, setEventLabel] = useState('Goal');
+  const [eventLabel, setEventLabel] = useState('');
   const [eventSaving, setEventSaving] = useState(false);
+  const [eventActionError, setEventActionError] = useState<string | null>(null);
   const [editingEventId, setEditingEventId] = useState<string | null>(null);
   const [editingEventText, setEditingEventText] = useState('');
 
+  const eventPlaceholder =
+    selectedSport === 'kabaddi'
+      ? 'Raid, Super Tackle...'
+      : selectedSport === 'cricket'
+        ? 'Four, Six, Wicket...'
+        : selectedSport === 'volleyball'
+          ? 'Spike, Ace, Block...'
+          : 'Goal, Foul, Save...';
+
   const loadEvents = useCallback(async () => {
-    if (!matchId) return;
+    if (!matchId) {
+      setEvents([]);
+      return;
+    }
+    setEventsLoading(true);
+    setEventsError(null);
     try {
       const list = await scoreboardService.getScoreHistory(matchId);
-      setEvents(Array.isArray(list) ? list.slice(0, 12) : []);
+      setEvents(Array.isArray(list) ? list.slice(0, 25) : []);
     } catch {
-      setEvents([]);
+      setEventsError('Could not load match events.');
+    } finally {
+      setEventsLoading(false);
     }
   }, [matchId]);
 
   useEffect(() => {
+    setEvents([]);
+    setEditingEventId(null);
+    setEventActionError(null);
     void loadEvents();
-  }, [loadEvents, liveScore?.teamAScore, liveScore?.teamBScore]);
+  }, [matchId, loadEvents]);
+
+  // Live viewer count synced from server payload + real-time socket events
+  const [liveViewerCount, setLiveViewerCount] = useState<number | null>(() => {
+    const initial = (matchStream as ObsStudioMatchSummary | null)?.activeViewers;
+    return typeof initial === 'number' && Number.isFinite(initial) ? initial : null;
+  });
+  useEffect(() => {
+    const initial = (matchStream as ObsStudioMatchSummary | null)?.activeViewers;
+    setLiveViewerCount(typeof initial === 'number' && Number.isFinite(initial) ? initial : null);
+  }, [matchId, (matchStream as ObsStudioMatchSummary | null)?.activeViewers]);
+
+  const totalViewsCount = Number((matchStream as ObsStudioMatchSummary | null)?.totalViewsCount ?? 0);
+
+  const { socket } = useSocket(matchId, () => {
+    void loadEvents();
+  });
+
+  useEffect(() => {
+    if (!matchId) return;
+    const handleTimeline = (payload: { streamId?: string }) => {
+      if (payload?.streamId && payload.streamId !== matchId) return;
+      void loadEvents();
+    };
+    const handleCommentaryDeleted = (payload: { streamId?: string; commentaryId?: string }) => {
+      if (payload?.streamId && payload.streamId !== matchId) return;
+      if (payload?.commentaryId) {
+        setEvents((prev) => prev.filter((e) => e._id !== payload.commentaryId));
+      } else {
+        void loadEvents();
+      }
+    };
+    const handleCommentaryUpdated = (payload: { streamId?: string; commentary?: ScoreHistoryItem }) => {
+      if (payload?.streamId && payload.streamId !== matchId) return;
+      if (payload?.commentary?._id) {
+        setEvents((prev) =>
+          prev.map((e) => (e._id === payload.commentary!._id ? payload.commentary! : e))
+        );
+      } else {
+        void loadEvents();
+      }
+    };
+    const handleViewers = (payload: { streamId?: string; targetId?: string; viewers?: number }) => {
+      const target = payload?.streamId || payload?.targetId;
+      if (target && target !== matchId) return;
+      if (typeof payload?.viewers === 'number' && Number.isFinite(payload.viewers)) {
+        setLiveViewerCount(payload.viewers);
+      }
+    };
+
+    socket.on('score:updated', handleTimeline);
+    socket.on('score:event:created', handleTimeline);
+    socket.on('score:event:corrected', handleTimeline);
+    socket.on('score:undo', handleTimeline);
+    socket.on('score:reset', handleTimeline);
+    socket.on('commentary:added', handleTimeline);
+    socket.on('commentary:updated', handleCommentaryUpdated);
+    socket.on('commentary:deleted', handleCommentaryDeleted);
+    socket.on('match:timeline:updated', handleTimeline);
+    socket.on('stream:viewers', handleViewers);
+    socket.on('viewer:count_updated', handleViewers);
+
+    return () => {
+      socket.off('score:updated', handleTimeline);
+      socket.off('score:event:created', handleTimeline);
+      socket.off('score:event:corrected', handleTimeline);
+      socket.off('score:undo', handleTimeline);
+      socket.off('score:reset', handleTimeline);
+      socket.off('commentary:added', handleTimeline);
+      socket.off('commentary:updated', handleCommentaryUpdated);
+      socket.off('commentary:deleted', handleCommentaryDeleted);
+      socket.off('match:timeline:updated', handleTimeline);
+      socket.off('stream:viewers', handleViewers);
+      socket.off('viewer:count_updated', handleViewers);
+    };
+  }, [socket, matchId, loadEvents]);
 
   const handleCreateEvent = useCallback(async () => {
-    if (!matchId || eventSaving) return;
+    const trimmed = eventLabel.trim();
+    if (!matchId || eventSaving || !trimmed) return;
     setEventSaving(true);
+    setEventActionError(null);
     try {
       const tName = eventTeam === 'A' ? teamAName : teamBName;
       const min = Math.floor(matchTimeSec / 60);
-      const snippet = `${min > 0 ? `${min}' ` : ''}${eventLabel.trim() || 'Event'} — ${tName}`;
+      const snippet = `${min > 0 ? `${min}' ` : ''}${trimmed} — ${tName}`;
       await scoreboardService.submitCommentary(matchId, snippet, 'HIGHLIGHT');
+      setEventLabel('');
       setAddEventOpen(false);
       await loadEvents();
     } catch {
-      // Ignore gracefully
+      setEventActionError('Failed to save match event.');
     } finally {
       setEventSaving(false);
     }
   }, [matchId, eventSaving, eventTeam, teamAName, teamBName, matchTimeSec, eventLabel, loadEvents]);
 
+  const handleUpdateEvent = useCallback(
+    async (eventId: string) => {
+      const trimmed = editingEventText.trim();
+      if (!matchId || !trimmed) return;
+      setEventSaving(true);
+      setEventActionError(null);
+      try {
+        const res = await scoreboardService.updateCommentary(matchId, eventId, trimmed);
+        setEvents((prev) => prev.map((x) => (x._id === eventId ? res.commentary : x)));
+        setEditingEventId(null);
+      } catch {
+        setEventActionError('Failed to update match event.');
+      } finally {
+        setEventSaving(false);
+      }
+    },
+    [matchId, editingEventText]
+  );
+
   const handleDeleteEvent = useCallback(
     async (eventId: string) => {
       if (!matchId) return;
+      setEventActionError(null);
       try {
         await scoreboardService.deleteCommentary(matchId, eventId);
-        setEvents((prev) => prev.filter((e) => (e._id || (e as any).id) !== eventId));
+        setEvents((prev) => prev.filter((e) => e._id !== eventId));
       } catch {
-        // Ignore gracefully
+        setEventActionError('Failed to delete match event.');
       }
     },
     [matchId]
   );
 
-  // Enabled cameras ordered (show 4 slots in 2×2 grid matching reference)
+  // Enabled cameras ordered (show 4 slots in 2×2 grid)
   const enabledCameras = useMemo(
     () => cameras.filter((c) => c.enabled !== false).slice(0, 6),
     [cameras]
@@ -462,95 +643,84 @@ export function BroadcastControlRoomDesk({
 
   const showScoreboardBar = (matchStream as LiveStreamData | null)?.showScoreboardOnYoutube !== false;
   const youtubeConnected = Boolean((matchStream as LiveStreamData | null)?.youtubeVideoId);
-  const viewerCount = Number((matchStream as any)?.viewerCount ?? 0);
 
-  // Real OBS Telemetry (honest zeros when disconnected)
+  // Real OBS Telemetry (no hardcoded Mbps, 1080p, or 30 fps fallbacks)
   const fps = obsConnected && profile.obsStats ? Math.round(profile.obsStats.activeFps || 0) : 0;
   const skippedFrames = obsConnected && profile.obsStats ? profile.obsStats.outputSkippedFrames || 0 : 0;
   const totalFrames = obsConnected && profile.obsStats ? profile.obsStats.outputTotalFrames || 0 : 0;
   const droppedPct = totalFrames > 0 ? ((skippedFrames / totalFrames) * 100).toFixed(1) : '0.0';
-  const bitrateLabel = obsConnected && isLiveStreaming ? '6.2 Mbps' : '0.0 Mbps';
-  const outputLabel = obsConnected ? `1080p · ${fps || 30} fps` : 'Standby';
+  const streamBytes = obsConnected && typeof profile.obsStreamBytes === 'number' ? profile.obsStreamBytes : null;
+  const streamDurationMs =
+    obsConnected && typeof profile.obsStreamDurationMs === 'number' ? profile.obsStreamDurationMs : null;
+  const bitrateLabel =
+    obsConnected && isLiveStreaming && streamBytes !== null && streamDurationMs !== null && streamDurationMs > 0
+      ? `${((streamBytes * 8) / (streamDurationMs / 1000) / 1_000_000).toFixed(1)} Mbps`
+      : '—';
+  const activeRes = activeProgramCam?.telemetry?.resolutionActual || activeProgramCam?.resolution || '';
+  const outputLabel = !obsConnected
+    ? 'Offline'
+    : fps > 0
+      ? `${activeRes ? `${activeRes} · ` : ''}${fps} fps`
+      : 'Connected';
+  const headerQualityLabel = !obsConnected
+    ? 'Offline'
+    : fps > 0
+      ? `${fps} fps`
+      : 'OBS Ready';
 
-  // Quick Scenes 3×2 thumbnail definitions (mapped to real scenes or overlays)
-  const highlightTitle =
-    selectedSport === 'cricket'
-      ? 'WICKET!'
-      : selectedSport === 'kabaddi'
-        ? 'SUPER RAID!'
-        : selectedSport === 'volleyball'
-          ? 'POINT!'
-          : 'GOAL!';
+  // Real scenes only (from OBS Studio & saved MongoDB scenes — never fake placeholder tiles)
+  const realQuickScenes = useMemo(() => {
+    const items: Array<{
+      id: string;
+      label: string;
+      sublabel: string;
+      active: boolean;
+      previewImage: string;
+      action: () => void;
+    }> = [];
 
-  const quickSceneTiles = useMemo(
-    () => [
-      {
-        id: 'match_live',
-        label: 'Match Live',
-        image: stadiumFloodlightImg,
-        overlayText: '',
+    for (const sceneName of profile.obsScenes || []) {
+      const friendly = profile.sceneLabels?.[sceneName]?.trim() || sceneName;
+      const linkedCam = cameras.find((c) => c.obsSceneName === sceneName);
+      const snap = linkedCam ? previewSnapshots[linkedCam.cameraId]?.imageData || '' : '';
+      items.push({
+        id: `obs:${sceneName}`,
+        label: friendly,
+        sublabel: 'OBS Scene',
+        active: obsConnected && profile.activeObsScene === sceneName,
+        previewImage: snap,
         action: () => {
           setFtbActive(false);
-          onUpdateOverlay({ fullScoreboardVisible: false, sponsorAdVisible: false });
-          const matchScene = scenes.find((s) => /live|main|match/i.test(s.name));
-          if (matchScene) onApplySavedScene(matchScene);
+          if (obsConnected) onSwitchObsScene(sceneName);
         },
-      },
-      {
-        id: 'starting_soon',
-        label: 'Starting Soon',
-        image: liveBroadcastHeroImg,
-        overlayText: 'MATCH STARTING SOON',
+      });
+    }
+
+    for (const sc of scenes) {
+      if (items.some((it) => it.label.toLowerCase() === sc.name.toLowerCase())) continue;
+      const linkedCam = sc.mainCameraId
+        ? cameras.find((c) => c.cameraId === sc.mainCameraId)
+        : cameras.find((c) => sc.cameraIds?.includes(c.cameraId));
+      const snap = linkedCam ? previewSnapshots[linkedCam.cameraId]?.imageData || '' : '';
+      items.push({
+        id: `saved:${sc.id}`,
+        label: sc.name,
+        sublabel: sc.layoutType ? sc.layoutType.replace(/_/g, ' ') : 'Saved Scene',
+        active: Boolean(obsConnected && sc.obsSceneName && profile.activeObsScene === sc.obsSceneName),
+        previewImage: snap,
         action: () => {
-          const found = (profile.obsScenes || []).find((n) => /start|intro|soon/i.test(n));
-          if (found && obsConnected) onSwitchObsScene(found);
+          setFtbActive(false);
+          onApplySavedScene(sc);
         },
-      },
-      {
-        id: 'half_time',
-        label: 'Half Time',
-        image: arenaTurfImg,
-        overlayText: selectedSport === 'cricket' ? 'INNINGS BREAK' : 'HALF TIME',
-        action: () => {
-          const found = (profile.obsScenes || []).find((n) => /half|break/i.test(n));
-          if (found && obsConnected) onSwitchObsScene(found);
-          else onUpdateOverlay({ fullScoreboardVisible: true });
-        },
-      },
-      {
-        id: 'highlight',
-        label: highlightTitle === 'GOAL!' ? 'Goal!' : highlightTitle.charAt(0) + highlightTitle.slice(1).toLowerCase(),
-        image: footballActionImg,
-        overlayText: highlightTitle,
-        action: () => {
-          const found = (profile.obsScenes || []).find((n) => /goal|wicket|replay|highlight/i.test(n));
-          if (found && obsConnected) onSwitchObsScene(found);
-        },
-      },
-      {
-        id: 'player_intro',
-        label: 'Player Intro',
-        image: tournamentsTrophyImg,
-        overlayText: '',
-        showSilhouette: true,
-        action: () => {
-          const found = (profile.obsScenes || []).find((n) => /player|lineup|intro/i.test(n));
-          if (found && obsConnected) onSwitchObsScene(found);
-        },
-      },
-      {
-        id: 'match_result',
-        label: 'Match Result',
-        image: leaderboardsTrophyImg,
-        overlayText: 'FULL TIME',
-        action: () => {
-          onUpdateOverlay({ fullScoreboardVisible: true, sponsorAdVisible: false });
-          const found = (profile.obsScenes || []).find((n) => /full|result|end/i.test(n));
-          if (found && obsConnected) onSwitchObsScene(found);
-        },
-      },
-    ],
-    [highlightTitle, obsConnected, onApplySavedScene, onSwitchObsScene, onUpdateOverlay, profile.obsScenes, scenes, selectedSport]
+      });
+    }
+
+    return items.slice(0, 6);
+  }, [cameras, obsConnected, onApplySavedScene, onSwitchObsScene, previewSnapshots, profile.activeObsScene, profile.obsScenes, profile.sceneLabels, scenes]);
+
+  const replaySceneName = useMemo(
+    () => (profile.obsScenes || []).find((s) => /replay/i.test(s)) || '',
+    [profile.obsScenes]
   );
 
   return (
@@ -681,14 +851,17 @@ export function BroadcastControlRoomDesk({
             <span>{formatClock(streamElapsedSec)}</span>
           </div>
 
-          <div className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#141A26] border border-white/10 text-xs font-bold tabular-nums text-slate-200">
+          <div
+            className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#141A26] border border-white/10 text-xs font-bold tabular-nums text-slate-200"
+            title={totalViewsCount > 0 ? `${totalViewsCount.toLocaleString()} total views` : 'Active live viewers'}
+          >
             <Users className="w-3.5 h-3.5 text-slate-400" />
-            <span>{viewerCount.toLocaleString()}</span>
+            <span>{liveViewerCount !== null ? liveViewerCount.toLocaleString() : '—'}</span>
           </div>
 
           <div className="hidden lg:inline-flex items-center gap-1.5 h-8 px-2.5 rounded-lg bg-[#141A26] border border-white/10 text-xs font-bold text-slate-200">
             <SignalBars tone={obsConnected ? 'good' : 'off'} />
-            <span>HD 1080p</span>
+            <span>{headerQualityLabel}</span>
           </div>
 
           <button
@@ -789,11 +962,12 @@ export function BroadcastControlRoomDesk({
                             className="w-full h-full object-cover"
                           />
                         ) : (
-                          <img
-                            src={slotIdx % 2 === 0 ? arenaTurfImg : footballActionImg}
-                            alt=""
-                            className="w-full h-full object-cover opacity-35 grayscale"
-                          />
+                          <div className="w-full h-full bg-[#090D16] flex flex-col items-center justify-center gap-1 px-2 text-center">
+                            <Video className="w-5 h-5 text-slate-600" />
+                            <span className="text-[10px] font-semibold text-slate-500">
+                              {isOnline ? 'Waiting for frame' : 'No Signal'}
+                            </span>
+                          </div>
                         )}
 
                         {/* Top scrim */}
@@ -907,11 +1081,12 @@ export function BroadcastControlRoomDesk({
                       className={`w-full h-full ${hasObsCompositeSnapshot ? 'object-contain bg-black' : 'object-cover'}`}
                     />
                   ) : (
-                    <img
-                      src={stadiumFloodlightImg}
-                      alt="Program Standby"
-                      className="w-full h-full object-cover opacity-50"
-                    />
+                    <div className="w-full h-full bg-[#070A12] flex flex-col items-center justify-center gap-1.5 px-4 text-center">
+                      <Signal className="w-6 h-6 text-slate-600" />
+                      <span className="text-xs font-bold text-slate-400">
+                        {obsConnected ? 'Waiting for OBS Program Frame' : 'OBS Offline · No Live Feed'}
+                      </span>
+                    </div>
                   )}
 
                   {/* Actual Selected Broadcast Scoreboard Overlay (never mock!) */}
@@ -1211,7 +1386,7 @@ export function BroadcastControlRoomDesk({
                         <select
                           id="cr-period-select"
                           value={selectedPeriod}
-                          onChange={(e) => setSelectedPeriod(e.target.value)}
+                          onChange={(e) => void handlePeriodChange(e.target.value)}
                           className="h-9 px-2.5 rounded-lg bg-[#0B101A] border border-white/12 text-xs font-semibold text-white focus:outline-none focus:border-[#F97316]"
                         >
                           {periods.map((p) => (
@@ -1244,76 +1419,120 @@ export function BroadcastControlRoomDesk({
 
                   {/* Right Match Events Sub-panel */}
                   <div className="rounded-xl bg-[#141A26] border border-white/8 p-2.5 flex flex-col min-h-[150px]">
-                    <div className="flex items-center justify-between mb-1.5">
+                    <div className="flex items-center justify-between gap-1 mb-1.5">
                       <span className="text-xs font-bold text-white">Match Events</span>
+                      <span className="text-[10px] font-semibold text-slate-400 tabular-nums">
+                        {events.length}
+                      </span>
                     </div>
 
+                    {eventActionError && (
+                      <p className="text-[10px] text-red-400 mb-1 leading-tight">{eventActionError}</p>
+                    )}
+
                     <div className="flex-1 overflow-y-auto space-y-1 max-h-[120px] pr-0.5">
-                      {events.length === 0 ? (
+                      {eventsLoading && events.length === 0 ? (
                         <p className="text-[11px] text-slate-500 py-3 text-center">
-                          No match events yet
+                          Loading events...
+                        </p>
+                      ) : eventsError ? (
+                        <div className="py-3 text-center space-y-1">
+                          <p className="text-[11px] text-red-400">{eventsError}</p>
+                          <button
+                            type="button"
+                            onClick={() => void loadEvents()}
+                            className="text-[10px] font-semibold text-slate-300 underline cursor-pointer"
+                          >
+                            Retry
+                          </button>
+                        </div>
+                      ) : events.length === 0 ? (
+                        <p className="text-[11px] text-slate-500 py-3 text-center">
+                          No match events recorded yet
                         </p>
                       ) : (
                         events.map((ev) => {
-                          const display =
-                            (ev as any).summary ||
-                            (ev as any).snippet ||
-                            ev.action ||
-                            'Match update';
-                          const evId = ev._id || (ev as any).id || display;
+                          const display = formatRealEventText(ev, teamAName, teamBName);
+                          const evId = ev._id;
+                          const isCommentary = ev.entryType === 'COMMENTARY';
+                          const ts = formatEventTime(ev.createdAt);
+                          const scoreSnap =
+                            ev.updatedScore &&
+                            typeof ev.updatedScore.teamAScore === 'number' &&
+                            typeof ev.updatedScore.teamBScore === 'number'
+                              ? `${ev.updatedScore.teamAScore}-${ev.updatedScore.teamBScore}`
+                              : '';
                           return (
                             <div
                               key={evId}
-                              className="flex items-center justify-between gap-1.5 text-[11px] py-1 border-b border-white/6 last:border-b-0"
+                              className="flex items-start justify-between gap-1.5 text-[11px] py-1 border-b border-white/6 last:border-b-0"
                             >
                               {editingEventId === evId ? (
                                 <div className="flex items-center gap-1 flex-1 min-w-0">
                                   <input
                                     value={editingEventText}
                                     onChange={(e) => setEditingEventText(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') void handleUpdateEvent(evId);
+                                      if (e.key === 'Escape') setEditingEventId(null);
+                                    }}
                                     className="flex-1 min-w-0 h-6 px-1.5 rounded bg-[#0B101A] border border-white/20 text-[10.5px] text-white"
                                   />
                                   <button
                                     type="button"
-                                    onClick={() => {
-                                      setEvents((prev) =>
-                                        prev.map((x) =>
-                                          (x._id || (x as any).id) === evId
-                                            ? ({ ...x, action: editingEventText, summary: editingEventText } as any)
-                                            : x
-                                        )
-                                      );
-                                      setEditingEventId(null);
-                                    }}
-                                    className="text-emerald-400 cursor-pointer"
+                                    disabled={eventSaving}
+                                    onClick={() => void handleUpdateEvent(evId)}
+                                    aria-label="Save event edit"
+                                    className="text-emerald-400 cursor-pointer disabled:opacity-40"
                                   >
                                     <Check className="w-3 h-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingEventId(null)}
+                                    aria-label="Cancel event edit"
+                                    className="text-slate-400 hover:text-white cursor-pointer"
+                                  >
+                                    <X className="w-3 h-3" />
                                   </button>
                                 </div>
                               ) : (
                                 <>
-                                  <span className="text-slate-200 truncate flex-1">{display}</span>
-                                  <div className="flex items-center gap-1 shrink-0 text-slate-400">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setEditingEventId(evId);
-                                        setEditingEventText(String(display));
-                                      }}
-                                      aria-label="Edit event"
-                                      className="hover:text-white cursor-pointer"
-                                    >
-                                      <Pencil className="w-3 h-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleDeleteEvent(evId)}
-                                      aria-label="Delete event"
-                                      className="hover:text-red-400 cursor-pointer"
-                                    >
-                                      <Trash2 className="w-3 h-3" />
-                                    </button>
+                                  <div className="min-w-0 flex-1">
+                                    <span className="text-slate-200 block truncate" title={display}>
+                                      {display}
+                                    </span>
+                                    {(ts || scoreSnap) && (
+                                      <span className="text-[9.5px] text-slate-500 font-mono tabular-nums">
+                                        {ts}
+                                        {ts && scoreSnap ? ' · ' : ''}
+                                        {scoreSnap}
+                                      </span>
+                                    )}
                                   </div>
+                                  {isCommentary && (
+                                    <div className="flex items-center gap-1 shrink-0 text-slate-400 pt-0.5">
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingEventId(evId);
+                                          setEditingEventText(String(ev.action || display));
+                                        }}
+                                        aria-label="Edit commentary event"
+                                        className="hover:text-white cursor-pointer"
+                                      >
+                                        <Pencil className="w-3 h-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => void handleDeleteEvent(evId)}
+                                        aria-label="Delete commentary event"
+                                        className="hover:text-red-400 cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -1329,7 +1548,10 @@ export function BroadcastControlRoomDesk({
                             type="text"
                             value={eventLabel}
                             onChange={(e) => setEventLabel(e.target.value)}
-                            placeholder="Goal, Foul..."
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') void handleCreateEvent();
+                            }}
+                            placeholder={eventPlaceholder}
                             className="flex-1 min-w-0 h-7 px-2 rounded-md bg-[#0B101A] border border-white/15 text-[11px] text-white"
                           />
                           <select
@@ -1344,15 +1566,18 @@ export function BroadcastControlRoomDesk({
                         <div className="flex gap-1">
                           <button
                             type="button"
-                            disabled={eventSaving}
+                            disabled={eventSaving || !eventLabel.trim()}
                             onClick={() => void handleCreateEvent()}
-                            className="flex-1 h-7 rounded-md bg-[#F97316] text-white text-[11px] font-bold cursor-pointer"
+                            className="flex-1 h-7 rounded-md bg-[#F97316] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
                           >
                             {eventSaving ? 'Saving...' : 'Save'}
                           </button>
                           <button
                             type="button"
-                            onClick={() => setAddEventOpen(false)}
+                            onClick={() => {
+                              setAddEventOpen(false);
+                              setEventActionError(null);
+                            }}
                             className="w-7 h-7 rounded-md bg-white/10 text-slate-300 inline-flex items-center justify-center cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
@@ -1477,23 +1702,28 @@ export function BroadcastControlRoomDesk({
                 <div className="flex-1 p-3 flex flex-col justify-center items-center text-center gap-3">
                   <RotateCcw className="w-6 h-6 text-[#F97316]" />
                   <p className="text-xs text-slate-300 max-w-sm">
-                    Trigger an instant replay scene on OBS Studio or switch back to live action.
+                    {!obsConnected
+                      ? 'Connect OBS Studio to trigger a replay scene.'
+                      : replaySceneName
+                        ? `Switch live output to OBS scene "${replaySceneName}" or return to live action.`
+                        : 'No replay scene detected in OBS Studio. Add a scene named "Replay" in OBS to enable one-tap replay.'}
                   </p>
                   <div className="flex flex-wrap gap-2 justify-center">
                     <button
                       type="button"
+                      disabled={!obsConnected || !replaySceneName}
                       onClick={() => {
-                        const replayScene = (profile.obsScenes || []).find((s) => /replay/i.test(s));
-                        if (replayScene && obsConnected) onSwitchObsScene(replayScene);
+                        if (replaySceneName && obsConnected) onSwitchObsScene(replaySceneName);
                       }}
-                      className="h-9 px-4 rounded-lg bg-[#F97316] text-white text-xs font-bold cursor-pointer"
+                      className="h-9 px-4 rounded-lg bg-[#F97316] text-white text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Trigger Replay Scene
                     </button>
                     <button
                       type="button"
+                      disabled={!obsConnected}
                       onClick={onCutInstant}
-                      className="h-9 px-4 rounded-lg bg-[#1E2636] hover:bg-[#273146] text-white text-xs font-bold cursor-pointer"
+                      className="h-9 px-4 rounded-lg bg-[#1E2636] hover:bg-[#273146] text-white text-xs font-bold cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                     >
                       Return to Live
                     </button>
@@ -1557,55 +1787,63 @@ export function BroadcastControlRoomDesk({
                 </button>
               </div>
 
-              <div className="grid grid-cols-3 gap-2 flex-1">
-                {quickSceneTiles.map((tile) => {
-                  const active = activeQuickScene === tile.id;
-                  return (
+              {realQuickScenes.length === 0 ? (
+                <div className="flex-1 rounded-xl border border-dashed border-white/12 bg-[#0B101A] flex flex-col items-center justify-center gap-2 px-3 py-4 text-center">
+                  <LayoutGrid className="w-5 h-5 text-slate-600" />
+                  <p className="text-[11px] font-semibold text-slate-400">
+                    No OBS or saved scenes yet
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onAddScene}
+                    className="h-7 px-3 rounded-lg bg-[#1C2333] hover:bg-[#252E42] border border-white/10 text-[11px] font-bold text-slate-200 inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Save Scene</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-3 gap-2 flex-1">
+                  {realQuickScenes.map((tile) => (
                     <button
                       key={tile.id}
                       type="button"
-                      onClick={() => {
-                        setActiveQuickScene(tile.id);
-                        tile.action();
-                      }}
-                      className={`relative rounded-xl overflow-hidden bg-[#0D1119] flex flex-col text-left transition-all cursor-pointer group ${
-                        active
+                      disabled={tile.id.startsWith('obs:') && !obsConnected}
+                      onClick={tile.action}
+                      className={`relative rounded-xl overflow-hidden bg-[#0D1119] flex flex-col text-left transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                        tile.active
                           ? 'ring-2 ring-[#F97316] shadow-[0_0_12px_rgba(249,115,22,0.35)]'
                           : 'ring-1 ring-white/10 hover:ring-white/30'
                       }`}
                     >
-                      <div className="relative flex-1 min-h-[58px] w-full overflow-hidden">
-                        <img
-                          src={tile.image}
-                          alt={tile.label}
-                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                        />
-                        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/25 to-black/20" />
-                        {tile.overlayText && (
-                          <div className="absolute inset-0 flex items-center justify-center p-1 text-center">
-                            <span
-                              className={`font-black uppercase leading-tight tracking-tight drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)] ${
-                                tile.id === 'highlight'
-                                  ? 'text-sm italic text-white'
-                                  : 'text-[9.5px] text-amber-100'
-                              }`}
-                            >
-                              {tile.overlayText}
-                            </span>
-                          </div>
+                      <div className="relative flex-1 min-h-[58px] w-full overflow-hidden bg-[#090D16] flex items-center justify-center">
+                        {tile.previewImage ? (
+                          <img
+                            src={tile.previewImage}
+                            alt={tile.label}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <LayoutGrid className="w-4 h-4 text-slate-600" />
+                        )}
+                        {tile.active && (
+                          <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-[#DC2626] text-white text-[8.5px] font-black tracking-wide">
+                            ON AIR
+                          </span>
                         )}
                       </div>
                       <span
                         className={`w-full py-1 px-1 text-center text-[10px] font-bold truncate ${
-                          active ? 'bg-[#F97316] text-white' : 'bg-[#151B28] text-slate-200'
+                          tile.active ? 'bg-[#F97316] text-white' : 'bg-[#151B28] text-slate-200'
                         }`}
+                        title={`${tile.label} (${tile.sublabel})`}
                       >
                         {tile.label}
                       </span>
                     </button>
-                  );
-                })}
-              </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -1673,10 +1911,22 @@ export function BroadcastControlRoomDesk({
                   {skippedFrames} ({droppedPct}%)
                 </span>
               </div>
+
+              {streamBytes !== null && isLiveStreaming && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-slate-300 font-medium">
+                    <HardDrive className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Stream Data</span>
+                  </span>
+                  <span className="px-2 py-0.5 rounded-md bg-[#181F2E] border border-white/10 font-mono text-[11px] font-bold text-white tabular-nums">
+                    {formatBytes(streamBytes)}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
 
-          {/* Recording Card */}
+          {/* Recording Card (real OBS recording status only) */}
           <div className="rounded-2xl bg-[#101520] border border-white/10 p-3.5 space-y-3">
             <h2 className="text-sm font-bold text-white tracking-tight">Recording</h2>
 
@@ -1687,32 +1937,43 @@ export function BroadcastControlRoomDesk({
                 }`}
               />
               <span className="text-white">
-                {isRecording ? `Recording  (${formatClock(recordingSec)})` : 'Standby  (00:00:00)'}
+                {isRecording
+                  ? `Recording (${recordTimecodeDisplay})`
+                  : obsConnected
+                    ? 'Standby (00:00:00)'
+                    : 'OBS Offline'}
               </span>
             </div>
 
             <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300 tabular-nums">
+              <span className="inline-flex items-center gap-2 text-xs font-semibold text-slate-300">
                 <HardDrive className="w-4 h-4 text-slate-400" />
-                <span>{isRecording ? `${estimatedRecMb} MB` : '0.0 MB'}</span>
+                <span>{isRecording ? 'OBS Active' : obsConnected ? 'OBS Idle' : 'Disconnected'}</span>
               </span>
 
               <button
                 type="button"
-                onClick={() => {
-                  setLocalRecording((prev) => {
-                    if (prev) setRecordingSec(0);
-                    return !prev;
-                  });
-                }}
-                aria-label={isRecording ? 'Stop recording' : 'Start recording'}
-                className={`w-10 h-10 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer ${
+                disabled={!obsConnected || !canControlRecord || !onControlObsOutput || recordBusy}
+                onClick={() => onControlObsOutput?.(isRecording ? 'stop_record' : 'start_record')}
+                aria-label={isRecording ? 'Stop OBS recording' : 'Start OBS recording'}
+                title={
+                  !obsConnected
+                    ? 'Connect OBS Studio to record'
+                    : !canControlRecord
+                      ? 'Requires recording control permission'
+                      : isRecording
+                        ? 'Stop OBS recording'
+                        : 'Start OBS recording'
+                }
+                className={`w-10 h-10 rounded-xl inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                   isRecording
                     ? 'bg-[#EF4444] hover:bg-[#DC2626] text-white'
                     : 'bg-[#1D2434] hover:bg-[#EF4444]/85 text-red-400 hover:text-white border border-white/10'
                 }`}
               >
-                {isRecording ? (
+                {recordBusy ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : isRecording ? (
                   <Square className="w-4 h-4 fill-white" />
                 ) : (
                   <Disc className="w-4 h-4" />

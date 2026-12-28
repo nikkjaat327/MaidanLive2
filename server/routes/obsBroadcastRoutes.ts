@@ -102,7 +102,12 @@ import { LAYOUT_METADATA, MAX_CONTROL_ROOM_CAMERAS } from '../../src/utils/obsLa
 import type { ObsLayoutType, PipPosition, PipSize } from '../../src/utils/obsLayoutGeometry.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
-import { emitBroadcastStudioEvent, emitCameraCompanionEvent, emitStreamEvent } from '../socket/index.ts';
+import {
+  emitBroadcastStudioEvent,
+  emitCameraCompanionEvent,
+  emitStreamEvent,
+  getActiveRoomViewerCount,
+} from '../socket/index.ts';
 import {
   buildLarixCameraConfig,
   buildScopedCameraStreamPath,
@@ -1184,6 +1189,8 @@ router.get(
             'Untitled Match',
           teamAName: stream.teamAName,
           teamBName: stream.teamBName,
+          teamALogo: stream.teamALogo || '',
+          teamBLogo: stream.teamBLogo || '',
           gameName: stream.gameName,
           tournamentName: stream.tournamentName,
           tournamentId: stream.tournamentId ? String(stream.tournamentId) : null,
@@ -1207,6 +1214,8 @@ router.get(
           mediamtxStreamPath: stream.mediamtxStreamPath || '',
           mediamtxPublishStatus: stream.mediamtxPublishStatus,
           showScoreboardOnYoutube: stream.showScoreboardOnYoutube !== false,
+          activeViewers: getActiveRoomViewerCount(matchId),
+          totalViewsCount: Number(stream.totalViewsCount) || 0,
           overlayConfig: stream.overlayConfig,
         },
         ...snapshot,

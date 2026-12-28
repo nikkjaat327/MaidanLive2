@@ -3053,6 +3053,76 @@ router.delete(
   }
 );
 
+// PATCH /api/live/:id/commentary/:commentaryId - Update a commentary feed entry
+router.patch(
+  '/:id/commentary/:commentaryId',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { id, commentaryId } = req.params;
+      if (
+        !mongoose.Types.ObjectId.isValid(id) ||
+        !mongoose.Types.ObjectId.isValid(commentaryId)
+      ) {
+        res.status(400).json({ message: 'Invalid stream or commentary ID.' });
+        return;
+      }
+
+      const allowed = await canManageStream(req.user!, id, 'score');
+      if (!allowed) {
+        res.status(403).json({
+          message: 'Forbidden: You are not authorized to edit commentary for this stream.',
+        });
+        return;
+      }
+
+      const snippet = sanitizeText(req.body.snippet ?? req.body.action ?? req.body.text, 280);
+      if (!snippet) {
+        res.status(400).json({ message: 'Commentary snippet cannot be empty.' });
+        return;
+      }
+
+      const existing = await ScoreHistory.findOne({
+        _id: commentaryId,
+        liveStreamId: id,
+        entryType: 'COMMENTARY',
+      });
+      if (!existing) {
+        res.status(404).json({ message: 'Commentary update not found.' });
+        return;
+      }
+
+      existing.action = snippet;
+      await existing.save();
+
+      const populated = buildInMemoryPopulatedHistory(existing, req.user);
+      const payload = {
+        streamId: id,
+        commentary: populated,
+      };
+      emitStreamEvent(id, 'commentary:updated', payload);
+      emitStreamEvent(id, 'match:timeline:updated', { streamId: id, historyItem: populated });
+
+      runBackgroundTask(
+        'commentaryUpdateAudit',
+        recordActivity(
+          req.user!,
+          'UPDATE_COMMENTARY',
+          'LiveScore',
+          id,
+          `Updated commentary ${commentaryId}: ${snippet}`
+        )
+      );
+
+      res.json(payload);
+    } catch (err) {
+      console.error('[Score] Update commentary error:', err);
+      res.status(500).json({ message: 'Failed to update commentary entry.' });
+    }
+  }
+);
+
 // GET /api/live/:id/result - Get official match result status & metadata
 router.get('/:id/result', async (req: Request, res: Response) => {
   try {

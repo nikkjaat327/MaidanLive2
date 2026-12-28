@@ -394,6 +394,8 @@ export interface ObsStudioMatchSummary {
   matchTitle: string;
   teamAName: string;
   teamBName: string;
+  teamALogo?: string;
+  teamBLogo?: string;
   gameName: string;
   tournamentName: string;
   tournamentId?: string | null;
@@ -411,6 +413,8 @@ export interface ObsStudioMatchSummary {
   mediamtxStreamPath?: string;
   mediamtxPublishStatus?: string;
   showScoreboardOnYoutube?: boolean;
+  activeViewers?: number | null;
+  totalViewsCount?: number;
   overlayConfig?: BroadcastOverlayConfig;
 }
 

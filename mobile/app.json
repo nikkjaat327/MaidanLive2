@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "MaidanLive",
+    "slug": "maidanlive",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "maidanlive",
+    "userInterfaceStyle": "dark",
+    "newArchEnabled": true,
+    "backgroundColor": "#070D1A",
+    "splash": {
+      "backgroundColor": "#070D1A",
+      "resizeMode": "contain"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.maidanlive.app"
+    },
+    "android": {
+      "package": "com.maidanlive.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#070D1A"
+      }
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

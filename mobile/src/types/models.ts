@@ -1,0 +1,146 @@
+export type SportKey = 'Cricket' | 'Kabaddi' | 'Volleyball' | 'Football';
+
+export type StreamStatus = 'UPCOMING' | 'LIVE' | 'ENDED';
+
+export interface VenueData {
+  id?: string;
+  _id?: string;
+  name: string;
+  city?: string;
+  address?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+}
+
+export interface LiveScoreData {
+  _id?: string;
+  liveStreamId: string;
+  sportType: SportKey | string;
+  teamAScore: number;
+  teamBScore: number;
+  sportSpecificDetails?: Record<string, any>;
+  matchStatus?: string;
+  resultStatus?: string;
+  winnerTeamId?: string | null;
+  winnerTeamName?: string;
+  winningMargin?: string;
+  resultDescription?: string;
+  finalSummary?: string;
+  lastUpdatedAt?: string;
+}
+
+export interface LiveStreamData {
+  id: string;
+  _id?: string;
+  youtubeVideoId?: string;
+  youtubeInput?: string;
+  activeViewers?: number | null;
+  totalViewsCount?: number;
+  teamAName: string;
+  teamBName: string;
+  teamAId?: string | null;
+  teamBId?: string | null;
+  teamALogo?: string;
+  teamBLogo?: string;
+  location?: string;
+  venueId?: string | VenueData | null;
+  gameName?: SportKey | string;
+  matchTitle?: string;
+  tournamentName?: string;
+  tournamentId?: string | null;
+  roundName?: string;
+  matchDate?: string | null;
+  matchDescription?: string;
+  status: StreamStatus;
+  startedAt?: string | null;
+  endedAt?: string | null;
+  replayVideoId?: string;
+  replayInput?: string;
+  thumbnailUrl?: string;
+  replayThumbnailUrl?: string;
+  replayAvailable?: boolean;
+  replayPublished?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+  score?: LiveScoreData | null;
+}
+
+export interface TournamentData {
+  id: string;
+  _id?: string;
+  name: string;
+  sportType: SportKey | string;
+  format?: string;
+  logoUrl?: string;
+  galleryImages?: string[];
+  location?: string;
+  googleMapsUrl?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  startDate?: string | null;
+  endDate?: string | null;
+  status: 'UPCOMING' | 'ONGOING' | 'COMPLETED';
+  description?: string;
+  organizerName?: string;
+  season?: string;
+  prizeMoney?: string;
+  registrationOpen?: boolean;
+}
+
+export interface ReelAuthor {
+  id: string;
+  name: string;
+  username: string;
+  avatarUrl?: string;
+  favoriteSport?: string;
+  city?: string;
+  isVerifiedPlayer?: boolean;
+  uniquePlayerId?: string;
+}
+
+export interface ReelItem {
+  id: string;
+  authorUserId: string;
+  author: ReelAuthor | null;
+  caption: string;
+  sportType: string;
+  skillTag?: string;
+  playbackUrl: string;
+  dataSaverUrl?: string;
+  thumbnailUrl: string;
+  durationSeconds?: number;
+  likesCount: number;
+  commentsCount: number;
+  sharesCount: number;
+  viewsCount: number;
+  likedByMe?: boolean;
+  createdAt: string;
+}
+
+export interface ReelsFeedPage {
+  reels: ReelItem[];
+  page: number;
+  limit: number;
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export type SponsorPlacement =
+  | 'home_feed'
+  | 'live_page'
+  | 'match_detail'
+  | 'tournament'
+  | 'global';
+
+export interface SponsorData {
+  id: string;
+  _id?: string;
+  name: string;
+  logoUrl: string;
+  websiteUrl: string;
+  contactInfo?: string;
+  sponsorshipType: string;
+  placement?: SponsorPlacement;
+  tagline?: string;
+  ctaText?: string;
+}

@@ -247,6 +247,18 @@ export const scoreboardService = {
     return data;
   },
 
+  async updateCommentary(
+    streamId: string,
+    commentaryId: string,
+    snippet: string
+  ): Promise<{ streamId: string; commentary: ScoreHistoryItem }> {
+    const { data } = await adminApi.patch<{
+      streamId: string;
+      commentary: ScoreHistoryItem;
+    }>(`/live/${streamId}/commentary/${commentaryId}`, { snippet });
+    return data;
+  },
+
   async getMatchResult(streamId: string): Promise<{
     streamId: string;
     score: LiveScoreData;

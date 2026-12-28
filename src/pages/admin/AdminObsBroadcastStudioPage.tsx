@@ -4080,6 +4080,9 @@ export function AdminObsBroadcastStudioPage() {
                   activatingBroadcast={activatingBroadcast}
                   endingBroadcast={endingBroadcast}
                   togglingScoreboard={togglingScoreboardOnYoutube}
+                  canControlRecord={canControlRecord}
+                  executingObsAction={executingObsAction}
+                  onControlObsOutput={(action) => void handleObsOutputAction(action)}
                   onSelectMatch={(nextId) => {
                     if (nextId && nextId !== matchId) {
                       const prevId = matchId;
