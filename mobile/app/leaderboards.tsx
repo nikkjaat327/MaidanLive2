@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import Svg, { Circle, Ellipse, G, Path, Rect } from 'react-native-svg';
 import {
@@ -534,6 +535,11 @@ export default function LeaderboardsScreen() {
                       avatarUrl={entry.avatarUrl}
                       value={getMetricValue(entry, activeMetricConfig.key)}
                       unit={activeMetricConfig.unit}
+                      onPress={
+                        entry.playerId
+                          ? () => router.push(`/players/${entry.playerId}`)
+                          : undefined
+                      }
                     />
                   ))
                 : visibleTeams.map((team, idx) => (
@@ -550,6 +556,9 @@ export default function LeaderboardsScreen() {
                       avatarUrl={team.logoUrl}
                       value={getMetricValue(team, activeMetricConfig.key)}
                       unit={activeMetricConfig.unit}
+                      onPress={
+                        team.teamId ? () => router.push(`/teams/${team.teamId}`) : undefined
+                      }
                     />
                   ))}
             </View>
@@ -645,6 +654,7 @@ function RankRow({
   avatarUrl,
   value,
   unit,
+  onPress,
 }: {
   rank: number;
   name: string;
@@ -652,6 +662,7 @@ function RankRow({
   avatarUrl?: string;
   value: number;
   unit: string;
+  onPress?: () => void;
 }) {
   const isPodium = rank <= 3;
   const podiumStyle =
@@ -663,8 +674,8 @@ function RankRow({
       ? styles.podiumBronze
       : null;
 
-  return (
-    <View style={[styles.rankRow, isPodium && podiumStyle]}>
+  const content = (
+    <>
       {isPodium ? (
         <CrownBadge rank={rank as 1 | 2 | 3} />
       ) : (
@@ -698,8 +709,17 @@ function RankRow({
           <Text style={styles.stdUnit}>{unit}</Text>
         </View>
       )}
-    </View>
+    </>
   );
+
+  if (onPress) {
+    return (
+      <Pressable onPress={onPress} style={[styles.rankRow, isPodium && podiumStyle]}>
+        {content}
+      </Pressable>
+    );
+  }
+  return <View style={[styles.rankRow, isPodium && podiumStyle]}>{content}</View>;
 }
 
 const styles = StyleSheet.create({

@@ -28,6 +28,7 @@ import {
   Share2,
   Shield,
   Trophy,
+  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react-native';
@@ -218,6 +219,21 @@ export default function ProfileTabScreen() {
                 onPress={() => router.push('/teams')}
               />
               <MenuLink
+                icon={<UserCheck size={17} color={COLORS.brand} />}
+                label="Players Directory"
+                onPress={() => router.push('/players')}
+              />
+              <MenuLink
+                icon={<BadgeCheck size={17} color={COLORS.emerald} />}
+                label="My Player ID"
+                onPress={() => router.push('/my-player-id')}
+              />
+              <MenuLink
+                icon={<UserPlus size={17} color={COLORS.brand} />}
+                label="Player ID Registration"
+                onPress={() => router.push('/players/register')}
+              />
+              <MenuLink
                 icon={<Search size={17} color={COLORS.brand} />}
                 label="Global Search"
                 onPress={() => router.push('/search')}
@@ -376,6 +392,11 @@ export default function ProfileTabScreen() {
                 icon={<Users size={17} color={COLORS.brand} />}
                 label="Teams & Clubs"
                 onPress={() => router.push('/teams')}
+              />
+              <MenuLink
+                icon={<UserCheck size={17} color={COLORS.brand} />}
+                label="Players Directory"
+                onPress={() => router.push('/players')}
               />
               <MenuLink
                 icon={<Search size={17} color={COLORS.brand} />}

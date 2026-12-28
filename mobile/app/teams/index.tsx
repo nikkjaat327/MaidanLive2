@@ -850,7 +850,11 @@ function TeamCard({
   const secondTag = team.shortName || tourName || `${team.playerCount ?? 0}/${maxSquad}`;
 
   return (
-    <View style={styles.teamCard}>
+    <Pressable
+      onPress={() => router.push(`/teams/${team.id}`)}
+      style={styles.teamCard}
+      accessibilityRole="button"
+    >
       <View style={styles.teamRow}>
         <TeamAvatar name={team.name} logoUrl={team.logoUrl} size={52} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -924,7 +928,7 @@ function TeamCard({
           </Text>
         ) : null}
       </View>
-    </View>
+    </Pressable>
   );
 }
 
@@ -934,7 +938,11 @@ function MyTeamCard({ team }: { team: MyTeamItem }) {
   const pct = maxSquad > 0 ? Math.min(100, Math.round((current / maxSquad) * 100)) : 0;
 
   return (
-    <View style={styles.myTeamCard}>
+    <Pressable
+      onPress={() => router.push(`/teams/${team.id}`)}
+      style={styles.myTeamCard}
+      accessibilityRole="button"
+    >
       <View style={styles.teamRow}>
         <TeamAvatar name={team.name} logoUrl={team.logoUrl} size={48} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
@@ -985,7 +993,7 @@ function MyTeamCard({ team }: { team: MyTeamItem }) {
           />
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 

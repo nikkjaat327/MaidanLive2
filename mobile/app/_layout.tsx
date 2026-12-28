@@ -122,6 +122,66 @@ export default function RootLayout() {
                 headerShadowVisible: false,
               }}
             />
+            <Stack.Screen
+              name="teams/[id]"
+              options={{
+                headerShown: true,
+                title: 'Team',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="teams/invite/[code]"
+              options={{
+                headerShown: true,
+                title: 'Team Invitation',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="players/index"
+              options={{
+                headerShown: true,
+                title: 'Players',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="players/[id]"
+              options={{
+                headerShown: true,
+                title: 'Player',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="players/register"
+              options={{
+                headerShown: true,
+                title: 'Player Registration',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="my-player-id"
+              options={{
+                headerShown: true,
+                title: 'My Player ID',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
           </Stack>
         </AuthProvider>
       </QueryClientProvider>
