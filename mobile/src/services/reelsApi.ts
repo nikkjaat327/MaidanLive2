@@ -7,12 +7,14 @@ export const reelsApi = {
     limit?: number;
     sportType?: string;
     feedMode?: 'for-you' | 'following' | 'verified';
+    authorId?: string;
   }): Promise<ReelsFeedPage> {
     const client = await getViewerApi();
     const cleanParams: Record<string, string | number> = {
       limit: params.limit ?? 8,
     };
     if (params.cursor) cleanParams.cursor = params.cursor;
+    if (params.authorId) cleanParams.authorId = params.authorId;
     if (params.sportType && params.sportType !== 'ALL') {
       cleanParams.sportType = params.sportType;
     }
@@ -73,5 +75,9 @@ export const reelsApi = {
     } catch {
       // Non-critical analytics ping
     }
+  },
+
+  async deleteReel(reelId: string): Promise<void> {
+    await customerApi.delete(`/reels/${encodeURIComponent(reelId)}`);
   },
 };

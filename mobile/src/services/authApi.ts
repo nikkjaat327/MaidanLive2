@@ -25,6 +25,7 @@ export interface CustomerUser {
   twoFactorEnabled?: boolean;
   followedTeamIds?: string[];
   followedPlayerIds?: string[];
+  followedTournamentIds?: string[];
 }
 
 export interface LoginResponse {

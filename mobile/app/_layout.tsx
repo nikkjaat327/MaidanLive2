@@ -182,6 +182,126 @@ export default function RootLayout() {
                 headerShadowVisible: false,
               }}
             />
+            <Stack.Screen
+              name="verified-player/[id]"
+              options={{
+                headerShown: true,
+                title: 'Player Card',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="academies/index"
+              options={{
+                headerShown: true,
+                title: 'Sports Academies',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="academies/[id]"
+              options={{
+                headerShown: true,
+                title: 'Academy',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="academies/register"
+              options={{
+                headerShown: true,
+                title: 'Register Academy',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="my-academy"
+              options={{
+                headerShown: true,
+                title: 'My Academy',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="following"
+              options={{
+                headerShown: true,
+                title: 'Following',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="updates/index"
+              options={{
+                headerShown: true,
+                title: 'Community Updates',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="updates/[id]"
+              options={{
+                headerShown: true,
+                title: 'Update',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="groups/invite/[code]"
+              options={{
+                headerShown: true,
+                title: 'Group Invitation',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="messages"
+              options={{
+                headerShown: true,
+                title: 'Messages',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="notifications"
+              options={{
+                headerShown: true,
+                title: 'Notifications',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="users/[id]"
+              options={{
+                headerShown: true,
+                title: 'Profile',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
           </Stack>
         </AuthProvider>
       </QueryClientProvider>

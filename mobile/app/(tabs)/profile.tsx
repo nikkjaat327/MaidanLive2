@@ -15,13 +15,18 @@ import { router } from 'expo-router';
 import {
   Award,
   BadgeCheck,
+  Bell,
+  Building2,
   CalendarDays,
   ChevronRight,
   Film,
+  Heart,
   Lock,
   LogIn,
   LogOut,
   MapPin,
+  MessageCircle,
+  Newspaper,
   Pencil,
   Radio,
   Search,
@@ -234,6 +239,36 @@ export default function ProfileTabScreen() {
                 onPress={() => router.push('/players/register')}
               />
               <MenuLink
+                icon={<Building2 size={17} color={COLORS.brand} />}
+                label="Sports Academies"
+                onPress={() => router.push('/academies')}
+              />
+              <MenuLink
+                icon={<Building2 size={17} color={COLORS.emerald} />}
+                label="My Academy"
+                onPress={() => router.push('/my-academy')}
+              />
+              <MenuLink
+                icon={<Heart size={17} color={COLORS.brand} />}
+                label="Following & Favorites"
+                onPress={() => router.push('/following')}
+              />
+              <MenuLink
+                icon={<Newspaper size={17} color={COLORS.brand} />}
+                label="Community Updates"
+                onPress={() => router.push('/updates')}
+              />
+              <MenuLink
+                icon={<MessageCircle size={17} color={COLORS.emerald} />}
+                label="Messages"
+                onPress={() => router.push('/messages')}
+              />
+              <MenuLink
+                icon={<Bell size={17} color={COLORS.brand} />}
+                label="Notifications"
+                onPress={() => router.push('/notifications')}
+              />
+              <MenuLink
                 icon={<Search size={17} color={COLORS.brand} />}
                 label="Global Search"
                 onPress={() => router.push('/search')}
@@ -397,6 +432,16 @@ export default function ProfileTabScreen() {
                 icon={<UserCheck size={17} color={COLORS.brand} />}
                 label="Players Directory"
                 onPress={() => router.push('/players')}
+              />
+              <MenuLink
+                icon={<Building2 size={17} color={COLORS.brand} />}
+                label="Sports Academies"
+                onPress={() => router.push('/academies')}
+              />
+              <MenuLink
+                icon={<Newspaper size={17} color={COLORS.brand} />}
+                label="Community Updates"
+                onPress={() => router.push('/updates')}
               />
               <MenuLink
                 icon={<Search size={17} color={COLORS.brand} />}

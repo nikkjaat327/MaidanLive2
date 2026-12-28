@@ -782,14 +782,19 @@ export default function MyPlayerIdScreen() {
               <View style={{ gap: 8 }}>
                 {connState.memberships.map((m) => (
                   <View key={m.id} style={styles.subRow}>
-                    <View style={{ flex: 1, minWidth: 0 }}>
+                    <Pressable
+                      onPress={() =>
+                        router.push(`/academies/${encodeURIComponent(m.academyId)}`)
+                      }
+                      style={{ flex: 1, minWidth: 0 }}
+                    >
                       <Text style={styles.subRowTitle} numberOfLines={1}>
                         {m.academy?.name || 'Academy'} · {m.roleInAcademy}
                       </Text>
                       <Text style={styles.subRowMeta} numberOfLines={1}>
                         {[m.academy?.city, m.academy?.state].filter(Boolean).join(', ') || 'Affiliated'}
                       </Text>
-                    </View>
+                    </Pressable>
                     {!m.isOwner ? (
                       <Pressable
                         disabled={connBusy}
@@ -809,9 +814,13 @@ export default function MyPlayerIdScreen() {
             ) : linkedAcademies.length > 0 ? (
               <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
                 {linkedAcademies.map((ac) => (
-                  <View key={ac.id} style={styles.academyChip}>
+                  <Pressable
+                    key={ac.id}
+                    onPress={() => router.push(`/academies/${encodeURIComponent(ac.id)}`)}
+                    style={styles.academyChip}
+                  >
                     <Text style={styles.academyChipText}>{ac.name}</Text>
-                  </View>
+                  </Pressable>
                 ))}
               </View>
             ) : null}

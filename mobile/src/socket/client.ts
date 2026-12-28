@@ -6,6 +6,8 @@ const SOCKET_URL = RAW_SOCKET_URL || API_ORIGIN || 'http://10.0.2.2:3000';
 
 let socketInstance: Socket | null = null;
 let feedRoomRefCount = 0;
+let communityRoomRefCount = 0;
+let dmPresenceRefCount = 0;
 const matchRoomRefCounts = new Map<string, number>();
 
 export function getSocketClient(): Socket {
@@ -22,6 +24,12 @@ export function getSocketClient(): Socket {
     socketInstance.on('connect', () => {
       if (feedRoomRefCount > 0) {
         socketInstance?.emit('feed:join');
+      }
+      if (communityRoomRefCount > 0) {
+        socketInstance?.emit('community:join');
+      }
+      if (dmPresenceRefCount > 0) {
+        socketInstance?.emit('dm:presence:join');
       }
       for (const [matchId, count] of matchRoomRefCounts.entries()) {
         if (count > 0) {
@@ -47,6 +55,42 @@ export function retainFeedRoom(): () => void {
     feedRoomRefCount = Math.max(0, feedRoomRefCount - 1);
     if (feedRoomRefCount === 0 && socketInstance?.connected) {
       socketInstance.emit('feed:leave');
+    }
+  };
+}
+
+export function retainCommunityRoom(): () => void {
+  const sock = getSocketClient();
+  communityRoomRefCount += 1;
+  if (communityRoomRefCount === 1 && sock.connected) {
+    sock.emit('community:join');
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    communityRoomRefCount = Math.max(0, communityRoomRefCount - 1);
+    if (communityRoomRefCount === 0 && socketInstance?.connected) {
+      socketInstance.emit('community:leave');
+    }
+  };
+}
+
+export function retainDmPresenceRoom(): () => void {
+  const sock = getSocketClient();
+  dmPresenceRefCount += 1;
+  if (dmPresenceRefCount === 1 && sock.connected) {
+    sock.emit('dm:presence:join');
+  }
+
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    dmPresenceRefCount = Math.max(0, dmPresenceRefCount - 1);
+    if (dmPresenceRefCount === 0 && socketInstance?.connected) {
+      socketInstance.emit('dm:presence:leave');
     }
   };
 }

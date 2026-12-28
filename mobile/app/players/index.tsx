@@ -532,8 +532,15 @@ function DirectoryPlayerCard({ player }: { player: PublicVerifiedPlayer }) {
       ? 'Looking for Trials'
       : '';
 
+  const identifier = player.uniquePlayerId || player.id;
   return (
-    <View style={styles.playerCard}>
+    <Pressable
+      onPress={() =>
+        router.push(`/verified-player/${encodeURIComponent(identifier)}`)
+      }
+      style={styles.playerCard}
+      accessibilityRole="button"
+    >
       <TeamAvatar name={player.fullName} logoUrl={player.profilePhotoUrl} size={48} />
       <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
         <View style={styles.nameLine}>
@@ -576,7 +583,7 @@ function DirectoryPlayerCard({ player }: { player: PublicVerifiedPlayer }) {
           ) : null}
         </View>
       </View>
-    </View>
+    </Pressable>
   );
 }
 

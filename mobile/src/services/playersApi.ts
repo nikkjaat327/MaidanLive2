@@ -1,13 +1,17 @@
 import { customerApi, getViewerApi, publicApi } from '../api/client';
 
 export interface PlayerSportEntry {
+  id?: string;
   sportName: string;
   primaryRole?: string;
   secondaryRole?: string;
+  playingRole?: string;
+  playingPosition?: string;
+  preferredFoot?: string;
   battingStyle?: string;
   bowlingStyle?: string;
   experienceLevel?: string;
-  jerseyNumber?: number | null;
+  jerseyNumber?: number | string | null;
 }
 
 export interface PlayerAchievementEntry {
@@ -18,6 +22,84 @@ export interface PlayerAchievementEntry {
   sportName?: string;
   description?: string;
   verificationStatus?: string;
+}
+
+export interface PublicPlayerCardStats {
+  summary: {
+    tournamentsCount: number;
+    matchesCount: number;
+    mvpAwards: number;
+    runs: number;
+    wickets: number;
+    raidPoints: number;
+    tacklePoints: number;
+    goals: number;
+    assists: number;
+    attackPoints: number;
+    blockPoints: number;
+  };
+  cricket: {
+    matches: number;
+    runs: number;
+    ballsFaced: number;
+    fours: number;
+    sixes: number;
+    highestScore: number;
+    battingAverage: number;
+    strikeRate: number;
+    wickets: number;
+    oversBowledBalls: number;
+    runsConceded: number;
+    bowlingAverage: number;
+    economy: number;
+    bestBowling: string;
+    catches: number;
+  };
+  kabaddi: {
+    matches: number;
+    raidPoints: number;
+    tacklePoints: number;
+    bonusPoints: number;
+    superRaids: number;
+    superTackles: number;
+    totalPoints: number;
+  };
+  football: {
+    matches: number;
+    goals: number;
+    assists: number;
+    saves: number;
+    yellowCards: number;
+    redCards: number;
+  };
+  volleyball: {
+    matches: number;
+    attackPoints: number;
+    blockPoints: number;
+    serveAces: number;
+  };
+  matchHistory: Array<{
+    matchId: string;
+    matchTitle?: string;
+    teamAName?: string;
+    teamBName?: string;
+    sportType?: string;
+    tournamentName?: string;
+    matchDate?: string;
+    resultDescription?: string;
+    performanceSummary?: string;
+    status?: string;
+    isMvp?: boolean;
+  }>;
+  tournaments: Array<{
+    id: string;
+    name: string;
+    sportType?: string;
+    teamName?: string;
+    location?: string;
+    status?: string;
+    logoUrl?: string;
+  }>;
 }
 
 export interface PublicVerifiedPlayer {
@@ -36,6 +118,8 @@ export interface PublicVerifiedPlayer {
   country?: string;
   email?: string;
   mobileNumber?: string;
+  joinedAt?: string | null;
+  approvedAt?: string | null;
   privacySettings?: {
     showCity?: boolean;
     showEmail?: boolean;
@@ -50,8 +134,27 @@ export interface PublicVerifiedPlayer {
   availabilityNote?: string;
   sports?: PlayerSportEntry[];
   achievements?: PlayerAchievementEntry[];
-  linkedAcademies?: Array<{ id: string; name: string; city?: string; state?: string; logoUrl?: string }>;
+  verifiedAchievements?: Array<{
+    id: string;
+    title: string;
+    level?: string;
+    sportName?: string;
+    year?: number | string;
+    organizationOrTournament?: string;
+    description?: string;
+  }>;
+  linkedAcademies?: Array<{
+    id: string;
+    name: string;
+    city?: string;
+    state?: string;
+    logoUrl?: string;
+    isVerified?: boolean;
+    joinedAt?: string | null;
+  }>;
+  followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
   followersCount?: number;
+  cardStats?: PublicPlayerCardStats;
 }
 
 export interface PublicVerifiedPlayersPage {
@@ -407,6 +510,18 @@ export const playersApi = {
     playerId: string
   ): Promise<{ followed: boolean; followersCount: number; followedPlayerIds: string[] }> {
     const { data } = await customerApi.delete(`/players/${encodeURIComponent(playerId)}/follow`);
+    return data;
+  },
+
+  async toggleFollowUser(userId: string): Promise<{
+    followStatus: 'NONE' | 'PENDING' | 'ACCEPTED';
+    followsMe?: boolean;
+    isMutual?: boolean;
+    followersCount: number;
+  }> {
+    const { data } = await customerApi.post(
+      `/community/users/${encodeURIComponent(userId)}/follow`
+    );
     return data;
   },
 };
