@@ -987,8 +987,11 @@ export default function MyPlayerIdScreen() {
         animationType="fade"
         onRequestClose={() => { if (!deletingProfile) setDeleteConfirmOpen(false); }}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => { if (!deletingProfile) setDeleteConfirmOpen(false); }}
+        >
+          <Pressable style={styles.modalCard} onPress={() => {}}>
             <Text style={styles.modalTitle}>Delete Player ID Permanently?</Text>
             <Text style={styles.cardSub}>
               This will permanently delete your Player Profile and retire{' '}
@@ -1012,8 +1015,8 @@ export default function MyPlayerIdScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* Leave Academy Modal */}
@@ -1023,8 +1026,11 @@ export default function MyPlayerIdScreen() {
         animationType="fade"
         onRequestClose={() => { if (!connBusy) setLeaveTarget(null); }}
       >
-        <View style={styles.modalBackdrop}>
-          <View style={styles.modalCard}>
+        <Pressable
+          style={styles.modalBackdrop}
+          onPress={() => { if (!connBusy) setLeaveTarget(null); }}
+        >
+          <Pressable style={styles.modalCard} onPress={() => {}}>
             <Text style={styles.modalTitle}>
               Leave {leaveTarget?.academy?.name || 'Academy'}
             </Text>
@@ -1062,8 +1068,8 @@ export default function MyPlayerIdScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );

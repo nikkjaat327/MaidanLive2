@@ -1762,6 +1762,7 @@ export default function PlayerRegistrationScreen() {
         onRequestClose={() => setLevelPickerIdx(null)}
       >
         <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setLevelPickerIdx(null)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Select Achievement Level</Text>

@@ -6,6 +6,10 @@ import { StatusBar } from 'expo-status-bar';
 import { ErrorBoundaryProps, Stack, router } from 'expo-router';
 import { AuthProvider } from '../src/context/AuthContext';
 import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
+import { LanguageProvider } from '../src/context/LanguageContext';
+import { LocationProvider } from '../src/context/LocationContext';
+import { ToastProvider } from '../src/context/ToastContext';
+import { NearMeModal } from '../src/components/location/NearMeModal';
 import { GlobalBottomBar } from '../src/components/layout/GlobalBottomBar';
 import { COLORS } from '../src/theme/colors';
 
@@ -212,6 +216,7 @@ function ThemedAppShell() {
         </Stack>
       </View>
       <GlobalBottomBar />
+      <NearMeModal />
     </View>
   );
 }
@@ -242,9 +247,15 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
-          <AuthProvider>
-            <ThemedAppShell />
-          </AuthProvider>
+          <LanguageProvider>
+            <LocationProvider>
+              <ToastProvider>
+                <AuthProvider>
+                  <ThemedAppShell />
+                </AuthProvider>
+              </ToastProvider>
+            </LocationProvider>
+          </LanguageProvider>
         </ThemeProvider>
       </QueryClientProvider>
     </SafeAreaProvider>

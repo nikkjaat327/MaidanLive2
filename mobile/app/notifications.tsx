@@ -2,21 +2,27 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  LayoutAnimation,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
+  UIManager,
   View,
 } from 'react-native';
 import { router } from 'expo-router';
 import {
   ArrowRight,
   Bell,
+  BellRing,
   Calendar,
   Check,
   CheckCheck,
+  ChevronDown,
   ExternalLink,
   Heart,
   Layers,
@@ -24,6 +30,7 @@ import {
   Megaphone,
   MessageCircle,
   MoreHorizontal,
+  Settings,
   Trash2,
   Trophy,
   UserPlus,
@@ -31,6 +38,9 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
+import { useTheme } from '../src/context/ThemeContext';
+import { useLanguage } from '../src/context/LanguageContext';
+import { useToast } from '../src/context/ToastContext';
 import { extractApiError, getStoredToken } from '../src/api/client';
 import { getSocketClient } from '../src/socket/client';
 import { COLORS } from '../src/theme/colors';
@@ -42,7 +52,187 @@ import {
   resolveNotificationMobileRoute,
   type NotificationCategory,
   type NotificationData,
+  type NotificationPreferences,
 } from '../src/services/notificationsApi';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+const DEFAULT_PREFS: NotificationPreferences = {
+  matchStart: true,
+  matchLive: true,
+  matchDelayed: true,
+  matchResumed: true,
+  followedTeams: true,
+  favoritePlayers: true,
+  scoreUpdates: false,
+  matchResults: true,
+  tournamentUpdates: true,
+  browserPushEnabled: true,
+  socialFollows: true,
+  socialLikes: true,
+  socialComments: true,
+  socialMentions: true,
+  followedUserPosts: true,
+  teamInvites: true,
+  directMessages: true,
+};
+
+type PrefCategoryId = 'matches' | 'teams' | 'tournament' | 'social' | 'push';
+
+interface AlertCategoryDef {
+  id: PrefCategoryId;
+  titleEn: string;
+  titleHi: string;
+  icon: typeof Trophy;
+  tintBgDark: string;
+  tintBgLight: string;
+  tintColor: string;
+  items: Array<{
+    key: keyof NotificationPreferences;
+    labelEn: string;
+    labelHi: string;
+  }>;
+}
+
+const ALERT_CATEGORIES: AlertCategoryDef[] = [
+  {
+    id: 'matches',
+    titleEn: 'Match Alerts',
+    titleHi: 'मैच अलर्ट',
+    icon: Trophy,
+    tintBgDark: 'rgba(255,107,0,0.16)',
+    tintBgLight: '#FFF0E3',
+    tintColor: '#FF6B00',
+    items: [
+      {
+        key: 'matchLive',
+        labelEn: 'Followed match goes LIVE',
+        labelHi: 'फ़ॉलो किया गया मैच लाइव होने पर',
+      },
+      {
+        key: 'matchStart',
+        labelEn: 'Upcoming match scheduled',
+        labelHi: 'आगामी मैच निर्धारित होने पर',
+      },
+      {
+        key: 'matchDelayed',
+        labelEn: 'Match delayed / weather alerts',
+        labelHi: 'मैच देरी / मौसम अलर्ट',
+      },
+      {
+        key: 'matchResumed',
+        labelEn: 'Match resumed alerts',
+        labelHi: 'मैच फिर शुरू होने का अलर्ट',
+      },
+      {
+        key: 'matchResults',
+        labelEn: 'Official match results',
+        labelHi: 'आधिकारिक मैच परिणाम',
+      },
+      {
+        key: 'scoreUpdates',
+        labelEn: 'Live score updates',
+        labelHi: 'लाइव स्कोर अपडेट',
+      },
+    ],
+  },
+  {
+    id: 'teams',
+    titleEn: 'Teams & Players',
+    titleHi: 'टीम और खिलाड़ी',
+    icon: Users,
+    tintBgDark: 'rgba(16,185,129,0.16)',
+    tintBgLight: '#E7FBEF',
+    tintColor: '#059669',
+    items: [
+      {
+        key: 'followedTeams',
+        labelEn: 'Followed team updates',
+        labelHi: 'फ़ॉलो की गई टीम के अपडेट',
+      },
+      {
+        key: 'favoritePlayers',
+        labelEn: 'Followed player updates',
+        labelHi: 'फ़ॉलो किए गए खिलाड़ी के अपडेट',
+      },
+      {
+        key: 'teamInvites',
+        labelEn: 'Team squad invites and requests',
+        labelHi: 'टीम स्क्वाड आमंत्रण और अनुरोध',
+      },
+    ],
+  },
+  {
+    id: 'tournament',
+    titleEn: 'Tournament & Announcements',
+    titleHi: 'टूर्नामेंट और घोषणाएं',
+    icon: Megaphone,
+    tintBgDark: 'rgba(99,102,241,0.16)',
+    tintBgLight: '#EEF2FF',
+    tintColor: '#4F46E5',
+    items: [
+      {
+        key: 'tournamentUpdates',
+        labelEn: 'Tournament announcements & official updates',
+        labelHi: 'टूर्नामेंट घोषणाएं और आधिकारिक अपडेट',
+      },
+    ],
+  },
+  {
+    id: 'social',
+    titleEn: 'Social & Activity',
+    titleHi: 'सोशल और गतिविधि',
+    icon: Heart,
+    tintBgDark: 'rgba(244,63,94,0.16)',
+    tintBgLight: '#FFEBF0',
+    tintColor: '#E11D48',
+    items: [
+      {
+        key: 'socialFollows',
+        labelEn: 'New followers and follow-backs',
+        labelHi: 'नए फ़ॉलोअर्स और फ़ॉलो-बैक',
+      },
+      {
+        key: 'followedUserPosts',
+        labelEn: 'New updates from people you follow',
+        labelHi: 'जिन लोगों को आप फ़ॉलो करते हैं उनके नए अपडेट',
+      },
+      {
+        key: 'socialComments',
+        labelEn: 'Comments and replies on your posts',
+        labelHi: 'आपकी पोस्ट पर कमेंट्स और रिप्लाई',
+      },
+      {
+        key: 'socialMentions',
+        labelEn: '@username mentions',
+        labelHi: '@username मेंशन',
+      },
+      {
+        key: 'socialLikes',
+        labelEn: 'Likes on your updates',
+        labelHi: 'आपके अपडेट पर लाइक्स',
+      },
+    ],
+  },
+  {
+    id: 'push',
+    titleEn: 'Push & Background Alerts',
+    titleHi: 'पुश और बैकग्राउंड अलर्ट',
+    icon: BellRing,
+    tintBgDark: 'rgba(124,58,237,0.16)',
+    tintBgLight: '#F2ECFF',
+    tintColor: '#6D28D9',
+    items: [
+      {
+        key: 'browserPushEnabled',
+        labelEn: 'Background push alerts (match start and DMs)',
+        labelHi: 'बैकग्राउंड पुश अलर्ट (मैच शुरुआत और डीएम)',
+      },
+    ],
+  },
+];
 
 const CATEGORY_TABS: Array<{
   id: NotificationCategory;
@@ -170,23 +360,44 @@ function formatTimestamp(iso: string): string {
 }
 
 export default function NotificationsScreen() {
-  const { user, loading: authLoading } = useAuth();
+  const { user, loading: authLoading, setUser } = useAuth();
+  const { colors, isDark } = useTheme();
+  const { isHindi, tr } = useLanguage();
+  const toast = useToast();
 
   const [notifications, setNotifications] = useState<NotificationData[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [category, setCategory] = useState<NotificationCategory>('all');
   const [showAll, setShowAll] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState<string | null>(null);
   const [menuTarget, setMenuTarget] = useState<NotificationData | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [openPrefCategory, setOpenPrefCategory] = useState<PrefCategoryId | null>(null);
+  const [prefs, setPrefs] = useState<NotificationPreferences>({
+    ...DEFAULT_PREFS,
+    ...(user?.notificationPreferences || {}),
+  });
+
+  const prefsRef = useRef<NotificationPreferences>(prefs);
+  prefsRef.current = prefs;
+  const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const userRef = useRef(user);
+  userRef.current = user;
 
   const inFlightReadRef = useRef<Set<string>>(new Set());
   const inFlightDeleteRef = useRef<Set<string>>(new Set());
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const notificationsRef = useRef<NotificationData[]>([]);
   notificationsRef.current = notifications;
+
+  useEffect(() => {
+    if (user?.notificationPreferences) {
+      const merged = { ...DEFAULT_PREFS, ...user.notificationPreferences };
+      prefsRef.current = merged;
+      setPrefs(merged);
+    }
+  }, [user?.notificationPreferences]);
 
   const loadNotifications = useCallback(async (isRefresh = false) => {
     if (!user) {
@@ -196,7 +407,6 @@ export default function NotificationsScreen() {
     }
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
-    setError(null);
 
     try {
       const res = await notificationsApi.list();
@@ -205,12 +415,12 @@ export default function NotificationsScreen() {
       );
       setNotifications(filtered);
     } catch (err) {
-      setError(extractApiError(err, 'Failed to load notifications.'));
+      toast.show(extractApiError(err, 'Failed to load notifications.'), 'error', 4000);
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [user]);
+  }, [user, toast]);
 
   useEffect(() => {
     void loadNotifications(false);
@@ -266,12 +476,62 @@ export default function NotificationsScreen() {
     };
   }, [user]);
 
-  const showTransientSuccess = (msg: string) => {
-    setSuccess(msg);
-    setTimeout(() => {
-      setSuccess((prev) => (prev === msg ? null : prev));
-    }, 2200);
-  };
+  const togglePrefCategory = useCallback((id: PrefCategoryId) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setOpenPrefCategory((prev) => (prev === id ? null : id));
+  }, []);
+
+  const handleTogglePreference = useCallback(
+    (key: keyof NotificationPreferences) => {
+      if (!userRef.current) return;
+
+      const prevValue = Boolean(prefsRef.current[key]);
+      const nextValue = !prevValue;
+      const optimisticPrefs: NotificationPreferences = {
+        ...prefsRef.current,
+        [key]: nextValue,
+      };
+
+      // Instant optimistic update
+      prefsRef.current = optimisticPrefs;
+      setPrefs(optimisticPrefs);
+
+      saveQueueRef.current = saveQueueRef.current
+        .then(async () => {
+          const payloadToSave = { ...prefsRef.current, [key]: nextValue };
+          const saved = await notificationsApi.updatePreferences(payloadToSave);
+          const merged = { ...DEFAULT_PREFS, ...saved };
+          prefsRef.current = merged;
+          setPrefs(merged);
+          if (userRef.current) {
+            setUser({ ...userRef.current, notificationPreferences: saved });
+          }
+          toast.show(
+            key === 'browserPushEnabled'
+              ? nextValue
+                ? tr('Push notifications enabled.', 'पुश नोटिफिकेशन चालू किए गए।')
+                : tr('Push notifications disabled.', 'पुश नोटिफिकेशन बंद किए गए।')
+              : tr('Alert preference saved.', 'अलर्ट प्राथमिकता सहेजी गई।'),
+            'success',
+            4000
+          );
+        })
+        .catch((err) => {
+          const reverted: NotificationPreferences = {
+            ...prefsRef.current,
+            [key]: prevValue,
+          };
+          prefsRef.current = reverted;
+          setPrefs(reverted);
+          toast.show(
+            extractApiError(err, tr('Failed to save alert preference.', 'अलर्ट प्राथमिकता सहेजी नहीं जा सकी।')),
+            'error',
+            4000
+          );
+        });
+    },
+    [setUser, toast, tr]
+  );
 
   const handleMarkRead = useCallback(async (id: string) => {
     if (!id || inFlightReadRef.current.has(id)) return;
@@ -279,7 +539,6 @@ export default function NotificationsScreen() {
     if (!target || target.isRead) return;
 
     inFlightReadRef.current.add(id);
-    setError(null);
     setMenuTarget(null);
     setNotifications((prev) =>
       prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
@@ -295,12 +554,16 @@ export default function NotificationsScreen() {
         setNotifications((prev) =>
           prev.map((n) => (n.id === id ? { ...n, isRead: false } : n))
         );
-        setError(extractApiError(err, 'Unable to mark notification as read.'));
+        toast.show(
+          extractApiError(err, 'Unable to mark notification as read.'),
+          'error',
+          4000
+        );
       }
     } finally {
       inFlightReadRef.current.delete(id);
     }
-  }, []);
+  }, [toast]);
 
   const handleMarkAllRead = useCallback(async () => {
     const hasUnread = notifications.some((n) => !n.isRead);
@@ -308,19 +571,26 @@ export default function NotificationsScreen() {
 
     const snapshot = notifications;
     setMarkingAll(true);
-    setError(null);
     setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
 
     try {
       await notificationsApi.markAllRead();
-      showTransientSuccess('All notifications marked as read.');
+      toast.show(
+        tr('All notifications marked as read.', 'सभी नोटिफिकेशन पढ़े हुए चिह्नित किए गए।'),
+        'success',
+        4000
+      );
     } catch (err) {
       setNotifications(snapshot);
-      setError(extractApiError(err, 'Unable to mark notifications as read.'));
+      toast.show(
+        extractApiError(err, 'Unable to mark notifications as read.'),
+        'error',
+        4000
+      );
     } finally {
       setMarkingAll(false);
     }
-  }, [notifications, markingAll]);
+  }, [notifications, markingAll, toast, tr]);
 
   const handleDelete = useCallback(async (item: NotificationData) => {
     const targetId = getNotificationId(item);
@@ -330,7 +600,6 @@ export default function NotificationsScreen() {
     inFlightDeleteRef.current.add(targetId);
     deletedIdsRef.current.add(targetId);
     setMenuTarget(null);
-    setError(null);
     setNotifications((prev) => prev.filter((n) => n.id !== targetId));
 
     try {
@@ -347,11 +616,15 @@ export default function NotificationsScreen() {
         next.splice(idx, 0, item);
         return next;
       });
-      setError(extractApiError(err, 'Could not delete notification. It has been restored.'));
+      toast.show(
+        extractApiError(err, 'Could not delete notification. It has been restored.'),
+        'error',
+        4000
+      );
     } finally {
       inFlightDeleteRef.current.delete(targetId);
     }
-  }, []);
+  }, [toast]);
 
   const handleOpenNotification = useCallback(
     (item: NotificationData) => {
@@ -420,7 +693,7 @@ export default function NotificationsScreen() {
   }
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: colors.bg }]}>
       <FlatList
         data={visibleNotifications}
         keyExtractor={(item) => item.id}
@@ -429,52 +702,175 @@ export default function NotificationsScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void loadNotifications(true)}
-            tintColor={COLORS.brand}
-            colors={[COLORS.brand]}
-            progressBackgroundColor={COLORS.surface}
+            tintColor={colors.brand}
+            colors={[colors.brand]}
+            progressBackgroundColor={colors.surface}
           />
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            {/* Top summary header */}
+            {/* Top summary header — exact wording preserved */}
             <View style={styles.topRow}>
               <View style={styles.topLeft}>
                 <View style={styles.bellBadge}>
                   <Bell size={20} color={COLORS.brand} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.heading}>Notifications</Text>
-                  <Text style={styles.subheading} numberOfLines={1}>
+                  <Text style={[styles.heading, { color: colors.text }]}>Notifications</Text>
+                  <Text style={[styles.subheading, { color: colors.textSecondary }]} numberOfLines={2}>
                     Real-time match, team, and activity alerts.
                   </Text>
                 </View>
               </View>
 
-              {unreadCount > 0 ? (
-                <Pressable
-                  onPress={() => void handleMarkAllRead()}
-                  disabled={markingAll}
-                  style={[styles.markAllBtn, markingAll && { opacity: 0.6 }]}
-                >
-                  <CheckCheck size={14} color={COLORS.brand} />
-                  <Text style={styles.markAllText}>Read all</Text>
-                  <Text style={styles.markAllCount}>{unreadCount}</Text>
-                </Pressable>
-              ) : null}
-            </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {unreadCount > 0 ? (
+                  <Pressable
+                    onPress={() => void handleMarkAllRead()}
+                    disabled={markingAll}
+                    style={[styles.markAllBtn, markingAll && { opacity: 0.6 }]}
+                  >
+                    <CheckCheck size={14} color={COLORS.brand} />
+                    <Text style={styles.markAllText}>{tr('Read all', 'सब पढ़ें')}</Text>
+                    <Text style={[styles.markAllCount, { color: colors.text }]}>{unreadCount}</Text>
+                  </Pressable>
+                ) : null}
 
-            {error ? (
-              <View style={styles.errorBanner}>
-                <Text style={styles.errorText}>{error}</Text>
-                <Pressable onPress={() => void loadNotifications(false)} hitSlop={8}>
-                  <Text style={styles.retryLink}>Retry</Text>
+                <Pressable
+                  onPress={() => {
+                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                    setSettingsOpen((v) => !v);
+                  }}
+                  style={[
+                    styles.settingsIconBtn,
+                    {
+                      backgroundColor: settingsOpen ? COLORS.brandSoft : colors.surface,
+                      borderColor: settingsOpen ? 'rgba(255,107,0,0.45)' : colors.border,
+                    },
+                  ]}
+                  hitSlop={6}
+                  accessibilityLabel={tr('Alert preferences', 'अलर्ट प्राथमिकताएं')}
+                >
+                  <Settings size={17} color={settingsOpen ? COLORS.brand : colors.textSecondary} />
                 </Pressable>
               </View>
-            ) : null}
+            </View>
 
-            {success ? (
-              <View style={styles.successBanner}>
-                <Text style={styles.successText}>{success}</Text>
+            {/* Collapsible Alert Preferences — all 5 web categories & 16 switches */}
+            {settingsOpen ? (
+              <View
+                style={[
+                  styles.prefsCard,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <View style={styles.prefsHeaderRow}>
+                  <Text style={[styles.prefsTitle, { color: colors.text }]}>
+                    {tr('Alert Preferences', 'अलर्ट प्राथमिकताएं')}
+                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                      setSettingsOpen(false);
+                    }}
+                    hitSlop={8}
+                  >
+                    <X size={16} color={colors.textSecondary} />
+                  </Pressable>
+                </View>
+
+                {ALERT_CATEGORIES.map((cat) => {
+                  const Icon = cat.icon;
+                  const isOpen = openPrefCategory === cat.id;
+                  const enabledCount = cat.items.filter((i) => Boolean(prefs[i.key])).length;
+
+                  return (
+                    <View
+                      key={cat.id}
+                      style={[
+                        styles.prefCatBox,
+                        {
+                          backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F7F9FC',
+                          borderColor: isDark ? 'rgba(255,255,255,0.08)' : colors.border,
+                        },
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() => togglePrefCategory(cat.id)}
+                        style={styles.prefCatHeader}
+                      >
+                        <View style={styles.prefCatLeft}>
+                          <View
+                            style={[
+                              styles.prefCatIcon,
+                              { backgroundColor: isDark ? cat.tintBgDark : cat.tintBgLight },
+                            ]}
+                          >
+                            <Icon size={16} color={cat.tintColor} />
+                          </View>
+                          <View style={{ flex: 1 }}>
+                            <Text
+                              style={[styles.prefCatTitle, { color: colors.text }]}
+                              numberOfLines={1}
+                            >
+                              {isHindi ? cat.titleHi : cat.titleEn}
+                            </Text>
+                            <Text style={[styles.prefCatSub, { color: colors.textMuted }]}>
+                              {enabledCount}/{cat.items.length} {tr('enabled', 'चालू')}
+                            </Text>
+                          </View>
+                        </View>
+                        <ChevronDown
+                          size={16}
+                          color={colors.textSecondary}
+                          style={{ transform: [{ rotate: isOpen ? '180deg' : '0deg' }] }}
+                        />
+                      </Pressable>
+
+                      {isOpen ? (
+                        <View
+                          style={[
+                            styles.prefItemsWrap,
+                            {
+                              borderTopColor: isDark
+                                ? 'rgba(255,255,255,0.08)'
+                                : colors.border,
+                            },
+                          ]}
+                        >
+                          {cat.items.map((item) => {
+                            const checked = Boolean(prefs[item.key]);
+                            return (
+                              <Pressable
+                                key={item.key}
+                                onPress={() => handleTogglePreference(item.key)}
+                                style={styles.prefItemRow}
+                              >
+                                <Text
+                                  style={[styles.prefItemLabel, { color: colors.textBody }]}
+                                >
+                                  {isHindi ? item.labelHi : item.labelEn}
+                                </Text>
+                                <Switch
+                                  value={checked}
+                                  onValueChange={() => handleTogglePreference(item.key)}
+                                  trackColor={{
+                                    false: isDark ? '#475569' : '#CBD5E1',
+                                    true: '#FF6B00',
+                                  }}
+                                  thumbColor="#FFFFFF"
+                                />
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      ) : null}
+                    </View>
+                  );
+                })}
               </View>
             ) : null}
 
@@ -1051,5 +1447,84 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontSize: 14,
     fontWeight: '700',
+  },
+  settingsIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prefsCard: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 12,
+    gap: 8,
+  },
+  prefsHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+    paddingBottom: 2,
+  },
+  prefsTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  prefCatBox: {
+    borderRadius: 14,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  prefCatHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingHorizontal: 11,
+    paddingVertical: 10,
+  },
+  prefCatLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  prefCatIcon: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prefCatTitle: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  prefCatSub: {
+    fontSize: 11,
+    marginTop: 1,
+    fontVariant: ['tabular-nums'],
+  },
+  prefItemsWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    gap: 2,
+  },
+  prefItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 6,
+  },
+  prefItemLabel: {
+    flex: 1,
+    fontSize: 12.5,
+    fontWeight: '500',
+    lineHeight: 17,
   },
 });

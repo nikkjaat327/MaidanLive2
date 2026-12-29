@@ -139,6 +139,7 @@ export function BookTrialModal({
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={styles.backdrop}
       >
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
         <View style={styles.sheet}>
           <View style={styles.header}>
             <View style={{ flex: 1, gap: 2 }}>

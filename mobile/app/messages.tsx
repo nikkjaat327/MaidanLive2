@@ -1,6 +1,7 @@
-import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   KeyboardAvoidingView,
   Linking,
@@ -17,32 +18,45 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import {
-  AlertTriangle,
   Archive,
+  ArrowLeft,
   Camera,
   Check,
   CheckCheck,
-  CheckCircle2,
   CornerUpLeft,
+  FileText,
+  Heart,
   Image as ImageIcon,
   ImagePlus,
   LogIn,
   LogOut,
   MessageCircle,
+  Mic,
   MoreVertical,
   Pin,
+  Play,
   Plus,
   Search,
   Send,
   Trash2,
   Users,
+  Video,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
 import { useTheme } from '../src/context/ThemeContext';
+import { useLanguage } from '../src/context/LanguageContext';
+import { useToast } from '../src/context/ToastContext';
 import { SwipeTabWrapper } from '../src/components/layout/SwipeTabWrapper';
+import { ChatInfoModal } from '../src/components/chat/ChatInfoModal';
+import { CreateTeamChatSheet } from '../src/components/chat/CreateTeamChatSheet';
+import {
+  FullscreenMediaViewer,
+  MediaComposerModal,
+  type StagedChatMedia,
+} from '../src/components/chat/MediaPreviewModal';
 import {
   extractApiError,
   getStoredToken,
@@ -66,26 +80,52 @@ import {
   retainDmPresenceRoom,
 } from '../src/socket/client';
 import { TeamAvatar } from '../src/components/home/TeamAvatar';
-import { COLORS } from '../src/theme/colors';
 
-const REACTION_EMOJIS = ['👍', '❤️', '😂', '🔥', '🏏'];
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '🔥', '🏏', '🙏'];
+const BLUE_TICK = '#38BDF8';
 
-function formatShortTime(iso?: string | null): string {
+function formatClockTime(iso?: string | null): string {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const diffMs = Date.now() - d.getTime();
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 1) return 'Now';
-  if (mins < 60) return `${mins}m`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h`;
+  return d.toLocaleTimeString('en-IN', {
+    hour: 'numeric',
+    minute: '2-digit',
+    hour12: true,
+  });
+}
+
+function formatListTime(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  const isToday = d.toDateString() === now.toDateString();
+  if (isToday) return formatClockTime(iso).toLowerCase();
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return 'Yesterday';
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+}
+
+function formatDateDivider(iso: string, tr: (en: string, hi: string) => string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return tr('Today', 'आज');
+  const y = new Date(now);
+  y.setDate(now.getDate() - 1);
+  if (d.toDateString() === y.toDateString()) return tr('Yesterday', 'कल');
+  return d.toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
 }
 
 function getConversationTitle(conv: DirectConversationItem): string {
   if (conv.conversationType === 'group') {
-    return conv.group?.name || 'Group Chat';
+    return conv.group?.name || 'Team Chat';
   }
   return conv.peer?.name || 'Member';
 }
@@ -133,15 +173,17 @@ function getSharedLabel(msg: DirectMessageItem): string {
     return String(sp.fullName || 'Shared Player');
   }
   if (msg.messageType === 'group_invite') {
-    return String(sp.groupName || 'Group Invite Link');
+    return String(sp.groupName || 'Team Invite Link');
   }
   if (msg.messageType === 'shared_huddle') return 'Shared 24h Huddle';
-  return msg.text || 'Shared item';
+  return msg.text || 'Shared file';
 }
 
 export default function MessagesScreen() {
   const { user, loading: authLoading } = useAuth();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
+  const { tr } = useLanguage();
+  const { showToast } = useToast();
   const params = useLocalSearchParams<{
     conversationId?: string;
     userId?: string;
@@ -150,12 +192,11 @@ export default function MessagesScreen() {
   const [tab, setTab] = useState<MessagesTab>('inbox');
   const [searchQuery, setSearchQuery] = useState('');
   const [conversations, setConversations] = useState<DirectConversationItem[]>([]);
-  const [groupCount, setGroupCount] = useState(0);
+  const [teamCount, setTeamCount] = useState(0);
   const [requestCount, setRequestCount] = useState(0);
   const [archivedCount, setArchivedCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Active chat modal state
   const [activeConv, setActiveConv] = useState<DirectConversationItem | null>(null);
@@ -166,29 +207,51 @@ export default function MessagesScreen() {
   const [sending, setSending] = useState(false);
   const [replyTarget, setReplyTarget] = useState<DirectMessageItem | null>(null);
   const [peerTypingName, setPeerTypingName] = useState<string | null>(null);
-  const [imageModalOpen, setImageModalOpen] = useState(false);
-  const [imageUrlInput, setImageUrlInput] = useState('');
-  const [chatUploading, setChatUploading] = useState(false);
 
-  // Message actions & chat menu modals
+  // In-chat search
+  const [inChatSearchOpen, setInChatSearchOpen] = useState(false);
+  const [inChatQuery, setInChatQuery] = useState('');
+
+  // Media attach & WhatsApp preview composer + fullscreen viewer
+  const [attachMenuOpen, setAttachMenuOpen] = useState(false);
+  const [imageUrlInput, setImageUrlInput] = useState('');
+  const [stagedMedia, setStagedMedia] = useState<StagedChatMedia | null>(null);
+  const [mediaCaption, setMediaCaption] = useState('');
+  const [chatUploading, setChatUploading] = useState(false);
+  const [fullscreenMedia, setFullscreenMedia] = useState<{
+    url: string;
+    type: 'image' | 'video' | 'file';
+    caption?: string;
+    senderName?: string;
+  } | null>(null);
+
+  // Info / Actions / Menus
+  const [infoOpen, setInfoOpen] = useState(false);
   const [selectedMsg, setSelectedMsg] = useState<DirectMessageItem | null>(null);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
 
-  // New DM / Create Group modals
+  // Double-tap heart flash per message
+  const [heartFlashId, setHeartFlashId] = useState<string | null>(null);
+  const lastTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
+  const heartAnim = useRef(new Animated.Value(0)).current;
+
+  // New DM / Create Team Sheet
   const [newDmOpen, setNewDmOpen] = useState(false);
-  const [newGroupOpen, setNewGroupOpen] = useState(false);
+  const [newTeamOpen, setNewTeamOpen] = useState(false);
   const [userSearch, setUserSearch] = useState('');
   const [userResults, setUserResults] = useState<DiscoverUserItem[]>([]);
   const [userSearching, setUserSearching] = useState(false);
-  const [groupName, setGroupName] = useState('');
-  const [groupDesc, setGroupDesc] = useState('');
-  const [selectedGroupUsers, setSelectedGroupUsers] = useState<DiscoverUserItem[]>([]);
-  const [creatingGroup, setCreatingGroup] = useState(false);
 
   const chatScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeConvIdRef = useRef<string>('');
   activeConvIdRef.current = chatOpen && activeConv ? activeConv.id : '';
+
+  const scrollToLatest = useCallback((animated = false) => {
+    setTimeout(() => {
+      chatScrollRef.current?.scrollToEnd({ animated });
+    }, 60);
+  }, []);
 
   const loadConversations = useCallback(
     async (quiet = false) => {
@@ -197,22 +260,19 @@ export default function MessagesScreen() {
       try {
         const res = await messagesApi.listConversations(tab, searchQuery.trim());
         setConversations(res.conversations);
-        setGroupCount(res.groupCount);
+        setTeamCount(res.groupCount);
         setRequestCount(res.requestCount);
         setArchivedCount(res.archivedCount);
       } catch (err) {
         if (!quiet) {
-          setBanner({
-            type: 'err',
-            text: extractApiError(err, 'Unable to load messages.'),
-          });
+          showToast(extractApiError(err, 'Unable to load messages.'), 'err', 3800);
         }
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [user, tab, searchQuery]
+    [user, tab, searchQuery, showToast]
   );
 
   useEffect(() => {
@@ -230,26 +290,26 @@ export default function MessagesScreen() {
       setMessages([]);
       setReplyTarget(null);
       setPeerTypingName(null);
+      setInChatSearchOpen(false);
+      setInChatQuery('');
+      // Optimistically clear unread badge in inbox list
+      setConversations((prev) =>
+        prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+      );
       try {
         const res = await messagesApi.getConversationMessages(convId);
         setActiveConv(res.conversation);
         setMessages(res.messages);
         void messagesApi.markConversationSeen(convId).catch(() => {});
-        setConversations((prev) =>
-          prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
-        );
-        setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: false }), 90);
+        scrollToLatest(false);
       } catch (err) {
-        setBanner({
-          type: 'err',
-          text: extractApiError(err, 'Unable to open conversation.'),
-        });
+        showToast(extractApiError(err, 'Unable to open chat.'), 'err', 3800);
         setChatOpen(false);
       } finally {
         setChatLoading(false);
       }
     },
-    []
+    [scrollToLatest, showToast]
   );
 
   // Handle deep links (?conversationId= or ?userId=)
@@ -265,15 +325,12 @@ export default function MessagesScreen() {
         .openDirectConversation(params.userId)
         .then((conv) => openConversation(conv.id))
         .catch((err) =>
-          setBanner({
-            type: 'err',
-            text: extractApiError(err, 'Unable to start direct chat.'),
-          })
+          showToast(extractApiError(err, 'Unable to start direct chat.'), 'err', 3800)
         );
     }
-  }, [authLoading, user, params.conversationId, params.userId, openConversation]);
+  }, [authLoading, user, params.conversationId, params.userId, openConversation, showToast]);
 
-  // Real-time Socket.IO events for DM inbox + active conversation
+  // Real-time Socket.IO events
   useEffect(() => {
     if (!user) return;
     const releasePresence = retainDmPresenceRoom();
@@ -298,21 +355,19 @@ export default function MessagesScreen() {
       if (disposed || !payload?.message || !payload.conversationId) return;
       const msg = payload.message;
       if (payload.conversationId === activeConvIdRef.current) {
-        setMessages((prev) =>
-          prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
-        );
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
         if (msg.senderUserId !== user.id) {
           void messagesApi.markConversationSeen(payload.conversationId).catch(() => {});
         }
-        setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 80);
+        scrollToLatest(true);
       }
       void loadConversations(true);
     };
 
-    const onDmDeleted = (payload: {
-      conversationId?: string;
-      messageId?: string;
-    }) => {
+    const onDmDeleted = (payload: { conversationId?: string; messageId?: string }) => {
       if (disposed || !payload?.messageId || !payload.conversationId) return;
       if (payload.conversationId === activeConvIdRef.current) {
         setMessages((prev) => prev.filter((m) => m.id !== payload.messageId));
@@ -354,7 +409,7 @@ export default function MessagesScreen() {
       ) {
         return;
       }
-      setPeerTypingName(payload.isTyping ? payload.userName || 'Typing' : null);
+      setPeerTypingName(payload.isTyping ? payload.userName || tr('typing', 'टाइप कर रहे हैं') : null);
     };
 
     const onDmSeen = (payload: {
@@ -375,13 +430,14 @@ export default function MessagesScreen() {
           m.senderUserId === user.id ? { ...m, seenAt: m.seenAt || iso } : m
         )
       );
+      void loadConversations(true);
     };
 
     const onRefreshOnly = () => {
       if (!disposed) void loadConversations(true);
     };
 
-    const onGroupRemoved = (payload: { conversationId?: string }) => {
+    const onTeamRemoved = (payload: { conversationId?: string }) => {
       if (payload?.conversationId === activeConvIdRef.current) {
         setChatOpen(false);
         setActiveConv(null);
@@ -400,7 +456,7 @@ export default function MessagesScreen() {
     socket.on('dm:group-updated', onRefreshOnly);
     socket.on('dm:group-invite', onRefreshOnly);
     socket.on('dm:request', onRefreshOnly);
-    socket.on('dm:group-removed', onGroupRemoved);
+    socket.on('dm:group-removed', onTeamRemoved);
 
     return () => {
       disposed = true;
@@ -416,9 +472,9 @@ export default function MessagesScreen() {
       socket.off('dm:group-updated', onRefreshOnly);
       socket.off('dm:group-invite', onRefreshOnly);
       socket.off('dm:request', onRefreshOnly);
-      socket.off('dm:group-removed', onGroupRemoved);
+      socket.off('dm:group-removed', onTeamRemoved);
     };
-  }, [user, chatOpen, activeConv?.id, loadConversations]);
+  }, [user, chatOpen, activeConv?.id, loadConversations, scrollToLatest, tr]);
 
   const emitTyping = (isTyping: boolean) => {
     if (!activeConv) return;
@@ -432,40 +488,83 @@ export default function MessagesScreen() {
     setDraft(val);
     emitTyping(Boolean(val.trim()));
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-    typingTimerRef.current = setTimeout(() => emitTyping(false), 1600);
+    typingTimerRef.current = setTimeout(() => emitTyping(false), 1500);
   };
 
+  // Optimistic text send with revert on failure
   const handleSendText = async () => {
-    if (!activeConv || !draft.trim() || sending) return;
+    if (!activeConv || !draft.trim() || sending || !user) return;
     const text = draft.trim();
-    setSending(true);
+    const tempId = `temp-${Date.now()}`;
+    const replyRef = replyTarget;
+    const optimisticMsg: DirectMessageItem = {
+      id: tempId,
+      conversationId: activeConv.id,
+      senderUserId: user.id,
+      sender: {
+        id: user.id,
+        name: user.name,
+        username: user.username || '',
+        avatarUrl: user.avatarUrl || '',
+      },
+      recipientUserId: activeConv.peer?.id || null,
+      messageType: 'text',
+      text,
+      mediaUrl: '',
+      thumbnailUrl: '',
+      replyTo: replyRef
+        ? {
+            id: replyRef.id,
+            senderUserId: replyRef.senderUserId,
+            senderName: replyRef.sender?.name || 'Member',
+            messageType: replyRef.messageType,
+            text: replyRef.text,
+          }
+        : null,
+      reactions: [],
+      deliveredAt: null,
+      seenAt: null,
+      createdAt: new Date().toISOString(),
+    };
+
     setDraft('');
+    setReplyTarget(null);
     emitTyping(false);
+    setSending(true);
+    setMessages((prev) => [...prev, optimisticMsg]);
+    scrollToLatest(true);
+
     try {
       const msg = await messagesApi.sendDirectMessage(activeConv.id, {
         messageType: 'text',
         text,
-        replyToMessageId: replyTarget?.id || null,
+        replyToMessageId: replyRef?.id || null,
+        clientTempId: tempId,
       });
-      setReplyTarget(null);
-      setMessages((prev) =>
-        prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
-      );
-      setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 80);
+      setMessages((prev) => {
+        const replaced = prev.map((m) => (m.id === tempId ? msg : m));
+        const seen = new Set<string>();
+        return replaced.filter((m) => {
+          if (seen.has(m.id)) return false;
+          seen.add(m.id);
+          return true;
+        });
+      });
+      scrollToLatest(true);
       void loadConversations(true);
     } catch (err) {
+      // Revert optimistic message
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setDraft(text);
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not send message.'),
-      });
+      showToast(extractApiError(err, 'Could not send message.'), 'err', 3800);
     } finally {
       setSending(false);
     }
   };
 
-  const handleSendPickedMedia = async (source: 'library' | 'camera') => {
-    if (!activeConv) return;
+  // Pick image/video -> open WhatsApp-style preview composer!
+  const handlePickForPreview = async (source: 'library' | 'camera') => {
+    setAttachMenuOpen(false);
     const picked =
       source === 'camera'
         ? await captureMediaWithCamera({ allowVideos: true }).then((r) => ({
@@ -473,44 +572,53 @@ export default function MessagesScreen() {
             error: r.error,
             cancelled: r.cancelled,
           }))
-        : await pickMediaFromLibrary({
-            allowVideos: true,
-            allowsMultiple: false,
-          });
+        : await pickMediaFromLibrary({ allowVideos: true, allowsMultiple: false });
 
     if (picked.error) {
-      setBanner({ type: 'err', text: picked.error });
+      showToast(picked.error, 'err', 3800);
       return;
     }
-    if (picked.cancelled || !picked.assets[0]) return;
-
     const asset = picked.assets[0];
+    if (picked.cancelled || !asset) return;
+    setMediaCaption('');
+    setStagedMedia({
+      uri: asset.uri,
+      name: asset.name,
+      mimeType: asset.mimeType,
+      type: asset.type,
+      durationSeconds: asset.durationSeconds,
+    });
+  };
+
+  const handleConfirmSendStagedMedia = async () => {
+    if (!activeConv || !stagedMedia || chatUploading) return;
+    const targetMedia = stagedMedia;
+    const caption = mediaCaption.trim();
     setChatUploading(true);
     try {
       const uploaded = await communityApi.uploadMedia({
-        uri: asset.uri,
-        name: asset.name,
-        mimeType: asset.mimeType,
+        uri: targetMedia.uri,
+        name: targetMedia.name,
+        mimeType: targetMedia.mimeType,
         context: 'chat',
-        durationSeconds: asset.durationSeconds,
+        durationSeconds: targetMedia.durationSeconds,
       });
       const msg = await messagesApi.sendDirectMessage(activeConv.id, {
         messageType: uploaded.type === 'video' ? 'video' : 'image',
         mediaUrl: uploaded.url,
-        text: '',
+        text: caption,
+        replyToMessageId: replyTarget?.id || null,
       });
-      setImageModalOpen(false);
-      setImageUrlInput('');
+      setStagedMedia(null);
+      setMediaCaption('');
+      setReplyTarget(null);
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
       );
-      setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 80);
+      scrollToLatest(true);
       void loadConversations(true);
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not upload and send media.'),
-      });
+      showToast(extractApiError(err, 'Could not upload media.'), 'err', 3800);
     } finally {
       setChatUploading(false);
     }
@@ -520,7 +628,7 @@ export default function MessagesScreen() {
     if (!activeConv) return;
     const url = imageUrlInput.trim();
     if (!/^https?:\/\//i.test(url)) {
-      setBanner({ type: 'err', text: 'Enter a valid https:// image URL.' });
+      showToast(tr('Enter a valid https:// URL.', 'मान्य https:// URL दर्ज करें।'), 'err', 3200);
       return;
     }
     setSending(true);
@@ -530,35 +638,131 @@ export default function MessagesScreen() {
         mediaUrl: url,
         text: '',
       });
-      setImageModalOpen(false);
+      setAttachMenuOpen(false);
       setImageUrlInput('');
       setMessages((prev) =>
         prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
       );
-      setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 80);
+      scrollToLatest(true);
       void loadConversations(true);
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not send image.'),
-      });
+      showToast(extractApiError(err, 'Could not send file.'), 'err', 3800);
     } finally {
       setSending(false);
     }
   };
 
-  const handleReact = async (msg: DirectMessageItem, emoji: string) => {
-    if (!activeConv) return;
-    setSelectedMsg(null);
-    try {
-      const res = await messagesApi.reactDirectMessage(activeConv.id, msg.id, emoji);
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, reactions: res.reactions } : m))
+  // Optimistic reaction toggle (used by double-tap heart AND reaction bar)
+  const handleReact = useCallback(
+    async (msg: DirectMessageItem, emoji: string) => {
+      if (!activeConv || !user || msg.id.startsWith('temp-')) return;
+      setSelectedMsg(null);
+      const prevReactions = msg.reactions || [];
+      const alreadyMine = prevReactions.some(
+        (r) => r.userId === user.id && r.emoji === emoji
       );
-    } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not react to message.'),
+      const optimisticReactions: DirectMessageReactionItem[] = alreadyMine
+        ? prevReactions.filter((r) => !(r.userId === user.id && r.emoji === emoji))
+        : [
+            ...prevReactions.filter((r) => r.userId !== user.id),
+            {
+              userId: user.id,
+              emoji,
+              user: {
+                id: user.id,
+                name: user.name,
+                username: user.username || '',
+                avatarUrl: user.avatarUrl || '',
+              },
+            },
+          ];
+
+      setMessages((prev) =>
+        prev.map((m) => (m.id === msg.id ? { ...m, reactions: optimisticReactions } : m))
+      );
+
+      try {
+        const res = await messagesApi.reactDirectMessage(activeConv.id, msg.id, emoji);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msg.id ? { ...m, reactions: res.reactions } : m))
+        );
+      } catch (err) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msg.id ? { ...m, reactions: prevReactions } : m))
+        );
+        showToast(extractApiError(err, 'Could not react.'), 'err', 3500);
+      }
+    },
+    [activeConv, user, showToast]
+  );
+
+  const triggerHeartFlash = (msgId: string) => {
+    setHeartFlashId(msgId);
+    heartAnim.setValue(0.3);
+    Animated.sequence([
+      Animated.spring(heartAnim, {
+        toValue: 1,
+        friction: 4,
+        tension: 120,
+        useNativeDriver: true,
+      }),
+      Animated.timing(heartAnim, {
+        toValue: 0,
+        duration: 260,
+        useNativeDriver: true,
+      }),
+    ]).start(() => setHeartFlashId((curr) => (curr === msgId ? null : curr)));
+  };
+
+  // Single click opens full screen media/shared route; double click likes message!
+  const handleMessagePress = (msg: DirectMessageItem) => {
+    const now = Date.now();
+    const isDoubleTap =
+      lastTapRef.current.id === msg.id && now - lastTapRef.current.time < 280;
+    lastTapRef.current = { id: msg.id, time: now };
+
+    if (isDoubleTap) {
+      lastTapRef.current = { id: '', time: 0 };
+      triggerHeartFlash(msg.id);
+      void handleReact(msg, '❤️');
+      return;
+    }
+
+    const imgUri =
+      msg.messageType === 'image' && msg.mediaUrl
+        ? resolveApiMediaUrl(msg.mediaUrl) || msg.mediaUrl
+        : null;
+    if (imgUri) {
+      setFullscreenMedia({
+        url: imgUri,
+        type: 'image',
+        caption: msg.text,
+        senderName: msg.sender?.name,
+      });
+      return;
+    }
+    if (msg.messageType === 'video' && msg.mediaUrl) {
+      const vidUri = resolveApiMediaUrl(msg.mediaUrl) || msg.mediaUrl;
+      setFullscreenMedia({
+        url: vidUri,
+        type: 'video',
+        caption: msg.text,
+        senderName: msg.sender?.name,
+      });
+      return;
+    }
+    const sharedRoute = getSharedRoute(msg);
+    if (sharedRoute) {
+      setChatOpen(false);
+      router.push(sharedRoute as never);
+      return;
+    }
+    if (msg.mediaUrl && /^https?:\/\//i.test(msg.mediaUrl)) {
+      setFullscreenMedia({
+        url: msg.mediaUrl,
+        type: 'file',
+        caption: msg.text,
+        senderName: msg.sender?.name,
       });
     }
   };
@@ -569,56 +773,105 @@ export default function MessagesScreen() {
   ) => {
     if (!activeConv) return;
     setSelectedMsg(null);
+    const snapshot = messages;
+    // Optimistic removal
+    setMessages((prev) => prev.filter((m) => m.id !== msg.id));
     try {
       await messagesApi.deleteDirectMessage(activeConv.id, msg.id, scope);
-      setMessages((prev) => prev.filter((m) => m.id !== msg.id));
       void loadConversations(true);
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not delete message.'),
-      });
+      setMessages(snapshot);
+      showToast(extractApiError(err, 'Could not delete message.'), 'err', 3600);
     }
   };
 
-  const handleTogglePref = async (
-    field: 'isPinned' | 'isArchived' | 'isMuted'
-  ) => {
+  const handlePinMessage = async (msg: DirectMessageItem) => {
     if (!activeConv) return;
+    setSelectedMsg(null);
+    try {
+      await messagesApi.pinMessage(activeConv.id, msg.id);
+      showToast(tr('Message pin toggled.', 'मैसेज पिन अपडेट हुआ।'), 'ok', 2500);
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not pin message.'), 'err', 3500);
+    }
+  };
+
+  const handleTogglePref = async (field: 'isPinned' | 'isArchived' | 'isMuted') => {
+    if (!activeConv) return;
+    const prevConv = activeConv;
+    const prevList = conversations;
     const nextVal = !activeConv[field];
     setChatMenuOpen(false);
+
+    // Instant optimistic update
+    setActiveConv({ ...activeConv, [field]: nextVal });
+    setConversations((prev) =>
+      prev.map((c) => (c.id === activeConv.id ? { ...c, [field]: nextVal } : c))
+    );
+    if (field === 'isArchived' && nextVal) {
+      setChatOpen(false);
+      setInfoOpen(false);
+    }
+
     try {
       await messagesApi.updateConversationPreferences(activeConv.id, {
         [field]: nextVal,
         ...(field === 'isMuted' && nextVal ? { muteDuration: 'always' as const } : {}),
       });
-      setActiveConv((prev) => (prev ? { ...prev, [field]: nextVal } : prev));
-      if (field === 'isArchived' && nextVal) {
-        setChatOpen(false);
-      }
       void loadConversations(true);
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not update chat settings.'),
-      });
+      setActiveConv(prevConv);
+      setConversations(prevList);
+      showToast(extractApiError(err, 'Could not update chat setting.'), 'err', 3600);
     }
   };
 
-  const handleLeaveGroup = async () => {
+  const handleClearChat = async () => {
+    if (!activeConv) return;
+    const prevMsgs = messages;
+    setMessages([]);
+    setInfoOpen(false);
+    setChatMenuOpen(false);
+    try {
+      await messagesApi.clearConversation(activeConv.id);
+      showToast(tr('Chat cleared.', 'चैट साफ़ हो गई।'), 'ok', 2600);
+      void loadConversations(true);
+    } catch (err) {
+      setMessages(prevMsgs);
+      showToast(extractApiError(err, 'Could not clear chat.'), 'err', 3600);
+    }
+  };
+
+  const handleDeleteChat = async () => {
+    if (!activeConv) return;
+    const targetId = activeConv.id;
+    const prevList = conversations;
+    setInfoOpen(false);
+    setChatMenuOpen(false);
+    setChatOpen(false);
+    setConversations((prev) => prev.filter((c) => c.id !== targetId));
+    try {
+      await messagesApi.deleteConversation(targetId);
+      setActiveConv(null);
+      showToast(tr('Chat deleted.', 'चैट हटाई गई।'), 'ok', 2600);
+    } catch (err) {
+      setConversations(prevList);
+      showToast(extractApiError(err, 'Could not delete chat.'), 'err', 3600);
+    }
+  };
+
+  const handleLeaveTeam = async () => {
     if (!activeConv) return;
     setChatMenuOpen(false);
+    setInfoOpen(false);
     try {
       await messagesApi.leaveGroup(activeConv.id);
       setChatOpen(false);
       setActiveConv(null);
-      setBanner({ type: 'ok', text: 'You left the group.' });
+      showToast(tr('You left the team.', 'आपने टीम छोड़ दी।'), 'ok', 3000);
       void loadConversations(true);
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Unable to leave group.'),
-      });
+      showToast(extractApiError(err, 'Unable to leave team.'), 'err', 3600);
     }
   };
 
@@ -626,6 +879,8 @@ export default function MessagesScreen() {
     conv: DirectConversationItem,
     action: 'accept' | 'decline'
   ) => {
+    const prevList = conversations;
+    setConversations((prev) => prev.filter((c) => c.id !== conv.id));
     try {
       if (conv.isGroupInvitePending) {
         if (action === 'accept') await messagesApi.acceptGroupInvite(conv.id);
@@ -634,16 +889,15 @@ export default function MessagesScreen() {
         if (action === 'accept') await messagesApi.acceptMessageRequest(conv.id);
         else await messagesApi.declineMessageRequest(conv.id);
       }
-      setBanner({
-        type: 'ok',
-        text: action === 'accept' ? 'Accepted!' : 'Declined.',
-      });
+      showToast(
+        action === 'accept' ? tr('Accepted!', 'स्वीकार किया!') : tr('Declined.', 'अस्वीकार किया।'),
+        'ok',
+        2600
+      );
       void loadConversations(true);
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Action failed.'),
-      });
+      setConversations(prevList);
+      showToast(extractApiError(err, 'Action failed.'), 'err', 3600);
     }
   };
 
@@ -655,10 +909,7 @@ export default function MessagesScreen() {
       const users = await messagesApi.searchUsers(q);
       setUserResults(users.filter((u) => u.id !== user?.id));
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not search users.'),
-      });
+      showToast(extractApiError(err, 'Could not search users.'), 'err', 3500);
     } finally {
       setUserSearching(false);
     }
@@ -673,66 +924,50 @@ export default function MessagesScreen() {
       void openConversation(conv.id);
       void loadConversations(true);
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Unable to open chat.'),
-      });
+      showToast(extractApiError(err, 'Unable to open chat.'), 'err', 3600);
     }
   };
 
-  const handleCreateGroup = async () => {
-    if (!groupName.trim()) {
-      setBanner({ type: 'err', text: 'Enter a group name.' });
-      return;
-    }
-    setCreatingGroup(true);
-    try {
-      const conv = await messagesApi.createGroupConversation({
-        name: groupName.trim(),
-        description: groupDesc.trim() || undefined,
-        inviteUserIds: selectedGroupUsers.map((u) => u.id),
-      });
-      setNewGroupOpen(false);
-      setGroupName('');
-      setGroupDesc('');
-      setSelectedGroupUsers([]);
-      setUserSearch('');
-      setUserResults([]);
-      void openConversation(conv.id);
-      void loadConversations(true);
-    } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Unable to create group.'),
-      });
-    } finally {
-      setCreatingGroup(false);
-    }
-  };
+  const visibleMessages = useMemo(() => {
+    const q = inChatQuery.trim().toLowerCase();
+    if (!q) return messages;
+    return messages.filter(
+      (m) =>
+        (m.text || '').toLowerCase().includes(q) ||
+        (m.sender?.name || '').toLowerCase().includes(q)
+    );
+  }, [messages, inChatQuery]);
 
   if (authLoading) {
     return (
-      <SafeAreaView style={styles.center} edges={['bottom']}>
-        <Stack.Screen options={{ title: 'Messages' }} />
-        <ActivityIndicator size="small" color={COLORS.brand} />
+      <SafeAreaView style={[styles.center, { backgroundColor: colors.bg }]} edges={['top']}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <ActivityIndicator size="small" color={colors.brand} />
       </SafeAreaView>
     );
   }
 
   if (!user) {
     return (
-      <SafeAreaView style={styles.center} edges={['bottom']}>
-        <Stack.Screen options={{ title: 'Messages' }} />
-        <View style={styles.guestCard}>
-          <MessageCircle size={32} color={COLORS.brand} />
-          <Text style={styles.guestTitle}>Sign in to Message</Text>
-          <Text style={styles.guestDesc}>
-            Chat directly with players, captains, teammates, and group squads in
-            real time.
+      <SafeAreaView style={[styles.center, { backgroundColor: colors.bg }]} edges={['top']}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <View style={[styles.guestCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <MessageCircle size={32} color={colors.brand} />
+          <Text style={[styles.guestTitle, { color: colors.text }]}>
+            {tr('Sign in to Message', 'चैट करने के लिए साइन इन करें')}
           </Text>
-          <Pressable onPress={() => router.push('/login')} style={styles.primaryBtn}>
-            <LogIn size={16} color={COLORS.white} />
-            <Text style={styles.primaryBtnText}>Sign In</Text>
+          <Text style={[styles.guestDesc, { color: colors.muted }]}>
+            {tr(
+              'Chat directly with players, captains, teammates, and team squads in real time.',
+              'खिलाड़ियों, कप्तानों और टीम साथियों से रीयल-टाइम चैट करें।'
+            )}
+          </Text>
+          <Pressable
+            onPress={() => router.push('/login')}
+            style={[styles.primaryBtn, { backgroundColor: colors.brand }]}
+          >
+            <LogIn size={16} color="#FFFFFF" />
+            <Text style={styles.primaryBtnText}>{tr('Sign In', 'साइन इन')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -740,512 +975,738 @@ export default function MessagesScreen() {
   }
 
   const tabs: Array<{ key: MessagesTab; label: string; count?: number }> = [
-    { key: 'inbox', label: 'Inbox' },
-    { key: 'groups', label: 'Groups', count: groupCount },
-    { key: 'requests', label: 'Requests', count: requestCount },
-    { key: 'archived', label: 'Archived', count: archivedCount },
+    { key: 'inbox', label: tr('Inbox', 'इनबॉक्स') },
+    { key: 'groups', label: tr('Teams', 'टीमें'), count: teamCount },
+    { key: 'requests', label: tr('Requests', 'अनुरोध'), count: requestCount },
+    { key: 'archived', label: tr('Archived', 'आर्काइव'), count: archivedCount },
   ];
+
+  const renderPreviewContent = (conv: DirectConversationItem) => {
+    const isMine = Boolean(conv.lastMessageSenderId && conv.lastMessageSenderId === user.id);
+    const t = conv.lastMessageType;
+    const raw = (conv.lastMessageText || '').trim();
+
+    let mediaIcon: ReactNode = null;
+    let fallbackText = tr('No messages yet', 'अभी कोई मैसेज नहीं');
+    if (t === 'image') {
+      mediaIcon = <ImageIcon size={13} color={colors.muted} />;
+      fallbackText = tr('Photo', 'फ़ोटो');
+    } else if (t === 'video') {
+      mediaIcon = <Video size={13} color={colors.muted} />;
+      fallbackText = tr('Video', 'वीडियो');
+    } else if (t === 'audio') {
+      mediaIcon = <Mic size={13} color={colors.muted} />;
+      fallbackText = tr('Voice note', 'वॉइस नोट');
+    } else if (t.startsWith('shared_') || t === 'group_invite') {
+      mediaIcon = <FileText size={13} color={colors.muted} />;
+      fallbackText = t === 'group_invite' ? tr('Team invite', 'टीम आमंत्रण') : tr('Shared item', 'शेयर किया');
+    }
+
+    const prefix = isMine ? `${tr('You', 'आप')}: ` : '';
+    const displayText = raw || fallbackText;
+
+    return (
+      <View style={styles.previewInlineRow}>
+        {isMine ? (
+          conv.lastMessageSeen ? (
+            <CheckCheck size={14} color={BLUE_TICK} />
+          ) : (
+            <Check size={13} color={colors.muted} />
+          )
+        ) : null}
+        {mediaIcon}
+        <Text
+          style={[
+            styles.convPreview,
+            { color: conv.unreadCount > 0 ? colors.text : colors.muted },
+            conv.unreadCount > 0 && { fontWeight: '600' },
+          ]}
+          numberOfLines={1}
+        >
+          {prefix}
+          {displayText}
+        </Text>
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.bg }]}
       edges={['top']}
     >
-      <Stack.Screen options={{ headerShown: false, title: 'Messages' }} />
+      <Stack.Screen options={{ headerShown: false, title: 'Chat' }} />
       <SwipeTabWrapper currentTab="chat">
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            paddingHorizontal: 14,
-            paddingTop: 10,
-            paddingBottom: 6,
-            backgroundColor: colors.headerBg,
-          }}
-        >
-          <Text
-            style={{
-              color: colors.text,
-              fontSize: 22,
-              fontWeight: '800',
-              letterSpacing: -0.4,
-            }}
-          >
-            Chat
-          </Text>
-        </View>
-
-      {/* Top Search & Actions */}
-      <View
-        style={[
-          styles.topControls,
-          { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
-        ]}
-      >
+        {/* Top Header */}
         <View
           style={[
-            styles.searchWrap,
-            { backgroundColor: colors.inputBg, borderColor: colors.border },
+            styles.headerBar,
+            { backgroundColor: colors.headerBg },
           ]}
         >
-          <Search size={15} color={colors.muted} />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search chats..."
-            placeholderTextColor={colors.muted}
-            style={[styles.searchInput, { color: colors.text }]}
-          />
-        </View>
-        <Pressable
-          onPress={() => {
-            setUserSearch('');
-            setUserResults([]);
-            setNewDmOpen(true);
-          }}
-          style={[styles.iconBtnPrimary, { backgroundColor: colors.brand }]}
-        >
-          <Plus size={18} color="#FFFFFF" />
-        </Pressable>
-        <Pressable
-          onPress={() => {
-            setUserSearch('');
-            setUserResults([]);
-            setSelectedGroupUsers([]);
-            setGroupName('');
-            setGroupDesc('');
-            setNewGroupOpen(true);
-          }}
-          style={styles.iconBtnNeutral}
-        >
-          <Users size={17} color={COLORS.textPrimary} />
-        </Pressable>
-      </View>
-
-      {/* Tabs */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        style={styles.tabBarScroll}
-        contentContainerStyle={styles.tabBar}
-      >
-        {tabs.map((t) => {
-          const active = tab === t.key;
-          return (
+          <Text style={[styles.headerHeading, { color: colors.text }]}>
+            {tr('Chat', 'चैट')}
+          </Text>
+          <View style={{ flexDirection: 'row', gap: 8 }}>
             <Pressable
-              key={t.key}
-              onPress={() => setTab(t.key)}
-              style={[styles.tabChip, active && styles.tabChipActive]}
+              onPress={() => {
+                setUserSearch('');
+                setUserResults([]);
+                setNewDmOpen(true);
+              }}
+              style={[styles.iconBtnPrimary, { backgroundColor: colors.brand }]}
+              accessibilityLabel={tr('New Direct Message', 'नई चैट')}
             >
-              <Text
-                style={[styles.tabChipText, active && { color: COLORS.white }]}
-              >
-                {t.label}
-              </Text>
-              {typeof t.count === 'number' && t.count > 0 ? (
-                <View style={styles.tabCountBadge}>
-                  <Text style={styles.tabCountText}>{t.count}</Text>
-                </View>
-              ) : null}
+              <Plus size={18} color="#FFFFFF" />
             </Pressable>
-          );
-        })}
-      </ScrollView>
+            <Pressable
+              onPress={() => setNewTeamOpen(true)}
+              style={[
+                styles.iconBtnNeutral,
+                { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+              ]}
+              accessibilityLabel={tr('Create Team Chat', 'नई टीम चैट बनाएं')}
+            >
+              <Users size={17} color={colors.text} />
+            </Pressable>
+          </View>
+        </View>
 
-      <ScrollView
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void loadConversations(true);
-            }}
-            tintColor={COLORS.brand}
-            colors={[COLORS.brand]}
-            progressBackgroundColor={COLORS.surface}
-          />
-        }
-      >
-        {banner ? (
-          <Pressable
-            onPress={() => setBanner(null)}
+        {/* Search Bar */}
+        <View
+          style={[
+            styles.topControls,
+            { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
+          ]}
+        >
+          <View
             style={[
-              styles.banner,
-              banner.type === 'ok' ? styles.bannerOk : styles.bannerErr,
+              styles.searchWrap,
+              { backgroundColor: colors.inputBg, borderColor: colors.border },
             ]}
           >
-            {banner.type === 'ok' ? (
-              <CheckCircle2 size={14} color={COLORS.emerald} />
-            ) : (
-              <AlertTriangle size={14} color={COLORS.live} />
-            )}
-            <Text style={styles.bannerText}>{banner.text}</Text>
-          </Pressable>
-        ) : null}
+            <Search size={15} color={colors.muted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder={tr('Search chats & teams...', 'चैट और टीमें खोजें...')}
+              placeholderTextColor={colors.muted}
+              style={[styles.searchInput, { color: colors.text }]}
+            />
+          </View>
+        </View>
 
-        {loading ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator size="small" color={COLORS.brand} />
-          </View>
-        ) : conversations.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <MessageCircle size={30} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>No conversations here</Text>
-            <Text style={styles.mutedText}>
-              {tab === 'requests'
-                ? 'No pending message requests or group invites.'
-                : tab === 'archived'
-                  ? 'Archived chats will appear here.'
-                  : 'Start a new direct chat or create a squad group.'}
-            </Text>
-          </View>
-        ) : (
-          conversations.map((conv) => {
-            const title = getConversationTitle(conv);
-            const avatar = getConversationAvatar(conv);
-            const showReqActions =
-              conv.isIncomingRequest || conv.isGroupInvitePending;
+        {/* Tabs */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={[
+            styles.tabBarScroll,
+            { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
+          ]}
+          contentContainerStyle={styles.tabBar}
+        >
+          {tabs.map((t) => {
+            const active = tab === t.key;
             return (
-              <View
-                key={conv.id}
+              <Pressable
+                key={t.key}
+                onPress={() => setTab(t.key)}
                 style={[
-                  styles.convCard,
-                  conv.unreadCount > 0 && styles.convCardUnread,
+                  styles.tabChip,
+                  {
+                    backgroundColor: active ? colors.brand : colors.surfaceMuted,
+                    borderColor: active ? colors.brand : colors.border,
+                  },
                 ]}
               >
-                <Pressable
-                  onPress={() => void openConversation(conv.id)}
-                  style={styles.convRow}
+                <Text
+                  style={[
+                    styles.tabChipText,
+                    { color: active ? '#FFFFFF' : colors.textBody },
+                  ]}
                 >
-                  <View style={styles.avatarWrap}>
-                    <TeamAvatar name={title} logoUrl={avatar} size={46} />
-                    {conv.conversationType !== 'group' && conv.peer?.isOnline ? (
-                      <View style={styles.onlineDot} />
-                    ) : null}
-                  </View>
-                  <View style={{ flex: 1, gap: 2 }}>
-                    <View style={styles.convTopLine}>
-                      <Text style={styles.convName} numberOfLines={1}>
-                        {title}
-                      </Text>
-                      <Text style={styles.convTime}>
-                        {formatShortTime(conv.lastMessageAt)}
-                      </Text>
-                    </View>
-                    <View style={styles.convBottomLine}>
-                      <Text style={styles.convPreview} numberOfLines={1}>
-                        {conv.lastMessageText || 'No messages yet'}
-                      </Text>
-                      <View style={styles.convBadges}>
-                        {conv.isPinned ? (
-                          <Pin size={11} color={COLORS.brand} />
-                        ) : null}
-                        {conv.isMuted ? (
-                          <VolumeX size={11} color={COLORS.textMuted} />
-                        ) : null}
-                        {conv.unreadCount > 0 ? (
-                          <View style={styles.unreadBadge}>
-                            <Text style={styles.unreadText}>
-                              {conv.unreadCount}
-                            </Text>
-                          </View>
-                        ) : null}
-                      </View>
-                    </View>
-                  </View>
-                </Pressable>
-
-                {showReqActions ? (
-                  <View style={styles.reqActionRow}>
-                    <Pressable
-                      onPress={() => void handleRequestAction(conv, 'accept')}
-                      style={[styles.smallBtnEmerald, { flex: 1 }]}
-                    >
-                      <Text style={styles.smallBtnTextWhite}>Accept</Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => void handleRequestAction(conv, 'decline')}
-                      style={[styles.smallBtnNeutral, { flex: 1 }]}
-                    >
-                      <Text style={styles.smallBtnText}>Decline</Text>
-                    </Pressable>
+                  {t.label}
+                </Text>
+                {typeof t.count === 'number' && t.count > 0 ? (
+                  <View
+                    style={[
+                      styles.tabCountBadge,
+                      { backgroundColor: active ? 'rgba(255,255,255,0.28)' : colors.brand },
+                    ]}
+                  >
+                    <Text style={styles.tabCountText}>{t.count}</Text>
                   </View>
                 ) : null}
-              </View>
+              </Pressable>
             );
-          })
-        )}
-      </ScrollView>
+          })}
+        </ScrollView>
+
+        {/* Conversations List (WhatsApp style!) */}
+        <ScrollView
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={() => {
+                setRefreshing(true);
+                void loadConversations(true);
+              }}
+              tintColor={colors.brand}
+              colors={[colors.brand]}
+            />
+          }
+        >
+          {loading ? (
+            <View style={styles.loadingBox}>
+              <ActivityIndicator size="small" color={colors.brand} />
+            </View>
+          ) : conversations.length === 0 ? (
+            <View
+              style={[
+                styles.emptyCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <MessageCircle size={30} color={colors.muted} />
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                {tr('No conversations here', 'यहाँ कोई चैट नहीं है')}
+              </Text>
+              <Text style={[styles.mutedText, { color: colors.muted }]}>
+                {tab === 'requests'
+                  ? tr('No pending requests or team invites.', 'कोई अनुरोध या टीम आमंत्रण नहीं है।')
+                  : tab === 'archived'
+                    ? tr('Archived chats will appear here.', 'आर्काइव चैट यहाँ दिखेंगी।')
+                    : tr('Start a new chat or create a team chat.', 'नई चैट शुरू करें या टीम चैट बनाएं।')}
+              </Text>
+            </View>
+          ) : (
+            conversations.map((conv) => {
+              const title = getConversationTitle(conv);
+              const avatar = getConversationAvatar(conv);
+              const showReqActions =
+                conv.isIncomingRequest || conv.isGroupInvitePending;
+              return (
+                <View
+                  key={conv.id}
+                  style={[
+                    styles.convCard,
+                    {
+                      backgroundColor:
+                        conv.unreadCount > 0 ? colors.brandSoft : colors.surface,
+                      borderBottomColor: colors.border,
+                    },
+                  ]}
+                >
+                  <Pressable
+                    onPress={() => void openConversation(conv.id)}
+                    style={styles.convRow}
+                  >
+                    <View style={styles.avatarWrap}>
+                      <TeamAvatar name={title} logoUrl={avatar} size={50} />
+                      {conv.conversationType !== 'group' && conv.peer?.isOnline ? (
+                        <View
+                          style={[
+                            styles.onlineDot,
+                            { borderColor: colors.surface },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <View style={styles.convTopLine}>
+                        <Text
+                          style={[styles.convName, { color: colors.text }]}
+                          numberOfLines={1}
+                        >
+                          {title}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.convTime,
+                            {
+                              color:
+                                conv.unreadCount > 0 ? colors.brand : colors.muted,
+                            },
+                          ]}
+                        >
+                          {formatListTime(conv.lastMessageAt)}
+                        </Text>
+                      </View>
+                      <View style={styles.convBottomLine}>
+                        {renderPreviewContent(conv)}
+                        <View style={styles.convBadges}>
+                          {conv.isPinned ? <Pin size={12} color={colors.muted} /> : null}
+                          {conv.isMuted ? <VolumeX size={12} color={colors.muted} /> : null}
+                          {conv.unreadCount > 0 ? (
+                            <View
+                              style={[
+                                styles.unreadBadge,
+                                { backgroundColor: colors.brand },
+                              ]}
+                            >
+                              <Text style={styles.unreadText}>
+                                {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
+                    </View>
+                  </Pressable>
+
+                  {showReqActions ? (
+                    <View style={styles.reqActionRow}>
+                      <Pressable
+                        onPress={() => void handleRequestAction(conv, 'accept')}
+                        style={[styles.smallBtnEmerald, { flex: 1 }]}
+                      >
+                        <Text style={styles.smallBtnTextWhite}>
+                          {tr('Accept', 'स्वीकार करें')}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void handleRequestAction(conv, 'decline')}
+                        style={[
+                          styles.smallBtnNeutral,
+                          {
+                            flex: 1,
+                            backgroundColor: colors.surfaceMuted,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
+                        <Text style={[styles.smallBtnText, { color: colors.text }]}>
+                          {tr('Decline', 'अस्वीकार')}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </View>
+              );
+            })
+          )}
+        </ScrollView>
       </SwipeTabWrapper>
 
-      {/* Active Chat Modal */}
+      {/* ───────── Active Chat Modal (WhatsApp Style) ───────── */}
       <Modal
         visible={chatOpen}
         animationType="slide"
         onRequestClose={() => setChatOpen(false)}
       >
-        <SafeAreaView style={styles.modalScreen} edges={['top', 'bottom']}>
+        <SafeAreaView
+          style={[
+            styles.modalScreen,
+            { backgroundColor: isDark ? '#0B141A' : '#EFEAE2' },
+          ]}
+          edges={['top', 'bottom']}
+        >
           <KeyboardAvoidingView
             style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
-            <View style={styles.chatHeader}>
+            {/* Chat Header — Tap user/team name opens full info/settings */}
+            <View
+              style={[
+                styles.chatHeader,
+                { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
+              ]}
+            >
               <Pressable
                 onPress={() => setChatOpen(false)}
                 style={styles.closeBtn}
                 hitSlop={8}
               >
-                <X size={20} color={COLORS.textPrimary} />
+                <ArrowLeft size={21} color={colors.text} />
               </Pressable>
               {activeConv ? (
                 <Pressable
-                  onPress={() => {
-                    if (
-                      activeConv.conversationType !== 'group' &&
-                      activeConv.peer?.id
-                    ) {
-                      setChatOpen(false);
-                      router.push(`/users/${activeConv.peer.id}` as never);
-                    }
-                  }}
+                  onPress={() => setInfoOpen(true)}
                   style={styles.chatHeaderIdentity}
                 >
                   <TeamAvatar
                     name={getConversationTitle(activeConv)}
                     logoUrl={getConversationAvatar(activeConv)}
-                    size={36}
+                    size={38}
                   />
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.chatHeaderTitle} numberOfLines={1}>
+                    <Text
+                      style={[styles.chatHeaderTitle, { color: colors.text }]}
+                      numberOfLines={1}
+                    >
                       {getConversationTitle(activeConv)}
                     </Text>
-                    <Text style={styles.chatHeaderSub} numberOfLines={1}>
+                    <Text
+                      style={[
+                        styles.chatHeaderSub,
+                        { color: peerTypingName ? colors.emerald : colors.muted },
+                      ]}
+                      numberOfLines={1}
+                    >
                       {peerTypingName
-                        ? `${peerTypingName} is typing...`
+                        ? `${peerTypingName} ${tr('typing...', 'टाइप कर रहे हैं...')}`
                         : activeConv.conversationType === 'group'
-                          ? `${activeConv.group?.memberCount || 0} members`
+                          ? `${activeConv.group?.memberCount || 0} ${tr('members · tap for team info', 'सदस्य · टीम जानकारी')}`
                           : activeConv.peer?.isOnline
-                            ? 'Online'
-                            : activeConv.peer?.username
-                              ? `@${activeConv.peer.username}`
-                              : ''}
+                            ? tr('Online', 'ऑनलाइन')
+                            : tr('Tap for info', 'जानकारी के लिए टैप करें')}
                     </Text>
                   </View>
                 </Pressable>
               ) : null}
               <Pressable
+                onPress={() => {
+                  setInChatSearchOpen((v) => !v);
+                  setInChatQuery('');
+                }}
+                style={styles.closeBtn}
+                hitSlop={8}
+              >
+                <Search size={18} color={colors.text} />
+              </Pressable>
+              <Pressable
                 onPress={() => setChatMenuOpen(true)}
                 style={styles.closeBtn}
                 hitSlop={8}
               >
-                <MoreVertical size={18} color={COLORS.textPrimary} />
+                <MoreVertical size={19} color={colors.text} />
               </Pressable>
             </View>
 
+            {/* In-chat Search Bar */}
+            {inChatSearchOpen ? (
+              <View
+                style={[
+                  styles.inChatSearchBar,
+                  { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
+                ]}
+              >
+                <Search size={15} color={colors.muted} />
+                <TextInput
+                  value={inChatQuery}
+                  onChangeText={setInChatQuery}
+                  placeholder={tr('Search in chat...', 'चैट में खोजें...')}
+                  placeholderTextColor={colors.muted}
+                  style={[styles.searchInput, { color: colors.text }]}
+                  autoFocus
+                />
+                <Pressable onPress={() => { setInChatSearchOpen(false); setInChatQuery(''); }}>
+                  <X size={17} color={colors.muted} />
+                </Pressable>
+              </View>
+            ) : null}
+
+            {/* Messages Thread */}
             <ScrollView
               ref={chatScrollRef}
               contentContainerStyle={styles.chatScroll}
-              onContentSizeChange={() =>
-                chatScrollRef.current?.scrollToEnd({ animated: false })
-              }
+              onContentSizeChange={() => {
+                if (!inChatQuery.trim()) {
+                  chatScrollRef.current?.scrollToEnd({ animated: false });
+                }
+              }}
             >
               {chatLoading ? (
                 <View style={styles.loadingBox}>
-                  <ActivityIndicator size="small" color={COLORS.brand} />
+                  <ActivityIndicator size="small" color={colors.brand} />
                 </View>
-              ) : messages.length === 0 ? (
-                <Text style={[styles.mutedText, { textAlign: 'center', marginTop: 28 }]}>
-                  No messages yet. Say hello!
+              ) : visibleMessages.length === 0 ? (
+                <Text style={[styles.mutedText, { color: colors.muted, marginTop: 28 }]}>
+                  {inChatQuery
+                    ? tr('No matching messages.', 'कोई मेल खाने वाला मैसेज नहीं।')
+                    : tr('No messages yet. Say hello!', 'अभी कोई मैसेज नहीं। नमस्ते कहें!')}
                 </Text>
               ) : (
-                messages.map((msg) => {
+                visibleMessages.map((msg, idx) => {
+                  const prevMsg = idx > 0 ? visibleMessages[idx - 1] : null;
+                  const currDateKey = new Date(msg.createdAt).toDateString();
+                  const prevDateKey = prevMsg
+                    ? new Date(prevMsg.createdAt).toDateString()
+                    : '';
+                  const showDateDivider = currDateKey !== prevDateKey;
+
                   if (msg.messageType === 'system') {
                     return (
-                      <View key={msg.id} style={styles.systemMsgWrap}>
-                        <Text style={styles.systemMsgText}>{msg.text}</Text>
+                      <View key={msg.id} style={{ gap: 6 }}>
+                        {showDateDivider ? (
+                          <View style={styles.datePill}>
+                            <Text style={styles.datePillText}>
+                              {formatDateDivider(msg.createdAt, tr)}
+                            </Text>
+                          </View>
+                        ) : null}
+                        <View style={styles.systemMsgWrap}>
+                          <Text style={styles.systemMsgText}>{msg.text}</Text>
+                        </View>
                       </View>
                     );
                   }
+
                   const mine = msg.senderUserId === user.id;
                   const sharedRoute = getSharedRoute(msg);
                   const imgUri =
                     msg.messageType === 'image' && msg.mediaUrl
                       ? resolveApiMediaUrl(msg.mediaUrl) || msg.mediaUrl
                       : null;
+                  const bubbleBg = mine
+                    ? isDark
+                      ? '#005C4B'
+                      : '#D9FDD3'
+                    : isDark
+                      ? '#202C33'
+                      : '#FFFFFF';
+                  const textColor = isDark ? '#E9EDEF' : '#111B21';
+                  const timeColor = isDark ? 'rgba(233,237,239,0.68)' : '#667781';
 
                   return (
-                    <View
-                      key={msg.id}
-                      style={[
-                        styles.msgWrap,
-                        mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' },
-                      ]}
-                    >
-                      <Pressable
-                        onLongPress={() => setSelectedMsg(msg)}
-                        onPress={() => {
-                          if (sharedRoute) {
-                            setChatOpen(false);
-                            router.push(sharedRoute as never);
-                          } else if (
-                            msg.messageType === 'video' &&
-                            msg.mediaUrl &&
-                            /^https?:\/\//i.test(msg.mediaUrl)
-                          ) {
-                            void Linking.openURL(msg.mediaUrl).catch(() => {});
-                          } else {
-                            setSelectedMsg(msg);
-                          }
-                        }}
-                        style={[
-                          styles.bubble,
-                          mine ? styles.bubbleMine : styles.bubbleOther,
-                        ]}
-                      >
-                        {!mine && activeConv?.conversationType === 'group' ? (
-                          <Text style={styles.bubbleSender}>
-                            {msg.sender?.name || 'Member'}
+                    <View key={msg.id} style={{ gap: 6 }}>
+                      {showDateDivider ? (
+                        <View style={styles.datePill}>
+                          <Text style={styles.datePillText}>
+                            {formatDateDivider(msg.createdAt, tr)}
                           </Text>
-                        ) : null}
-
-                        {msg.replyTo ? (
-                          <View
-                            style={[
-                              styles.replyQuote,
-                              !mine && styles.replyQuoteOther,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.replyQuoteName,
-                                !mine && { color: COLORS.brand },
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {msg.replyTo.senderName}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.replyQuoteText,
-                                !mine && { color: COLORS.lightTextBody },
-                              ]}
-                              numberOfLines={1}
-                            >
-                              {msg.replyTo.text || msg.replyTo.messageType}
-                            </Text>
-                          </View>
-                        ) : null}
-
-                        {imgUri ? (
-                          <Image
-                            source={{ uri: imgUri }}
-                            style={styles.msgImage}
-                            resizeMode="cover"
-                          />
-                        ) : null}
-
-                        {sharedRoute ? (
-                          <View
-                            style={[
-                              styles.sharedCard,
-                              !mine && styles.sharedCardOther,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.sharedLabel,
-                                !mine && { color: COLORS.lightText },
-                              ]}
-                            >
-                              {getSharedLabel(msg)}
-                            </Text>
-                            <Text
-                              style={[
-                                styles.sharedHint,
-                                !mine && { color: COLORS.lightMuted },
-                              ]}
-                            >
-                              Tap to open
-                            </Text>
-                          </View>
-                        ) : null}
-
-                        {msg.messageType === 'video' ? (
-                          <Text style={[styles.msgText, !mine && styles.msgTextOther]}>
-                            Video clip — tap to open
-                          </Text>
-                        ) : msg.messageType === 'audio' ? (
-                          <Text style={[styles.msgText, !mine && styles.msgTextOther]}>
-                            Voice note
-                          </Text>
-                        ) : msg.text ? (
-                          <Text style={[styles.msgText, !mine && styles.msgTextOther]}>
-                            {msg.text}
-                          </Text>
-                        ) : null}
-
-                        <View style={styles.msgMetaRow}>
-                          <Text style={[styles.msgTime, !mine && styles.msgTimeOther]}>
-                            {formatShortTime(msg.createdAt)}
-                          </Text>
-                          {mine ? (
-                            msg.seenAt ? (
-                              <CheckCheck size={12} color={COLORS.white} />
-                            ) : (
-                              <Check size={12} color="rgba(255,255,255,0.78)" />
-                            )
-                          ) : null}
-                        </View>
-                      </Pressable>
-
-                      {msg.reactions && msg.reactions.length > 0 ? (
-                        <View style={styles.reactionRow}>
-                          {msg.reactions.map((r, i) => (
-                            <View key={`${r.userId}-${i}`} style={styles.reactionChip}>
-                              <Text style={{ fontSize: 12 }}>{r.emoji}</Text>
-                            </View>
-                          ))}
                         </View>
                       ) : null}
+                      <View
+                        style={[
+                          styles.msgWrap,
+                          mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' },
+                        ]}
+                      >
+                        <Pressable
+                          onLongPress={() => setSelectedMsg(msg)}
+                          onPress={() => handleMessagePress(msg)}
+                          style={[
+                            styles.bubble,
+                            { backgroundColor: bubbleBg },
+                            mine ? styles.bubbleMineRadius : styles.bubbleOtherRadius,
+                          ]}
+                        >
+                          {!mine && activeConv?.conversationType === 'group' ? (
+                            <Text style={[styles.bubbleSender, { color: colors.brand }]}>
+                              {msg.sender?.name || tr('Member', 'सदस्य')}
+                            </Text>
+                          ) : null}
+
+                          {msg.replyTo ? (
+                            <View
+                              style={[
+                                styles.replyQuote,
+                                {
+                                  borderLeftColor: colors.brand,
+                                  backgroundColor: isDark
+                                    ? 'rgba(0,0,0,0.22)'
+                                    : 'rgba(15,23,42,0.06)',
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[styles.replyQuoteName, { color: colors.brand }]}
+                                numberOfLines={1}
+                              >
+                                {msg.replyTo.senderName}
+                              </Text>
+                              <Text
+                                style={[styles.replyQuoteText, { color: textColor }]}
+                                numberOfLines={1}
+                              >
+                                {msg.replyTo.text || msg.replyTo.messageType}
+                              </Text>
+                            </View>
+                          ) : null}
+
+                          {/* WhatsApp-style Image bubble (single tap fullscreen) */}
+                          {imgUri ? (
+                            <Image
+                              source={{ uri: imgUri }}
+                              style={styles.msgImage}
+                              resizeMode="cover"
+                            />
+                          ) : null}
+
+                          {/* Video card */}
+                          {msg.messageType === 'video' ? (
+                            <View style={styles.fileCard}>
+                              <View style={[styles.fileIconBox, { backgroundColor: colors.brand }]}>
+                                <Play size={16} color="#FFFFFF" fill="#FFFFFF" />
+                              </View>
+                              <View style={{ flex: 1 }}>
+                                <Text style={[styles.fileCardTitle, { color: textColor }]}>
+                                  {tr('Video clip', 'वीडियो क्लिप')}
+                                </Text>
+                                <Text style={[styles.fileCardSub, { color: timeColor }]}>
+                                  {tr('Tap to open full screen', 'फुल स्क्रीन में खोलें')}
+                                </Text>
+                              </View>
+                            </View>
+                          ) : null}
+
+                          {/* Voice Note */}
+                          {msg.messageType === 'audio' ? (
+                            <View style={styles.fileCard}>
+                              <View style={[styles.fileIconBox, { backgroundColor: '#10B981' }]}>
+                                <Mic size={16} color="#FFFFFF" />
+                              </View>
+                              <Text style={[styles.fileCardTitle, { color: textColor }]}>
+                                {tr('Voice note', 'वॉइस नोट')}
+                              </Text>
+                            </View>
+                          ) : null}
+
+                          {/* Shared Card */}
+                          {sharedRoute ? (
+                            <View
+                              style={[
+                                styles.sharedCard,
+                                {
+                                  backgroundColor: isDark
+                                    ? 'rgba(0,0,0,0.22)'
+                                    : 'rgba(15,23,42,0.06)',
+                                },
+                              ]}
+                            >
+                              <FileText size={16} color={colors.brand} />
+                              <View style={{ flex: 1 }}>
+                                <Text
+                                  style={[styles.sharedLabel, { color: textColor }]}
+                                  numberOfLines={1}
+                                >
+                                  {getSharedLabel(msg)}
+                                </Text>
+                                <Text style={[styles.sharedHint, { color: timeColor }]}>
+                                  {tr('Tap to open', 'खोलने के लिए टैप करें')}
+                                </Text>
+                              </View>
+                            </View>
+                          ) : null}
+
+                          {msg.text ? (
+                            <Text style={[styles.msgText, { color: textColor }]}>
+                              {msg.text}
+                            </Text>
+                          ) : null}
+
+                          <View style={styles.msgMetaRow}>
+                            <Text style={[styles.msgTime, { color: timeColor }]}>
+                              {formatClockTime(msg.createdAt)}
+                            </Text>
+                            {mine ? (
+                              msg.seenAt ? (
+                                <CheckCheck size={14} color={BLUE_TICK} />
+                              ) : msg.id.startsWith('temp-') ? (
+                                <Check size={12} color={timeColor} />
+                              ) : (
+                                <CheckCheck size={13} color={timeColor} />
+                              )
+                            ) : null}
+                          </View>
+
+                          {/* Floating Heart Burst on double-tap */}
+                          {heartFlashId === msg.id ? (
+                            <Animated.View
+                              pointerEvents="none"
+                              style={[
+                                styles.heartBurst,
+                                {
+                                  opacity: heartAnim,
+                                  transform: [
+                                    {
+                                      scale: heartAnim.interpolate({
+                                        inputRange: [0, 1],
+                                        outputRange: [0.4, 1.3],
+                                      }),
+                                    },
+                                  ],
+                                },
+                              ]}
+                            >
+                              <Heart size={36} color="#EF4444" fill="#EF4444" />
+                            </Animated.View>
+                          ) : null}
+                        </Pressable>
+
+                        {msg.reactions && msg.reactions.length > 0 ? (
+                          <View
+                            style={[
+                              styles.reactionPill,
+                              {
+                                backgroundColor: colors.surface,
+                                borderColor: colors.border,
+                              },
+                            ]}
+                          >
+                            {msg.reactions.map((r, i) => (
+                              <Text key={`${r.userId}-${i}`} style={{ fontSize: 12 }}>
+                                {r.emoji}
+                              </Text>
+                            ))}
+                          </View>
+                        ) : null}
+                      </View>
                     </View>
                   );
                 })
               )}
             </ScrollView>
 
+            {/* Reply preview */}
             {replyTarget ? (
-              <View style={styles.replyBar}>
-                <CornerUpLeft size={14} color={COLORS.brand} />
+              <View
+                style={[
+                  styles.replyBar,
+                  { backgroundColor: colors.surface, borderTopColor: colors.border },
+                ]}
+              >
+                <CornerUpLeft size={15} color={colors.brand} />
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.replyBarLabel}>
-                    Replying to {replyTarget.sender?.name || 'message'}
+                  <Text style={[styles.replyBarLabel, { color: colors.brand }]}>
+                    {tr('Replying to', 'जवाब:')} {replyTarget.sender?.name || 'Member'}
                   </Text>
-                  <Text style={styles.replyBarText} numberOfLines={1}>
+                  <Text
+                    style={[styles.replyBarText, { color: colors.muted }]}
+                    numberOfLines={1}
+                  >
                     {replyTarget.text || replyTarget.messageType}
                   </Text>
                 </View>
                 <Pressable onPress={() => setReplyTarget(null)} hitSlop={8}>
-                  <X size={16} color={COLORS.textMuted} />
+                  <X size={17} color={colors.muted} />
                 </Pressable>
               </View>
             ) : null}
 
-            <View style={styles.composer}>
+            {/* Composer */}
+            <View
+              style={[
+                styles.composer,
+                { backgroundColor: colors.headerBg, borderTopColor: colors.border },
+              ]}
+            >
               <Pressable
-                onPress={() => setImageModalOpen(true)}
-                style={styles.attachBtn}
+                onPress={() => setAttachMenuOpen(true)}
+                style={[
+                  styles.attachBtn,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}
                 hitSlop={6}
               >
-                <ImageIcon size={18} color={COLORS.textSecondary} />
+                <ImageIcon size={19} color={colors.icon} />
               </Pressable>
               <TextInput
                 value={draft}
                 onChangeText={handleDraftChange}
-                placeholder="Write a message..."
-                placeholderTextColor={COLORS.textMuted}
-                style={styles.composerInput}
+                placeholder={tr('Message', 'मैसेज लिखें')}
+                placeholderTextColor={colors.muted}
+                style={[
+                  styles.composerInput,
+                  {
+                    backgroundColor: colors.inputBg,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
                 multiline
                 maxLength={1500}
               />
@@ -1254,101 +1715,136 @@ export default function MessagesScreen() {
                 onPress={() => void handleSendText()}
                 style={[
                   styles.sendBtn,
-                  (sending || !draft.trim()) && { opacity: 0.5 },
+                  { backgroundColor: colors.brand },
+                  !draft.trim() && { opacity: 0.5 },
                 ]}
               >
-                {sending ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                  <Send size={16} color={COLORS.white} />
-                )}
+                <Send size={17} color="#FFFFFF" />
               </Pressable>
             </View>
           </KeyboardAvoidingView>
         </SafeAreaView>
       </Modal>
 
-      {/* Send Media Modal */}
+      {/* WhatsApp-Style Media Preview Composer */}
+      <MediaComposerModal
+        media={stagedMedia}
+        recipientName={activeConv ? getConversationTitle(activeConv) : ''}
+        caption={mediaCaption}
+        sending={chatUploading}
+        onChangeCaption={setMediaCaption}
+        onCancel={() => setStagedMedia(null)}
+        onSend={() => void handleConfirmSendStagedMedia()}
+      />
+
+      {/* Full Screen Shared Media / File Viewer */}
+      <FullscreenMediaViewer
+        visible={Boolean(fullscreenMedia)}
+        url={fullscreenMedia?.url || null}
+        type={fullscreenMedia?.type || 'image'}
+        caption={fullscreenMedia?.caption}
+        senderName={fullscreenMedia?.senderName}
+        onClose={() => setFullscreenMedia(null)}
+      />
+
+      {/* User / Team Info & Settings Modal */}
+      <ChatInfoModal
+        visible={infoOpen}
+        conversation={activeConv}
+        currentUserId={user.id}
+        onClose={() => setInfoOpen(false)}
+        onUpdated={(updated) => {
+          setActiveConv(updated);
+          setConversations((prev) =>
+            prev.map((c) => (c.id === updated.id ? updated : c))
+          );
+        }}
+        onTogglePref={(f) => void handleTogglePref(f)}
+        onClearChat={() => void handleClearChat()}
+        onDeleteChat={() => void handleDeleteChat()}
+        onLeaveTeam={() => void handleLeaveTeam()}
+        onOpenUserProfile={(uid) => {
+          setChatOpen(false);
+          router.push(`/users/${encodeURIComponent(uid)}` as never);
+        }}
+      />
+
+      {/* Attach Media Sheet (click outside closes!) */}
       <Modal
-        visible={imageModalOpen}
+        visible={attachMenuOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setImageModalOpen(false)}
+        onRequestClose={() => setAttachMenuOpen(false)}
       >
-        <View style={styles.overlay}>
-          <View style={styles.dialogCard}>
+        <Pressable style={styles.overlay} onPress={() => setAttachMenuOpen(false)}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.dialogCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
             <View style={styles.dialogHeader}>
-              <Text style={styles.dialogTitle}>Send Photo or Video</Text>
-              <Pressable onPress={() => setImageModalOpen(false)} hitSlop={8}>
-                <X size={20} color={COLORS.lightText} />
+              <Text style={[styles.dialogTitle, { color: colors.text }]}>
+                {tr('Share Photo or Video', 'फ़ोटो या वीडियो भेजें')}
+              </Text>
+              <Pressable onPress={() => setAttachMenuOpen(false)} hitSlop={8}>
+                <X size={20} color={colors.muted} />
               </Pressable>
             </View>
             <View style={{ flexDirection: 'row', gap: 10 }}>
               <Pressable
-                disabled={chatUploading}
-                onPress={() => void handleSendPickedMedia('library')}
+                onPress={() => void handlePickForPreview('library')}
                 style={[
-                  styles.smallBtnNeutral,
-                  {
-                    flex: 1,
-                    height: 46,
-                    flexDirection: 'row',
-                    gap: 6,
-                    borderColor: COLORS.brand,
-                    backgroundColor: COLORS.brandOrangeSoft,
-                  },
+                  styles.attachPickBtn,
+                  { backgroundColor: colors.brandSoft, borderColor: colors.brandBorder },
                 ]}
               >
-                <ImagePlus size={17} color={COLORS.brand} />
-                <Text style={{ color: COLORS.brand, fontWeight: '800', fontSize: 13 }}>
-                  Gallery
+                <ImagePlus size={19} color={colors.brand} />
+                <Text style={{ color: colors.brand, fontWeight: '800', fontSize: 13 }}>
+                  {tr('Gallery', 'गैलरी')}
                 </Text>
               </Pressable>
               <Pressable
-                disabled={chatUploading}
-                onPress={() => void handleSendPickedMedia('camera')}
+                onPress={() => void handlePickForPreview('camera')}
                 style={[
-                  styles.smallBtnNeutral,
-                  {
-                    flex: 1,
-                    height: 46,
-                    flexDirection: 'row',
-                    gap: 6,
-                    borderColor: COLORS.brand,
-                    backgroundColor: COLORS.brandOrangeSoft,
-                  },
+                  styles.attachPickBtn,
+                  { backgroundColor: colors.brandSoft, borderColor: colors.brandBorder },
                 ]}
               >
-                <Camera size={17} color={COLORS.brand} />
-                <Text style={{ color: COLORS.brand, fontWeight: '800', fontSize: 13 }}>
-                  Camera
+                <Camera size={19} color={colors.brand} />
+                <Text style={{ color: colors.brand, fontWeight: '800', fontSize: 13 }}>
+                  {tr('Camera', 'कैमरा')}
                 </Text>
               </Pressable>
             </View>
-            {chatUploading ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <ActivityIndicator size="small" color={COLORS.brand} />
-                <Text style={styles.helperText}>Uploading media...</Text>
-              </View>
-            ) : null}
-            <Text style={styles.helperText}>Or paste an image URL:</Text>
+            <Text style={[styles.helperText, { color: colors.muted }]}>
+              {tr('Or paste a media link:', 'या मीडिया लिंक पेस्ट करें:')}
+            </Text>
             <TextInput
               value={imageUrlInput}
               onChangeText={setImageUrlInput}
               placeholder="https://..."
-              placeholderTextColor="#94A3B8"
-              style={styles.input}
+              placeholderTextColor={colors.muted}
+              style={[
+                styles.input,
+                {
+                  backgroundColor: colors.inputBg,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
               autoCapitalize="none"
             />
             <Pressable
-              disabled={sending || chatUploading}
+              disabled={sending}
               onPress={() => void handleSendImageUrl()}
-              style={[styles.primaryBtn, (sending || chatUploading) && { opacity: 0.6 }]}
+              style={[styles.primaryBtn, { backgroundColor: colors.brand }]}
             >
-              <Text style={styles.primaryBtnText}>Send Photo URL</Text>
+              <Text style={styles.primaryBtnText}>{tr('Send Link', 'लिंक भेजें')}</Text>
             </Pressable>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* Message Actions Modal */}
@@ -1358,12 +1854,15 @@ export default function MessagesScreen() {
         animationType="fade"
         onRequestClose={() => setSelectedMsg(null)}
       >
-        <Pressable
-          style={styles.overlay}
-          onPress={() => setSelectedMsg(null)}
-        >
-          <View style={styles.dialogCard}>
-            <View style={styles.emojiBar}>
+        <Pressable style={styles.overlay} onPress={() => setSelectedMsg(null)}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.dialogCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={[styles.emojiBar, { borderBottomColor: colors.border }]}>
               {REACTION_EMOJIS.map((em) => (
                 <Pressable
                   key={em}
@@ -1381,8 +1880,19 @@ export default function MessagesScreen() {
               }}
               style={styles.menuRowBtn}
             >
-              <CornerUpLeft size={16} color={COLORS.textPrimary} />
-              <Text style={styles.menuRowBtnText}>Reply</Text>
+              <CornerUpLeft size={16} color={colors.text} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {tr('Reply', 'जवाब दें')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => selectedMsg && void handlePinMessage(selectedMsg)}
+              style={styles.menuRowBtn}
+            >
+              <Pin size={16} color={colors.brand} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {tr('Pin Message', 'मैसेज पिन करें')}
+              </Text>
             </Pressable>
             <Pressable
               onPress={() =>
@@ -1390,8 +1900,10 @@ export default function MessagesScreen() {
               }
               style={styles.menuRowBtn}
             >
-              <Trash2 size={16} color={COLORS.textSecondary} />
-              <Text style={styles.menuRowBtnText}>Delete for Me</Text>
+              <Trash2 size={16} color={colors.muted} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {tr('Delete for Me', 'मेरे लिए हटाएं')}
+              </Text>
             </Pressable>
             {selectedMsg?.senderUserId === user.id ? (
               <Pressable
@@ -1400,36 +1912,59 @@ export default function MessagesScreen() {
                 }
                 style={styles.menuRowBtn}
               >
-                <Trash2 size={16} color={COLORS.live} />
-                <Text style={[styles.menuRowBtnText, { color: COLORS.live }]}>
-                  Delete for Everyone
+                <Trash2 size={16} color="#DC2626" />
+                <Text style={[styles.menuRowBtnText, { color: '#DC2626' }]}>
+                  {tr('Delete for Everyone', 'सभी के लिए हटाएं')}
                 </Text>
               </Pressable>
             ) : null}
-          </View>
+          </Pressable>
         </Pressable>
       </Modal>
 
-      {/* Chat Preferences Modal */}
+      {/* Chat Options Menu */}
       <Modal
         visible={chatMenuOpen}
         transparent
         animationType="fade"
         onRequestClose={() => setChatMenuOpen(false)}
       >
-        <Pressable
-          style={styles.overlay}
-          onPress={() => setChatMenuOpen(false)}
-        >
-          <View style={styles.dialogCard}>
-            <Text style={styles.dialogTitle}>Chat Options</Text>
+        <Pressable style={styles.overlay} onPress={() => setChatMenuOpen(false)}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.dialogCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>
+              {activeConv?.conversationType === 'group'
+                ? tr('Team Options', 'टीम विकल्प')
+                : tr('Chat Options', 'चैट विकल्प')}
+            </Text>
+            <Pressable
+              onPress={() => {
+                setChatMenuOpen(false);
+                setInfoOpen(true);
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Users size={16} color={colors.brand} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {activeConv?.conversationType === 'group'
+                  ? tr('Team Info & Settings', 'टीम जानकारी और सेटिंग्स')
+                  : tr('Contact Info', 'संपर्क जानकारी')}
+              </Text>
+            </Pressable>
             <Pressable
               onPress={() => void handleTogglePref('isPinned')}
               style={styles.menuRowBtn}
             >
-              <Pin size={16} color={COLORS.brand} />
-              <Text style={styles.menuRowBtnText}>
-                {activeConv?.isPinned ? 'Unpin Chat' : 'Pin Chat'}
+              <Pin size={16} color={colors.brand} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {activeConv?.isPinned
+                  ? tr('Unpin Chat', 'अनपिन करें')
+                  : tr('Pin Chat', 'चैट पिन करें')}
               </Text>
             </Pressable>
             <Pressable
@@ -1437,198 +1972,133 @@ export default function MessagesScreen() {
               style={styles.menuRowBtn}
             >
               {activeConv?.isMuted ? (
-                <Volume2 size={16} color={COLORS.emerald} />
+                <Volume2 size={16} color={colors.emerald} />
               ) : (
-                <VolumeX size={16} color={COLORS.textSecondary} />
+                <VolumeX size={16} color={colors.muted} />
               )}
-              <Text style={styles.menuRowBtnText}>
-                {activeConv?.isMuted ? 'Unmute Notifications' : 'Mute Chat'}
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {activeConv?.isMuted
+                  ? tr('Unmute Notifications', 'अनम्यूट करें')
+                  : tr('Mute Chat', 'म्यूट करें')}
               </Text>
             </Pressable>
             <Pressable
               onPress={() => void handleTogglePref('isArchived')}
               style={styles.menuRowBtn}
             >
-              <Archive size={16} color={COLORS.textSecondary} />
-              <Text style={styles.menuRowBtnText}>
-                {activeConv?.isArchived ? 'Unarchive Chat' : 'Archive Chat'}
+              <Archive size={16} color={colors.muted} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {activeConv?.isArchived
+                  ? tr('Unarchive Chat', 'अनआर्काइव करें')
+                  : tr('Archive Chat', 'आर्काइव करें')}
               </Text>
             </Pressable>
             {activeConv?.conversationType === 'group' ? (
               <Pressable
-                onPress={() => void handleLeaveGroup()}
+                onPress={() => void handleLeaveTeam()}
                 style={styles.menuRowBtn}
               >
-                <LogOut size={16} color={COLORS.live} />
-                <Text style={[styles.menuRowBtnText, { color: COLORS.live }]}>
-                  Leave Group
+                <LogOut size={16} color="#DC2626" />
+                <Text style={[styles.menuRowBtnText, { color: '#DC2626' }]}>
+                  {tr('Leave Team', 'टीम छोड़ें')}
                 </Text>
               </Pressable>
             ) : null}
-          </View>
+          </Pressable>
         </Pressable>
       </Modal>
 
-      {/* New DM Modal */}
+      {/* New Direct Message Modal (click outside closes!) */}
       <Modal
         visible={newDmOpen}
+        transparent
         animationType="slide"
         onRequestClose={() => setNewDmOpen(false)}
       >
-        <SafeAreaView style={styles.modalScreen} edges={['top', 'bottom']}>
-          <View style={styles.chatHeader}>
-            <Text style={styles.dialogTitle}>New Direct Message</Text>
-            <Pressable onPress={() => setNewDmOpen(false)} hitSlop={8}>
-              <X size={20} color={COLORS.textPrimary} />
-            </Pressable>
-          </View>
-          <View style={styles.modalBody}>
-            <View style={styles.searchRow}>
-              <TextInput
-                value={userSearch}
-                onChangeText={setUserSearch}
-                placeholder="Search users by name or @username..."
-                placeholderTextColor={COLORS.textMuted}
-                style={[styles.input, { flex: 1 }]}
-                onSubmitEditing={() => void handleSearchUsers()}
-                returnKeyType="search"
-              />
-              <Pressable
-                onPress={() => void handleSearchUsers()}
-                style={styles.iconBtnPrimary}
-              >
-                {userSearching ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                  <Search size={16} color={COLORS.white} />
-                )}
+        <Pressable style={styles.sheetBackdrop} onPress={() => setNewDmOpen(false)}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.dmSheet,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={[styles.chatHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.dialogTitle, { color: colors.text }]}>
+                {tr('New Direct Message', 'नई चैट शुरू करें')}
+              </Text>
+              <Pressable onPress={() => setNewDmOpen(false)} hitSlop={8}>
+                <X size={20} color={colors.muted} />
               </Pressable>
             </View>
-            <ScrollView contentContainerStyle={{ gap: 8 }}>
-              {userResults.map((u) => (
+            <View style={styles.modalBody}>
+              <View style={styles.searchRow}>
+                <TextInput
+                  value={userSearch}
+                  onChangeText={setUserSearch}
+                  placeholder={tr(
+                    'Search users by name or @username...',
+                    'नाम या @यूज़रनेम से खोजें...'
+                  )}
+                  placeholderTextColor={colors.muted}
+                  style={[
+                    styles.input,
+                    {
+                      flex: 1,
+                      backgroundColor: colors.inputBg,
+                      borderColor: colors.border,
+                      color: colors.text,
+                    },
+                  ]}
+                  onSubmitEditing={() => void handleSearchUsers()}
+                  returnKeyType="search"
+                />
                 <Pressable
-                  key={u.id}
-                  onPress={() => void handleStartDirectChat(u)}
-                  style={styles.userResultRow}
+                  onPress={() => void handleSearchUsers()}
+                  style={[styles.iconBtnPrimary, { backgroundColor: colors.brand }]}
                 >
-                  <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={40} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.convName}>{u.name}</Text>
-                    <Text style={styles.convPreview}>
-                      {u.username ? `@${u.username}` : u.favoriteSport || u.city || ''}
-                    </Text>
-                  </View>
+                  {userSearching ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <Search size={16} color="#FFFFFF" />
+                  )}
                 </Pressable>
-              ))}
-            </ScrollView>
-          </View>
-        </SafeAreaView>
-      </Modal>
-
-      {/* Create Group Modal */}
-      <Modal
-        visible={newGroupOpen}
-        animationType="slide"
-        onRequestClose={() => setNewGroupOpen(false)}
-      >
-        <SafeAreaView style={styles.modalScreen} edges={['top', 'bottom']}>
-          <View style={styles.chatHeader}>
-            <Text style={styles.dialogTitle}>Create Group Chat</Text>
-            <Pressable onPress={() => setNewGroupOpen(false)} hitSlop={8}>
-              <X size={20} color={COLORS.textPrimary} />
-            </Pressable>
-          </View>
-          <ScrollView contentContainerStyle={styles.modalBody}>
-            <TextInput
-              value={groupName}
-              onChangeText={setGroupName}
-              placeholder="Group name *"
-              placeholderTextColor={COLORS.textMuted}
-              style={styles.input}
-              maxLength={80}
-            />
-            <TextInput
-              value={groupDesc}
-              onChangeText={setGroupDesc}
-              placeholder="Description (optional)"
-              placeholderTextColor={COLORS.textMuted}
-              style={styles.input}
-              maxLength={220}
-            />
-            <View style={styles.searchRow}>
-              <TextInput
-                value={userSearch}
-                onChangeText={setUserSearch}
-                placeholder="Search members to invite..."
-                placeholderTextColor={COLORS.textMuted}
-                style={[styles.input, { flex: 1 }]}
-                onSubmitEditing={() => void handleSearchUsers()}
-                returnKeyType="search"
-              />
-              <Pressable
-                onPress={() => void handleSearchUsers()}
-                style={styles.iconBtnPrimary}
-              >
-                <Search size={16} color={COLORS.white} />
-              </Pressable>
-            </View>
-            {selectedGroupUsers.length > 0 ? (
-              <View style={styles.selectedChips}>
-                {selectedGroupUsers.map((u) => (
+              </View>
+              <ScrollView contentContainerStyle={{ gap: 8 }}>
+                {userResults.map((u) => (
                   <Pressable
                     key={u.id}
-                    onPress={() =>
-                      setSelectedGroupUsers((prev) =>
-                        prev.filter((item) => item.id !== u.id)
-                      )
-                    }
-                    style={styles.selectedChip}
+                    onPress={() => void handleStartDirectChat(u)}
+                    style={[
+                      styles.userResultRow,
+                      { backgroundColor: colors.bg, borderColor: colors.border },
+                    ]}
                   >
-                    <Text style={styles.selectedChipText}>{u.name} ×</Text>
+                    <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={42} />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.convName, { color: colors.text }]}>{u.name}</Text>
+                      <Text style={[styles.convPreview, { color: colors.muted }]}>
+                        {u.username ? `@${u.username}` : u.favoriteSport || u.city || ''}
+                      </Text>
+                    </View>
                   </Pressable>
                 ))}
-              </View>
-            ) : null}
-            {userResults.map((u) => {
-              const picked = selectedGroupUsers.some((s) => s.id === u.id);
-              return (
-                <Pressable
-                  key={u.id}
-                  onPress={() =>
-                    setSelectedGroupUsers((prev) =>
-                      picked
-                        ? prev.filter((item) => item.id !== u.id)
-                        : [...prev, u]
-                    )
-                  }
-                  style={[
-                    styles.userResultRow,
-                    picked && { borderColor: COLORS.brand },
-                  ]}
-                >
-                  <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={36} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.convName}>{u.name}</Text>
-                    <Text style={styles.convPreview}>
-                      {u.username ? `@${u.username}` : ''}
-                    </Text>
-                  </View>
-                  {picked ? <Check size={16} color={COLORS.brand} /> : null}
-                </Pressable>
-              );
-            })}
-            <Pressable
-              disabled={creatingGroup}
-              onPress={() => void handleCreateGroup()}
-              style={[styles.primaryBtn, creatingGroup && { opacity: 0.6 }]}
-            >
-              <Text style={styles.primaryBtnText}>
-                {creatingGroup ? 'Creating...' : 'Create Group'}
-              </Text>
-            </Pressable>
-          </ScrollView>
-        </SafeAreaView>
+              </ScrollView>
+            </View>
+          </Pressable>
+        </Pressable>
       </Modal>
+
+      {/* Create Team Chat Sheet (80% height, slide down + tap outside + back button!) */}
+      <CreateTeamChatSheet
+        visible={newTeamOpen}
+        currentUserId={user.id}
+        onClose={() => setNewTeamOpen(false)}
+        onCreated={(conv) => {
+          void openConversation(conv.id);
+          void loadConversations(true);
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -1636,87 +2106,79 @@ export default function MessagesScreen() {
 const styles = StyleSheet.create({
   center: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
   },
   container: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
   },
   guestCard: {
     width: '100%',
-    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     borderRadius: 20,
-    padding: 20,
+    padding: 22,
     alignItems: 'center',
     gap: 12,
   },
   guestTitle: {
-    color: COLORS.lightText,
     fontSize: 19,
     fontWeight: '800',
   },
   guestDesc: {
-    color: COLORS.lightMuted,
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
   },
-  topControls: {
+  headerBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    justifyContent: 'space-between',
     paddingHorizontal: 14,
     paddingTop: 10,
+    paddingBottom: 6,
+  },
+  headerHeading: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.4,
+  },
+  topControls: {
+    paddingHorizontal: 14,
     paddingBottom: 8,
-    backgroundColor: COLORS.white,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.lightBorderSoft,
   },
   searchWrap: {
-    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     height: 40,
     borderRadius: 12,
-    backgroundColor: COLORS.lightBg,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     paddingHorizontal: 11,
   },
   searchInput: {
     flex: 1,
-    color: COLORS.lightText,
     fontSize: 13.5,
   },
   iconBtnPrimary: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.brand,
+    width: 38,
+    height: 38,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconBtnNeutral: {
-    width: 40,
-    height: 40,
-    borderRadius: 12,
-    backgroundColor: COLORS.lightBg,
+    width: 38,
+    height: 38,
+    borderRadius: 11,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabBarScroll: {
-    maxHeight: 48,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.lightBorder,
+    maxHeight: 46,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   tabBar: {
     flexDirection: 'row',
@@ -1730,18 +2192,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     paddingHorizontal: 13,
-    paddingVertical: 7,
+    paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: COLORS.lightBg,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-  },
-  tabChipActive: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
   },
   tabChipText: {
-    color: COLORS.lightTextBody,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -1749,87 +2204,48 @@ const styles = StyleSheet.create({
     minWidth: 17,
     height: 17,
     borderRadius: 9,
-    backgroundColor: COLORS.live,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 4,
   },
   tabCountText: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 10,
     fontWeight: '800',
   },
   listContent: {
-    padding: 12,
-    paddingBottom: 32,
-    gap: 8,
-  },
-  banner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 11,
-  },
-  bannerOk: {
-    backgroundColor: COLORS.emeraldLightBg,
-    borderColor: '#A7F3D0',
-  },
-  bannerErr: {
-    backgroundColor: COLORS.dangerLightBg,
-    borderColor: COLORS.dangerLightBorder,
-  },
-  bannerText: {
-    color: COLORS.lightText,
-    fontSize: 12.5,
-    fontWeight: '600',
-    flex: 1,
+    paddingBottom: 24,
   },
   loadingBox: {
     paddingVertical: 32,
     alignItems: 'center',
   },
   mutedText: {
-    color: COLORS.lightMuted,
     fontSize: 12.5,
     textAlign: 'center',
   },
   emptyCard: {
-    backgroundColor: COLORS.white,
+    margin: 16,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     borderRadius: 18,
-    padding: 24,
+    padding: 26,
     alignItems: 'center',
     gap: 8,
   },
   emptyTitle: {
-    color: COLORS.lightText,
     fontSize: 15.5,
     fontWeight: '800',
   },
   convCard: {
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorderSoft,
-    borderRadius: 16,
-    padding: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    borderBottomWidth: StyleSheet.hairlineWidth,
     gap: 9,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-    elevation: 1,
-  },
-  convCardUnread: {
-    borderColor: COLORS.brandOrangeBorder,
-    backgroundColor: '#FFFDFB',
   },
   convRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 11,
+    gap: 12,
   },
   avatarWrap: {
     position: 'relative',
@@ -1838,12 +2254,11 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 1,
     right: 1,
-    width: 11,
-    height: 11,
+    width: 12,
+    height: 12,
     borderRadius: 6,
-    backgroundColor: COLORS.emerald,
+    backgroundColor: '#10B981',
     borderWidth: 2,
-    borderColor: COLORS.white,
   },
   convTopLine: {
     flexDirection: 'row',
@@ -1852,14 +2267,12 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   convName: {
-    color: COLORS.lightText,
-    fontSize: 14.5,
+    fontSize: 15,
     fontWeight: '800',
     flex: 1,
   },
   convTime: {
-    color: COLORS.lightMuted,
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '600',
   },
   convBottomLine: {
@@ -1868,9 +2281,14 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 8,
   },
+  previewInlineRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   convPreview: {
-    color: COLORS.lightMuted,
-    fontSize: 12.5,
+    fontSize: 13,
     flex: 1,
   },
   convBadges: {
@@ -1879,16 +2297,15 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   unreadBadge: {
-    minWidth: 19,
-    height: 19,
+    minWidth: 20,
+    height: 20,
     borderRadius: 10,
-    backgroundColor: COLORS.brand,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 5,
   },
   unreadText: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 10.5,
     fontWeight: '800',
   },
@@ -1899,26 +2316,23 @@ const styles = StyleSheet.create({
   smallBtnEmerald: {
     height: 36,
     borderRadius: 10,
-    backgroundColor: COLORS.emerald,
+    backgroundColor: '#10B981',
     alignItems: 'center',
     justifyContent: 'center',
   },
   smallBtnNeutral: {
     height: 36,
     borderRadius: 10,
-    backgroundColor: COLORS.lightBg,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   smallBtnText: {
-    color: COLORS.lightText,
     fontSize: 12.5,
     fontWeight: '700',
   },
   smallBtnTextWhite: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 12.5,
     fontWeight: '800',
   },
@@ -1926,31 +2340,26 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 44,
     borderRadius: 12,
-    backgroundColor: COLORS.brand,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
   },
   primaryBtnText: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 13.5,
     fontWeight: '800',
   },
   modalScreen: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
   },
   chatHeader: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingHorizontal: 14,
+    gap: 6,
+    paddingHorizontal: 10,
     paddingVertical: 10,
-    backgroundColor: COLORS.white,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.lightBorder,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
   chatHeaderIdentity: {
     flex: 1,
@@ -1959,12 +2368,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   chatHeaderTitle: {
-    color: COLORS.lightText,
-    fontSize: 15,
+    fontSize: 15.5,
     fontWeight: '800',
   },
   chatHeaderSub: {
-    color: COLORS.lightMuted,
     fontSize: 11.5,
   },
   closeBtn: {
@@ -1974,128 +2381,157 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  inChatSearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   chatScroll: {
-    padding: 14,
-    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    gap: 8,
     flexGrow: 1,
+  },
+  datePill: {
+    alignSelf: 'center',
+    backgroundColor: 'rgba(15,23,42,0.55)',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    marginVertical: 4,
+  },
+  datePillText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '600',
   },
   systemMsgWrap: {
     alignSelf: 'center',
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
+    backgroundColor: 'rgba(15,23,42,0.4)',
     borderRadius: 999,
     paddingHorizontal: 11,
     paddingVertical: 4,
   },
   systemMsgText: {
-    color: COLORS.lightMuted,
+    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '600',
   },
   msgWrap: {
     width: '100%',
-    gap: 3,
+    gap: 2,
   },
   bubble: {
     maxWidth: '82%',
-    borderRadius: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
+    borderRadius: 14,
+    paddingHorizontal: 11,
+    paddingVertical: 7,
     gap: 4,
+    position: 'relative',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.08,
+    shadowRadius: 2,
+    elevation: 1,
   },
-  bubbleMine: {
-    backgroundColor: COLORS.brand,
-    borderBottomRightRadius: 4,
+  bubbleMineRadius: {
+    borderTopRightRadius: 3,
   },
-  bubbleOther: {
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    borderBottomLeftRadius: 4,
+  bubbleOtherRadius: {
+    borderTopLeftRadius: 3,
   },
   bubbleSender: {
-    color: COLORS.brandOrangeDark,
-    fontSize: 10.5,
+    fontSize: 11,
     fontWeight: '800',
   },
   replyQuote: {
-    backgroundColor: 'rgba(0,0,0,0.16)',
-    borderLeftWidth: 2,
-    borderLeftColor: COLORS.white,
-    borderRadius: 7,
+    borderLeftWidth: 3,
+    borderRadius: 6,
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  replyQuoteOther: {
-    backgroundColor: COLORS.lightBg,
-    borderLeftColor: COLORS.brand,
-  },
   replyQuoteName: {
-    color: COLORS.white,
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '800',
   },
   replyQuoteText: {
-    color: 'rgba(255,255,255,0.88)',
     fontSize: 11.5,
+    opacity: 0.85,
   },
   msgImage: {
-    width: 215,
-    height: 165,
-    borderRadius: 11,
-    backgroundColor: COLORS.lightBorderSoft,
+    width: 225,
+    height: 195,
+    borderRadius: 10,
+    backgroundColor: '#1E293B',
+  },
+  fileCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingVertical: 4,
+    minWidth: 165,
+  },
+  fileIconBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fileCardTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  fileCardSub: {
+    fontSize: 10.5,
   },
   sharedCard: {
-    backgroundColor: 'rgba(0,0,0,0.18)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
     borderRadius: 10,
     paddingHorizontal: 10,
-    paddingVertical: 7,
-  },
-  sharedCardOther: {
-    backgroundColor: COLORS.brandOrangeSoft,
+    paddingVertical: 8,
+    minWidth: 175,
   },
   sharedLabel: {
-    color: COLORS.white,
     fontSize: 12.5,
     fontWeight: '800',
   },
   sharedHint: {
-    color: 'rgba(255,255,255,0.8)',
     fontSize: 10.5,
   },
   msgText: {
-    color: COLORS.white,
-    fontSize: 13.5,
-    lineHeight: 19,
-  },
-  msgTextOther: {
-    color: COLORS.lightText,
+    fontSize: 14.5,
+    lineHeight: 20,
   },
   msgMetaRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'flex-end',
-    gap: 4,
+    gap: 3,
+    marginTop: 1,
   },
   msgTime: {
-    color: 'rgba(255,255,255,0.8)',
     fontSize: 10,
   },
-  msgTimeOther: {
-    color: COLORS.lightMuted,
+  heartBurst: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '30%',
   },
-  reactionRow: {
+  reactionPill: {
     flexDirection: 'row',
-    gap: 4,
-  },
-  reactionChip: {
-    backgroundColor: COLORS.white,
+    alignItems: 'center',
+    gap: 2,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    borderRadius: 10,
+    borderRadius: 999,
     paddingHorizontal: 6,
     paddingVertical: 2,
+    marginTop: -6,
   },
   replyBar: {
     flexDirection: 'row',
@@ -2103,69 +2539,67 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    backgroundColor: COLORS.brandOrangeSoft,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.brandOrangeBorder,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   replyBarLabel: {
-    color: COLORS.brandOrangeDark,
     fontSize: 11,
     fontWeight: '800',
   },
   replyBarText: {
-    color: COLORS.lightTextBody,
     fontSize: 12,
   },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
-    padding: 10,
-    backgroundColor: COLORS.white,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.lightBorder,
+    padding: 8,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   attachBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.lightBg,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   composerInput: {
     flex: 1,
-    minHeight: 40,
-    maxHeight: 96,
-    borderRadius: 20,
+    minHeight: 42,
+    maxHeight: 100,
+    borderRadius: 21,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    backgroundColor: COLORS.lightBg,
     paddingHorizontal: 14,
     paddingVertical: 9,
-    color: COLORS.lightText,
-    fontSize: 13.5,
+    fontSize: 14.5,
   },
   sendBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.brand,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
   },
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(15,23,42,0.52)',
+    backgroundColor: 'rgba(2,6,23,0.58)',
     justifyContent: 'center',
     padding: 20,
   },
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2,6,23,0.58)',
+    justifyContent: 'flex-end',
+  },
+  dmSheet: {
+    height: '80%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    overflow: 'hidden',
+  },
   dialogCard: {
-    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     borderRadius: 18,
     padding: 16,
     gap: 11,
@@ -2176,19 +2610,27 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   dialogTitle: {
-    color: COLORS.lightText,
     fontSize: 16,
     fontWeight: '800',
+  },
+  attachPickBtn: {
+    flex: 1,
+    height: 52,
+    borderRadius: 12,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
   },
   emojiBar: {
     flexDirection: 'row',
     justifyContent: 'space-around',
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.lightBorder,
   },
   emojiBtn: {
-    padding: 6,
+    padding: 5,
   },
   menuRowBtn: {
     flexDirection: 'row',
@@ -2197,7 +2639,6 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   menuRowBtnText: {
-    color: COLORS.lightText,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -2205,7 +2646,6 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
     flex: 1,
-    backgroundColor: COLORS.lightBg,
   },
   searchRow: {
     flexDirection: 'row',
@@ -2215,41 +2655,19 @@ const styles = StyleSheet.create({
   input: {
     borderRadius: 11,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    backgroundColor: COLORS.lightBg,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: COLORS.lightText,
     fontSize: 13.5,
   },
   helperText: {
-    color: COLORS.lightMuted,
     fontSize: 11.5,
   },
   userResultRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     borderRadius: 13,
     padding: 10,
-  },
-  selectedChips: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  selectedChip: {
-    backgroundColor: COLORS.brandOrangeSoft,
-    borderRadius: 8,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-  },
-  selectedChipText: {
-    color: COLORS.brandOrangeDark,
-    fontSize: 12,
-    fontWeight: '700',
   },
 });

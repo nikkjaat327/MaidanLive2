@@ -680,8 +680,11 @@ export default function PostDetailScreen() {
         animationType="fade"
         onRequestClose={() => { if (!deleteBusy) setDeleteOpen(false); }}
       >
-        <View style={styles.overlay}>
-          <View style={styles.dialogCard}>
+        <Pressable
+          style={styles.overlay}
+          onPress={() => { if (!deleteBusy) setDeleteOpen(false); }}
+        >
+          <Pressable style={styles.dialogCard} onPress={() => {}}>
             <Text style={styles.dialogTitle}>Delete Update?</Text>
             <Text style={styles.mutedText}>
               This update will be permanently removed from the feed.
@@ -704,8 +707,8 @@ export default function PostDetailScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* Report Modal */}
@@ -715,8 +718,11 @@ export default function PostDetailScreen() {
         animationType="fade"
         onRequestClose={() => { if (!reportBusy) setReportOpen(false); }}
       >
-        <View style={styles.overlay}>
-          <View style={styles.dialogCard}>
+        <Pressable
+          style={styles.overlay}
+          onPress={() => { if (!reportBusy) setReportOpen(false); }}
+        >
+          <Pressable style={styles.dialogCard} onPress={() => {}}>
             <View style={styles.modalHeaderInline}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Flag size={16} color={COLORS.live} />
@@ -765,8 +771,8 @@ export default function PostDetailScreen() {
                 {reportBusy ? 'Submitting...' : 'Submit Report'}
               </Text>
             </Pressable>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );

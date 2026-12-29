@@ -289,6 +289,67 @@ export const messagesApi = {
     );
   },
 
+  async updateGroupInfo(
+    conversationId: string,
+    payload: {
+      name?: string;
+      description?: string;
+      avatarUrl?: string;
+      settings?: Partial<GroupChatSettings>;
+    }
+  ): Promise<DirectConversationItem> {
+    const { data } = await customerApi.patch<{ conversation: DirectConversationItem }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group`,
+      payload
+    );
+    return data.conversation;
+  },
+
+  async inviteGroupMembers(
+    conversationId: string,
+    inviteUserIds: string[]
+  ): Promise<void> {
+    await customerApi.post(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/invites`,
+      { inviteUserIds }
+    );
+  },
+
+  async removeGroupMember(conversationId: string, userId: string): Promise<void> {
+    await customerApi.delete(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/members/${encodeURIComponent(userId)}`
+    );
+  },
+
+  async setGroupMemberRole(
+    conversationId: string,
+    userId: string,
+    role: 'ADMIN' | 'MEMBER'
+  ): Promise<void> {
+    await customerApi.post(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/members/${encodeURIComponent(userId)}/role`,
+      { role }
+    );
+  },
+
+  async clearConversation(conversationId: string): Promise<void> {
+    await customerApi.post(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/clear`
+    );
+  },
+
+  async deleteConversation(conversationId: string): Promise<void> {
+    await customerApi.delete(
+      `/messages/conversations/${encodeURIComponent(conversationId)}`
+    );
+  },
+
+  async pinMessage(conversationId: string, messageId: string): Promise<void> {
+    await customerApi.post(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/pin`
+    );
+  },
+
   async searchUsers(q: string): Promise<DiscoverUserItem[]> {
     const { data } = await customerApi.get<{ users?: DiscoverUserItem[] }>(
       '/community/discover',

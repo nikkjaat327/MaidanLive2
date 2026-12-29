@@ -889,6 +889,7 @@ export default function AcademyDirectoryScreen() {
         onRequestClose={() => setFilterOpen(false)}
       >
         <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setFilterOpen(false)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Filter Academies</Text>
@@ -1126,6 +1127,7 @@ export default function AcademyDirectoryScreen() {
         onRequestClose={() => setCompareOpen(false)}
       >
         <View style={styles.modalBackdrop}>
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setCompareOpen(false)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>

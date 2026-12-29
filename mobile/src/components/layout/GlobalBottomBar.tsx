@@ -11,6 +11,7 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
 import { messagesApi } from '../../services/messagesApi';
 import { getSocketClient } from '../../socket/client';
 import {
@@ -32,6 +33,7 @@ export function GlobalBottomBar() {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
+  const { tr } = useLanguage();
   const [createOpen, setCreateOpen] = useState(false);
   const [unreadDmCount, setUnreadDmCount] = useState(0);
 
@@ -42,7 +44,8 @@ export function GlobalBottomBar() {
     }
     try {
       const summary = await messagesApi.getUnreadDmSummary();
-      setUnreadDmCount(summary.unreadUsersCount || summary.unreadCount || 0);
+      const nextCount = Number(summary.unreadUsersCount ?? summary.unreadCount ?? 0);
+      setUnreadDmCount(nextCount > 0 ? nextCount : 0);
     } catch {
       // Non-fatal
     }
@@ -194,7 +197,7 @@ export function GlobalBottomBar() {
               ]}
               numberOfLines={1}
             >
-              Home
+              {tr('Home', 'होम')}
             </Text>
           </Pressable>
 
@@ -229,7 +232,7 @@ export function GlobalBottomBar() {
               ]}
               numberOfLines={1}
             >
-              Explore
+              {tr('Explore', 'एक्सप्लोर')}
             </Text>
           </Pressable>
 
@@ -296,7 +299,7 @@ export function GlobalBottomBar() {
               ]}
               numberOfLines={1}
             >
-              Chat
+              {tr('Chat', 'चैट')}
             </Text>
           </Pressable>
 
@@ -331,7 +334,7 @@ export function GlobalBottomBar() {
               ]}
               numberOfLines={1}
             >
-              Skills
+              {tr('Skills', 'स्किल्स')}
             </Text>
           </Pressable>
         </View>

@@ -1293,6 +1293,7 @@ export default function AcademyDetailScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.modalBackdrop}
         >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setJoinOpen(false)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Join {academy.name}</Text>
@@ -1342,6 +1343,7 @@ export default function AcademyDetailScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.modalBackdrop}
         >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setReportOpen(false)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Report Listing</Text>
@@ -1403,6 +1405,7 @@ export default function AcademyDetailScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           style={styles.modalBackdrop}
         >
+          <Pressable style={StyleSheet.absoluteFill} onPress={() => setChatOpen(false)} />
           <View style={[styles.modalSheet, { maxHeight: '85%' }]}>
             <View style={styles.modalHeader}>
               <View style={{ flex: 1 }}>

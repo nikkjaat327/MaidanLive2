@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   KeyboardAvoidingView,
+  LayoutAnimation,
   Linking,
   Modal,
   Platform,
@@ -13,6 +14,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -46,6 +48,8 @@ import {
 } from '../../src/utils/mediaPicker';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useLanguage } from '../../src/context/LanguageContext';
+import { useToast } from '../../src/context/ToastContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import {
   COMMUNITY_SPORT_OPTIONS,
@@ -86,21 +90,28 @@ function getHuddleBgColor(bgStyle?: string): string {
   return match?.color || '#1E293B';
 }
 
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
 export default function UpdatesScreen() {
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
+  const { tr } = useLanguage();
+  const toast = useToast();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ huddle?: string; create?: string }>();
   const scope = user?.id || 'guest';
 
   const [tab, setTab] = useState<FeedTab>('all');
+  const [topTabsExpanded, setTopTabsExpanded] = useState(true);
+  const tabScrollRef = useRef<ScrollView | null>(null);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all');
   const [sportFilter, setSportFilter] = useState('');
   const [sort, setSort] = useState<'recent' | 'popular'>('recent');
   const [filterOpen, setFilterOpen] = useState(false);
   const [hiddenPostIds, setHiddenPostIds] = useState<string[]>([]);
   const [pendingNewPosts, setPendingNewPosts] = useState<SocialPostData[]>([]);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [isZoomingPost, setIsZoomingPost] = useState(false);
   const [postInitialMode, setPostInitialMode] = useState<'default' | 'photo' | 'text'>('default');
 
@@ -149,8 +160,23 @@ export default function UpdatesScreen() {
   const [reportDetails, setReportDetails] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
 
-  const showNotice = useCallback((type: 'ok' | 'err', text: string) => {
-    setBanner({ type, text });
+  const showNotice = useCallback(
+    (type: 'ok' | 'err', text: string) => {
+      toast.show(text, type === 'ok' ? 'success' : 'error', 4000);
+    },
+    [toast]
+  );
+
+  const handleSelectTopTab = useCallback((nextTab: FeedTab) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setTab(nextTab);
+    if (nextTab === 'all') {
+      setTopTabsExpanded(true);
+      tabScrollRef.current?.scrollTo({ x: 0, animated: true });
+    } else {
+      // Auto-remove unselected top buttons when user picks a specific filter
+      setTopTabsExpanded(false);
+    }
   }, []);
 
   const category =
@@ -926,24 +952,27 @@ export default function UpdatesScreen() {
     (sort !== 'recent' ? 1 : 0);
 
   const tabs: Array<{ id: FeedTab; label: string; authOnly?: boolean }> = [
-    { id: 'all', label: 'All' },
-    { id: 'following', label: 'Following', authOnly: true },
-    { id: 'tournaments', label: 'Tournaments' },
-    { id: 'academies', label: 'Academies' },
-    { id: 'teams', label: 'Teams' },
-    { id: 'saved', label: 'Saved', authOnly: true },
+    { id: 'all', label: tr('All', 'सभी') },
+    { id: 'following', label: tr('Following', 'फ़ॉलोइंग'), authOnly: true },
+    { id: 'tournaments', label: tr('Tournaments', 'टूर्नामेंट') },
+    { id: 'academies', label: tr('Academies', 'एकेडमी') },
+    { id: 'teams', label: tr('Teams', 'टीमें') },
+    { id: 'saved', label: tr('Saved', 'सहेजे गए'), authOnly: true },
   ];
 
   const handleOpenEntity = (route: string) => {
     router.push(route as never);
   };
 
+  const visibleTabs = tabs.filter((t) => !t.authOnly || Boolean(user));
+  const activeTabItem = visibleTabs.find((t) => t.id === tab);
+
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.bg }]}
       edges={['top']}
     >
-      <Stack.Screen options={{ headerShown: false, title: 'Explore' }} />
+      <Stack.Screen options={{ headerShown: false, title: tr('Explore', 'एक्सप्लोर') }} />
 
       <SwipeTabWrapper currentTab="explore" enabled={!isZoomingPost}>
         {/* Instagram-style Explore Header */}
@@ -962,21 +991,60 @@ export default function UpdatesScreen() {
               marginRight: 6,
             }}
           >
-            Explore
+            {tr('Explore', 'एक्सप्लोर')}
           </Text>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.tabStrip}
-          >
-            {tabs
-              .filter((t) => !t.authOnly || Boolean(user))
-              .map((item) => {
+          {!topTabsExpanded && tab !== 'all' && activeTabItem ? (
+            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+              <Pressable
+                onPress={() => handleSelectTopTab('all')}
+                style={[
+                  styles.tabChip,
+                  {
+                    backgroundColor: colors.brand,
+                    borderColor: colors.brand,
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 5,
+                  },
+                ]}
+              >
+                <Text style={[styles.tabChipText, { color: '#FFFFFF' }]}>
+                  {activeTabItem.label}
+                </Text>
+                <X size={13} color="#FFFFFF" />
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+                  setTopTabsExpanded(true);
+                }}
+                style={[
+                  styles.tabChip,
+                  {
+                    backgroundColor: colors.surfaceMuted,
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <Text style={[styles.tabChipText, { color: colors.textBody }]}>
+                  {tr('More', 'और')}
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <ScrollView
+              ref={tabScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.tabStrip}
+              style={{ flex: 1 }}
+            >
+              {visibleTabs.map((item) => {
                 const active = tab === item.id;
                 return (
                   <Pressable
                     key={item.id}
-                    onPress={() => setTab(item.id)}
+                    onPress={() => handleSelectTopTab(item.id)}
                     style={[
                       styles.tabChip,
                       {
@@ -996,7 +1064,8 @@ export default function UpdatesScreen() {
                   </Pressable>
                 );
               })}
-          </ScrollView>
+            </ScrollView>
+          )}
           <Pressable
             onPress={() => setFilterOpen(true)}
             style={[
@@ -1131,23 +1200,6 @@ export default function UpdatesScreen() {
             ))}
           </ScrollView>
 
-        {banner ? (
-          <Pressable
-            onPress={() => setBanner(null)}
-            style={[
-              styles.banner,
-              banner.type === 'ok' ? styles.bannerOk : styles.bannerErr,
-            ]}
-          >
-            {banner.type === 'ok' ? (
-              <CheckCircle2 size={14} color={COLORS.emerald} />
-            ) : (
-              <AlertTriangle size={14} color={COLORS.live} />
-            )}
-            <Text style={styles.bannerText}>{banner.text}</Text>
-          </Pressable>
-        ) : null}
-
         {postsQuery.isLoading ? (
           <View style={styles.loadingBox}>
             <ActivityIndicator size="small" color={COLORS.brand} />
@@ -1184,14 +1236,14 @@ export default function UpdatesScreen() {
             {activeFilterCount > 0 ? (
               <Pressable
                 onPress={() => {
-                  setTab('all');
+                  handleSelectTopTab('all');
                   setSportFilter('');
                   setMediaFilter('all');
                   setSort('recent');
                 }}
                 style={styles.secondaryBtn}
               >
-                <Text style={styles.secondaryBtnText}>Reset Filters</Text>
+                <Text style={styles.secondaryBtnText}>{tr('Reset Filters', 'फ़िल्टर रीसेट करें')}</Text>
               </Pressable>
             ) : (
               <Pressable onPress={openCreatePost} style={styles.primaryBtn}>
@@ -1268,12 +1320,15 @@ export default function UpdatesScreen() {
         animationType="fade"
         onRequestClose={() => setFilterOpen(false)}
       >
-        <View style={styles.overlay}>
-          <View style={styles.dialogCard}>
+        <Pressable style={styles.overlay} onPress={() => setFilterOpen(false)}>
+          <Pressable
+            style={[styles.dialogCard, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
+            onPress={() => {}}
+          >
             <View style={styles.dialogHeader}>
-              <Text style={styles.dialogTitle}>Filter Updates</Text>
+              <Text style={[styles.dialogTitle, { color: colors.text }]}>{tr('Filter Updates', 'अपडेट फ़िल्टर करें')}</Text>
               <Pressable onPress={() => setFilterOpen(false)} hitSlop={8}>
-                <X size={20} color={COLORS.textPrimary} />
+                <X size={20} color={colors.text} />
               </Pressable>
             </View>
 
@@ -1374,24 +1429,24 @@ export default function UpdatesScreen() {
             <View style={styles.dialogActions}>
               <Pressable
                 onPress={() => {
-                  setTab('all');
+                  handleSelectTopTab('all');
                   setSportFilter('');
                   setMediaFilter('all');
                   setSort('recent');
                 }}
-                style={[styles.secondaryBtn, { flex: 1 }]}
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
               >
-                <Text style={styles.secondaryBtnText}>Reset</Text>
+                <Text style={[styles.secondaryBtnText, { color: colors.text }]}>{tr('Reset', 'रीसेट')}</Text>
               </Pressable>
               <Pressable
                 onPress={() => setFilterOpen(false)}
                 style={[styles.primaryBtn, { flex: 1 }]}
               >
-                <Text style={styles.primaryBtnText}>Apply</Text>
+                <Text style={styles.primaryBtnText}>{tr('Apply', 'लागू करें')}</Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* Multi-Step Post Studio (Select -> Edit -> Publish) */}
@@ -1675,19 +1730,28 @@ export default function UpdatesScreen() {
         animationType="fade"
         onRequestClose={() => { if (!deleteBusy) setDeleteTarget(null); }}
       >
-        <View style={styles.overlay}>
-          <View style={styles.dialogCard}>
-            <Text style={styles.dialogTitle}>Delete Update?</Text>
-            <Text style={styles.mutedText}>
-              This post will be permanently removed from the community feed.
+        <Pressable
+          style={styles.overlay}
+          onPress={() => { if (!deleteBusy) setDeleteTarget(null); }}
+        >
+          <Pressable
+            style={[styles.dialogCard, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
+            onPress={() => {}}
+          >
+            <Text style={[styles.dialogTitle, { color: colors.text }]}>{tr('Delete Update?', 'अपडेट हटाएं?')}</Text>
+            <Text style={[styles.mutedText, { color: colors.textSecondary }]}>
+              {tr(
+                'This post will be permanently removed from the community feed.',
+                'यह पोस्ट कम्युनिटी फ़ीड से स्थायी रूप से हट जाएगी।'
+              )}
             </Text>
             <View style={styles.dialogActions}>
               <Pressable
                 disabled={deleteBusy}
                 onPress={() => setDeleteTarget(null)}
-                style={[styles.secondaryBtn, { flex: 1 }]}
+                style={[styles.secondaryBtn, { flex: 1, backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
               >
-                <Text style={styles.secondaryBtnText}>Cancel</Text>
+                <Text style={[styles.secondaryBtnText, { color: colors.text }]}>{tr('Cancel', 'रद्द करें')}</Text>
               </Pressable>
               <Pressable
                 disabled={deleteBusy}
@@ -1699,12 +1763,12 @@ export default function UpdatesScreen() {
                 ]}
               >
                 <Text style={styles.primaryBtnText}>
-                  {deleteBusy ? 'Deleting...' : 'Delete'}
+                  {deleteBusy ? tr('Deleting...', 'हटा रहा है...') : tr('Delete', 'हटाएं')}
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* Report Post Modal */}
@@ -1714,15 +1778,21 @@ export default function UpdatesScreen() {
         animationType="fade"
         onRequestClose={() => { if (!reportBusy) setReportTarget(null); }}
       >
-        <View style={styles.overlay}>
-          <View style={styles.dialogCard}>
+        <Pressable
+          style={styles.overlay}
+          onPress={() => { if (!reportBusy) setReportTarget(null); }}
+        >
+          <Pressable
+            style={[styles.dialogCard, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
+            onPress={() => {}}
+          >
             <View style={styles.dialogHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Flag size={16} color={COLORS.live} />
-                <Text style={styles.dialogTitle}>Report Update</Text>
+                <Text style={[styles.dialogTitle, { color: colors.text }]}>{tr('Report Update', 'अपडेट की रिपोर्ट करें')}</Text>
               </View>
               <Pressable onPress={() => setReportTarget(null)} hitSlop={8}>
-                <X size={20} color={COLORS.textPrimary} />
+                <X size={20} color={colors.text} />
               </Pressable>
             </View>
             <View style={styles.chipRow}>
@@ -1749,9 +1819,18 @@ export default function UpdatesScreen() {
             <TextInput
               value={reportDetails}
               onChangeText={setReportDetails}
-              placeholder="Optional details..."
-              placeholderTextColor={COLORS.textMuted}
-              style={[styles.input, { minHeight: 72, textAlignVertical: 'top' }]}
+              placeholder={tr('Optional details...', 'वैकल्पिक विवरण...')}
+              placeholderTextColor={colors.textMuted}
+              style={[
+                styles.input,
+                {
+                  minHeight: 72,
+                  textAlignVertical: 'top',
+                  color: colors.text,
+                  backgroundColor: colors.surfaceMuted,
+                  borderColor: colors.border,
+                },
+              ]}
               multiline
               maxLength={350}
             />
@@ -1761,11 +1840,11 @@ export default function UpdatesScreen() {
               style={[styles.dangerBtn, reportBusy && { opacity: 0.6 }]}
             >
               <Text style={styles.primaryBtnText}>
-                {reportBusy ? 'Submitting...' : 'Submit Report'}
+                {reportBusy ? tr('Submitting...', 'सबमिट हो रहा है...') : tr('Submit Report', 'रिपोर्ट भेजें')}
               </Text>
             </Pressable>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );

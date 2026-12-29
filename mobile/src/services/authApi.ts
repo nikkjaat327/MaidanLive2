@@ -20,6 +20,7 @@ export interface CustomerUser {
   city?: string;
   favoriteSport?: string;
   isPrivateProfile?: boolean;
+  chatPrivacy?: 'everyone' | 'followers' | 'mutuals';
   isVerifiedPlayer?: boolean;
   uniquePlayerId?: string;
   twoFactorEnabled?: boolean;
@@ -64,11 +65,15 @@ export const authApi = {
   async updateProfile(payload: {
     name?: string;
     username?: string;
+    email?: string;
     bio?: string;
     city?: string;
     favoriteSport?: string;
     phone?: string;
+    avatarUrl?: string;
+    coverPhotoUrl?: string;
     isPrivateProfile?: boolean;
+    chatPrivacy?: 'everyone' | 'followers' | 'mutuals';
   }): Promise<CustomerUser> {
     const { data } = await customerApi.patch<{ user: CustomerUser }>('/auth/me', payload);
     const u = data.user;

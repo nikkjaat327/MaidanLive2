@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
+  LayoutAnimation,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -10,6 +12,7 @@ import {
   Switch,
   Text,
   TextInput,
+  UIManager,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -57,6 +60,8 @@ import {
   ACCENT_PRESETS,
   useTheme,
 } from '../../src/context/ThemeContext';
+import { useLanguage } from '../../src/context/LanguageContext';
+import { useToast } from '../../src/context/ToastContext';
 import { authApi } from '../../src/services/authApi';
 import {
   communityApi,
@@ -109,10 +114,18 @@ const ALERT_PREF_ROWS: Array<{ key: keyof NotificationPreferences; label: string
   { key: 'teamInvites', label: 'Team & squad invites' },
 ];
 
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+type AccordionKey = 'alerts' | 'appearance' | 'explore' | 'security';
+
 export default function ProfileTabScreen() {
   const { user, loading, logout, refreshProfile, setUser } = useAuth();
-  const { mode, isDark, setMode, accentKey, setAccentKey, accent, colors } =
+  const { isDark, setMode, accentKey, setAccentKey, accent, colors } =
     useTheme();
+  const { language, setLanguage, tr } = useLanguage();
+  const { showToast } = useToast();
 
   const [refreshing, setRefreshing] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -127,17 +140,22 @@ export default function ProfileTabScreen() {
   const [academyUnread, setAcademyUnread] = useState(0);
   const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
 
-  // Collapsible sections matching web
-  const [alertPrefsOpen, setAlertPrefsOpen] = useState(false);
-  const [appearanceOpen, setAppearanceOpen] = useState(false);
-  const [exploreOpen, setExploreOpen] = useState(false);
-  const [securityOpen, setSecurityOpen] = useState(false);
+  // Single-open animated accordion (only ONE expandable tab open at a time)
+  const [openAccordion, setOpenAccordion] = useState<AccordionKey | null>(null);
+  const alertPrefsOpen = openAccordion === 'alerts';
+  const appearanceOpen = openAccordion === 'appearance';
+  const exploreOpen = openAccordion === 'explore';
+  const securityOpen = openAccordion === 'security';
+
+  const toggleAccordion = useCallback((key: AccordionKey) => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setOpenAccordion((prev) => (prev === key ? null : key));
+  }, []);
 
   // Preferences state
   const [prefs, setPrefs] = useState<NotificationPreferences>(DEFAULT_PREFS);
   const [savingPrefKey, setSavingPrefKey] = useState<string | null>(null);
   const [spoilerFree, setSpoilerFree] = useState(false);
-  const [language, setLanguage] = useState<'en' | 'hi'>('en');
 
   // Password form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -215,33 +233,41 @@ export default function ProfileTabScreen() {
     }
   };
 
+  useEffect(() => {
+    if (!banner) return;
+    const t = setTimeout(() => setBanner(null), 4000);
+    return () => clearTimeout(t);
+  }, [banner]);
+
   const handleRespondFollowReq = async (
     followerUserId: string,
     action: 'ACCEPT' | 'REJECT'
   ) => {
+    const prevList = followRequests;
+    // Instant optimistic update
+    setFollowRequests((prev) => prev.filter((r) => r.userId !== followerUserId));
     try {
       await communityApi.respondFollowRequest(followerUserId, action);
-      setFollowRequests((prev) => prev.filter((r) => r.userId !== followerUserId));
-      setBanner({
-        type: 'ok',
-        text:
-          action === 'ACCEPT'
-            ? 'Follow request accepted.'
-            : 'Follow request declined.',
-      });
+      showToast(
+        action === 'ACCEPT'
+          ? tr('Follow request accepted.', 'फ़ॉलो अनुरोध स्वीकार किया गया।')
+          : tr('Follow request declined.', 'फ़ॉलो अनुरोध अस्वीकार किया गया।'),
+        'ok',
+        3000
+      );
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not update follow request.'),
-      });
+      setFollowRequests(prevList);
+      const msg = extractApiError(err, 'Could not update follow request.');
+      showToast(msg, 'err', 3800);
     }
   };
 
   const handleTogglePref = async (key: keyof NotificationPreferences) => {
-    if (!user || savingPrefKey) return;
+    if (!user) return;
     const nextVal = !prefs[key];
     const prev = prefs;
     const optimistic = { ...prefs, [key]: nextVal };
+    // Instant optimistic UI update
     setPrefs(optimistic);
     setSavingPrefKey(key);
     try {
@@ -251,13 +277,15 @@ export default function ProfileTabScreen() {
         ...user,
         notificationPreferences: saved as unknown as Partial<Record<string, boolean>>,
       });
-      setBanner({ type: 'ok', text: 'Alert preferences updated.' });
+      showToast(
+        tr('Alert preferences updated.', 'अलर्ट प्राथमिकता अपडेट की गई।'),
+        'ok',
+        2600
+      );
     } catch (err) {
       setPrefs(prev);
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Failed to save preferences.'),
-      });
+      const msg = extractApiError(err, 'Failed to save preferences.');
+      showToast(msg, 'err', 3800);
     } finally {
       setSavingPrefKey(null);
     }
@@ -265,10 +293,14 @@ export default function ProfileTabScreen() {
 
   const handleChangePassword = async () => {
     if (!currentPassword || newPassword.length < 6) {
-      setBanner({
-        type: 'err',
-        text: 'Enter your current password and a new password (min 6 characters).',
-      });
+      showToast(
+        tr(
+          'Enter current password and a new password (min 6 chars).',
+          'वर्तमान पासवर्ड और नया पासवर्ड (कम से कम 6 अक्षर) दर्ज करें।'
+        ),
+        'err',
+        3800
+      );
       return;
     }
     setPwBusy(true);
@@ -277,13 +309,15 @@ export default function ProfileTabScreen() {
       const res = await authApi.changePassword({ currentPassword, newPassword });
       setCurrentPassword('');
       setNewPassword('');
-      setSecurityOpen(false);
-      setBanner({ type: 'ok', text: res.message || 'Password updated.' });
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      setOpenAccordion(null);
+      showToast(
+        res.message || tr('Password updated.', 'पासवर्ड अपडेट हो गया।'),
+        'ok',
+        3200
+      );
     } catch (err) {
-      setBanner({
-        type: 'err',
-        text: extractApiError(err, 'Could not change password.'),
-      });
+      showToast(extractApiError(err, 'Could not change password.'), 'err', 3800);
     } finally {
       setPwBusy(false);
     }
@@ -673,7 +707,7 @@ export default function ProfileTabScreen() {
             {/* Collapsible: Alert Preferences */}
             <View style={styles.accordionCard}>
               <Pressable
-                onPress={() => setAlertPrefsOpen((v) => !v)}
+                onPress={() => toggleAccordion('alerts')}
                 style={styles.accordionHeader}
               >
                 <View style={styles.cardLeft}>
@@ -686,9 +720,14 @@ export default function ProfileTabScreen() {
                     <Settings size={20} color={COLORS.brand} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>Alert Preferences</Text>
+                    <Text style={styles.cardTitle}>
+                      {tr('Alert Preferences', 'अलर्ट प्राथमिकताएं')}
+                    </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
-                      Choose what updates you want to receive.
+                      {tr(
+                        'Choose what updates you want to receive.',
+                        'चुनें कि आप कौन से अपडेट पाना चाहते हैं।'
+                      )}
                     </Text>
                   </View>
                 </View>
@@ -724,7 +763,7 @@ export default function ProfileTabScreen() {
             {/* Collapsible: Appearance & Language */}
             <View style={styles.accordionCard}>
               <Pressable
-                onPress={() => setAppearanceOpen((v) => !v)}
+                onPress={() => toggleAccordion('appearance')}
                 style={styles.accordionHeader}
               >
                 <View style={styles.cardLeft}>
@@ -737,9 +776,14 @@ export default function ProfileTabScreen() {
                     <SlidersHorizontal size={20} color={COLORS.brand} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>Appearance & Language</Text>
+                    <Text style={styles.cardTitle}>
+                      {tr('Appearance & Language', 'दिखावट और भाषा')}
+                    </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
-                      Theme, language and spoiler-free mode.
+                      {tr(
+                        'Theme, language and spoiler-free mode.',
+                        'थीम, भाषा और स्पॉइलर-फ़्री मोड।'
+                      )}
                     </Text>
                   </View>
                 </View>
@@ -858,15 +902,20 @@ export default function ProfileTabScreen() {
                         <Languages size={18} color={COLORS.skyText} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.settingTitle}>Language</Text>
+                        <Text style={styles.settingTitle}>
+                          {tr('Language', 'भाषा')}
+                        </Text>
                         <Text style={styles.settingSub}>
-                          Select your preferred language
+                          {tr(
+                            'Select your preferred language',
+                            'अपनी पसंदीदा भाषा चुनें'
+                          )}
                         </Text>
                       </View>
                     </View>
                     <Pressable
                       onPress={() =>
-                        setLanguage((l) => (l === 'en' ? 'hi' : 'en'))
+                        setLanguage(language === 'en' ? 'hi' : 'en')
                       }
                       style={styles.langToggle}
                     >
@@ -924,7 +973,7 @@ export default function ProfileTabScreen() {
             {/* Collapsible: More Explore & App Links */}
             <View style={styles.accordionCard}>
               <Pressable
-                onPress={() => setExploreOpen((v) => !v)}
+                onPress={() => toggleAccordion('explore')}
                 style={styles.accordionHeader}
               >
                 <View style={styles.cardLeft}>
@@ -937,9 +986,14 @@ export default function ProfileTabScreen() {
                     <Compass size={20} color={COLORS.skyText} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>Explore & Shortcuts</Text>
+                    <Text style={styles.cardTitle}>
+                      {tr('Explore & Shortcuts', 'एक्सप्लोर और शॉर्टकट')}
+                    </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
-                      Replays, calendar, leaderboards, updates & chat.
+                      {tr(
+                        'Replays, calendar, leaderboards, updates & chat.',
+                        'रीप्ले, कैलेंडर, लीडरबोर्ड, अपडेट और चैट।'
+                      )}
                     </Text>
                   </View>
                 </View>
@@ -1003,7 +1057,7 @@ export default function ProfileTabScreen() {
             {/* Collapsible: Security & Password */}
             <View style={styles.accordionCard}>
               <Pressable
-                onPress={() => setSecurityOpen((v) => !v)}
+                onPress={() => toggleAccordion('security')}
                 style={styles.accordionHeader}
               >
                 <View style={styles.cardLeft}>
@@ -1016,10 +1070,14 @@ export default function ProfileTabScreen() {
                     <Shield size={20} color={COLORS.violetText} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.cardTitle}>Security & Privacy</Text>
+                    <Text style={styles.cardTitle}>
+                      {tr('Security & Privacy', 'सुरक्षा और प्राइवेसी')}
+                    </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
-                      Change password ·{' '}
-                      {user.isPrivateProfile ? 'Private account' : 'Public account'}
+                      {tr('Change password', 'पासवर्ड बदलें')} ·{' '}
+                      {user.isPrivateProfile
+                        ? tr('Private account', 'प्राइवेट अकाउंट')
+                        : tr('Public account', 'पब्लिक अकाउंट')}
                     </Text>
                   </View>
                 </View>

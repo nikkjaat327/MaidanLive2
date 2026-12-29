@@ -1718,8 +1718,11 @@ export default function MyAcademyDashboardScreen() {
         animationType="fade"
         onRequestClose={() => { if (!connActionBusy) setRejectTarget(null); }}
       >
-        <View style={styles.dialogOverlay}>
-          <View style={styles.dialogCard}>
+        <Pressable
+          style={styles.dialogOverlay}
+          onPress={() => { if (!connActionBusy) setRejectTarget(null); }}
+        >
+          <Pressable style={styles.dialogCard} onPress={() => {}}>
             <Text style={styles.dialogTitle}>Reject Connection Request</Text>
             {rejectTarget ? (
               <Text style={styles.dialogSub}>
@@ -1759,8 +1762,8 @@ export default function MyAcademyDashboardScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
 
       {/* Remove Member Modal */}
@@ -1770,8 +1773,11 @@ export default function MyAcademyDashboardScreen() {
         animationType="fade"
         onRequestClose={() => { if (!connActionBusy) setRemoveTarget(null); }}
       >
-        <View style={styles.dialogOverlay}>
-          <View style={styles.dialogCard}>
+        <Pressable
+          style={styles.dialogOverlay}
+          onPress={() => { if (!connActionBusy) setRemoveTarget(null); }}
+        >
+          <Pressable style={styles.dialogCard} onPress={() => {}}>
             <Text style={styles.dialogTitle}>Remove Member from Academy</Text>
             {removeTarget ? (
               <Text style={styles.dialogSub}>
@@ -1814,8 +1820,8 @@ export default function MyAcademyDashboardScreen() {
                 </Text>
               </Pressable>
             </View>
-          </View>
-        </View>
+          </Pressable>
+        </Pressable>
       </Modal>
     </SafeAreaView>
   );

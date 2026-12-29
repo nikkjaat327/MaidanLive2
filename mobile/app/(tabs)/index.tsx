@@ -21,12 +21,15 @@ import {
   Bell,
   LogIn,
   MapPin,
+  Navigation,
   Radio,
   RefreshCw,
   Search,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useLanguage } from '../../src/context/LanguageContext';
+import { useNearMe } from '../../src/context/LocationContext';
 import { homeApi } from '../../src/services/homeApi';
 import { notificationsApi } from '../../src/services/notificationsApi';
 import { extractApiError } from '../../src/api/client';
@@ -58,21 +61,24 @@ import {
 const QUICK_NAV_ITEMS: Array<{
   key: HomeSectionKey;
   label: string;
+  labelHi: string;
   showLiveDot?: boolean;
 }> = [
-  { key: 'for-you', label: 'For You' },
-  { key: 'live', label: 'Live Now', showLiveDot: true },
-  { key: 'tournaments', label: 'Tournaments' },
-  { key: 'teams', label: 'Teams' },
-  { key: 'players', label: 'Players' },
-  { key: 'academies', label: 'Academy' },
-  { key: 'leaderboards', label: 'Leaderboard' },
+  { key: 'for-you', label: 'For You', labelHi: 'आपके लिए' },
+  { key: 'live', label: 'Live Now', labelHi: 'लाइव अभी', showLiveDot: true },
+  { key: 'tournaments', label: 'Tournaments', labelHi: 'टूर्नामेंट' },
+  { key: 'teams', label: 'Teams', labelHi: 'टीमें' },
+  { key: 'players', label: 'Players', labelHi: 'खिलाड़ी' },
+  { key: 'academies', label: 'Academy', labelHi: 'एकेडमी' },
+  { key: 'leaderboards', label: 'Leaderboard', labelHi: 'लीडरबोर्ड' },
 ];
 
 export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
+  const { isHi, tr } = useLanguage();
+  const { pref: nearMePref, isActive: nearMeActive, openPicker: openNearMe } = useNearMe();
   const heroWidth = Math.max(280, width - 32);
 
   const [activeSection, setActiveSection] = useState<HomeSectionKey>('for-you');
@@ -323,15 +329,40 @@ export default function HomeScreen() {
 
           <View style={styles.headerActions}>
             <Pressable
-              onPress={() => router.push('/search')}
+              onPress={openNearMe}
               style={[
                 styles.iconBtn,
-                { backgroundColor: colors.surface, borderColor: colors.border },
+                {
+                  backgroundColor: colors.surface,
+                  borderColor: nearMeActive ? colors.emerald : colors.border,
+                },
               ]}
               hitSlop={6}
-              accessibilityLabel="Near Me / Location"
+              accessibilityLabel={tr('Near Me / Location', 'मेरे पास / स्थान')}
             >
-              <MapPin size={17} color={colors.icon} />
+              {nearMePref.useCurrentLocation && nearMeActive ? (
+                <Navigation size={17} color={colors.emerald} />
+              ) : (
+                <MapPin
+                  size={17}
+                  color={nearMeActive ? colors.emerald : colors.icon}
+                />
+              )}
+              {nearMeActive ? (
+                <View
+                  style={[
+                    styles.notifBadge,
+                    {
+                      backgroundColor: colors.emerald,
+                      borderColor: colors.headerBg,
+                      minWidth: 9,
+                      height: 9,
+                      paddingHorizontal: 0,
+                      borderRadius: 5,
+                    },
+                  ]}
+                />
+              ) : null}
             </Pressable>
             <Pressable
               onPress={() => router.push('/search')}
@@ -439,7 +470,7 @@ export default function HomeScreen() {
                       { color: isActive ? '#FFFFFF' : colors.textBody },
                     ]}
                   >
-                    {item.label}
+                    {isHi ? item.labelHi : item.label}
                   </Text>
                   {item.showLiveDot && totalLiveCount > 0 ? (
                     <View
