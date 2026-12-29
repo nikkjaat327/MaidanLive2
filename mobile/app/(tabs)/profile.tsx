@@ -1,11 +1,13 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  ImageBackground,
   Pressable,
   RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -13,59 +15,183 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
+  ArrowRight,
   Award,
   BadgeCheck,
   Bell,
-  Building2,
+  Bookmark,
   CalendarDays,
+  Check,
+  CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  Compass,
+  Eye,
+  EyeOff,
   Film,
+  GraduationCap,
   Heart,
+  IdCard,
+  Languages,
   Lock,
   LogIn,
   LogOut,
-  MapPin,
   MessageCircle,
   Newspaper,
   Pencil,
-  Radio,
   Search,
+  Settings,
   Share2,
   Shield,
+  ShieldCheck,
+  SlidersHorizontal,
+  Sun,
   Trophy,
+  User,
   UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { authApi } from '../../src/services/authApi';
+import {
+  communityApi,
+  type FollowRequestItem,
+} from '../../src/services/communityApi';
+import { academiesApi } from '../../src/services/academiesApi';
+import { playersApi, type MyPlayerSummary } from '../../src/services/playersApi';
+import { teamsApi } from '../../src/services/teamsApi';
+import {
+  notificationsApi,
+  type NotificationPreferences,
+} from '../../src/services/notificationsApi';
 import { extractApiError } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { EditProfileModal } from '../../src/components/profile/EditProfileModal';
 
+const STADIUM_BANNER = require('../../assets/profile-stadium-banner.jpg');
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
+
+const DEFAULT_PREFS: NotificationPreferences = {
+  matchStart: true,
+  matchLive: true,
+  matchDelayed: true,
+  matchResumed: true,
+  followedTeams: true,
+  favoritePlayers: true,
+  scoreUpdates: false,
+  matchResults: true,
+  tournamentUpdates: true,
+  browserPushEnabled: true,
+  socialFollows: true,
+  socialLikes: true,
+  socialComments: true,
+  socialMentions: true,
+  followedUserPosts: true,
+  teamInvites: true,
+  directMessages: true,
+};
+
+const ALERT_PREF_ROWS: Array<{ key: keyof NotificationPreferences; label: string }> = [
+  { key: 'matchLive', label: 'Live match start alerts' },
+  { key: 'matchResults', label: 'Match results & finals' },
+  { key: 'scoreUpdates', label: 'Ball-by-ball score alerts' },
+  { key: 'followedTeams', label: 'Followed teams updates' },
+  { key: 'tournamentUpdates', label: 'Tournament announcements' },
+  { key: 'directMessages', label: 'Direct messages' },
+  { key: 'socialFollows', label: 'New followers & requests' },
+  { key: 'socialComments', label: 'Likes & comments' },
+  { key: 'teamInvites', label: 'Team & squad invites' },
+];
 
 export default function ProfileTabScreen() {
   const { user, loading, logout, refreshProfile, setUser } = useAuth();
 
   const [refreshing, setRefreshing] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
-  const [pwOpen, setPwOpen] = useState(false);
+  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [confirmLogout, setConfirmLogout] = useState(false);
+
+  // Live summary counts matching web ProfilePage
+  const [savedCount, setSavedCount] = useState(0);
+  const [myTeamsCount, setMyTeamsCount] = useState(0);
+  const [playerSummary, setPlayerSummary] = useState<MyPlayerSummary | null>(null);
+  const [academyOwnedCount, setAcademyOwnedCount] = useState(0);
+  const [academyUnread, setAcademyUnread] = useState(0);
+  const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
+
+  // Collapsible sections matching web
+  const [alertPrefsOpen, setAlertPrefsOpen] = useState(false);
+  const [appearanceOpen, setAppearanceOpen] = useState(false);
+  const [exploreOpen, setExploreOpen] = useState(false);
+  const [securityOpen, setSecurityOpen] = useState(false);
+
+  // Preferences state
+  const [prefs, setPrefs] = useState<NotificationPreferences>(DEFAULT_PREFS);
+  const [savingPrefKey, setSavingPrefKey] = useState<string | null>(null);
+  const [spoilerFree, setSpoilerFree] = useState(false);
+  const [language, setLanguage] = useState<'en' | 'hi'>('en');
+
+  // Password form
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [pwBusy, setPwBusy] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
-  const [confirmLogout, setConfirmLogout] = useState(false);
+
+  const loadSummaries = useCallback(async () => {
+    if (!user) return;
+    const [savedPostsRes, savedAcadRes, teamsRes, playerRes, acadRes, reqsRes] =
+      await Promise.allSettled([
+        communityApi.listPosts({ savedOnly: true, limit: 1 }),
+        academiesApi.getMyBookmarks(),
+        teamsApi.getMyTeams(),
+        playersApi.getMyPlayerSummary(),
+        academiesApi.getMySummary(),
+        communityApi.listFollowRequests(),
+      ]);
+
+    const postSaved =
+      savedPostsRes.status === 'fulfilled' ? savedPostsRes.value.total : 0;
+    const acadSaved =
+      savedAcadRes.status === 'fulfilled' ? savedAcadRes.value.length : 0;
+    setSavedCount(postSaved + acadSaved);
+
+    if (teamsRes.status === 'fulfilled') {
+      setMyTeamsCount(teamsRes.value.teams?.length || 0);
+    }
+    if (playerRes.status === 'fulfilled') {
+      setPlayerSummary(playerRes.value);
+    }
+    if (acadRes.status === 'fulfilled') {
+      setAcademyOwnedCount(acadRes.value.ownedCount || 0);
+      setAcademyUnread(acadRes.value.unreadEnquiries || 0);
+    }
+    if (reqsRes.status === 'fulfilled') {
+      setFollowRequests(reqsRes.value);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (user?.notificationPreferences) {
+      setPrefs({
+        ...DEFAULT_PREFS,
+        ...(user.notificationPreferences as Partial<NotificationPreferences>),
+      });
+    }
+  }, [user?.notificationPreferences]);
+
+  useEffect(() => {
+    void loadSummaries();
+  }, [loadSummaries]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await refreshProfile();
+      await Promise.all([refreshProfile(), loadSummaries()]);
     } finally {
       setRefreshing(false);
     }
-  }, [refreshProfile]);
+  }, [refreshProfile, loadSummaries]);
 
   const handleShareProfile = async () => {
     if (!user) return;
@@ -83,6 +209,54 @@ export default function ProfileTabScreen() {
     }
   };
 
+  const handleRespondFollowReq = async (
+    followerUserId: string,
+    action: 'ACCEPT' | 'REJECT'
+  ) => {
+    try {
+      await communityApi.respondFollowRequest(followerUserId, action);
+      setFollowRequests((prev) => prev.filter((r) => r.userId !== followerUserId));
+      setBanner({
+        type: 'ok',
+        text:
+          action === 'ACCEPT'
+            ? 'Follow request accepted.'
+            : 'Follow request declined.',
+      });
+    } catch (err) {
+      setBanner({
+        type: 'err',
+        text: extractApiError(err, 'Could not update follow request.'),
+      });
+    }
+  };
+
+  const handleTogglePref = async (key: keyof NotificationPreferences) => {
+    if (!user || savingPrefKey) return;
+    const nextVal = !prefs[key];
+    const prev = prefs;
+    const optimistic = { ...prefs, [key]: nextVal };
+    setPrefs(optimistic);
+    setSavingPrefKey(key);
+    try {
+      const saved = await notificationsApi.updatePreferences(optimistic);
+      setPrefs({ ...DEFAULT_PREFS, ...saved });
+      setUser({
+        ...user,
+        notificationPreferences: saved as unknown as Partial<Record<string, boolean>>,
+      });
+      setBanner({ type: 'ok', text: 'Alert preferences updated.' });
+    } catch (err) {
+      setPrefs(prev);
+      setBanner({
+        type: 'err',
+        text: extractApiError(err, 'Failed to save preferences.'),
+      });
+    } finally {
+      setSavingPrefKey(null);
+    }
+  };
+
   const handleChangePassword = async () => {
     if (!currentPassword || newPassword.length < 6) {
       setBanner({
@@ -97,7 +271,7 @@ export default function ProfileTabScreen() {
       const res = await authApi.changePassword({ currentPassword, newPassword });
       setCurrentPassword('');
       setNewPassword('');
-      setPwOpen(false);
+      setSecurityOpen(false);
       setBanner({ type: 'ok', text: res.message || 'Password updated.' });
     } catch (err) {
       setBanner({
@@ -119,12 +293,8 @@ export default function ProfileTabScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.eyebrow}>ACCOUNT</Text>
-        <Text style={styles.title}>Profile</Text>
-      </View>
-
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
@@ -132,188 +302,664 @@ export default function ProfileTabScreen() {
             onRefresh={onRefresh}
             tintColor={COLORS.brand}
             colors={[COLORS.brand]}
-            progressBackgroundColor={COLORS.surface}
+            progressBackgroundColor={COLORS.white}
           />
         }
       >
-        {banner ? (
-          <View
-            style={[
-              styles.banner,
-              banner.type === 'ok' ? styles.bannerOk : styles.bannerErr,
-            ]}
-          >
-            <Text style={styles.bannerText}>{banner.text}</Text>
-          </View>
-        ) : null}
-
         {user ? (
           <>
-            {/* User Profile Card */}
-            <View style={styles.card}>
-              <View style={styles.userRow}>
-                <TeamAvatar name={user.name} logoUrl={user.avatarUrl} size={60} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <View style={styles.nameLine}>
-                    <Text style={styles.userName} numberOfLines={1}>
-                      {user.name}
-                    </Text>
-                    {user.isVerifiedPlayer ? (
-                      <BadgeCheck size={16} color={COLORS.emerald} />
-                    ) : null}
-                  </View>
-                  <Text style={styles.userSub} numberOfLines={1}>
-                    {user.username ? `@${user.username}` : user.email}
-                  </Text>
-                  {user.city || user.favoriteSport ? (
-                    <View style={styles.metaLine}>
-                      <MapPin size={12} color={COLORS.textMuted} />
-                      <Text style={styles.metaText} numberOfLines={1}>
-                        {[user.city, user.favoriteSport].filter(Boolean).join(' · ')}
+            {/* Stadium Banner Hero Card (matches web ProfilePage.tsx) */}
+            <ImageBackground
+              source={STADIUM_BANNER}
+              style={styles.heroCard}
+              imageStyle={styles.heroBgImage}
+              resizeMode="cover"
+            >
+              <View style={styles.heroOverlay} />
+              <View style={styles.heroInner}>
+                <View style={styles.heroAvatarRing}>
+                  <TeamAvatar
+                    name={user.name}
+                    logoUrl={user.avatarUrl}
+                    size={68}
+                  />
+                </View>
+
+                <View style={styles.heroBody}>
+                  <View style={styles.heroTopLine}>
+                    <View style={{ flex: 1 }}>
+                      <View style={styles.nameRow}>
+                        <Text style={styles.heroName} numberOfLines={1}>
+                          {user.name}
+                        </Text>
+                        {playerSummary?.hasVerificationBadge ||
+                        user.isVerifiedPlayer ? (
+                          <BadgeCheck size={18} color="#34D399" />
+                        ) : null}
+                      </View>
+                      <Text style={styles.heroSub} numberOfLines={1}>
+                        {user.username ? `@${user.username}` : user.email}
                       </Text>
                     </View>
-                  ) : null}
+
+                    <View style={styles.heroIconActions}>
+                      <Pressable
+                        onPress={() => setEditOpen(true)}
+                        style={styles.glassIconBtn}
+                        accessibilityLabel="Edit profile"
+                      >
+                        <Pencil size={15} color={COLORS.white} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void handleShareProfile()}
+                        style={styles.glassIconBtn}
+                        accessibilityLabel="Share profile"
+                      >
+                        <Share2 size={15} color={COLORS.white} />
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  <Pressable
+                    onPress={() =>
+                      router.push(
+                        `/users/${encodeURIComponent(user.username || user.id)}`
+                      )
+                    }
+                    style={styles.myProfilePill}
+                  >
+                    <User size={13} color="#C2410C" />
+                    <Text style={styles.myProfilePillText}>My Profile</Text>
+                    <ArrowRight size={13} color="#C2410C" />
+                  </Pressable>
                 </View>
               </View>
+            </ImageBackground>
 
-              {user.bio ? <Text style={styles.bio}>{user.bio}</Text> : null}
+            {banner ? (
+              <Pressable
+                onPress={() => setBanner(null)}
+                style={[
+                  styles.banner,
+                  banner.type === 'ok' ? styles.bannerOk : styles.bannerErr,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.bannerText,
+                    {
+                      color:
+                        banner.type === 'ok' ? '#047857' : COLORS.dangerText,
+                    },
+                  ]}
+                >
+                  {banner.text}
+                </Text>
+              </Pressable>
+            ) : null}
 
-              {user.uniquePlayerId ? (
-                <View style={styles.idRow}>
-                  <Text style={styles.idLabel}>PLAYER ID</Text>
-                  <Text style={styles.idValue}>{user.uniquePlayerId}</Text>
+            {/* Pending Follow Requests */}
+            {followRequests.length > 0 ? (
+              <View style={styles.sectionCard}>
+                <View style={styles.reqTitleRow}>
+                  <View style={styles.reqIconBadge}>
+                    <UserPlus size={15} color={COLORS.brandOrangeDark} />
+                  </View>
+                  <Text style={styles.reqTitle}>
+                    Pending Follow Requests ({followRequests.length})
+                  </Text>
+                </View>
+                <View style={{ gap: 8 }}>
+                  {followRequests.map((req) => (
+                    <View key={req.userId} style={styles.reqItem}>
+                      <Pressable
+                        onPress={() =>
+                          router.push(
+                            `/users/${encodeURIComponent(req.username || req.userId)}`
+                          )
+                        }
+                        style={styles.reqUserRow}
+                      >
+                        <TeamAvatar
+                          name={req.name}
+                          logoUrl={req.avatarUrl}
+                          size={36}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.reqName} numberOfLines={1}>
+                            {req.name}
+                          </Text>
+                          {req.username ? (
+                            <Text style={styles.reqHandle} numberOfLines={1}>
+                              @{req.username}
+                            </Text>
+                          ) : null}
+                        </View>
+                      </Pressable>
+                      <View style={styles.reqBtns}>
+                        <Pressable
+                          onPress={() =>
+                            void handleRespondFollowReq(req.userId, 'ACCEPT')
+                          }
+                          style={styles.acceptBtn}
+                        >
+                          <Check size={13} color={COLORS.white} />
+                          <Text style={styles.acceptBtnText}>Accept</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            void handleRespondFollowReq(req.userId, 'REJECT')
+                          }
+                          style={styles.declineBtn}
+                        >
+                          <Text style={styles.declineBtnText}>Decline</Text>
+                        </Pressable>
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              </View>
+            ) : null}
+
+            {/* 1. Saved */}
+            <Pressable
+              onPress={() => router.push('/updates')}
+              style={styles.uniformCard}
+            >
+              <View style={styles.cardLeft}>
+                <View
+                  style={[
+                    styles.cardIconBox,
+                    { backgroundColor: COLORS.brandOrangeSoft },
+                  ]}
+                >
+                  <Bookmark size={20} color={COLORS.brand} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>Saved</Text>
+                  <Text style={styles.cardSub} numberOfLines={1}>
+                    Your saved posts, reels, highlights and more.
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.cardRightRow}>
+                <View style={styles.countPill}>
+                  <Text style={styles.countPillText}>{savedCount}</Text>
+                </View>
+                <ChevronRight size={19} color={COLORS.lightMuted} />
+              </View>
+            </Pressable>
+
+            {/* 2. Tournament Applications */}
+            <View style={styles.uniformCard}>
+              <View style={styles.cardLeft}>
+                <View
+                  style={[
+                    styles.cardIconBox,
+                    { backgroundColor: COLORS.brandOrangeSoft },
+                  ]}
+                >
+                  <Trophy size={20} color={COLORS.brand} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>Tournament Applications</Text>
+                  <Text style={styles.cardSub} numberOfLines={2}>
+                    Track, verify and get refund updates.
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() =>
+                  router.push('/(tabs)/tournaments?tab=my-applications')
+                }
+                style={styles.squareBtnNeutral}
+                accessibilityLabel="Tournament Applications"
+              >
+                <ArrowRight size={16} color={COLORS.lightText} />
+              </Pressable>
+            </View>
+
+            {/* 3. My Teams & Squad Invites */}
+            <View style={styles.uniformCard}>
+              <View style={styles.cardLeft}>
+                <View
+                  style={[
+                    styles.cardIconBox,
+                    { backgroundColor: COLORS.emeraldLightBg },
+                  ]}
+                >
+                  <Users size={20} color={COLORS.emeraldLightText} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>My Teams & Squad Invites</Text>
+                  <Text style={styles.cardSub} numberOfLines={2}>
+                    {myTeamsCount > 0
+                      ? `View and manage ${myTeamsCount} squad(s) & invites.`
+                      : 'View and manage team invitations.'}
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => router.push('/teams?tab=my-teams')}
+                style={styles.squareBtnOrange}
+                accessibilityLabel="My Teams"
+              >
+                <ArrowRight size={16} color={COLORS.white} />
+              </Pressable>
+            </View>
+
+            {/* 4. Verified Player ID / Register as a Player */}
+            <View style={styles.uniformCard}>
+              <View style={styles.cardLeft}>
+                <View
+                  style={[
+                    styles.cardIconBox,
+                    { backgroundColor: COLORS.emeraldLightBg },
+                  ]}
+                >
+                  {playerSummary?.isApproved ? (
+                    <ShieldCheck size={20} color={COLORS.emeraldLightText} />
+                  ) : (
+                    <UserCheck size={20} color={COLORS.emeraldLightText} />
+                  )}
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>
+                    {playerSummary?.isApproved
+                      ? playerSummary.hasVerificationBadge
+                        ? 'Verified Player ID'
+                        : 'Player ID'
+                      : 'Register as a Player'}
+                  </Text>
+                  {playerSummary?.isApproved && playerSummary.uniquePlayerId ? (
+                    <View style={styles.playerIdPill}>
+                      <Text style={styles.playerIdPillText}>
+                        {playerSummary.uniquePlayerId}
+                      </Text>
+                      {playerSummary.hasVerificationBadge ? (
+                        <CheckCircle2 size={13} color="#16A34A" />
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Text style={styles.cardSub} numberOfLines={2}>
+                      {playerSummary?.hasProfile
+                        ? `Status: ${(playerSummary.approvalStatus || '').replace(/_/g, ' ')}`
+                        : 'Get your MLP ID & verified QR card.'}
+                    </Text>
+                  )}
+                </View>
+              </View>
+              {playerSummary?.isApproved ? (
+                <View style={styles.pairBtns}>
+                  <Pressable
+                    onPress={() => router.push('/my-player-id')}
+                    style={[
+                      styles.squareBtnNeutral,
+                      { backgroundColor: COLORS.emeraldLightBg },
+                    ]}
+                    accessibilityLabel="My Player ID"
+                  >
+                    <IdCard size={16} color="#15803D" />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => router.push('/players/register')}
+                    style={styles.squareBtnBorder}
+                    accessibilityLabel="Edit Player Profile"
+                  >
+                    <Pencil size={15} color={COLORS.lightText} />
+                  </Pressable>
+                </View>
+              ) : (
+                <Pressable
+                  onPress={() => router.push('/players/register')}
+                  style={styles.squareBtnNeutral}
+                  accessibilityLabel="Register as Player"
+                >
+                  {playerSummary?.hasProfile ? (
+                    <Pencil size={15} color={COLORS.lightText} />
+                  ) : (
+                    <ArrowRight size={16} color={COLORS.lightText} />
+                  )}
+                </Pressable>
+              )}
+            </View>
+
+            {/* 5. Sports Academy Portal */}
+            <View style={styles.uniformCard}>
+              <View style={styles.cardLeft}>
+                <View
+                  style={[
+                    styles.cardIconBox,
+                    { backgroundColor: COLORS.indigoLightBg },
+                  ]}
+                >
+                  <GraduationCap size={20} color={COLORS.indigoText} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.cardTitle}>Sports Academy Portal</Text>
+                  <Text style={styles.cardSub} numberOfLines={2}>
+                    {academyOwnedCount > 0
+                      ? `Managing ${academyOwnedCount} listing(s)${
+                          academyUnread > 0 ? ` · ${academyUnread} unread` : ''
+                        }.`
+                      : 'Explore verified academies and register for training.'}
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() =>
+                  router.push(academyOwnedCount > 0 ? '/my-academy' : '/academies')
+                }
+                style={
+                  academyOwnedCount > 0
+                    ? styles.squareBtnOrange
+                    : styles.squareBtnDark
+                }
+                accessibilityLabel="Sports Academy Portal"
+              >
+                <ArrowRight size={16} color={COLORS.white} />
+              </Pressable>
+            </View>
+
+            {/* Collapsible: Alert Preferences */}
+            <View style={styles.accordionCard}>
+              <Pressable
+                onPress={() => setAlertPrefsOpen((v) => !v)}
+                style={styles.accordionHeader}
+              >
+                <View style={styles.cardLeft}>
+                  <View
+                    style={[
+                      styles.cardIconBox,
+                      { backgroundColor: COLORS.brandOrangeSoft },
+                    ]}
+                  >
+                    <Settings size={20} color={COLORS.brand} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>Alert Preferences</Text>
+                    <Text style={styles.cardSub} numberOfLines={1}>
+                      Choose what updates you want to receive.
+                    </Text>
+                  </View>
+                </View>
+                <ChevronDown
+                  size={19}
+                  color={COLORS.lightMuted}
+                  style={
+                    alertPrefsOpen
+                      ? { transform: [{ rotate: '180deg' }] }
+                      : undefined
+                  }
+                />
+              </Pressable>
+
+              {alertPrefsOpen ? (
+                <View style={styles.accordionBody}>
+                  {ALERT_PREF_ROWS.map((row) => (
+                    <View key={row.key} style={styles.prefRow}>
+                      <Text style={styles.prefLabel}>{row.label}</Text>
+                      <Switch
+                        value={Boolean(prefs[row.key])}
+                        disabled={savingPrefKey === row.key}
+                        onValueChange={() => void handleTogglePref(row.key)}
+                        trackColor={{ false: '#CBD5E1', true: '#1CA32D' }}
+                        thumbColor={COLORS.white}
+                      />
+                    </View>
+                  ))}
                 </View>
               ) : null}
-
-              <View style={styles.profileActions}>
-                <Pressable onPress={() => setEditOpen(true)} style={styles.editBtn}>
-                  <Pencil size={14} color={COLORS.white} />
-                  <Text style={styles.editBtnText}>Edit Profile</Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => void handleShareProfile()}
-                  style={styles.shareBtn}
-                >
-                  <Share2 size={14} color={COLORS.textPrimary} />
-                  <Text style={styles.shareBtnText}>Share</Text>
-                </Pressable>
-              </View>
             </View>
 
-            {/* Quick Navigation */}
-            <View style={styles.menuCard}>
-              <Text style={styles.sectionLabel}>Explore</Text>
-              <MenuLink
-                icon={<Film size={17} color={COLORS.brand} />}
-                label="Replays & Highlights"
-                onPress={() => router.push('/replays')}
-              />
-              <MenuLink
-                icon={<CalendarDays size={17} color={COLORS.brand} />}
-                label="Match Calendar"
-                onPress={() => router.push('/calendar')}
-              />
-              <MenuLink
-                icon={<Award size={17} color={COLORS.brand} />}
-                label="Leaderboards"
-                onPress={() => router.push('/leaderboards')}
-              />
-              <MenuLink
-                icon={<Users size={17} color={COLORS.brand} />}
-                label="Teams & Clubs"
-                onPress={() => router.push('/teams')}
-              />
-              <MenuLink
-                icon={<UserCheck size={17} color={COLORS.brand} />}
-                label="Players Directory"
-                onPress={() => router.push('/players')}
-              />
-              <MenuLink
-                icon={<BadgeCheck size={17} color={COLORS.emerald} />}
-                label="My Player ID"
-                onPress={() => router.push('/my-player-id')}
-              />
-              <MenuLink
-                icon={<UserPlus size={17} color={COLORS.brand} />}
-                label="Player ID Registration"
-                onPress={() => router.push('/players/register')}
-              />
-              <MenuLink
-                icon={<Building2 size={17} color={COLORS.brand} />}
-                label="Sports Academies"
-                onPress={() => router.push('/academies')}
-              />
-              <MenuLink
-                icon={<Building2 size={17} color={COLORS.emerald} />}
-                label="My Academy"
-                onPress={() => router.push('/my-academy')}
-              />
-              <MenuLink
-                icon={<Heart size={17} color={COLORS.brand} />}
-                label="Following & Favorites"
-                onPress={() => router.push('/following')}
-              />
-              <MenuLink
-                icon={<Newspaper size={17} color={COLORS.brand} />}
-                label="Community Updates"
-                onPress={() => router.push('/updates')}
-              />
-              <MenuLink
-                icon={<MessageCircle size={17} color={COLORS.emerald} />}
-                label="Messages"
-                onPress={() => router.push('/messages')}
-              />
-              <MenuLink
-                icon={<Bell size={17} color={COLORS.brand} />}
-                label="Notifications"
-                onPress={() => router.push('/notifications')}
-              />
-              <MenuLink
-                icon={<Search size={17} color={COLORS.brand} />}
-                label="Global Search"
-                onPress={() => router.push('/search')}
-              />
-              <MenuLink
-                icon={<Radio size={17} color={COLORS.brand} />}
-                label="Live Broadcasts"
-                onPress={() => router.push('/(tabs)/live')}
-              />
-              <MenuLink
-                icon={<Trophy size={17} color={COLORS.brand} />}
-                label="Tournaments"
-                onPress={() => router.push('/(tabs)/tournaments')}
-                last
-              />
-            </View>
-
-            {/* Security Card */}
-            <View style={styles.menuCard}>
-              <View style={styles.secHeader}>
-                <View style={styles.secTitleRow}>
-                  <Shield size={16} color={COLORS.brand} />
-                  <Text style={styles.sectionLabel}>Security & Privacy</Text>
+            {/* Collapsible: Appearance & Language */}
+            <View style={styles.accordionCard}>
+              <Pressable
+                onPress={() => setAppearanceOpen((v) => !v)}
+                style={styles.accordionHeader}
+              >
+                <View style={styles.cardLeft}>
+                  <View
+                    style={[
+                      styles.cardIconBox,
+                      { backgroundColor: COLORS.brandOrangeSoft },
+                    ]}
+                  >
+                    <SlidersHorizontal size={20} color={COLORS.brand} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>Appearance & Language</Text>
+                    <Text style={styles.cardSub} numberOfLines={1}>
+                      Theme, language and spoiler-free mode.
+                    </Text>
+                  </View>
                 </View>
-                <Pressable onPress={() => setPwOpen((p) => !p)} hitSlop={8}>
-                  <Text style={styles.toggleLink}>
-                    {pwOpen ? 'Cancel' : 'Change Password'}
-                  </Text>
-                </Pressable>
-              </View>
+                <ChevronDown
+                  size={19}
+                  color={COLORS.lightMuted}
+                  style={
+                    appearanceOpen
+                      ? { transform: [{ rotate: '180deg' }] }
+                      : undefined
+                  }
+                />
+              </Pressable>
 
-              <Text style={styles.privacyHint}>
-                Profile visibility:{' '}
-                <Text style={{ color: COLORS.textPrimary, fontWeight: '700' }}>
-                  {user.isPrivateProfile ? 'Private' : 'Public'}
-                </Text>
-              </Text>
+              {appearanceOpen ? (
+                <View style={styles.accordionBody}>
+                  <View style={styles.settingSubRow}>
+                    <View style={styles.settingSubLeft}>
+                      <View
+                        style={[
+                          styles.settingIconBox,
+                          { backgroundColor: COLORS.brandOrangeSoft },
+                        ]}
+                      >
+                        <Sun size={18} color={COLORS.brand} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.settingTitle}>Theme</Text>
+                        <Text style={styles.settingSub}>
+                          Light Arena (Web Match)
+                        </Text>
+                      </View>
+                    </View>
+                  </View>
 
-              {pwOpen ? (
-                <View style={styles.pwForm}>
+                  <View style={styles.settingSubRow}>
+                    <View style={styles.settingSubLeft}>
+                      <View
+                        style={[
+                          styles.settingIconBox,
+                          { backgroundColor: COLORS.skyLightBg },
+                        ]}
+                      >
+                        <Languages size={18} color={COLORS.skyText} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.settingTitle}>Language</Text>
+                        <Text style={styles.settingSub}>
+                          Select your preferred language
+                        </Text>
+                      </View>
+                    </View>
+                    <Pressable
+                      onPress={() =>
+                        setLanguage((l) => (l === 'en' ? 'hi' : 'en'))
+                      }
+                      style={styles.langToggle}
+                    >
+                      <Text
+                        style={[
+                          styles.langChip,
+                          language === 'en' && styles.langChipActive,
+                        ]}
+                      >
+                        EN
+                      </Text>
+                      <Text
+                        style={[
+                          styles.langChip,
+                          language === 'hi' && styles.langChipActive,
+                        ]}
+                      >
+                        हि
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.settingSubRow}>
+                    <View style={styles.settingSubLeft}>
+                      <View
+                        style={[
+                          styles.settingIconBox,
+                          { backgroundColor: COLORS.violetLightBg },
+                        ]}
+                      >
+                        {spoilerFree ? (
+                          <EyeOff size={18} color={COLORS.violetText} />
+                        ) : (
+                          <Eye size={18} color={COLORS.violetText} />
+                        )}
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.settingTitle}>Spoiler-Free</Text>
+                        <Text style={styles.settingSub}>
+                          Hide scores on completed replays
+                        </Text>
+                      </View>
+                    </View>
+                    <Switch
+                      value={spoilerFree}
+                      onValueChange={setSpoilerFree}
+                      trackColor={{ false: '#CBD5E1', true: '#1CA32D' }}
+                      thumbColor={COLORS.white}
+                    />
+                  </View>
+                </View>
+              ) : null}
+            </View>
+
+            {/* Collapsible: More Explore & App Links */}
+            <View style={styles.accordionCard}>
+              <Pressable
+                onPress={() => setExploreOpen((v) => !v)}
+                style={styles.accordionHeader}
+              >
+                <View style={styles.cardLeft}>
+                  <View
+                    style={[
+                      styles.cardIconBox,
+                      { backgroundColor: COLORS.skyLightBg },
+                    ]}
+                  >
+                    <Compass size={20} color={COLORS.skyText} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>Explore & Shortcuts</Text>
+                    <Text style={styles.cardSub} numberOfLines={1}>
+                      Replays, calendar, leaderboards, updates & chat.
+                    </Text>
+                  </View>
+                </View>
+                <ChevronDown
+                  size={19}
+                  color={COLORS.lightMuted}
+                  style={
+                    exploreOpen
+                      ? { transform: [{ rotate: '180deg' }] }
+                      : undefined
+                  }
+                />
+              </Pressable>
+              {exploreOpen ? (
+                <View style={styles.accordionBody}>
+                  <MenuLink
+                    icon={<Film size={17} color={COLORS.brand} />}
+                    label="Replays & Highlights"
+                    onPress={() => router.push('/replays')}
+                  />
+                  <MenuLink
+                    icon={<CalendarDays size={17} color={COLORS.brand} />}
+                    label="Match Calendar"
+                    onPress={() => router.push('/calendar')}
+                  />
+                  <MenuLink
+                    icon={<Award size={17} color={COLORS.brand} />}
+                    label="Leaderboards"
+                    onPress={() => router.push('/leaderboards')}
+                  />
+                  <MenuLink
+                    icon={<Heart size={17} color={COLORS.brand} />}
+                    label="Following & Favorites"
+                    onPress={() => router.push('/following')}
+                  />
+                  <MenuLink
+                    icon={<Newspaper size={17} color={COLORS.brand} />}
+                    label="Community Updates"
+                    onPress={() => router.push('/updates')}
+                  />
+                  <MenuLink
+                    icon={<MessageCircle size={17} color={COLORS.emeraldLightText} />}
+                    label="Messages"
+                    onPress={() => router.push('/messages')}
+                  />
+                  <MenuLink
+                    icon={<Bell size={17} color={COLORS.brand} />}
+                    label="Notifications"
+                    onPress={() => router.push('/notifications')}
+                  />
+                  <MenuLink
+                    icon={<Search size={17} color={COLORS.brand} />}
+                    label="Global Search"
+                    onPress={() => router.push('/search')}
+                    last
+                  />
+                </View>
+              ) : null}
+            </View>
+
+            {/* Collapsible: Security & Password */}
+            <View style={styles.accordionCard}>
+              <Pressable
+                onPress={() => setSecurityOpen((v) => !v)}
+                style={styles.accordionHeader}
+              >
+                <View style={styles.cardLeft}>
+                  <View
+                    style={[
+                      styles.cardIconBox,
+                      { backgroundColor: COLORS.violetLightBg },
+                    ]}
+                  >
+                    <Shield size={20} color={COLORS.violetText} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>Security & Privacy</Text>
+                    <Text style={styles.cardSub} numberOfLines={1}>
+                      Change password ·{' '}
+                      {user.isPrivateProfile ? 'Private account' : 'Public account'}
+                    </Text>
+                  </View>
+                </View>
+                <ChevronDown
+                  size={19}
+                  color={COLORS.lightMuted}
+                  style={
+                    securityOpen
+                      ? { transform: [{ rotate: '180deg' }] }
+                      : undefined
+                  }
+                />
+              </Pressable>
+
+              {securityOpen ? (
+                <View style={styles.accordionBody}>
                   <TextInput
                     value={currentPassword}
                     onChangeText={setCurrentPassword}
                     placeholder="Current password"
-                    placeholderTextColor={COLORS.textMuted}
+                    placeholderTextColor="#94A3B8"
                     secureTextEntry
                     style={styles.input}
                   />
@@ -321,7 +967,7 @@ export default function ProfileTabScreen() {
                     value={newPassword}
                     onChangeText={setNewPassword}
                     placeholder="New password (min 6 chars)"
-                    placeholderTextColor={COLORS.textMuted}
+                    placeholderTextColor="#94A3B8"
                     secureTextEntry
                     style={styles.input}
                   />
@@ -346,13 +992,15 @@ export default function ProfileTabScreen() {
             {/* Sign Out */}
             {confirmLogout ? (
               <View style={styles.confirmCard}>
-                <Text style={styles.confirmText}>Sign out from this device?</Text>
-                <View style={styles.profileActions}>
+                <Text style={styles.confirmText}>
+                  Sign out from this device?
+                </Text>
+                <View style={styles.pairBtns}>
                   <Pressable
                     onPress={() => setConfirmLogout(false)}
-                    style={styles.shareBtn}
+                    style={[styles.cancelBtn, { flex: 1 }]}
                   >
-                    <Text style={styles.shareBtnText}>Cancel</Text>
+                    <Text style={styles.cancelBtnText}>Cancel</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => {
@@ -361,8 +1009,8 @@ export default function ProfileTabScreen() {
                     }}
                     style={[styles.logoutBtn, { flex: 1 }]}
                   >
-                    <LogOut size={15} color={COLORS.live} />
-                    <Text style={styles.logoutText}>Confirm Sign Out</Text>
+                    <LogOut size={16} color={COLORS.dangerText} />
+                    <Text style={styles.logoutText}>Confirm</Text>
                   </Pressable>
                 </View>
               </View>
@@ -371,7 +1019,7 @@ export default function ProfileTabScreen() {
                 onPress={() => setConfirmLogout(true)}
                 style={styles.logoutBtn}
               >
-                <LogOut size={16} color={COLORS.live} />
+                <LogOut size={17} color={COLORS.dangerText} />
                 <Text style={styles.logoutText}>Sign Out</Text>
               </Pressable>
             )}
@@ -388,12 +1036,15 @@ export default function ProfileTabScreen() {
           </>
         ) : (
           <>
-            <View style={styles.card}>
+            <View style={styles.guestCard}>
               <Text style={styles.guestTitle}>Join MaidanLive</Text>
               <Text style={styles.guestDesc}>
-                Sign in to like and comment on reels, manage your profile, view your player ID, and watch full replays.
+                Sign in to manage your player ID, create teams or tournaments, follow athletes, chat, and upload highlights.
               </Text>
-              <Pressable onPress={() => router.push('/login')} style={styles.primaryBtn}>
+              <Pressable
+                onPress={() => router.push('/login')}
+                style={styles.primaryBtn}
+              >
                 <LogIn size={16} color={COLORS.white} />
                 <Text style={styles.primaryBtnText}>Sign In</Text>
               </Pressable>
@@ -401,12 +1052,12 @@ export default function ProfileTabScreen() {
                 onPress={() => router.push('/register')}
                 style={styles.secondaryBtn}
               >
-                <UserPlus size={16} color={COLORS.textPrimary} />
+                <UserPlus size={16} color={COLORS.lightText} />
                 <Text style={styles.secondaryBtnText}>Create Account</Text>
               </Pressable>
             </View>
 
-            <View style={styles.menuCard}>
+            <View style={styles.sectionCard}>
               <Text style={styles.sectionLabel}>Explore</Text>
               <MenuLink
                 icon={<Film size={17} color={COLORS.brand} />}
@@ -434,7 +1085,7 @@ export default function ProfileTabScreen() {
                 onPress={() => router.push('/players')}
               />
               <MenuLink
-                icon={<Building2 size={17} color={COLORS.brand} />}
+                icon={<GraduationCap size={17} color={COLORS.indigoText} />}
                 label="Sports Academies"
                 onPress={() => router.push('/academies')}
               />
@@ -442,11 +1093,6 @@ export default function ProfileTabScreen() {
                 icon={<Newspaper size={17} color={COLORS.brand} />}
                 label="Community Updates"
                 onPress={() => router.push('/updates')}
-              />
-              <MenuLink
-                icon={<Search size={17} color={COLORS.brand} />}
-                label="Global Search"
-                onPress={() => router.push('/search')}
                 last
               />
             </View>
@@ -477,7 +1123,7 @@ function MenuLink({
         {icon}
         <Text style={styles.menuLabel}>{label}</Text>
       </View>
-      <ChevronRight size={17} color={COLORS.textMuted} />
+      <ChevronRight size={17} color={COLORS.lightMuted} />
     </Pressable>
   );
 }
@@ -485,181 +1131,432 @@ function MenuLink({
 const styles = StyleSheet.create({
   center: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.lightBg,
     alignItems: 'center',
     justifyContent: 'center',
   },
   container: {
     flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  header: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-    paddingBottom: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-  },
-  eyebrow: {
-    color: COLORS.brand,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 1,
-  },
-  title: {
-    color: COLORS.textPrimary,
-    fontSize: 22,
-    fontWeight: '800',
+    backgroundColor: COLORS.lightBg,
   },
   scrollContent: {
-    padding: 16,
-    paddingBottom: 32,
-    gap: 14,
+    padding: 14,
+    paddingBottom: 30,
+    gap: 11,
   },
-  banner: {
-    borderRadius: 12,
-    padding: 12,
-    borderWidth: 1,
+  heroCard: {
+    borderRadius: 22,
+    overflow: 'hidden',
+    backgroundColor: '#0F172A',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.16,
+    shadowRadius: 16,
+    elevation: 6,
   },
-  bannerOk: {
-    backgroundColor: COLORS.emeraldSoft,
-    borderColor: 'rgba(16,185,129,0.4)',
+  heroBgImage: {
+    borderRadius: 22,
   },
-  bannerErr: {
-    backgroundColor: COLORS.liveSoft,
-    borderColor: 'rgba(239,68,68,0.4)',
+  heroOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(8, 15, 32, 0.72)',
   },
-  bannerText: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 18,
-    padding: 16,
-    gap: 12,
-  },
-  userRow: {
+  heroInner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 14,
+    padding: 16,
   },
-  nameLine: {
+  heroAvatarRing: {
+    borderRadius: 36,
+    borderWidth: 2,
+    borderColor: 'rgba(255,255,255,0.35)',
+    overflow: 'hidden',
+  },
+  heroBody: {
+    flex: 1,
+    gap: 9,
+  },
+  heroTopLine: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  nameRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
   },
-  userName: {
-    color: COLORS.textPrimary,
-    fontSize: 18,
+  heroName: {
+    color: COLORS.white,
+    fontSize: 19,
     fontWeight: '800',
+    letterSpacing: -0.3,
     flexShrink: 1,
   },
-  userSub: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
+  heroSub: {
+    color: 'rgba(226, 232, 240, 0.9)',
+    fontSize: 12.5,
+    marginTop: 1,
   },
-  metaLine: {
+  heroIconActions: {
+    flexDirection: 'row',
+    gap: 6,
+  },
+  glassIconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  myProfilePill: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    marginTop: 2,
+    gap: 6,
+    paddingHorizontal: 13,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: '#FFF4EA',
   },
-  metaText: {
-    color: COLORS.textMuted,
-    fontSize: 12,
+  myProfilePillText: {
+    color: '#C2410C',
+    fontSize: 12.5,
+    fontWeight: '800',
   },
-  bio: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 18,
+  banner: {
+    borderRadius: 12,
+    padding: 11,
+    borderWidth: 1,
   },
-  idRow: {
+  bannerOk: {
+    backgroundColor: COLORS.emeraldLightBg,
+    borderColor: '#A7F3D0',
+  },
+  bannerErr: {
+    backgroundColor: COLORS.dangerLightBg,
+    borderColor: COLORS.dangerLightBorder,
+  },
+  bannerText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  sectionCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorderSoft,
+    padding: 14,
+    gap: 10,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  reqTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  reqIconBadge: {
+    width: 30,
+    height: 30,
+    borderRadius: 9,
+    backgroundColor: '#FFF7ED',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  reqTitle: {
+    color: COLORS.lightText,
+    fontSize: 14,
+    fontWeight: '800',
+  },
+  reqItem: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: COLORS.emeraldSoft,
+    gap: 8,
+    padding: 9,
+    borderRadius: 13,
+    backgroundColor: COLORS.lightSubtle,
     borderWidth: 1,
-    borderColor: 'rgba(16,185,129,0.35)',
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderColor: COLORS.lightBorder,
   },
-  idLabel: {
-    color: COLORS.emerald,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  idValue: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  profileActions: {
-    flexDirection: 'row',
-    gap: 10,
-  },
-  editBtn: {
+  reqUserRow: {
     flex: 1,
-    height: 42,
-    borderRadius: 11,
-    backgroundColor: COLORS.brand,
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
+    gap: 9,
   },
-  editBtnText: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  shareBtn: {
-    flex: 1,
-    height: 42,
-    borderRadius: 11,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  shareBtnText: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
+  reqName: {
+    color: COLORS.lightText,
+    fontSize: 12.5,
     fontWeight: '700',
   },
-  menuCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 16,
-    padding: 14,
+  reqHandle: {
+    color: COLORS.lightMuted,
+    fontSize: 11,
+  },
+  reqBtns: {
+    flexDirection: 'row',
     gap: 6,
   },
-  sectionLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
+  acceptBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: COLORS.brand,
+  },
+  acceptBtnText: {
+    color: COLORS.white,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  declineBtn: {
+    height: 32,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorder,
+    justifyContent: 'center',
+  },
+  declineBtnText: {
+    color: COLORS.lightTextBody,
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  uniformCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorderSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  cardLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  cardIconBox: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardTitle: {
+    color: COLORS.lightText,
+    fontSize: 14.5,
     fontWeight: '800',
-    letterSpacing: 0.3,
-    marginBottom: 4,
+    letterSpacing: -0.2,
+  },
+  cardSub: {
+    color: COLORS.lightMuted,
+    fontSize: 12,
+    marginTop: 1,
+    lineHeight: 16,
+  },
+  cardRightRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  countPill: {
+    minWidth: 26,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: COLORS.brandOrangeSoft,
+    paddingHorizontal: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  countPillText: {
+    color: COLORS.brand,
+    fontSize: 11.5,
+    fontWeight: '800',
+  },
+  playerIdPill: {
+    alignSelf: 'flex-start',
+    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 8,
+    backgroundColor: COLORS.lightBorderSoft,
+  },
+  playerIdPillText: {
+    color: COLORS.lightTextBody,
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  pairBtns: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  squareBtnNeutral: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: '#EFF3F8',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  squareBtnBorder: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  squareBtnOrange: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORS.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#FF6B00',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.25,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  squareBtnDark: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
+    backgroundColor: COLORS.lightText,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  accordionCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorderSoft,
+    overflow: 'hidden',
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  accordionHeader: {
+    paddingHorizontal: 14,
+    paddingVertical: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  accordionBody: {
+    borderTopWidth: 1,
+    borderTopColor: COLORS.lightBorderSoft,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    gap: 9,
+  },
+  prefRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    paddingVertical: 3,
+  },
+  prefLabel: {
+    color: COLORS.lightTextBody,
+    fontSize: 13.5,
+    fontWeight: '600',
+    flex: 1,
+  },
+  settingSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    backgroundColor: COLORS.lightSubtle,
+    borderRadius: 14,
+    padding: 10,
+  },
+  settingSubLeft: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  settingIconBox: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  settingTitle: {
+    color: COLORS.lightText,
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  settingSub: {
+    color: COLORS.lightMuted,
+    fontSize: 11.5,
+  },
+  langToggle: {
+    flexDirection: 'row',
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorder,
+    borderRadius: 10,
+    padding: 2,
+  },
+  langChip: {
+    paddingHorizontal: 9,
+    paddingVertical: 5,
+    borderRadius: 8,
+    color: COLORS.lightMuted,
+    fontSize: 11.5,
+    fontWeight: '800',
+    overflow: 'hidden',
+  },
+  langChipActive: {
+    backgroundColor: COLORS.brand,
+    color: COLORS.white,
   },
   menuRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingVertical: 11,
+    paddingVertical: 10,
   },
   menuRowBorder: {
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.lightBorder,
   },
   menuRowLeft: {
     flexDirection: 'row',
@@ -667,91 +1564,28 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   menuLabel: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
+    color: COLORS.lightText,
+    fontSize: 13.5,
     fontWeight: '600',
   },
-  secHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  secTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  toggleLink: {
-    color: COLORS.brand,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  privacyHint: {
-    color: COLORS.textMuted,
-    fontSize: 12,
-  },
-  pwForm: {
-    gap: 10,
-    marginTop: 6,
-  },
   input: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    height: 44,
     borderRadius: 11,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorder,
+    backgroundColor: COLORS.lightSubtle,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: COLORS.textPrimary,
-    fontSize: 13,
-  },
-  confirmCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.45)',
-    borderRadius: 14,
-    padding: 14,
-    gap: 10,
-  },
-  confirmText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  logoutBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    height: 46,
-    borderRadius: 12,
-    backgroundColor: COLORS.liveSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.4)',
-  },
-  logoutText: {
-    color: COLORS.live,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  guestTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 19,
-    fontWeight: '800',
-  },
-  guestDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
+    color: COLORS.lightText,
+    fontSize: 13.5,
   },
   primaryBtn: {
+    height: 46,
+    borderRadius: 13,
+    backgroundColor: COLORS.brand,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
-    height: 46,
-    borderRadius: 12,
-    backgroundColor: COLORS.brand,
+    gap: 7,
   },
   primaryBtnText: {
     color: COLORS.white,
@@ -759,19 +1593,90 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   secondaryBtn: {
+    height: 46,
+    borderRadius: 13,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorder,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+  },
+  secondaryBtnText: {
+    color: COLORS.lightText,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  confirmCard: {
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.dangerLightBorder,
+    borderRadius: 18,
+    padding: 14,
+    gap: 10,
+  },
+  confirmText: {
+    color: COLORS.lightText,
+    fontSize: 14,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  cancelBtn: {
+    height: 46,
+    borderRadius: 14,
+    backgroundColor: COLORS.lightBorderSoft,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelBtnText: {
+    color: COLORS.lightTextBody,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  logoutBtn: {
+    height: 52,
+    borderRadius: 18,
+    backgroundColor: COLORS.dangerLightBg,
+    borderWidth: 1,
+    borderColor: COLORS.dangerLightBorder,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
-    height: 46,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
   },
-  secondaryBtnText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
+  logoutText: {
+    color: COLORS.dangerText,
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  guestCard: {
+    backgroundColor: COLORS.white,
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorderSoft,
+    padding: 18,
+    gap: 12,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  guestTitle: {
+    color: COLORS.lightText,
+    fontSize: 20,
+    fontWeight: '800',
+  },
+  guestDesc: {
+    color: COLORS.lightMuted,
+    fontSize: 13,
+    lineHeight: 19,
+  },
+  sectionLabel: {
+    color: COLORS.lightMuted,
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.3,
   },
 });

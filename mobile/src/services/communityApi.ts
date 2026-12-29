@@ -451,6 +451,74 @@ export const communityApi = {
     await customerApi.delete(`/community/huddles/${encodeURIComponent(huddleId)}`);
   },
 
+  async uploadMedia(payload: {
+    uri: string;
+    name?: string;
+    mimeType?: string;
+    context: 'post' | 'huddle' | 'chat' | 'chat_audio' | 'avatar';
+    durationSeconds?: number | null;
+  }): Promise<{
+    type: 'image' | 'video' | 'audio';
+    url: string;
+    publicId?: string;
+    resourceType?: string;
+    thumbnailUrl?: string;
+    durationSeconds?: number | null;
+    width?: number | null;
+    height?: number | null;
+  }> {
+    const formData = new FormData();
+    const fallbackExt = payload.mimeType?.startsWith('video/')
+      ? 'mp4'
+      : payload.mimeType?.startsWith('audio/')
+        ? 'm4a'
+        : 'jpg';
+    const fileName =
+      payload.name && payload.name.includes('.')
+        ? payload.name
+        : `upload-${Date.now()}.${fallbackExt}`;
+    const mimeType =
+      payload.mimeType ||
+      (fallbackExt === 'mp4'
+        ? 'video/mp4'
+        : fallbackExt === 'm4a'
+          ? 'audio/mp4'
+          : 'image/jpeg');
+
+    formData.append('context', payload.context);
+    if (
+      typeof payload.durationSeconds === 'number' &&
+      Number.isFinite(payload.durationSeconds) &&
+      payload.durationSeconds > 0
+    ) {
+      formData.append('durationSeconds', String(payload.durationSeconds));
+    }
+    formData.append('file', {
+      uri: payload.uri,
+      name: fileName,
+      type: mimeType,
+    } as unknown as Blob);
+
+    const { data } = await customerApi.post<{
+      media: {
+        type: 'image' | 'video' | 'audio';
+        url: string;
+        publicId?: string;
+        resourceType?: string;
+        thumbnailUrl?: string;
+        durationSeconds?: number | null;
+        width?: number | null;
+        height?: number | null;
+      };
+    }>('/community/media/upload', formData, {
+      headers: {
+        'Content-Type': 'multipart/form-data',
+      },
+      timeout: 120_000,
+    });
+    return data.media;
+  },
+
   async toggleFollowUser(userId: string): Promise<{
     followStatus: 'NONE' | 'PENDING' | 'ACCEPTED';
     followsMe?: boolean;

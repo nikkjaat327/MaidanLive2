@@ -26,6 +26,7 @@ export interface CustomerUser {
   followedTeamIds?: string[];
   followedPlayerIds?: string[];
   followedTournamentIds?: string[];
+  notificationPreferences?: Partial<Record<string, boolean>>;
 }
 
 export interface LoginResponse {

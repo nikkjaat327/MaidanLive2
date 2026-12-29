@@ -307,4 +307,33 @@ export const notificationsApi = {
     );
     return data;
   },
+
+  async updatePreferences(
+    prefs: Partial<NotificationPreferences>
+  ): Promise<NotificationPreferences> {
+    const { data } = await customerApi.patch<{
+      notificationPreferences: NotificationPreferences;
+    }>('/notifications/preferences', prefs);
+    return data.notificationPreferences;
+  },
 };
+
+export interface NotificationPreferences {
+  matchStart: boolean;
+  matchLive: boolean;
+  matchDelayed: boolean;
+  matchResumed: boolean;
+  followedTeams: boolean;
+  favoritePlayers: boolean;
+  scoreUpdates: boolean;
+  matchResults: boolean;
+  tournamentUpdates: boolean;
+  browserPushEnabled: boolean;
+  socialFollows: boolean;
+  socialLikes: boolean;
+  socialComments: boolean;
+  socialMentions: boolean;
+  followedUserPosts: boolean;
+  teamInvites: boolean;
+  directMessages: boolean;
+}

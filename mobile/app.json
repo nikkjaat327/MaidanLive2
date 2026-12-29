@@ -28,7 +28,14 @@
     },
     "plugins": [
       "expo-router",
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "MaidanLive needs access to your photos and videos so you can share posts, huddles, and chat media.",
+          "cameraPermission": "MaidanLive needs access to your camera so you can capture match photos and short videos."
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

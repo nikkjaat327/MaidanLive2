@@ -19,11 +19,13 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import {
   AlertTriangle,
   Archive,
+  Camera,
   Check,
   CheckCheck,
   CheckCircle2,
   CornerUpLeft,
   Image as ImageIcon,
+  ImagePlus,
   LogIn,
   LogOut,
   MessageCircle,
@@ -52,6 +54,11 @@ import {
   type DiscoverUserItem,
   type MessagesTab,
 } from '../src/services/messagesApi';
+import { communityApi } from '../src/services/communityApi';
+import {
+  captureMediaWithCamera,
+  pickMediaFromLibrary,
+} from '../src/utils/mediaPicker';
 import {
   getSocketClient,
   retainDmPresenceRoom,
@@ -158,6 +165,7 @@ export default function MessagesScreen() {
   const [peerTypingName, setPeerTypingName] = useState<string | null>(null);
   const [imageModalOpen, setImageModalOpen] = useState(false);
   const [imageUrlInput, setImageUrlInput] = useState('');
+  const [chatUploading, setChatUploading] = useState(false);
 
   // Message actions & chat menu modals
   const [selectedMsg, setSelectedMsg] = useState<DirectMessageItem | null>(null);
@@ -450,6 +458,58 @@ export default function MessagesScreen() {
       });
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleSendPickedMedia = async (source: 'library' | 'camera') => {
+    if (!activeConv) return;
+    const picked =
+      source === 'camera'
+        ? await captureMediaWithCamera({ allowVideos: true }).then((r) => ({
+            assets: r.asset ? [r.asset] : [],
+            error: r.error,
+            cancelled: r.cancelled,
+          }))
+        : await pickMediaFromLibrary({
+            allowVideos: true,
+            allowsMultiple: false,
+          });
+
+    if (picked.error) {
+      setBanner({ type: 'err', text: picked.error });
+      return;
+    }
+    if (picked.cancelled || !picked.assets[0]) return;
+
+    const asset = picked.assets[0];
+    setChatUploading(true);
+    try {
+      const uploaded = await communityApi.uploadMedia({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType,
+        context: 'chat',
+        durationSeconds: asset.durationSeconds,
+      });
+      const msg = await messagesApi.sendDirectMessage(activeConv.id, {
+        messageType: uploaded.type === 'video' ? 'video' : 'image',
+        mediaUrl: uploaded.url,
+        text: '',
+      });
+      setImageModalOpen(false);
+      setImageUrlInput('');
+      setMessages((prev) =>
+        prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
+      );
+      setTimeout(() => chatScrollRef.current?.scrollToEnd({ animated: true }), 80);
+      void loadConversations(true);
+    } catch (err) {
+      setBanner({
+        type: 'err',
+        text: extractApiError(err, 'Could not upload and send media.'),
+      });
+    } finally {
+      setChatUploading(false);
     }
   };
 
@@ -1011,11 +1071,28 @@ export default function MessagesScreen() {
                         ) : null}
 
                         {msg.replyTo ? (
-                          <View style={styles.replyQuote}>
-                            <Text style={styles.replyQuoteName} numberOfLines={1}>
+                          <View
+                            style={[
+                              styles.replyQuote,
+                              !mine && styles.replyQuoteOther,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.replyQuoteName,
+                                !mine && { color: COLORS.brand },
+                              ]}
+                              numberOfLines={1}
+                            >
                               {msg.replyTo.senderName}
                             </Text>
-                            <Text style={styles.replyQuoteText} numberOfLines={1}>
+                            <Text
+                              style={[
+                                styles.replyQuoteText,
+                                !mine && { color: COLORS.lightTextBody },
+                              ]}
+                              numberOfLines={1}
+                            >
                               {msg.replyTo.text || msg.replyTo.messageType}
                             </Text>
                           </View>
@@ -1030,35 +1107,54 @@ export default function MessagesScreen() {
                         ) : null}
 
                         {sharedRoute ? (
-                          <View style={styles.sharedCard}>
-                            <Text style={styles.sharedLabel}>
+                          <View
+                            style={[
+                              styles.sharedCard,
+                              !mine && styles.sharedCardOther,
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.sharedLabel,
+                                !mine && { color: COLORS.lightText },
+                              ]}
+                            >
                               {getSharedLabel(msg)}
                             </Text>
-                            <Text style={styles.sharedHint}>Tap to open</Text>
+                            <Text
+                              style={[
+                                styles.sharedHint,
+                                !mine && { color: COLORS.lightMuted },
+                              ]}
+                            >
+                              Tap to open
+                            </Text>
                           </View>
                         ) : null}
 
                         {msg.messageType === 'video' ? (
-                          <Text style={styles.msgText}>
+                          <Text style={[styles.msgText, !mine && styles.msgTextOther]}>
                             Video clip — tap to open
                           </Text>
                         ) : msg.messageType === 'audio' ? (
-                          <Text style={styles.msgText}>
-                            Voice message (play on web app)
+                          <Text style={[styles.msgText, !mine && styles.msgTextOther]}>
+                            Voice note
                           </Text>
                         ) : msg.text ? (
-                          <Text style={styles.msgText}>{msg.text}</Text>
+                          <Text style={[styles.msgText, !mine && styles.msgTextOther]}>
+                            {msg.text}
+                          </Text>
                         ) : null}
 
                         <View style={styles.msgMetaRow}>
-                          <Text style={styles.msgTime}>
+                          <Text style={[styles.msgTime, !mine && styles.msgTimeOther]}>
                             {formatShortTime(msg.createdAt)}
                           </Text>
                           {mine ? (
                             msg.seenAt ? (
                               <CheckCheck size={12} color={COLORS.white} />
                             ) : (
-                              <Check size={12} color="rgba(255,255,255,0.75)" />
+                              <Check size={12} color="rgba(255,255,255,0.78)" />
                             )
                           ) : null}
                         </View>
@@ -1132,7 +1228,7 @@ export default function MessagesScreen() {
         </SafeAreaView>
       </Modal>
 
-      {/* Send Image URL Modal */}
+      {/* Send Media Modal */}
       <Modal
         visible={imageModalOpen}
         transparent
@@ -1142,28 +1238,74 @@ export default function MessagesScreen() {
         <View style={styles.overlay}>
           <View style={styles.dialogCard}>
             <View style={styles.dialogHeader}>
-              <Text style={styles.dialogTitle}>Send Photo URL</Text>
+              <Text style={styles.dialogTitle}>Send Photo or Video</Text>
               <Pressable onPress={() => setImageModalOpen(false)} hitSlop={8}>
-                <X size={20} color={COLORS.textPrimary} />
+                <X size={20} color={COLORS.lightText} />
               </Pressable>
             </View>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <Pressable
+                disabled={chatUploading}
+                onPress={() => void handleSendPickedMedia('library')}
+                style={[
+                  styles.smallBtnNeutral,
+                  {
+                    flex: 1,
+                    height: 46,
+                    flexDirection: 'row',
+                    gap: 6,
+                    borderColor: COLORS.brand,
+                    backgroundColor: COLORS.brandOrangeSoft,
+                  },
+                ]}
+              >
+                <ImagePlus size={17} color={COLORS.brand} />
+                <Text style={{ color: COLORS.brand, fontWeight: '800', fontSize: 13 }}>
+                  Gallery
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={chatUploading}
+                onPress={() => void handleSendPickedMedia('camera')}
+                style={[
+                  styles.smallBtnNeutral,
+                  {
+                    flex: 1,
+                    height: 46,
+                    flexDirection: 'row',
+                    gap: 6,
+                    borderColor: COLORS.brand,
+                    backgroundColor: COLORS.brandOrangeSoft,
+                  },
+                ]}
+              >
+                <Camera size={17} color={COLORS.brand} />
+                <Text style={{ color: COLORS.brand, fontWeight: '800', fontSize: 13 }}>
+                  Camera
+                </Text>
+              </Pressable>
+            </View>
+            {chatUploading ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <ActivityIndicator size="small" color={COLORS.brand} />
+                <Text style={styles.helperText}>Uploading media...</Text>
+              </View>
+            ) : null}
+            <Text style={styles.helperText}>Or paste an image URL:</Text>
             <TextInput
               value={imageUrlInput}
               onChangeText={setImageUrlInput}
               placeholder="https://..."
-              placeholderTextColor={COLORS.textMuted}
+              placeholderTextColor="#94A3B8"
               style={styles.input}
               autoCapitalize="none"
             />
-            <Text style={styles.helperText}>
-              Direct gallery &amp; voice uploads are available on the web app.
-            </Text>
             <Pressable
-              disabled={sending}
+              disabled={sending || chatUploading}
               onPress={() => void handleSendImageUrl()}
-              style={styles.primaryBtn}
+              style={[styles.primaryBtn, (sending || chatUploading) && { opacity: 0.6 }]}
             >
-              <Text style={styles.primaryBtnText}>Send Photo</Text>
+              <Text style={styles.primaryBtnText}>Send Photo URL</Text>
             </Pressable>
           </View>
         </View>
@@ -1454,32 +1596,32 @@ export default function MessagesScreen() {
 const styles = StyleSheet.create({
   center: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.lightBg,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 20,
   },
   container: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.lightBg,
   },
   guestCard: {
     width: '100%',
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 18,
+    borderColor: COLORS.lightBorder,
+    borderRadius: 20,
     padding: 20,
     alignItems: 'center',
     gap: 12,
   },
   guestTitle: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 19,
     fontWeight: '800',
   },
   guestDesc: {
-    color: COLORS.textSecondary,
+    color: COLORS.lightMuted,
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
@@ -1491,6 +1633,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingTop: 10,
     paddingBottom: 8,
+    backgroundColor: COLORS.white,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.lightBorderSoft,
   },
   searchWrap: {
     flex: 1,
@@ -1498,21 +1643,21 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
     height: 40,
-    borderRadius: 11,
-    backgroundColor: COLORS.surface,
+    borderRadius: 12,
+    backgroundColor: COLORS.lightBg,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.lightBorder,
     paddingHorizontal: 11,
   },
   searchInput: {
     flex: 1,
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 13.5,
   },
   iconBtnPrimary: {
     width: 40,
     height: 40,
-    borderRadius: 11,
+    borderRadius: 12,
     backgroundColor: COLORS.brand,
     alignItems: 'center',
     justifyContent: 'center',
@@ -1520,40 +1665,43 @@ const styles = StyleSheet.create({
   iconBtnNeutral: {
     width: 40,
     height: 40,
-    borderRadius: 11,
-    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 12,
+    backgroundColor: COLORS.lightBg,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabBarScroll: {
-    maxHeight: 46,
+    maxHeight: 48,
+    backgroundColor: COLORS.white,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.lightBorder,
   },
   tabBar: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
     paddingHorizontal: 14,
-    paddingBottom: 8,
+    paddingVertical: 6,
   },
   tabChip: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 7,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 999,
+    backgroundColor: COLORS.lightBg,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.lightBorder,
   },
   tabChipActive: {
     backgroundColor: COLORS.brand,
     borderColor: COLORS.brand,
   },
   tabChipText: {
-    color: COLORS.textSecondary,
+    color: COLORS.lightTextBody,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -1572,10 +1720,9 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   listContent: {
-    padding: 14,
-    paddingTop: 6,
+    padding: 12,
     paddingBottom: 32,
-    gap: 10,
+    gap: 8,
   },
   banner: {
     flexDirection: 'row',
@@ -1586,15 +1733,15 @@ const styles = StyleSheet.create({
     padding: 11,
   },
   bannerOk: {
-    backgroundColor: COLORS.emeraldSoft,
-    borderColor: 'rgba(16,185,129,0.4)',
+    backgroundColor: COLORS.emeraldLightBg,
+    borderColor: '#A7F3D0',
   },
   bannerErr: {
-    backgroundColor: COLORS.liveSoft,
-    borderColor: 'rgba(239,68,68,0.4)',
+    backgroundColor: COLORS.dangerLightBg,
+    borderColor: COLORS.dangerLightBorder,
   },
   bannerText: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 12.5,
     fontWeight: '600',
     flex: 1,
@@ -1604,34 +1751,40 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   mutedText: {
-    color: COLORS.textMuted,
+    color: COLORS.lightMuted,
     fontSize: 12.5,
     textAlign: 'center',
   },
   emptyCard: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 16,
+    borderColor: COLORS.lightBorder,
+    borderRadius: 18,
     padding: 24,
     alignItems: 'center',
     gap: 8,
   },
   emptyTitle: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 15.5,
     fontWeight: '800',
   },
   convCard: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 14,
-    padding: 11,
+    borderColor: COLORS.lightBorderSoft,
+    borderRadius: 16,
+    padding: 12,
     gap: 9,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 1,
   },
   convCardUnread: {
-    borderColor: COLORS.brand,
+    borderColor: COLORS.brandOrangeBorder,
+    backgroundColor: '#FFFDFB',
   },
   convRow: {
     flexDirection: 'row',
@@ -1650,7 +1803,7 @@ const styles = StyleSheet.create({
     borderRadius: 6,
     backgroundColor: COLORS.emerald,
     borderWidth: 2,
-    borderColor: COLORS.surface,
+    borderColor: COLORS.white,
   },
   convTopLine: {
     flexDirection: 'row',
@@ -1659,14 +1812,15 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   convName: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 14.5,
     fontWeight: '800',
     flex: 1,
   },
   convTime: {
-    color: COLORS.textMuted,
+    color: COLORS.lightMuted,
     fontSize: 11,
+    fontWeight: '600',
   },
   convBottomLine: {
     flexDirection: 'row',
@@ -1675,7 +1829,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   convPreview: {
-    color: COLORS.textSecondary,
+    color: COLORS.lightMuted,
     fontSize: 12.5,
     flex: 1,
   },
@@ -1704,22 +1858,22 @@ const styles = StyleSheet.create({
   },
   smallBtnEmerald: {
     height: 36,
-    borderRadius: 9,
+    borderRadius: 10,
     backgroundColor: COLORS.emerald,
     alignItems: 'center',
     justifyContent: 'center',
   },
   smallBtnNeutral: {
     height: 36,
-    borderRadius: 9,
-    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 10,
+    backgroundColor: COLORS.lightBg,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   smallBtnText: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -1745,7 +1899,7 @@ const styles = StyleSheet.create({
   },
   modalScreen: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.lightBg,
   },
   chatHeader: {
     flexDirection: 'row',
@@ -1754,9 +1908,9 @@ const styles = StyleSheet.create({
     gap: 10,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.lightBorder,
   },
   chatHeaderIdentity: {
     flex: 1,
@@ -1765,18 +1919,18 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   chatHeaderTitle: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 15,
     fontWeight: '800',
   },
   chatHeaderSub: {
-    color: COLORS.textMuted,
+    color: COLORS.lightMuted,
     fontSize: 11.5,
   },
   closeBtn: {
     width: 34,
     height: 34,
-    borderRadius: 9,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1787,13 +1941,15 @@ const styles = StyleSheet.create({
   },
   systemMsgWrap: {
     alignSelf: 'center',
-    backgroundColor: COLORS.surfaceElevated,
-    borderRadius: 9,
-    paddingHorizontal: 10,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorder,
+    borderRadius: 999,
+    paddingHorizontal: 11,
     paddingVertical: 4,
   },
   systemMsgText: {
-    color: COLORS.textMuted,
+    color: COLORS.lightMuted,
     fontSize: 11,
     fontWeight: '600',
   },
@@ -1803,7 +1959,7 @@ const styles = StyleSheet.create({
   },
   bubble: {
     maxWidth: '82%',
-    borderRadius: 15,
+    borderRadius: 16,
     paddingHorizontal: 12,
     paddingVertical: 9,
     gap: 4,
@@ -1813,23 +1969,27 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 4,
   },
   bubbleOther: {
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.lightBorder,
     borderBottomLeftRadius: 4,
   },
   bubbleSender: {
-    color: COLORS.amber,
+    color: COLORS.brandOrangeDark,
     fontSize: 10.5,
     fontWeight: '800',
   },
   replyQuote: {
-    backgroundColor: 'rgba(0,0,0,0.22)',
+    backgroundColor: 'rgba(0,0,0,0.16)',
     borderLeftWidth: 2,
     borderLeftColor: COLORS.white,
-    borderRadius: 6,
+    borderRadius: 7,
     paddingHorizontal: 8,
     paddingVertical: 4,
+  },
+  replyQuoteOther: {
+    backgroundColor: COLORS.lightBg,
+    borderLeftColor: COLORS.brand,
   },
   replyQuoteName: {
     color: COLORS.white,
@@ -1837,20 +1997,23 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   replyQuoteText: {
-    color: 'rgba(255,255,255,0.8)',
+    color: 'rgba(255,255,255,0.88)',
     fontSize: 11.5,
   },
   msgImage: {
-    width: 210,
-    height: 160,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceMuted,
+    width: 215,
+    height: 165,
+    borderRadius: 11,
+    backgroundColor: COLORS.lightBorderSoft,
   },
   sharedCard: {
-    backgroundColor: 'rgba(0,0,0,0.22)',
-    borderRadius: 9,
+    backgroundColor: 'rgba(0,0,0,0.18)',
+    borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 7,
+  },
+  sharedCardOther: {
+    backgroundColor: COLORS.brandOrangeSoft,
   },
   sharedLabel: {
     color: COLORS.white,
@@ -1858,13 +2021,16 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   sharedHint: {
-    color: 'rgba(255,255,255,0.75)',
+    color: 'rgba(255,255,255,0.8)',
     fontSize: 10.5,
   },
   msgText: {
     color: COLORS.white,
     fontSize: 13.5,
     lineHeight: 19,
+  },
+  msgTextOther: {
+    color: COLORS.lightText,
   },
   msgMetaRow: {
     flexDirection: 'row',
@@ -1873,17 +2039,20 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   msgTime: {
-    color: 'rgba(255,255,255,0.72)',
+    color: 'rgba(255,255,255,0.8)',
     fontSize: 10,
+  },
+  msgTimeOther: {
+    color: COLORS.lightMuted,
   },
   reactionRow: {
     flexDirection: 'row',
     gap: 4,
   },
   reactionChip: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.lightBorder,
     borderRadius: 10,
     paddingHorizontal: 6,
     paddingVertical: 2,
@@ -1894,17 +2063,17 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 14,
     paddingVertical: 8,
-    backgroundColor: COLORS.surfaceMuted,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.border,
+    backgroundColor: COLORS.brandOrangeSoft,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.brandOrangeBorder,
   },
   replyBarLabel: {
-    color: COLORS.brand,
+    color: COLORS.brandOrangeDark,
     fontSize: 11,
     fontWeight: '800',
   },
   replyBarText: {
-    color: COLORS.textSecondary,
+    color: COLORS.lightTextBody,
     fontSize: 12,
   },
   composer: {
@@ -1912,15 +2081,17 @@ const styles = StyleSheet.create({
     alignItems: 'flex-end',
     gap: 8,
     padding: 10,
-    backgroundColor: COLORS.surface,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.border,
+    backgroundColor: COLORS.white,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.lightBorder,
   },
   attachBtn: {
     width: 40,
     height: 40,
-    borderRadius: 11,
-    backgroundColor: COLORS.surfaceElevated,
+    borderRadius: 20,
+    backgroundColor: COLORS.lightBg,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1928,36 +2099,36 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 40,
     maxHeight: 96,
-    borderRadius: 12,
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceElevated,
-    paddingHorizontal: 12,
+    borderColor: COLORS.lightBorder,
+    backgroundColor: COLORS.lightBg,
+    paddingHorizontal: 14,
     paddingVertical: 9,
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 13.5,
   },
   sendBtn: {
     width: 40,
     height: 40,
-    borderRadius: 11,
+    borderRadius: 20,
     backgroundColor: COLORS.brand,
     alignItems: 'center',
     justifyContent: 'center',
   },
   overlay: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.72)',
+    backgroundColor: 'rgba(15,23,42,0.52)',
     justifyContent: 'center',
     padding: 20,
   },
   dialogCard: {
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 16,
+    borderColor: COLORS.lightBorder,
+    borderRadius: 18,
     padding: 16,
-    gap: 10,
+    gap: 11,
   },
   dialogHeader: {
     flexDirection: 'row',
@@ -1965,7 +2136,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   dialogTitle: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 16,
     fontWeight: '800',
   },
@@ -1974,7 +2145,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-around',
     paddingBottom: 8,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
+    borderBottomColor: COLORS.lightBorder,
   },
   emojiBtn: {
     padding: 6,
@@ -1986,7 +2157,7 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
   },
   menuRowBtnText: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 14,
     fontWeight: '600',
   },
@@ -1994,6 +2165,7 @@ const styles = StyleSheet.create({
     padding: 16,
     gap: 12,
     flex: 1,
+    backgroundColor: COLORS.lightBg,
   },
   searchRow: {
     flexDirection: 'row',
@@ -2001,27 +2173,27 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   input: {
-    borderRadius: 10,
+    borderRadius: 11,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    backgroundColor: COLORS.surfaceElevated,
+    borderColor: COLORS.lightBorder,
+    backgroundColor: COLORS.lightBg,
     paddingHorizontal: 12,
     paddingVertical: 10,
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 13.5,
   },
   helperText: {
-    color: COLORS.textMuted,
+    color: COLORS.lightMuted,
     fontSize: 11.5,
   },
   userResultRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
+    borderColor: COLORS.lightBorder,
+    borderRadius: 13,
     padding: 10,
   },
   selectedChips: {
@@ -2030,13 +2202,13 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   selectedChip: {
-    backgroundColor: COLORS.brandSoft,
+    backgroundColor: COLORS.brandOrangeSoft,
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 5,
   },
   selectedChipText: {
-    color: COLORS.brand,
+    color: COLORS.brandOrangeDark,
     fontSize: 12,
     fontWeight: '700',
   },

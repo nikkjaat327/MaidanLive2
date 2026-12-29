@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
+  Image,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -8,19 +11,25 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 import { Stack, router } from 'expo-router';
 import {
   AlertCircle,
   CheckCircle2,
+  ChevronLeft,
   Eye,
   EyeOff,
   KeyRound,
   Lock,
   LogIn,
   Mail,
+  Radio,
   ShieldCheck,
+  User,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
 import { authApi } from '../src/services/authApi';
@@ -29,8 +38,13 @@ import { COLORS } from '../src/theme/colors';
 
 type Mode = 'login' | 'forgot' | 'reset';
 
+const INTRO_DELAY_MS = 450;
+const TRANSITION_DURATION_MS = 1450;
+const AUTH_HERO_IMAGE = require('../assets/auth-athletes.jpg');
+
 export default function CustomerLoginScreen() {
   const { login, user } = useAuth();
+  const { height: windowHeight } = useWindowDimensions();
 
   const [mode, setMode] = useState<Mode>('login');
   const [email, setEmail] = useState('');
@@ -47,6 +61,52 @@ export default function CustomerLoginScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const didNavigateRef = useRef(false);
 
+  // AuthHeroShell GPU-composited choreography matching web 1:1
+  const sheetTranslateY = useRef(new Animated.Value(windowHeight || 800)).current;
+  const heroScale = useRef(new Animated.Value(1.03)).current;
+  const heroTranslateY = useRef(new Animated.Value(0)).current;
+  const curtainOpacity = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const startH = Math.max(640, windowHeight || 800);
+    sheetTranslateY.setValue(startH);
+    heroScale.setValue(1.03);
+    heroTranslateY.setValue(0);
+    curtainOpacity.setValue(0);
+
+    const timer = setTimeout(() => {
+      const easing = Easing.bezier(0.32, 0.72, 0.18, 1);
+      Animated.parallel([
+        Animated.timing(sheetTranslateY, {
+          toValue: 0,
+          duration: TRANSITION_DURATION_MS,
+          easing,
+          useNativeDriver: true,
+        }),
+        Animated.timing(heroScale, {
+          toValue: 1,
+          duration: TRANSITION_DURATION_MS,
+          easing,
+          useNativeDriver: true,
+        }),
+        Animated.timing(heroTranslateY, {
+          toValue: -44,
+          duration: TRANSITION_DURATION_MS,
+          easing,
+          useNativeDriver: true,
+        }),
+        Animated.timing(curtainOpacity, {
+          toValue: 1,
+          duration: Math.round(TRANSITION_DURATION_MS * 0.65),
+          easing,
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }, INTRO_DELAY_MS);
+
+    return () => clearTimeout(timer);
+  }, [sheetTranslateY, heroScale, heroTranslateY, curtainOpacity, windowHeight]);
+
   useEffect(() => {
     if (user && !didNavigateRef.current) {
       didNavigateRef.current = true;
@@ -60,7 +120,7 @@ export default function CustomerLoginScreen() {
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
-      setError('Enter your email, username, or mobile number and password.');
+      setError('Enter your username, email, or mobile number and password.');
       return;
     }
     setSubmitting(true);
@@ -128,291 +188,464 @@ export default function CustomerLoginScreen() {
   };
 
   return (
-    <>
-      <Stack.Screen options={{ title: 'Sign In' }} />
+    <View style={styles.root}>
+      <Stack.Screen options={{ headerShown: false }} />
+
+      {/* Full-bleed Athlete Hero Stage */}
+      <View style={styles.heroStage} pointerEvents="none">
+        <Animated.View
+          style={[
+            styles.heroImageWrap,
+            {
+              transform: [{ translateY: heroTranslateY }, { scale: heroScale }],
+            },
+          ]}
+        >
+          <Image
+            source={AUTH_HERO_IMAGE}
+            style={styles.heroImage}
+            resizeMode="cover"
+          />
+        </Animated.View>
+        {/* Top subtle vignette */}
+        <View style={styles.heroTopScrim} />
+        {/* Bottom fade curtain */}
+        <Animated.View
+          style={[styles.heroBottomCurtain, { opacity: curtainOpacity }]}
+        />
+      </View>
+
+      {/* Top Back Bar */}
+      <SafeAreaView edges={['top']} style={styles.topBarSafe}>
+        <Pressable
+          onPress={() => {
+            if (router.canGoBack()) router.back();
+            else router.replace('/(tabs)');
+          }}
+          style={styles.backBtn}
+          hitSlop={8}
+          accessibilityLabel="Back"
+        >
+          <ChevronLeft size={20} color={COLORS.white} />
+        </Pressable>
+      </SafeAreaView>
+
+      {/* Scrollable rising curved sheet */}
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
         <ScrollView
-          style={styles.container}
-          contentContainerStyle={styles.content}
+          style={styles.flex}
+          contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={false}
         >
-          <View style={styles.brandBlock}>
-            <Text style={styles.brandLogo}>
-              Maidan<Text style={styles.brandAccent}>Live</Text>
-            </Text>
-            <Text style={styles.heading}>
-              {mode === 'login'
-                ? 'Sign in to your account'
-                : mode === 'forgot'
-                ? 'Forgot password'
-                : 'Reset password'}
-            </Text>
-            <Text style={styles.subtitle}>
-              {mode === 'login'
-                ? 'Access live streams, reels interactions, player profile, and teams.'
-                : mode === 'forgot'
-                ? 'Enter your email to receive a password reset token.'
-                : 'Enter the reset token and choose a new password.'}
-            </Text>
-          </View>
+          <Animated.View
+            style={[
+              styles.sheetOuter,
+              { transform: [{ translateY: sheetTranslateY }] },
+            ]}
+          >
+            {/* Seamless peaked convex SVG arch top crest (exact web path) */}
+            <Svg
+              width="100%"
+              height={30}
+              viewBox="0 0 400 32"
+              preserveAspectRatio="none"
+              style={styles.archSvg}
+            >
+              <Path
+                d="M0,32 Q0,18 22,15 Q150,1 200,1 Q250,1 378,15 Q400,18 400,32 Z"
+                fill={COLORS.white}
+              />
+            </Svg>
 
-          {error ? (
-            <View style={styles.errorBanner}>
-              <AlertCircle size={16} color={COLORS.live} />
-              <Text style={styles.errorText}>{error}</Text>
-            </View>
-          ) : null}
+            <View style={styles.card}>
+              {/* Centered brand + heading */}
+              <View style={styles.brandBlock}>
+                <View style={styles.brandPill}>
+                  <View style={styles.brandIconCircle}>
+                    <Radio size={14} color={COLORS.white} />
+                  </View>
+                  <Text style={styles.brandLogo}>
+                    Maidan<Text style={styles.brandAccent}>Live</Text>
+                  </Text>
+                </View>
 
-          {notice ? (
-            <View style={styles.noticeBanner}>
-              <CheckCircle2 size={16} color={COLORS.emerald} />
-              <Text style={styles.noticeText}>{notice}</Text>
-            </View>
-          ) : null}
+                <Text style={styles.heading}>
+                  {mode === 'login'
+                    ? 'Sign In to MaidanLive'
+                    : mode === 'forgot'
+                      ? 'Forgot Password'
+                      : 'Reset Your Password'}
+                </Text>
+                <Text style={styles.subtitle}>
+                  {mode === 'login'
+                    ? 'Access your profile, live streams, highlights, replays, team registrations, and tournament requests.'
+                    : 'Recover access to your MaidanLive account securely.'}
+                </Text>
+              </View>
 
-          <View style={styles.card}>
-            {mode === 'login' ? (
-              <>
-                <View style={styles.field}>
-                  <Text style={styles.label}>Email, Username, or Mobile</Text>
-                  <View style={styles.inputRow}>
-                    <Mail size={16} color={COLORS.textMuted} />
+              {error ? (
+                <View style={styles.errorBanner}>
+                  <AlertCircle size={16} color={COLORS.dangerText} />
+                  <Text style={styles.errorText}>{error}</Text>
+                </View>
+              ) : null}
+
+              {notice ? (
+                <View style={styles.noticeBanner}>
+                  <CheckCircle2 size={16} color={COLORS.emeraldLightText} />
+                  <Text style={styles.noticeText}>{notice}</Text>
+                </View>
+              ) : null}
+
+              {mode === 'login' ? (
+                <View style={styles.form}>
+                  <View style={styles.field}>
+                    <View style={styles.labelRow}>
+                      <User size={15} color="#475569" />
+                      <Text style={styles.label}>
+                        Username, Email, or Mobile Number
+                      </Text>
+                    </View>
                     <TextInput
                       value={email}
                       onChangeText={setEmail}
-                      placeholder="you@example.com or @username"
-                      placeholderTextColor={COLORS.textMuted}
+                      placeholder="Enter username, email, or mobile number"
+                      placeholderTextColor="#94A3B8"
                       style={styles.input}
                       autoCapitalize="none"
                       autoCorrect={false}
                       keyboardType="email-address"
                     />
                   </View>
-                </View>
 
-                <View style={styles.field}>
-                  <Text style={styles.label}>Password</Text>
-                  <View style={styles.inputRow}>
-                    <Lock size={16} color={COLORS.textMuted} />
-                    <TextInput
-                      value={password}
-                      onChangeText={setPassword}
-                      placeholder="Enter your password"
-                      placeholderTextColor={COLORS.textMuted}
-                      style={styles.input}
-                      secureTextEntry={!showPassword}
-                      autoCapitalize="none"
-                    />
-                    <Pressable onPress={() => setShowPassword((p) => !p)} hitSlop={8}>
-                      {showPassword ? (
-                        <EyeOff size={17} color={COLORS.textSecondary} />
-                      ) : (
-                        <Eye size={17} color={COLORS.textSecondary} />
-                      )}
-                    </Pressable>
-                  </View>
-                </View>
-
-                {requires2FA ? (
                   <View style={styles.field}>
-                    <Text style={styles.label}>6-Digit Authenticator Code</Text>
-                    <View style={styles.inputRow}>
-                      <ShieldCheck size={16} color={COLORS.brand} />
+                    <View style={styles.labelBetween}>
+                      <View style={styles.labelRow}>
+                        <Lock size={15} color="#475569" />
+                        <Text style={styles.label}>Password</Text>
+                      </View>
+                      <Pressable
+                        onPress={() => {
+                          setError(null);
+                          setNotice(null);
+                          setMode('forgot');
+                        }}
+                        hitSlop={6}
+                      >
+                        <Text style={styles.forgotText}>Forgot password?</Text>
+                      </Pressable>
+                    </View>
+                    <View style={styles.passwordWrap}>
+                      <TextInput
+                        value={password}
+                        onChangeText={setPassword}
+                        placeholder="Enter your password"
+                        placeholderTextColor="#94A3B8"
+                        style={[styles.input, styles.passwordInput]}
+                        secureTextEntry={!showPassword}
+                        autoCapitalize="none"
+                      />
+                      <Pressable
+                        onPress={() => setShowPassword((p) => !p)}
+                        style={styles.eyeBtn}
+                        hitSlop={8}
+                        accessibilityLabel={
+                          showPassword ? 'Hide password' : 'Show password'
+                        }
+                      >
+                        {showPassword ? (
+                          <Eye size={17} color="#64748B" />
+                        ) : (
+                          <EyeOff size={17} color="#64748B" />
+                        )}
+                      </Pressable>
+                    </View>
+                  </View>
+
+                  {requires2FA ? (
+                    <View style={styles.field}>
+                      <View style={styles.labelRow}>
+                        <ShieldCheck size={15} color={COLORS.brand} />
+                        <Text style={styles.label}>
+                          6-Digit Authenticator Code
+                        </Text>
+                      </View>
                       <TextInput
                         value={totpCode}
                         onChangeText={setTotpCode}
                         placeholder="000000"
-                        placeholderTextColor={COLORS.textMuted}
+                        placeholderTextColor="#94A3B8"
                         style={styles.input}
                         keyboardType="number-pad"
                         maxLength={6}
                       />
                     </View>
-                  </View>
-                ) : null}
+                  ) : null}
 
-                <Pressable
-                  onPress={() => {
-                    setError(null);
-                    setNotice(null);
-                    setMode('forgot');
-                  }}
-                  style={styles.forgotLink}
-                >
-                  <Text style={styles.linkText}>Forgot password?</Text>
-                </Pressable>
-
-                <Pressable
-                  onPress={() => void handleLogin()}
-                  disabled={submitting}
-                  style={[styles.primaryBtn, submitting && styles.btnDisabled]}
-                >
-                  {submitting ? (
-                    <ActivityIndicator size="small" color={COLORS.white} />
-                  ) : (
-                    <>
-                      <LogIn size={16} color={COLORS.white} />
-                      <Text style={styles.primaryBtnText}>Sign In</Text>
-                    </>
-                  )}
-                </Pressable>
-              </>
-            ) : mode === 'forgot' ? (
-              <>
-                <View style={styles.field}>
-                  <Text style={styles.label}>Account Email</Text>
-                  <View style={styles.inputRow}>
-                    <Mail size={16} color={COLORS.textMuted} />
+                  <Pressable
+                    onPress={() => void handleLogin()}
+                    disabled={submitting}
+                    style={({ pressed }) => [
+                      styles.primaryBtn,
+                      submitting && styles.btnDisabled,
+                      pressed && !submitting && { opacity: 0.92 },
+                    ]}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator size="small" color={COLORS.white} />
+                    ) : (
+                      <>
+                        <LogIn size={16} color={COLORS.white} />
+                        <Text style={styles.primaryBtnText}>Sign In</Text>
+                      </>
+                    )}
+                  </Pressable>
+                </View>
+              ) : mode === 'forgot' ? (
+                <View style={styles.form}>
+                  <View style={styles.field}>
+                    <View style={styles.labelRow}>
+                      <Mail size={15} color="#475569" />
+                      <Text style={styles.label}>Account Email</Text>
+                    </View>
                     <TextInput
                       value={email}
                       onChangeText={setEmail}
                       placeholder="you@example.com"
-                      placeholderTextColor={COLORS.textMuted}
+                      placeholderTextColor="#94A3B8"
                       style={styles.input}
                       autoCapitalize="none"
                       autoCorrect={false}
                       keyboardType="email-address"
                     />
                   </View>
+
+                  <Pressable
+                    onPress={() => void handleForgot()}
+                    disabled={submitting}
+                    style={[styles.primaryBtn, submitting && styles.btnDisabled]}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator size="small" color={COLORS.white} />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>Send Reset Token</Text>
+                    )}
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      setError(null);
+                      setNotice(null);
+                      setMode('login');
+                    }}
+                    style={styles.secondaryLink}
+                  >
+                    <Text style={styles.linkMuted}>Back to Sign In</Text>
+                  </Pressable>
                 </View>
-
-                <Pressable
-                  onPress={() => void handleForgot()}
-                  disabled={submitting}
-                  style={[styles.primaryBtn, submitting && styles.btnDisabled]}
-                >
-                  {submitting ? (
-                    <ActivityIndicator size="small" color={COLORS.white} />
-                  ) : (
-                    <Text style={styles.primaryBtnText}>Send Reset Token</Text>
-                  )}
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    setError(null);
-                    setNotice(null);
-                    setMode('login');
-                  }}
-                  style={styles.secondaryLink}
-                >
-                  <Text style={styles.linkMuted}>Back to Sign In</Text>
-                </Pressable>
-              </>
-            ) : (
-              <>
-                <View style={styles.field}>
-                  <Text style={styles.label}>Reset Token</Text>
-                  <View style={styles.inputRow}>
-                    <KeyRound size={16} color={COLORS.textMuted} />
+              ) : (
+                <View style={styles.form}>
+                  <View style={styles.field}>
+                    <View style={styles.labelRow}>
+                      <KeyRound size={15} color="#475569" />
+                      <Text style={styles.label}>Reset Token</Text>
+                    </View>
                     <TextInput
                       value={resetToken}
                       onChangeText={setResetToken}
                       placeholder="Paste reset token"
-                      placeholderTextColor={COLORS.textMuted}
+                      placeholderTextColor="#94A3B8"
                       style={styles.input}
                       autoCapitalize="none"
                       autoCorrect={false}
                     />
                   </View>
-                </View>
 
-                <View style={styles.field}>
-                  <Text style={styles.label}>New Password</Text>
-                  <View style={styles.inputRow}>
-                    <Lock size={16} color={COLORS.textMuted} />
+                  <View style={styles.field}>
+                    <View style={styles.labelRow}>
+                      <Lock size={15} color="#475569" />
+                      <Text style={styles.label}>New Password</Text>
+                    </View>
                     <TextInput
                       value={newPassword}
                       onChangeText={setNewPassword}
                       placeholder="Minimum 6 characters"
-                      placeholderTextColor={COLORS.textMuted}
+                      placeholderTextColor="#94A3B8"
                       style={styles.input}
                       secureTextEntry={!showPassword}
                       autoCapitalize="none"
                     />
                   </View>
+
+                  <Pressable
+                    onPress={() => void handleReset()}
+                    disabled={submitting}
+                    style={[styles.primaryBtn, submitting && styles.btnDisabled]}
+                  >
+                    {submitting ? (
+                      <ActivityIndicator size="small" color={COLORS.white} />
+                    ) : (
+                      <Text style={styles.primaryBtnText}>Update Password</Text>
+                    )}
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      setError(null);
+                      setNotice(null);
+                      setMode('login');
+                    }}
+                    style={styles.secondaryLink}
+                  >
+                    <Text style={styles.linkMuted}>Back to Sign In</Text>
+                  </Pressable>
                 </View>
+              )}
 
-                <Pressable
-                  onPress={() => void handleReset()}
-                  disabled={submitting}
-                  style={[styles.primaryBtn, submitting && styles.btnDisabled]}
-                >
-                  {submitting ? (
-                    <ActivityIndicator size="small" color={COLORS.white} />
-                  ) : (
-                    <Text style={styles.primaryBtnText}>Update Password</Text>
-                  )}
-                </Pressable>
-
-                <Pressable
-                  onPress={() => {
-                    setError(null);
-                    setNotice(null);
-                    setMode('login');
-                  }}
-                  style={styles.secondaryLink}
-                >
-                  <Text style={styles.linkMuted}>Back to Sign In</Text>
-                </Pressable>
-              </>
-            )}
-          </View>
-
-          {mode === 'login' ? (
-            <View style={styles.footerRow}>
-              <Text style={styles.footerText}>New to MaidanLive?</Text>
-              <Pressable onPress={() => router.push('/register')}>
-                <Text style={styles.linkText}>Create Account</Text>
-              </Pressable>
+              {mode === 'login' ? (
+                <View style={styles.footerRow}>
+                  <Text style={styles.footerText}>New to MaidanLive?</Text>
+                  <Pressable onPress={() => router.push('/register')} hitSlop={6}>
+                    <Text style={styles.linkAccent}>Create Account</Text>
+                  </Pressable>
+                </View>
+              ) : null}
             </View>
-          ) : null}
+          </Animated.View>
         </ScrollView>
       </KeyboardAvoidingView>
-    </>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: COLORS.lightBg,
+  },
   flex: {
     flex: 1,
-    backgroundColor: COLORS.bg,
   },
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
+  heroStage: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: '#040B1B',
+    overflow: 'hidden',
   },
-  content: {
-    padding: 20,
-    paddingTop: 28,
-    paddingBottom: 40,
-    gap: 18,
+  heroImageWrap: {
+    width: '100%',
+    height: '100%',
+  },
+  heroImage: {
+    width: '100%',
+    height: '100%',
+  },
+  heroTopScrim: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 96,
+    backgroundColor: 'rgba(4, 11, 27, 0.4)',
+  },
+  heroBottomCurtain: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: '38%',
+    backgroundColor: 'rgba(244, 246, 250, 0.92)',
+  },
+  topBarSafe: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    zIndex: 20,
+    paddingHorizontal: 14,
+    paddingTop: 6,
+  },
+  backBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  scrollContent: {
+    paddingTop: 210,
+    paddingHorizontal: 14,
+    paddingBottom: 38,
+    flexGrow: 1,
+    justifyContent: 'flex-end',
+  },
+  sheetOuter: {
+    width: '100%',
+    maxWidth: 460,
+    alignSelf: 'center',
+  },
+  archSvg: {
+    marginBottom: -1,
+  },
+  card: {
+    backgroundColor: COLORS.white,
+    borderBottomLeftRadius: 28,
+    borderBottomRightRadius: 28,
+    borderWidth: 1,
+    borderTopWidth: 0,
+    borderColor: 'rgba(226, 232, 240, 0.85)',
+    paddingHorizontal: 20,
+    paddingTop: 6,
+    paddingBottom: 28,
+    gap: 16,
+    shadowColor: '#0F172A',
+    shadowOffset: { width: 0, height: 14 },
+    shadowOpacity: 0.14,
+    shadowRadius: 28,
+    elevation: 12,
   },
   brandBlock: {
     alignItems: 'center',
-    gap: 6,
+    gap: 7,
+  },
+  brandPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    marginBottom: 2,
+  },
+  brandIconCircle: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    backgroundColor: COLORS.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   brandLogo: {
-    color: COLORS.textPrimary,
-    fontSize: 28,
+    color: '#0F172A',
+    fontSize: 20,
     fontWeight: '800',
-    letterSpacing: -0.5,
-    marginBottom: 4,
+    letterSpacing: -0.4,
   },
   brandAccent: {
     color: COLORS.brand,
   },
   heading: {
-    color: COLORS.textPrimary,
-    fontSize: 20,
+    color: '#0F172A',
+    fontSize: 24,
     fontWeight: '800',
     textAlign: 'center',
+    letterSpacing: -0.4,
   },
   subtitle: {
-    color: COLORS.textSecondary,
+    color: '#475569',
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 19,
@@ -422,81 +655,86 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.liveSoft,
+    backgroundColor: COLORS.dangerLightBg,
     borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.4)',
+    borderColor: COLORS.dangerLightBorder,
     borderRadius: 12,
     padding: 12,
   },
   errorText: {
-    color: '#FECACA',
-    fontSize: 13,
+    color: COLORS.dangerText,
+    fontSize: 12.5,
+    fontWeight: '600',
     flex: 1,
   },
   noticeBanner: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
-    backgroundColor: COLORS.emeraldSoft,
+    backgroundColor: COLORS.emeraldLightBg,
     borderWidth: 1,
-    borderColor: 'rgba(16,185,129,0.4)',
+    borderColor: '#A7F3D0',
     borderRadius: 12,
     padding: 12,
   },
   noticeText: {
-    color: '#A7F3D0',
-    fontSize: 13,
+    color: '#047857',
+    fontSize: 12.5,
+    fontWeight: '600',
     flex: 1,
   },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 18,
-    padding: 18,
+  form: {
     gap: 14,
   },
   field: {
     gap: 6,
   },
+  labelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  labelBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
   label: {
-    color: COLORS.textSecondary,
+    color: '#1E293B',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  forgotText: {
+    color: COLORS.brand,
     fontSize: 12,
     fontWeight: '700',
   },
-  inputRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 48,
-  },
   input: {
-    flex: 1,
-    color: COLORS.textPrimary,
+    height: 46,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: COLORS.white,
+    paddingHorizontal: 14,
+    color: '#0F172A',
     fontSize: 14,
-    paddingVertical: 0,
   },
-  forgotLink: {
-    alignSelf: 'flex-end',
+  passwordWrap: {
+    position: 'relative',
   },
-  linkText: {
-    color: COLORS.brand,
-    fontSize: 13,
-    fontWeight: '700',
+  passwordInput: {
+    paddingRight: 44,
   },
-  secondaryLink: {
-    alignSelf: 'center',
-    paddingVertical: 4,
-  },
-  linkMuted: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
+  eyeBtn: {
+    position: 'absolute',
+    right: 6,
+    top: 6,
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   primaryBtn: {
     marginTop: 4,
@@ -507,23 +745,43 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
+    shadowColor: '#FF6B00',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.28,
+    shadowRadius: 10,
+    elevation: 5,
   },
   btnDisabled: {
-    opacity: 0.6,
+    opacity: 0.65,
   },
   primaryBtnText: {
     color: COLORS.white,
     fontSize: 15,
     fontWeight: '800',
   },
+  secondaryLink: {
+    alignSelf: 'center',
+    paddingVertical: 6,
+  },
+  linkMuted: {
+    color: '#475569',
+    fontSize: 13,
+    fontWeight: '600',
+  },
   footerRow: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     gap: 6,
+    paddingTop: 4,
   },
   footerText: {
-    color: COLORS.textSecondary,
+    color: '#475569',
     fontSize: 13,
+  },
+  linkAccent: {
+    color: COLORS.brand,
+    fontSize: 13,
+    fontWeight: '800',
   },
 });

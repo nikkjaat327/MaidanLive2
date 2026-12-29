@@ -26,17 +26,24 @@ import {
 import {
   AlertTriangle,
   ArrowUp,
+  Camera,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Flag,
+  ImagePlus,
   Play,
   Plus,
   Send,
   SlidersHorizontal,
   Trash2,
+  Video,
   X,
 } from 'lucide-react-native';
+import {
+  captureMediaWithCamera,
+  pickMediaFromLibrary,
+} from '../../src/utils/mediaPicker';
 import { useAuth } from '../../src/context/AuthContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import {
@@ -78,7 +85,7 @@ function getHuddleBgColor(bgStyle?: string): string {
 export default function UpdatesScreen() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const params = useLocalSearchParams<{ huddle?: string }>();
+  const params = useLocalSearchParams<{ huddle?: string; create?: string }>();
   const scope = user?.id || 'guest';
 
   const [tab, setTab] = useState<FeedTab>('all');
@@ -95,10 +102,13 @@ export default function UpdatesScreen() {
   const [viewerItemIdx, setViewerItemIdx] = useState(0);
   const [standaloneGroup, setStandaloneGroup] = useState<HuddleGroup | null>(null);
   const [createHuddleOpen, setCreateHuddleOpen] = useState(false);
-  const [huddleMode, setHuddleMode] = useState<'text' | 'image'>('text');
+  const [huddleMode, setHuddleMode] = useState<'text' | 'image' | 'video'>('text');
   const [huddleText, setHuddleText] = useState('');
   const [huddleBg, setHuddleBg] = useState('orange');
   const [huddleImageUrl, setHuddleImageUrl] = useState('');
+  const [huddleUploadedMedia, setHuddleUploadedMedia] = useState<SocialMediaItem | null>(null);
+  const [huddleUploading, setHuddleUploading] = useState(false);
+  const [huddleUploadError, setHuddleUploadError] = useState<string | null>(null);
   const [huddleCaption, setHuddleCaption] = useState('');
   const [huddleSport, setHuddleSport] = useState('Cricket');
   const [huddlePrivacy, setHuddlePrivacy] = useState<'public' | 'followers'>('public');
@@ -112,6 +122,9 @@ export default function UpdatesScreen() {
   const [postCaption, setPostCaption] = useState('');
   const [postLocation, setPostLocation] = useState('');
   const [postImageUrls, setPostImageUrls] = useState('');
+  const [postUploadedMedia, setPostUploadedMedia] = useState<SocialMediaItem[]>([]);
+  const [postUploading, setPostUploading] = useState(false);
+  const [postUploadError, setPostUploadError] = useState<string | null>(null);
   const [postBusy, setPostBusy] = useState(false);
 
   // Comments Modal
@@ -401,7 +414,7 @@ export default function UpdatesScreen() {
     setPendingNewPosts([]);
   };
 
-  const openCreatePost = () => {
+  const openCreatePost = useCallback(() => {
     if (!user) {
       router.push('/login');
       return;
@@ -412,7 +425,150 @@ export default function UpdatesScreen() {
     setPostCaption('');
     setPostLocation(user.city || '');
     setPostImageUrls('');
+    setPostUploadedMedia([]);
+    setPostUploadError(null);
     setPostModalOpen(true);
+  }, [user]);
+
+  useEffect(() => {
+    if (!params.create) return;
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    if (params.create === 'huddle') {
+      setHuddleMode('image');
+      setHuddleUploadError(null);
+      setCreateHuddleOpen(true);
+    } else if (params.create === 'text') {
+      setHuddleMode('text');
+      setHuddleUploadError(null);
+      setCreateHuddleOpen(true);
+    } else if (params.create === 'post' || params.create === 'photo') {
+      openCreatePost();
+    }
+  }, [params.create, user, openCreatePost]);
+
+  const handleUploadPostMedia = async (source: 'library' | 'camera') => {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    setPostUploadError(null);
+    const picked =
+      source === 'camera'
+        ? await captureMediaWithCamera({ allowVideos: true }).then((r) => ({
+            assets: r.asset ? [r.asset] : [],
+            error: r.error,
+            cancelled: r.cancelled,
+          }))
+        : await pickMediaFromLibrary({
+            allowVideos: true,
+            allowsMultiple: true,
+            maxSelection: 4,
+          });
+
+    if (picked.error) {
+      setPostUploadError(picked.error);
+      return;
+    }
+    if (picked.cancelled || picked.assets.length === 0) return;
+
+    setPostUploading(true);
+    try {
+      const uploadedItems: SocialMediaItem[] = [];
+      for (const asset of picked.assets) {
+        if (asset.type === 'video' && asset.durationSeconds && asset.durationSeconds > 62) {
+          setPostUploadError('Short videos must be 60 seconds or less.');
+          continue;
+        }
+        const media = await communityApi.uploadMedia({
+          uri: asset.uri,
+          name: asset.name,
+          mimeType: asset.mimeType,
+          context: 'post',
+          durationSeconds: asset.durationSeconds,
+        });
+        if (media.type === 'image' || media.type === 'video') {
+          uploadedItems.push({
+            type: media.type,
+            url: media.url,
+            publicId: media.publicId,
+            resourceType: media.resourceType,
+            thumbnailUrl: media.thumbnailUrl,
+            durationSeconds: media.durationSeconds,
+            width: media.width,
+            height: media.height,
+          });
+        }
+      }
+      if (uploadedItems.length > 0) {
+        setPostUploadedMedia((prev) => [...prev, ...uploadedItems].slice(0, 6));
+      }
+    } catch (err) {
+      setPostUploadError(extractApiError(err, 'Unable to upload selected media.'));
+    } finally {
+      setPostUploading(false);
+    }
+  };
+
+  const handleUploadHuddleMedia = async (source: 'library' | 'camera') => {
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    setHuddleUploadError(null);
+    const picked =
+      source === 'camera'
+        ? await captureMediaWithCamera({ allowVideos: true }).then((r) => ({
+            assets: r.asset ? [r.asset] : [],
+            error: r.error,
+            cancelled: r.cancelled,
+          }))
+        : await pickMediaFromLibrary({
+            allowVideos: true,
+            allowsMultiple: false,
+          });
+
+    if (picked.error) {
+      setHuddleUploadError(picked.error);
+      return;
+    }
+    if (picked.cancelled || !picked.assets[0]) return;
+    const asset = picked.assets[0];
+    if (asset.type === 'video' && asset.durationSeconds && asset.durationSeconds > 62) {
+      setHuddleUploadError('Huddle videos must be 60 seconds or less.');
+      return;
+    }
+
+    setHuddleUploading(true);
+    try {
+      const media = await communityApi.uploadMedia({
+        uri: asset.uri,
+        name: asset.name,
+        mimeType: asset.mimeType,
+        context: 'huddle',
+        durationSeconds: asset.durationSeconds,
+      });
+      if (media.type === 'image' || media.type === 'video') {
+        setHuddleMode(media.type);
+        setHuddleUploadedMedia({
+          type: media.type,
+          url: media.url,
+          publicId: media.publicId,
+          resourceType: media.resourceType,
+          thumbnailUrl: media.thumbnailUrl,
+          durationSeconds: media.durationSeconds,
+          width: media.width,
+          height: media.height,
+        });
+        setHuddleImageUrl('');
+      }
+    } catch (err) {
+      setHuddleUploadError(extractApiError(err, 'Unable to upload huddle media.'));
+    } finally {
+      setHuddleUploading(false);
+    }
   };
 
   const openEditPost = (post: SocialPostData) => {
@@ -421,41 +577,36 @@ export default function UpdatesScreen() {
     setPostSport(post.sportType || 'Cricket');
     setPostCaption(post.caption);
     setPostLocation(post.location || '');
-    setPostImageUrls(
-      (post.mediaItems || [])
-        .filter((m) => m.type === 'image')
-        .map((m) => m.url)
-        .join('\n')
-    );
+    setPostUploadedMedia((post.mediaItems || []).filter((m) => m.type === 'image' || m.type === 'video'));
+    setPostImageUrls('');
+    setPostUploadError(null);
     setPostModalOpen(true);
   };
 
   const handleSavePost = async () => {
-    if (!postCaption.trim()) {
-      showNotice('err', 'Please write a caption for your update.');
+    if (!postCaption.trim() && postUploadedMedia.length === 0) {
+      showNotice('err', 'Please write a caption or upload a photo/video.');
       return;
     }
     const parsedUrls = postImageUrls
       .split(/[\n,]/)
       .map((s) => s.trim())
       .filter((s) => /^https?:\/\//i.test(s));
-    const mediaItems: SocialMediaItem[] = parsedUrls.map((url) => ({
+    const urlMediaItems: SocialMediaItem[] = parsedUrls.map((url) => ({
       type: 'image',
       url,
     }));
+    const mediaItems: SocialMediaItem[] = [...postUploadedMedia, ...urlMediaItems];
 
     setPostBusy(true);
     try {
       if (editingPost) {
-        const existingVideos = (editingPost.mediaItems || []).filter(
-          (m) => m.type === 'video'
-        );
         const updated = await communityApi.updatePost(editingPost.id, {
           category: postCategory,
           sportType: postSport,
           caption: postCaption.trim(),
           location: postLocation.trim(),
-          mediaItems: [...mediaItems, ...existingVideos],
+          mediaItems,
         });
         updatePostsCache((prev) =>
           prev.map((p) => (p.id === updated.id ? updated : p))
@@ -479,6 +630,8 @@ export default function UpdatesScreen() {
       }
       setPostModalOpen(false);
       setEditingPost(null);
+      setPostUploadedMedia([]);
+      setPostImageUrls('');
     } catch (err) {
       showNotice('err', extractApiError(err, 'Unable to save update.'));
     } finally {
@@ -495,15 +648,18 @@ export default function UpdatesScreen() {
       showNotice('err', 'Enter text for your 24h huddle.');
       return;
     }
-    if (huddleMode === 'image' && !/^https?:\/\//i.test(huddleImageUrl.trim())) {
-      showNotice('err', 'Enter a valid https:// image URL.');
+    const resolvedMediaUrl =
+      huddleUploadedMedia?.url ||
+      (huddleMode === 'image' ? huddleImageUrl.trim() : '');
+    if (huddleMode !== 'text' && !resolvedMediaUrl) {
+      setHuddleUploadError('Please upload a photo or video first.');
       return;
     }
     setHuddleBusy(true);
     try {
       await communityApi.createHuddle({
         mediaType: huddleMode,
-        mediaUrl: huddleMode === 'image' ? huddleImageUrl.trim() : undefined,
+        mediaUrl: huddleMode === 'text' ? undefined : resolvedMediaUrl,
         caption: huddleCaption.trim(),
         textCard:
           huddleMode === 'text'
@@ -515,6 +671,8 @@ export default function UpdatesScreen() {
       setCreateHuddleOpen(false);
       setHuddleText('');
       setHuddleImageUrl('');
+      setHuddleUploadedMedia(null);
+      setHuddleUploadError(null);
       setHuddleCaption('');
       void queryClient.invalidateQueries({ queryKey: huddlesKey });
       showNotice('ok', '24h Huddle published!');
@@ -1230,24 +1388,90 @@ export default function UpdatesScreen() {
                 maxLength={100}
               />
 
-              <Text style={styles.fieldLabel}>Photo URLs (Optional, one per line)</Text>
+              <Text style={styles.fieldLabel}>Upload Photo / Video</Text>
+              <View style={styles.uploadActionRow}>
+                <Pressable
+                  disabled={postUploading}
+                  onPress={() => void handleUploadPostMedia('library')}
+                  style={[styles.uploadPickerBtn, postUploading && { opacity: 0.6 }]}
+                >
+                  <ImagePlus size={18} color={COLORS.brand} />
+                  <Text style={styles.uploadPickerText}>Gallery</Text>
+                </Pressable>
+                <Pressable
+                  disabled={postUploading}
+                  onPress={() => void handleUploadPostMedia('camera')}
+                  style={[styles.uploadPickerBtn, postUploading && { opacity: 0.6 }]}
+                >
+                  <Camera size={18} color={COLORS.brand} />
+                  <Text style={styles.uploadPickerText}>Camera</Text>
+                </Pressable>
+              </View>
+
+              {postUploading ? (
+                <View style={styles.uploadStatusRow}>
+                  <ActivityIndicator size="small" color={COLORS.brand} />
+                  <Text style={styles.helperText}>Uploading media to server...</Text>
+                </View>
+              ) : null}
+
+              {postUploadError ? (
+                <Text style={styles.uploadErrorText}>{postUploadError}</Text>
+              ) : null}
+
+              {postUploadedMedia.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.previewStrip}
+                >
+                  {postUploadedMedia.map((m, idx) => {
+                    const thumb = resolveApiMediaUrl(m.thumbnailUrl || m.url) || m.url;
+                    return (
+                      <View key={`${m.url}-${idx}`} style={styles.previewTile}>
+                        <Image
+                          source={{ uri: thumb }}
+                          style={styles.previewImage}
+                          resizeMode="cover"
+                        />
+                        {m.type === 'video' ? (
+                          <View style={styles.previewVideoBadge}>
+                            <Video size={12} color={COLORS.white} />
+                            <Text style={styles.previewVideoText}>VIDEO</Text>
+                          </View>
+                        ) : null}
+                        <Pressable
+                          onPress={() =>
+                            setPostUploadedMedia((prev) =>
+                              prev.filter((_, i) => i !== idx)
+                            )
+                          }
+                          style={styles.previewRemoveBtn}
+                          hitSlop={6}
+                        >
+                          <X size={13} color={COLORS.white} />
+                        </Pressable>
+                      </View>
+                    );
+                  })}
+                </ScrollView>
+              ) : null}
+
+              <Text style={styles.fieldLabel}>Or paste Image URL (Optional)</Text>
               <TextInput
                 value={postImageUrls}
                 onChangeText={setPostImageUrls}
                 placeholder="https://..."
                 placeholderTextColor={COLORS.textMuted}
-                style={[styles.input, { minHeight: 72, textAlignVertical: 'top' }]}
+                style={[styles.input, { minHeight: 54, textAlignVertical: 'top' }]}
                 multiline
                 autoCapitalize="none"
               />
-              <Text style={styles.helperText}>
-                Direct gallery uploads require native image picker and are available on the web app.
-              </Text>
 
               <Pressable
-                disabled={postBusy}
+                disabled={postBusy || postUploading}
                 onPress={() => void handleSavePost()}
-                style={[styles.primaryBtn, postBusy && { opacity: 0.6 }]}
+                style={[styles.primaryBtn, (postBusy || postUploading) && { opacity: 0.6 }]}
               >
                 {postBusy ? (
                   <ActivityIndicator size="small" color={COLORS.white} />
@@ -1280,7 +1504,10 @@ export default function UpdatesScreen() {
 
             <View style={styles.chipRow}>
               <Pressable
-                onPress={() => setHuddleMode('text')}
+                onPress={() => {
+                  setHuddleMode('text');
+                  setHuddleUploadError(null);
+                }}
                 style={[
                   styles.filterChip,
                   huddleMode === 'text' && styles.filterChipActive,
@@ -1296,19 +1523,25 @@ export default function UpdatesScreen() {
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setHuddleMode('image')}
+                onPress={() => {
+                  setHuddleMode('image');
+                  setHuddleUploadError(null);
+                }}
                 style={[
                   styles.filterChip,
-                  huddleMode === 'image' && styles.filterChipActive,
+                  (huddleMode === 'image' || huddleMode === 'video') &&
+                    styles.filterChipActive,
                 ]}
               >
                 <Text
                   style={[
                     styles.filterChipText,
-                    huddleMode === 'image' && { color: COLORS.white },
+                    (huddleMode === 'image' || huddleMode === 'video') && {
+                      color: COLORS.white,
+                    },
                   ]}
                 >
-                  Photo URL
+                  Photo / Video
                 </Text>
               </Pressable>
             </View>
@@ -1340,14 +1573,74 @@ export default function UpdatesScreen() {
               </>
             ) : (
               <>
-                <TextInput
-                  value={huddleImageUrl}
-                  onChangeText={setHuddleImageUrl}
-                  placeholder="https://... image URL"
-                  placeholderTextColor={COLORS.textMuted}
-                  style={styles.input}
-                  autoCapitalize="none"
-                />
+                <View style={styles.uploadActionRow}>
+                  <Pressable
+                    disabled={huddleUploading}
+                    onPress={() => void handleUploadHuddleMedia('library')}
+                    style={[styles.uploadPickerBtn, huddleUploading && { opacity: 0.6 }]}
+                  >
+                    <ImagePlus size={18} color={COLORS.brand} />
+                    <Text style={styles.uploadPickerText}>Gallery</Text>
+                  </Pressable>
+                  <Pressable
+                    disabled={huddleUploading}
+                    onPress={() => void handleUploadHuddleMedia('camera')}
+                    style={[styles.uploadPickerBtn, huddleUploading && { opacity: 0.6 }]}
+                  >
+                    <Camera size={18} color={COLORS.brand} />
+                    <Text style={styles.uploadPickerText}>Camera</Text>
+                  </Pressable>
+                </View>
+
+                {huddleUploading ? (
+                  <View style={styles.uploadStatusRow}>
+                    <ActivityIndicator size="small" color={COLORS.brand} />
+                    <Text style={styles.helperText}>Uploading story media...</Text>
+                  </View>
+                ) : null}
+
+                {huddleUploadError ? (
+                  <Text style={styles.uploadErrorText}>{huddleUploadError}</Text>
+                ) : null}
+
+                {huddleUploadedMedia ? (
+                  <View style={styles.huddlePreviewCard}>
+                    <Image
+                      source={{
+                        uri:
+                          resolveApiMediaUrl(
+                            huddleUploadedMedia.thumbnailUrl ||
+                              huddleUploadedMedia.url
+                          ) || huddleUploadedMedia.url,
+                      }}
+                      style={styles.huddlePreviewImage}
+                      resizeMode="cover"
+                    />
+                    {huddleUploadedMedia.type === 'video' ? (
+                      <View style={styles.previewVideoBadge}>
+                        <Video size={12} color={COLORS.white} />
+                        <Text style={styles.previewVideoText}>VIDEO</Text>
+                      </View>
+                    ) : null}
+                    <Pressable
+                      onPress={() => setHuddleUploadedMedia(null)}
+                      style={styles.previewRemoveBtn}
+                      hitSlop={6}
+                    >
+                      <X size={14} color={COLORS.white} />
+                    </Pressable>
+                  </View>
+                ) : (
+                  <TextInput
+                    value={huddleImageUrl}
+                    onChangeText={setHuddleImageUrl}
+                    placeholder="Or paste https:// image URL"
+                    placeholderTextColor={COLORS.textMuted}
+                    style={styles.input}
+                    autoCapitalize="none"
+                  />
+                )}
+
                 <TextInput
                   value={huddleCaption}
                   onChangeText={setHuddleCaption}
@@ -1404,9 +1697,9 @@ export default function UpdatesScreen() {
             </View>
 
             <Pressable
-              disabled={huddleBusy}
+              disabled={huddleBusy || huddleUploading}
               onPress={() => void handleCreateHuddle()}
-              style={[styles.primaryBtn, huddleBusy && { opacity: 0.6 }]}
+              style={[styles.primaryBtn, (huddleBusy || huddleUploading) && { opacity: 0.6 }]}
             >
               {huddleBusy ? (
                 <ActivityIndicator size="small" color={COLORS.white} />
@@ -2227,5 +2520,96 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.brand,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  uploadActionRow: {
+    flexDirection: 'row',
+    gap: 10,
+  },
+  uploadPickerBtn: {
+    flex: 1,
+    minHeight: 44,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: COLORS.brand,
+    backgroundColor: COLORS.brandSoft,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  uploadPickerText: {
+    color: COLORS.brand,
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  uploadStatusRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  uploadErrorText: {
+    color: '#FCA5A5',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  previewStrip: {
+    gap: 10,
+    paddingVertical: 4,
+  },
+  previewTile: {
+    width: 96,
+    height: 96,
+    borderRadius: 12,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    position: 'relative',
+  },
+  previewImage: {
+    width: '100%',
+    height: '100%',
+  },
+  previewRemoveBtn: {
+    position: 'absolute',
+    top: 5,
+    right: 5,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.72)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewVideoBadge: {
+    position: 'absolute',
+    left: 5,
+    bottom: 5,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    borderRadius: 6,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  previewVideoText: {
+    color: COLORS.white,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  huddlePreviewCard: {
+    width: '100%',
+    height: 150,
+    borderRadius: 14,
+    overflow: 'hidden',
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    position: 'relative',
+  },
+  huddlePreviewImage: {
+    width: '100%',
+    height: '100%',
   },
 });

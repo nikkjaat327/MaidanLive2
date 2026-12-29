@@ -15,14 +15,25 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { AlertCircle, Radio, RefreshCw, Search } from 'lucide-react-native';
+import {
+  AlertCircle,
+  Bell,
+  LogIn,
+  MapPin,
+  Radio,
+  RefreshCw,
+  Search,
+} from 'lucide-react-native';
+import { useAuth } from '../../src/context/AuthContext';
 import { homeApi } from '../../src/services/homeApi';
+import { notificationsApi } from '../../src/services/notificationsApi';
 import { extractApiError } from '../../src/api/client';
 import { getSocketClient, retainFeedRoom } from '../../src/socket/client';
 import { LiveStreamData, ReelItem, SportKey } from '../../src/types/models';
 import { COLORS } from '../../src/theme/colors';
 import { SPORT_KEYS, resolveStreamThumbnailUrl } from '../../src/utils/formatters';
 import { SportGlyph } from '../../src/components/home/SportGlyph';
+import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import {
   HeroMatchCard,
   MatchListRow,
@@ -35,12 +46,21 @@ import {
 
 export default function HomeScreen() {
   const { width } = useWindowDimensions();
+  const { user } = useAuth();
   const heroWidth = Math.max(280, width - 32);
 
   const [selectedSport, setSelectedSport] = useState<'ALL' | SportKey>('ALL');
   const [heroIndex, setHeroIndex] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const trackedSponsorsRef = useRef<Set<string>>(new Set());
+
+  const notificationsQuery = useQuery({
+    queryKey: ['notifications', 'unreadCount', user?.id || 'guest'],
+    queryFn: () => notificationsApi.list(),
+    enabled: Boolean(user),
+    staleTime: 30_000,
+  });
+  const unreadNotifCount = user ? (notificationsQuery.data?.unreadCount ?? 0) : 0;
 
   const streamsQuery = useQuery({
     queryKey: ['streams', 'home'],
@@ -224,40 +244,153 @@ export default function HomeScreen() {
     router.push(`/tournament/${id}`);
   };
 
+  const quickNavItems = [
+    { key: 'for-you', label: 'For You', active: true, onPress: () => {} },
+    {
+      key: 'live',
+      label: 'Live Now',
+      showLiveDot: totalLiveCount > 0,
+      onPress: () => router.push('/(tabs)/live'),
+    },
+    {
+      key: 'tournaments',
+      label: 'Tournaments',
+      onPress: () => router.push('/(tabs)/tournaments'),
+    },
+    {
+      key: 'teams',
+      label: 'Teams',
+      onPress: () => router.push('/teams'),
+    },
+    {
+      key: 'players',
+      label: 'Players',
+      onPress: () => router.push('/players'),
+    },
+    {
+      key: 'academies',
+      label: 'Academy',
+      onPress: () => router.push('/academies'),
+    },
+    {
+      key: 'leaderboards',
+      label: 'Leaderboard',
+      onPress: () => router.push('/leaderboards'),
+    },
+  ];
+
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Compact Brand Header */}
+      {/* Website-parity Top Header */}
       <View style={styles.header}>
-        <View style={styles.brandRow}>
+        <Pressable
+          onPress={() => setSelectedSport('ALL')}
+          style={styles.brandRow}
+          accessibilityLabel="MaidanLive Home"
+        >
+          <View style={styles.brandLogoMark}>
+            <Radio size={15} color={COLORS.white} />
+          </View>
           <Text style={styles.brandText}>
             Maidan<Text style={styles.brandAccent}>Live</Text>
           </Text>
-          {totalLiveCount > 0 ? (
-            <View style={styles.liveCountBadge}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveCountText}>{totalLiveCount} LIVE</Text>
-            </View>
-          ) : null}
-        </View>
+        </Pressable>
+
         <View style={styles.headerActions}>
-          {selectedSport !== 'ALL' ? (
-            <Pressable
-              onPress={() => setSelectedSport('ALL')}
-              style={styles.clearFilterBtn}
-              hitSlop={8}
-            >
-              <Text style={styles.clearFilterText}>Clear filter</Text>
-            </Pressable>
-          ) : null}
           <Pressable
             onPress={() => router.push('/search')}
-            style={styles.searchIconBtn}
-            hitSlop={8}
+            style={styles.iconBtn}
+            hitSlop={6}
+            accessibilityLabel="Near Me / Location"
+          >
+            <MapPin size={17} color="#334155" />
+          </Pressable>
+          <Pressable
+            onPress={() => router.push('/search')}
+            style={styles.iconBtn}
+            hitSlop={6}
             accessibilityLabel="Search MaidanLive"
           >
-            <Search size={18} color={COLORS.textPrimary} />
+            <Search size={17} color="#334155" />
           </Pressable>
+          {user ? (
+            <>
+              <Pressable
+                onPress={() => router.push('/notifications')}
+                style={styles.iconBtn}
+                hitSlop={6}
+                accessibilityLabel="Notifications"
+              >
+                <Bell size={17} color="#334155" />
+                {unreadNotifCount > 0 ? (
+                  <View style={styles.notifBadge}>
+                    <Text style={styles.notifBadgeText}>
+                      {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+              <Pressable
+                onPress={() => router.push('/(tabs)/profile')}
+                style={styles.avatarBtn}
+                hitSlop={6}
+                accessibilityLabel="Account Profile"
+              >
+                <TeamAvatar name={user.name} logoUrl={user.avatarUrl} size={32} />
+              </Pressable>
+            </>
+          ) : (
+            <Pressable
+              onPress={() => router.push('/login')}
+              style={styles.signInBtn}
+              hitSlop={6}
+              accessibilityLabel="Sign In"
+            >
+              <LogIn size={14} color={COLORS.white} />
+              <Text style={styles.signInBtnText}>Sign In</Text>
+            </Pressable>
+          )}
         </View>
+      </View>
+
+      {/* Horizontal Quick Navigation Pills (matches CustomerQuickNavBar.tsx) */}
+      <View style={styles.quickNavWrap}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.quickNavContent}
+        >
+          {quickNavItems.map((item) => (
+            <Pressable
+              key={item.key}
+              onPress={item.onPress}
+              style={({ pressed }) => [
+                styles.quickPill,
+                item.active ? styles.quickPillActive : styles.quickPillInactive,
+                pressed && { opacity: 0.85 },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.quickPillText,
+                  item.active
+                    ? styles.quickPillTextActive
+                    : styles.quickPillTextInactive,
+                ]}
+              >
+                {item.label}
+              </Text>
+              {item.showLiveDot ? (
+                <View
+                  style={[
+                    styles.quickLiveDot,
+                    item.active && { backgroundColor: COLORS.white },
+                  ]}
+                />
+              ) : null}
+            </Pressable>
+          ))}
+        </ScrollView>
       </View>
 
       <ScrollView
@@ -518,26 +651,34 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.lightBg,
   },
   header: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-    backgroundColor: COLORS.bg,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.lightBorder,
+    backgroundColor: COLORS.white,
   },
   brandRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
+  },
+  brandLogoMark: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: COLORS.brand,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   brandText: {
-    color: COLORS.textPrimary,
-    fontSize: 22,
+    color: COLORS.lightText,
+    fontSize: 19,
     fontWeight: '800',
     letterSpacing: -0.4,
   },
@@ -570,15 +711,115 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 7,
+  },
+  iconBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    backgroundColor: COLORS.white,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  notifBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    backgroundColor: COLORS.live,
+    borderWidth: 1.5,
+    borderColor: COLORS.white,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notifBadgeText: {
+    color: COLORS.white,
+    fontSize: 9,
+    fontWeight: '800',
+  },
+  avatarBtn: {
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1.5,
+    borderColor: COLORS.brandOrangeBorder,
+  },
+  signInBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 34,
+    paddingHorizontal: 11,
+    borderRadius: 10,
+    backgroundColor: COLORS.brand,
+  },
+  signInBtnText: {
+    color: COLORS.white,
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  quickNavWrap: {
+    backgroundColor: COLORS.lightBg,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: COLORS.lightBorder,
+    paddingVertical: 10,
+  },
+  quickNavContent: {
+    paddingHorizontal: 14,
     gap: 8,
+    alignItems: 'center',
+  },
+  quickPill: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 999,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  quickPillActive: {
+    backgroundColor: COLORS.brand,
+    borderColor: COLORS.brand,
+    shadowColor: '#FF6B00',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 6,
+    elevation: 3,
+  },
+  quickPillInactive: {
+    backgroundColor: COLORS.white,
+    borderColor: COLORS.lightBorder,
+  },
+  quickPillText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  quickPillTextActive: {
+    color: COLORS.white,
+  },
+  quickPillTextInactive: {
+    color: '#1E293B',
+  },
+  quickLiveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+    backgroundColor: COLORS.live,
   },
   searchIconBtn: {
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -586,9 +827,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingVertical: 5,
     borderRadius: 8,
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.brandOrangeSoft,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.brandOrangeBorder,
   },
   clearFilterText: {
     color: COLORS.brand,
@@ -649,18 +890,18 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 16,
-    backgroundColor: COLORS.surface,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
   sportIconBoxActive: {
-    backgroundColor: COLORS.brandSoft,
+    backgroundColor: COLORS.brandOrangeSoft,
     borderColor: COLORS.brand,
   },
   sportLabel: {
-    color: COLORS.textSecondary,
+    color: '#475569',
     fontSize: 12,
     fontWeight: '600',
   },
