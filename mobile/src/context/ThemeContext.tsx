@@ -229,19 +229,19 @@ function buildPalette(mode: ThemeMode, accent: AccentPreset): ThemePalette {
 const DEFAULT_ACCENT = ACCENT_PRESETS[0];
 
 const ThemeContext = createContext<ThemeContextValue>({
-  mode: 'light',
-  isDark: false,
+  mode: 'dark',
+  isDark: true,
   setMode: () => {},
   toggleMode: () => {},
   accentKey: 'orange',
   setAccentKey: () => {},
   accent: DEFAULT_ACCENT,
-  colors: buildPalette('light', DEFAULT_ACCENT),
+  colors: buildPalette('dark', DEFAULT_ACCENT),
   hydrated: false,
 });
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [mode, setModeState] = useState<ThemeMode>('light');
+  const [mode, setModeState] = useState<ThemeMode>('dark');
   const [accentKey, setAccentKeyState] = useState<AccentKey>('orange');
   const [hydrated, setHydrated] = useState(false);
 

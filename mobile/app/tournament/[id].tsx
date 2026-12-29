@@ -40,8 +40,10 @@ import {
 import { SportGlyph } from '../../src/components/home/SportGlyph';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { MatchListRow } from '../../src/components/home/HomeCards';
+import { TournamentBracket } from '../../src/components/tournaments/TournamentBracket';
+import { ApplyTournamentModal } from '../../src/components/tournaments/ApplyTournamentModal';
 
-type TabKey = 'matches' | 'fixtures' | 'standings' | 'teams';
+type TabKey = 'matches' | 'fixtures' | 'bracket' | 'standings' | 'teams';
 
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
 
@@ -59,6 +61,7 @@ export default function TournamentDetailScreen() {
 
   const [activeTab, setActiveTab] = useState<TabKey>('matches');
   const [refreshing, setRefreshing] = useState(false);
+  const [applyOpen, setApplyOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['tournament-detail', tournamentId],
@@ -150,6 +153,7 @@ export default function TournamentDetailScreen() {
   const tabs: Array<{ key: TabKey; label: string }> = [
     { key: 'matches', label: `Matches (${streams.length})` },
     { key: 'fixtures', label: `Fixtures (${fixtures.length})` },
+    { key: 'bracket', label: 'Bracket' },
     { key: 'standings', label: `Table (${pointsTable.length})` },
     { key: 'teams', label: `Teams (${teams.length})` },
   ];
@@ -249,6 +253,27 @@ export default function TournamentDetailScreen() {
 
           {tournament.description ? (
             <Text style={styles.description}>{tournament.description}</Text>
+          ) : null}
+
+          {tournament.status !== 'COMPLETED' ? (
+            <Pressable
+              onPress={() => setApplyOpen(true)}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 7,
+                backgroundColor: COLORS.brand,
+                borderRadius: 12,
+                paddingVertical: 11,
+                marginTop: 4,
+              }}
+            >
+              <Trophy size={15} color={COLORS.white} />
+              <Text style={{ color: COLORS.white, fontSize: 13.5, fontWeight: '800' }}>
+                Register Team
+              </Text>
+            </Pressable>
           ) : null}
         </View>
 
@@ -359,6 +384,8 @@ export default function TournamentDetailScreen() {
               })}
             </View>
           )
+        ) : activeTab === 'bracket' ? (
+          <TournamentBracket fixtures={fixtures} />
         ) : activeTab === 'standings' ? (
           groupedPoints.length === 0 ? (
             <View style={styles.emptyCard}>
@@ -441,6 +468,16 @@ export default function TournamentDetailScreen() {
           </View>
         )}
       </ScrollView>
+
+      <ApplyTournamentModal
+        visible={applyOpen}
+        tournamentId={tournament.id}
+        tournamentName={tournament.name}
+        onClose={() => setApplyOpen(false)}
+        onSubmitted={() => {
+          void detailQuery.refetch();
+        }}
+      />
     </>
   );
 }

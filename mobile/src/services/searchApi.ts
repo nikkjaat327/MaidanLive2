@@ -29,6 +29,10 @@ export interface SearchUserResult {
   avatarUrl?: string;
   city?: string;
   favoriteSport?: string;
+  followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
+  isFollowedByMe?: boolean;
+  followsMe?: boolean;
+  isMutual?: boolean;
 }
 
 export interface SearchAcademyResult {

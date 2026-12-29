@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import * as Clipboard from 'expo-clipboard';
 import {
   AlertTriangle,
   Award,
@@ -25,13 +26,16 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  Copy,
   Film,
   GraduationCap,
   Heart,
   Mail,
   MapPin,
   Medal,
+  MessageCircle,
   Phone,
+  QrCode,
   RefreshCw,
   Share2,
   Shield,
@@ -44,15 +48,19 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { useToast } from '../../src/context/ToastContext';
 import {
   PublicPlayerCardStats,
   playersApi,
 } from '../../src/services/playersApi';
+import { messagesApi } from '../../src/services/messagesApi';
 import { reelsApi } from '../../src/services/reelsApi';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { InvitePlayerToTeamModal } from '../../src/components/players/InvitePlayerToTeamModal';
+import { PlayerQrCardModal } from '../../src/components/common/PlayerQrCardModal';
 
 type CardTabId =
   | 'overview'
@@ -158,7 +166,11 @@ export default function VerifiedPlayerProfileScreen() {
   const [followStatus, setFollowStatus] = useState<'NONE' | 'PENDING' | 'ACCEPTED'>('NONE');
   const [followersCount, setFollowersCount] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
+  const { showToast } = useToast();
   const [followError, setFollowError] = useState<string | null>(null);
+  const [chatBusy, setChatBusy] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
 
   const playerQuery = useQuery({
     queryKey: ['players', 'verified-detail', identifier],
@@ -303,6 +315,37 @@ export default function VerifiedPlayerProfileScreen() {
       setFollowError(extractApiError(err, 'Could not update follow status.'));
     } finally {
       setFollowBusy(false);
+    }
+  };
+
+  const handleCopyPlayerId = async () => {
+    const pid = (player?.uniquePlayerId || '').trim();
+    if (!pid) return;
+    try {
+      await Clipboard.setStringAsync(pid);
+      showToast(tr(`Copied ${pid}`, `${pid} कॉपी हो गया`), 'ok', 2500);
+    } catch {
+      showToast(tr('Could not copy ID', 'ID कॉपी नहीं हो सकी'), 'err', 2500);
+    }
+  };
+
+  const handleStartChat = async () => {
+    if (!player?.userId) return;
+    if (!user) {
+      router.push('/login');
+      return;
+    }
+    setChatBusy(true);
+    try {
+      const conv = await messagesApi.openDirectConversation(player.userId);
+      router.push({
+        pathname: '/messages',
+        params: { conversationId: conv.id },
+      } as never);
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not open chat with this player.'), 'err', 3500);
+    } finally {
+      setChatBusy(false);
     }
   };
 
@@ -577,6 +620,55 @@ export default function VerifiedPlayerProfileScreen() {
             <Share2 size={15} color={COLORS.textPrimary} />
             <Text style={styles.shareBtnText}>{tr('Share', 'शेयर')}</Text>
           </Pressable>
+        </View>
+
+        {/* Secondary Player ID & Squad Action Row */}
+        <View style={[styles.actionRow, { marginTop: -4, flexWrap: 'wrap' }]}>
+          {!isOwnCard && player.userId ? (
+            <Pressable
+              disabled={chatBusy}
+              onPress={() => void handleStartChat()}
+              style={[styles.shareBtn, { flex: 1, justifyContent: 'center' }]}
+            >
+              <MessageCircle size={14} color={COLORS.brand} />
+              <Text style={styles.shareBtnText}>
+                {chatBusy ? tr('Opening…', 'खुल रहा…') : tr('Chat', 'चैट')}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {!isOwnCard ? (
+            <Pressable
+              onPress={() => {
+                if (!user) {
+                  router.push('/login');
+                  return;
+                }
+                setInviteOpen(true);
+              }}
+              style={[styles.shareBtn, { flex: 1, justifyContent: 'center' }]}
+            >
+              <Users size={14} color={COLORS.emerald} />
+              <Text style={styles.shareBtnText}>{tr('Invite', 'आमंत्रित')}</Text>
+            </Pressable>
+          ) : null}
+
+          {player.uniquePlayerId ? (
+            <Pressable
+              onPress={() => void handleCopyPlayerId()}
+              style={styles.shareBtn}
+            >
+              <Copy size={14} color={COLORS.textPrimary} />
+              <Text style={styles.shareBtnText}>{tr('Copy ID', 'कॉपी ID')}</Text>
+            </Pressable>
+          ) : null}
+
+          {player.uniquePlayerId ? (
+            <Pressable onPress={() => setQrOpen(true)} style={styles.shareBtn}>
+              <QrCode size={14} color={COLORS.textPrimary} />
+              <Text style={styles.shareBtnText}>QR</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         {/* Tabs with smooth auto-scroll */}
@@ -1028,6 +1120,28 @@ export default function VerifiedPlayerProfileScreen() {
           </View>
         ) : null}
       </ScrollView>
+
+      <InvitePlayerToTeamModal
+        visible={inviteOpen}
+        playerName={player.fullName}
+        targetUserId={player.userId}
+        uniquePlayerId={player.uniquePlayerId}
+        onClose={() => setInviteOpen(false)}
+      />
+
+      <PlayerQrCardModal
+        visible={qrOpen}
+        playerName={player.fullName}
+        uniquePlayerId={player.uniquePlayerId}
+        sport={primarySport?.sportName}
+        isVerified={isVerified}
+        shareUrl={
+          SHARE_ORIGIN && player.uniquePlayerId
+            ? `${SHARE_ORIGIN}/players/${encodeURIComponent(player.uniquePlayerId)}`
+            : ''
+        }
+        onClose={() => setQrOpen(false)}
+      />
     </SafeAreaView>
   );
 }

@@ -37,6 +37,7 @@ import {
   Users,
 } from 'lucide-react-native';
 import { MediaLightboxModal } from './MediaLightboxModal';
+import { VideoPlayerModal } from '../common/InAppVideoPlayer';
 import { resolveApiMediaUrl } from '../../api/client';
 import {
   POST_CATEGORY_LABELS,
@@ -384,14 +385,6 @@ function ZoomablePostMedia({
           <Maximize2 size={13} color="#FFFFFF" />
         </Pressable>
       ) : null}
-
-      <MediaLightboxModal
-        visible={lightboxIdx !== null}
-        images={imageUrls}
-        initialIndex={lightboxIdx ?? 0}
-        caption={post.caption || undefined}
-        onClose={() => setLightboxIdx(null)}
-      />
     </View>
   );
 }
@@ -456,10 +449,12 @@ export function CommunityPostCard({
     }
   }, [onToggleLike, post.id, post.likedByMe]);
 
+  const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
+
   const openExternalVideo = (rawUrl?: string) => {
     const resolved = resolveApiMediaUrl(rawUrl || '') || rawUrl || '';
     if (isSafeHttpUrl(resolved)) {
-      void Linking.openURL(resolved).catch(() => {});
+      setActiveVideoUrl(resolved);
     }
   };
 
@@ -941,6 +936,19 @@ export function CommunityPostCard({
           ) : null}
         </View>
       ) : null}
+      <VideoPlayerModal
+        visible={Boolean(activeVideoUrl)}
+        url={activeVideoUrl || ''}
+        title={authorName ? `${authorName} · Video` : 'Post Video'}
+        onClose={() => setActiveVideoUrl(null)}
+      />
+      <MediaLightboxModal
+        visible={lightboxIdx !== null}
+        images={imageUrls}
+        initialIndex={lightboxIdx ?? 0}
+        caption={post.caption || undefined}
+        onClose={() => setLightboxIdx(null)}
+      />
     </View>
   );
 }

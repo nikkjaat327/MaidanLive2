@@ -16,7 +16,6 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
-  ExternalLink,
   Film,
   Heart,
   MessageCircle,
@@ -41,6 +40,7 @@ import { ReelCommentsSheet } from '../../src/components/reels/ReelCommentsSheet'
 import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
 import { useIsInsidePagerSlot } from '../../src/context/PrimaryPagerContext';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { VideoPlayerModal } from '../../src/components/common/InAppVideoPlayer';
 
 type FeedMode = 'for-you' | 'verified' | 'following';
 const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
@@ -56,6 +56,7 @@ export function ReelsScreenContent() {
   const [signedIn, setSignedIn] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
+  const [activeVideo, setActiveVideo] = useState<{ url: string; posterUrl?: string; title?: string } | null>(null);
   const [overrides, setOverrides] = useState<
     Record<
       string,
@@ -188,9 +189,11 @@ export function ReelsScreenContent() {
     (reel: ReelItem) => {
       const videoUrl = resolveApiMediaUrl(reel.playbackUrl || reel.dataSaverUrl);
       if (/^https?:\/\//i.test(videoUrl)) {
-        void Linking.openURL(videoUrl).catch(() =>
-          showNotice('Could not open video player.')
-        );
+        setActiveVideo({
+          url: videoUrl,
+          posterUrl: resolveApiMediaUrl(reel.thumbnailUrl) || undefined,
+          title: reel.caption || `${reel.sportType} Reel`,
+        });
       } else {
         showNotice('Video link is unavailable for this reel.');
       }
@@ -242,7 +245,6 @@ export function ReelsScreenContent() {
           </View>
           <View style={styles.playCaptionRow}>
             <Text style={styles.playCaption}>{tr('Watch video', 'वीडियो देखें')}</Text>
-            <ExternalLink size={12} color={COLORS.white} />
           </View>
         </Pressable>
 
@@ -516,6 +518,14 @@ export function ReelsScreenContent() {
           </Pressable>
         </Pressable>
       </Modal>
+      <VideoPlayerModal
+        visible={Boolean(activeVideo)}
+        url={activeVideo?.url || ''}
+        posterUrl={activeVideo?.posterUrl}
+        title={activeVideo?.title}
+        loop
+        onClose={() => setActiveVideo(null)}
+      />
       </SwipeTabWrapper>
     </SafeAreaView>
   );

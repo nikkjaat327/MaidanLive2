@@ -122,7 +122,7 @@ export function CreateReelModal({
         uri: asset.uri,
         name: asset.name,
         mimeType: asset.mimeType,
-        durationSeconds: asset.durationSeconds,
+        durationSeconds: asset.durationSeconds ?? undefined,
       });
       await reelsApi.createReel({
         rawUrl: uploaded.rawUrl,

@@ -298,18 +298,28 @@ export default function SearchScreen() {
               {results?.teams && results.teams.length > 0 ? (
                 <View style={styles.group}>
                   <Text style={styles.groupTitle}>Teams ({results.teams.length})</Text>
-                  {results.teams.map((tm, idx) => (
-                    <View key={tm.id || tm._id || `tm-${idx}`} style={styles.rowCard}>
-                      <TeamAvatar name={tm.name} logoUrl={tm.logoUrl} size={38} />
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={styles.rowTitle}>{tm.name}</Text>
-                        <Text style={styles.rowSub}>
-                          {[tm.sportType, tm.city].filter(Boolean).join(' · ') || 'Team'}
-                        </Text>
-                      </View>
-                      <Users size={15} color={COLORS.textMuted} />
-                    </View>
-                  ))}
+                  {results.teams.map((tm, idx) => {
+                    const teamId = tm.id || tm._id;
+                    return (
+                      <Pressable
+                        key={teamId || `tm-${idx}`}
+                        disabled={!teamId}
+                        onPress={() => {
+                          if (teamId) router.push(`/teams/${teamId}` as never);
+                        }}
+                        style={styles.rowCard}
+                      >
+                        <TeamAvatar name={tm.name} logoUrl={tm.logoUrl} size={38} />
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={styles.rowTitle}>{tm.name}</Text>
+                          <Text style={styles.rowSub}>
+                            {[tm.sportType, tm.city].filter(Boolean).join(' · ') || 'Team'}
+                          </Text>
+                        </View>
+                        <Users size={15} color={COLORS.textMuted} />
+                      </Pressable>
+                    );
+                  })}
                 </View>
               ) : null}
 
@@ -318,45 +328,108 @@ export default function SearchScreen() {
                   <Text style={styles.groupTitle}>
                     Players ({results.players.length})
                   </Text>
-                  {results.players.map((pl, idx) => (
-                    <View key={pl.id || pl._id || `pl-${idx}`} style={styles.rowCard}>
-                      <TeamAvatar name={pl.name} logoUrl={pl.photoUrl} size={38} />
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <View style={styles.inlineRow}>
-                          <Text style={styles.rowTitle} numberOfLines={1}>
-                            {pl.name}
+                  {results.players.map((pl, idx) => {
+                    const playerKey = pl.uniquePlayerId || pl.id || pl._id;
+                    return (
+                      <Pressable
+                        key={pl.id || pl._id || `pl-${idx}`}
+                        disabled={!playerKey}
+                        onPress={() => {
+                          if (playerKey) {
+                            router.push(`/verified-player/${encodeURIComponent(playerKey)}` as never);
+                          }
+                        }}
+                        style={styles.rowCard}
+                      >
+                        <TeamAvatar name={pl.name} logoUrl={pl.photoUrl} size={38} />
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <View style={styles.inlineRow}>
+                            <Text style={styles.rowTitle} numberOfLines={1}>
+                              {pl.name}
+                            </Text>
+                            {pl.isVerified ? (
+                              <ShieldCheck size={13} color={COLORS.emerald} />
+                            ) : null}
+                          </View>
+                          <Text style={styles.rowSub}>
+                            {[pl.primaryRole, pl.city, pl.uniquePlayerId]
+                              .filter(Boolean)
+                              .join(' · ') || 'Player'}
                           </Text>
-                          {pl.isVerified ? (
-                            <ShieldCheck size={13} color={COLORS.emerald} />
-                          ) : null}
                         </View>
-                        <Text style={styles.rowSub}>
-                          {[pl.primaryRole, pl.city, pl.uniquePlayerId]
-                            .filter(Boolean)
-                            .join(' · ') || 'Player'}
-                        </Text>
-                      </View>
-                      <UserCheck size={15} color={COLORS.textMuted} />
-                    </View>
-                  ))}
+                        <UserCheck size={15} color={COLORS.textMuted} />
+                      </Pressable>
+                    );
+                  })}
                 </View>
               ) : null}
 
               {results?.users && results.users.length > 0 ? (
                 <View style={styles.group}>
                   <Text style={styles.groupTitle}>Users ({results.users.length})</Text>
-                  {results.users.map((u) => (
-                    <View key={u.id} style={styles.rowCard}>
-                      <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={38} />
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={styles.rowTitle}>{u.name}</Text>
-                        <Text style={styles.rowSub}>
-                          @{u.username}
-                          {u.city ? ` · ${u.city}` : ''}
-                        </Text>
-                      </View>
-                    </View>
-                  ))}
+                  {results.users.map((u) => {
+                    const badgeLabel = u.isMutual
+                      ? tr('Mutual', 'म्यूचुअल')
+                      : u.isFollowedByMe || u.followStatus === 'ACCEPTED'
+                        ? tr('Followed', 'फ़ॉलो किया')
+                        : u.followStatus === 'PENDING'
+                          ? tr('Requested', 'अनुरोधित')
+                          : '';
+                    return (
+                      <Pressable
+                        key={u.id}
+                        onPress={() => {
+                          if (u.username) {
+                            router.push(`/user/${encodeURIComponent(u.username)}` as never);
+                          }
+                        }}
+                        style={styles.rowCard}
+                      >
+                        <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={38} />
+                        <View style={{ flex: 1, gap: 2 }}>
+                          <Text style={styles.rowTitle}>{u.name}</Text>
+                          <Text style={styles.rowSub}>
+                            @{u.username}
+                            {u.city ? ` · ${u.city}` : ''}
+                          </Text>
+                        </View>
+                        {badgeLabel ? (
+                          <View
+                            style={{
+                              paddingHorizontal: 9,
+                              paddingVertical: 4,
+                              borderRadius: 8,
+                              backgroundColor: u.isMutual
+                                ? COLORS.brandSoft
+                                : u.followStatus === 'PENDING'
+                                  ? 'rgba(245,158,11,0.14)'
+                                  : COLORS.emeraldSoft,
+                              borderWidth: 1,
+                              borderColor: u.isMutual
+                                ? 'rgba(255,107,0,0.38)'
+                                : u.followStatus === 'PENDING'
+                                  ? 'rgba(245,158,11,0.4)'
+                                  : 'rgba(16,185,129,0.35)',
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 10.5,
+                                fontWeight: '800',
+                                color: u.isMutual
+                                  ? COLORS.brand
+                                  : u.followStatus === 'PENDING'
+                                    ? COLORS.amber
+                                    : COLORS.emerald,
+                              }}
+                            >
+                              {badgeLabel}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
                 </View>
               ) : null}
 
@@ -366,7 +439,11 @@ export default function SearchScreen() {
                     Academies ({results.academies.length})
                   </Text>
                   {results.academies.map((ac) => (
-                    <View key={ac.id} style={styles.rowCard}>
+                    <Pressable
+                      key={ac.id}
+                      onPress={() => router.push(`/academy/${encodeURIComponent(ac.id)}` as never)}
+                      style={styles.rowCard}
+                    >
                       <View style={styles.iconCircle}>
                         <Building2 size={16} color={COLORS.brand} />
                       </View>
@@ -377,7 +454,7 @@ export default function SearchScreen() {
                             'Sports Academy'}
                         </Text>
                       </View>
-                    </View>
+                    </Pressable>
                   ))}
                 </View>
               ) : null}

@@ -21,6 +21,9 @@ export interface TeamItem {
   playerCount?: number;
   maxSquadSize?: number;
   slotsAvailable?: number;
+  status?: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
+  deletedAt?: string | null;
+  scheduledPermanentDeleteAt?: string | null;
 }
 
 export interface TeamLineupSlot {
@@ -95,6 +98,9 @@ export interface MyTeamItem {
   lineupLabel?: string;
   recruitingOpen?: boolean;
   followersCount?: number;
+  status?: 'ACTIVE' | 'ARCHIVED' | 'DELETED';
+  deletedAt?: string | null;
+  scheduledPermanentDeleteAt?: string | null;
 }
 
 function getDefaultMaxSquad(sportType?: string): number {
@@ -163,11 +169,51 @@ export const teamsApi = {
 
   async getMyTeams(): Promise<{
     teams: MyTeamItem[];
+    archivedTeams: MyTeamItem[];
+    deletedTeams: MyTeamItem[];
   }> {
-    const { data } = await customerApi.get<{ teams?: MyTeamItem[] }>('/teams/my');
+    const { data } = await customerApi.get<{
+      teams?: MyTeamItem[];
+      archivedTeams?: MyTeamItem[];
+      deletedTeams?: MyTeamItem[];
+    }>('/teams/my');
     return {
       teams: Array.isArray(data?.teams) ? data.teams : [],
+      archivedTeams: Array.isArray(data?.archivedTeams) ? data.archivedTeams : [],
+      deletedTeams: Array.isArray(data?.deletedTeams) ? data.deletedTeams : [],
     };
+  },
+
+  async archiveTeam(teamId: string, reason?: string): Promise<void> {
+    await customerApi.post(`/teams/${encodeURIComponent(teamId)}/archive`, {
+      ...(reason ? { reason } : {}),
+    });
+  },
+
+  async unarchiveTeam(teamId: string): Promise<void> {
+    await customerApi.post(`/teams/${encodeURIComponent(teamId)}/unarchive`);
+  },
+
+  async deleteTeam(
+    teamId: string,
+    reason?: string
+  ): Promise<{ ok: boolean; status: 'DELETED'; deletedAt: string; scheduledPermanentDeleteAt: string }> {
+    const { data } = await customerApi.post<{
+      ok: boolean;
+      status: 'DELETED';
+      deletedAt: string;
+      scheduledPermanentDeleteAt: string;
+    }>(`/teams/${encodeURIComponent(teamId)}/delete`, {
+      ...(reason ? { reason } : {}),
+    });
+    return data;
+  },
+
+  async restoreTeam(teamId: string): Promise<{ ok: boolean; status: 'ACTIVE' | 'ARCHIVED' }> {
+    const { data } = await customerApi.post<{ ok: boolean; status: 'ACTIVE' | 'ARCHIVED' }>(
+      `/teams/${encodeURIComponent(teamId)}/restore`
+    );
+    return data;
   },
 
   async createMyTeam(payload: {

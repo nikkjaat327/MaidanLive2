@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -130,7 +132,72 @@ export function HuddleStudioModal({
   const [warmth, setWarmth] = useState(0); // -40..40
   const [vignette, setVignette] = useState(0); // 0..60
   const [rotation, setRotation] = useState(0);
-  const [zoomed, setZoomed] = useState(false);
+  const [zoomScale, setZoomScale] = useState(1);
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const zoomScaleRef = useRef(1);
+  const panOffsetRef = useRef({ x: 0, y: 0 });
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartScaleRef = useRef(1);
+  const panStartRef = useRef({ x: 0, y: 0 });
+  const zoomed = zoomScale > 1.05;
+
+  useEffect(() => {
+    zoomScaleRef.current = zoomScale;
+  }, [zoomScale]);
+
+  useEffect(() => {
+    panOffsetRef.current = panOffset;
+  }, [panOffset]);
+
+  const canvasPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, gs) =>
+        Math.abs(gs.dx) > 2 || Math.abs(gs.dy) > 2 || gs.numberActiveTouches >= 2,
+      onPanResponderGrant: (evt) => {
+        const touches = evt.nativeEvent.touches;
+        if (touches.length >= 2) {
+          const dx = touches[0].pageX - touches[1].pageX;
+          const dy = touches[0].pageY - touches[1].pageY;
+          pinchStartDistRef.current = Math.hypot(dx, dy);
+          pinchStartScaleRef.current = zoomScaleRef.current;
+        } else {
+          pinchStartDistRef.current = null;
+          panStartRef.current = { ...panOffsetRef.current };
+        }
+      },
+      onPanResponderMove: (evt, gs) => {
+        const touches = evt.nativeEvent.touches;
+        if (touches.length >= 2) {
+          const dx = touches[0].pageX - touches[1].pageX;
+          const dy = touches[0].pageY - touches[1].pageY;
+          const dist = Math.hypot(dx, dy);
+          if (pinchStartDistRef.current === null) {
+            pinchStartDistRef.current = dist;
+            pinchStartScaleRef.current = zoomScaleRef.current;
+            return;
+          }
+          const ratio = dist / Math.max(10, pinchStartDistRef.current);
+          const nextScale = Math.min(4, Math.max(1, pinchStartScaleRef.current * ratio));
+          setZoomScale(nextScale);
+          if (nextScale <= 1.02) {
+            setPanOffset({ x: 0, y: 0 });
+          }
+        } else if (zoomScaleRef.current > 1.02) {
+          const maxPan = (zoomScaleRef.current - 1) * 180;
+          const nextX = Math.max(-maxPan, Math.min(maxPan, panStartRef.current.x + gs.dx));
+          const nextY = Math.max(-maxPan, Math.min(maxPan, panStartRef.current.y + gs.dy));
+          setPanOffset({ x: nextX, y: nextY });
+        }
+      },
+      onPanResponderRelease: () => {
+        pinchStartDistRef.current = null;
+      },
+      onPanResponderTerminate: () => {
+        pinchStartDistRef.current = null;
+      },
+    })
+  ).current;
 
   // Text overlay on media
   const [overlayText, setOverlayText] = useState('');
@@ -161,7 +228,8 @@ export function HuddleStudioModal({
       setWarmth(0);
       setVignette(0);
       setRotation(0);
-      setZoomed(false);
+      setZoomScale(1);
+      setPanOffset({ x: 0, y: 0 });
       setOverlayText('');
       setOverlayColor('#FFFFFF');
       setOverlayFont('classic');
@@ -538,13 +606,16 @@ export function HuddleStudioModal({
                   ]}
                 >
                   {mode === 'media' && picked ? (
-                    <View
+                    <Animated.View
+                      {...canvasPanResponder.panHandlers}
                       style={[
                         StyleSheet.absoluteFill,
                         {
                           transform: [
+                            { translateX: panOffset.x },
+                            { translateY: panOffset.y },
                             { rotate: `${rotation}deg` },
-                            { scale: zoomed ? 1.18 : 1 },
+                            { scale: zoomScale },
                           ],
                         },
                       ]}
@@ -554,7 +625,7 @@ export function HuddleStudioModal({
                         style={StyleSheet.absoluteFill}
                         resizeMode="contain"
                       />
-                    </View>
+                    </Animated.View>
                   ) : null}
 
                   {/* Live Filter / Effect / Adjust Overlays */}
@@ -663,7 +734,14 @@ export function HuddleStudioModal({
                         <RotateCw size={17} color="#FFFFFF" />
                       </Pressable>
                       <Pressable
-                        onPress={() => setZoomed((z) => !z)}
+                        onPress={() => {
+                          if (zoomed) {
+                            setZoomScale(1);
+                            setPanOffset({ x: 0, y: 0 });
+                          } else {
+                            setZoomScale(1.4);
+                          }
+                        }}
                         style={[
                           styles.canvasBtn,
                           zoomed && { backgroundColor: colors.brand },

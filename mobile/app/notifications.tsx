@@ -658,7 +658,10 @@ export default function NotificationsScreen() {
           prefsRef.current = merged;
           setPrefs(merged);
           if (userRef.current) {
-            setUser({ ...userRef.current, notificationPreferences: saved });
+            setUser({
+              ...userRef.current,
+              notificationPreferences: saved as unknown as Partial<Record<string, boolean>>,
+            });
           }
           toast.showToast(
             key === 'browserPushEnabled'

@@ -46,6 +46,7 @@ import {
   StatsSection,
   TimelineSection,
 } from '../../src/components/match/MatchDetailSections';
+import { InAppVideoPlayer } from '../../src/components/common/InAppVideoPlayer';
 
 type DetailTab = 'timeline' | 'stats' | 'squads' | 'highlights' | 'info';
 
@@ -58,6 +59,7 @@ export default function LiveMatchDetailScreen() {
   const [activeTab, setActiveTab] = useState<DetailTab>('timeline');
   const [refreshing, setRefreshing] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
+  const [playerActive, setPlayerActive] = useState(false);
 
   const [liveStreamOverride, setLiveStreamOverride] = useState<LiveStreamData | null>(null);
   const [liveScoreOverride, setLiveScoreOverride] = useState<LiveScoreData | null>(null);
@@ -319,55 +321,74 @@ export default function LiveMatchDetailScreen() {
           />
         }
       >
-        {/* Stream Video Preview Banner */}
-        <View style={styles.videoBox}>
-          {thumb ? (
-            <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
-          ) : (
-            <View style={[StyleSheet.absoluteFill, styles.videoFallback]}>
-              <Radio size={30} color={COLORS.textMuted} />
-            </View>
-          )}
-          <View style={styles.videoScrim} />
+        {/* Stream Video Player / Preview Banner */}
+        {watchUrl && playerActive ? (
+          <InAppVideoPlayer
+            url={watchUrl}
+            posterUrl={thumb || undefined}
+            title={headerTitle}
+            autoPlay
+            height={230}
+            onClose={() => setPlayerActive(false)}
+          />
+        ) : (
+          <View style={styles.videoBox}>
+            {thumb ? (
+              <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            ) : (
+              <View style={[StyleSheet.absoluteFill, styles.videoFallback]}>
+                <Radio size={30} color={COLORS.textMuted} />
+              </View>
+            )}
+            <View style={styles.videoScrim} />
 
-          <View style={styles.videoTopRow}>
-            <View style={[styles.badge, isLive ? styles.liveBadge : styles.defaultBadge]}>
-              {isLive ? <View style={styles.liveDot} /> : null}
-              <Text style={styles.badgeText}>
-                {isLive ? 'LIVE STREAM' : isEnded ? 'REPLAY' : 'UPCOMING'}
-              </Text>
-            </View>
-            {showViewers ? (
-              <View style={styles.viewerChip}>
-                <Eye size={12} color={COLORS.white} />
-                <Text style={styles.viewerText}>
-                  {formatCompactCount(activeStream.activeViewers)} watching
+            <View style={styles.videoTopRow}>
+              <View style={[styles.badge, isLive ? styles.liveBadge : styles.defaultBadge]}>
+                {isLive ? <View style={styles.liveDot} /> : null}
+                <Text style={styles.badgeText}>
+                  {isLive ? 'LIVE STREAM' : isEnded ? 'REPLAY' : 'UPCOMING'}
                 </Text>
               </View>
-            ) : null}
-          </View>
-
-          {watchUrl ? (
-            <Pressable
-              onPress={() => void Linking.openURL(watchUrl).catch(() => {})}
-              style={styles.watchBtn}
-            >
-              <Play size={16} color={COLORS.white} fill={COLORS.white} />
-              <Text style={styles.watchBtnText}>
-                {isEnded ? 'Watch Replay on YouTube' : 'Watch Live on YouTube'}
-              </Text>
-              <ExternalLink size={14} color={COLORS.white} />
-            </Pressable>
-          ) : (
-            <View style={styles.noStreamChip}>
-              <Text style={styles.noStreamText}>
-                {activeStream.status === 'UPCOMING'
-                  ? 'Broadcast link will go live before kickoff'
-                  : 'No external stream link attached yet'}
-              </Text>
+              {showViewers ? (
+                <View style={styles.viewerChip}>
+                  <Eye size={12} color={COLORS.white} />
+                  <Text style={styles.viewerText}>
+                    {formatCompactCount(activeStream.activeViewers)} watching
+                  </Text>
+                </View>
+              ) : null}
             </View>
-          )}
-        </View>
+
+            {watchUrl ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <Pressable
+                  onPress={() => setPlayerActive(true)}
+                  style={styles.watchBtn}
+                >
+                  <Play size={16} color={COLORS.white} fill={COLORS.white} />
+                  <Text style={styles.watchBtnText}>
+                    {isEnded ? 'Watch Replay In-App' : 'Watch Live In-App'}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void Linking.openURL(watchUrl).catch(() => {})}
+                  style={[styles.viewerChip, { paddingVertical: 10, paddingHorizontal: 10 }]}
+                  accessibilityLabel="Open stream externally"
+                >
+                  <ExternalLink size={14} color={COLORS.white} />
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.noStreamChip}>
+                <Text style={styles.noStreamText}>
+                  {activeStream.status === 'UPCOMING'
+                    ? 'Broadcast link will go live before kickoff'
+                    : 'No external stream link attached yet'}
+                </Text>
+              </View>
+            )}
+          </View>
+        )}
 
         {/* Live Scoreboard */}
         <LiveScoreboardCard

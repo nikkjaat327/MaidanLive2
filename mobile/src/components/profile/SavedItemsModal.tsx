@@ -92,7 +92,7 @@ export function SavedItemsModal({
 
   const savedPostsQuery = useQuery({
     queryKey: ['savedHub', 'posts', user?.id || 'guest'],
-    queryFn: () => communityApi.listPosts({ savedOnly: true, limit: 60 }, true),
+    queryFn: () => communityApi.listPosts({ savedOnly: true, limit: 60 }),
     enabled: visible && Boolean(user),
     staleTime: 15_000,
   });

@@ -135,4 +135,23 @@ export const tournamentsApi = {
     );
     return dedupeById(Array.isArray(data?.applications) ? data.applications : []);
   },
+
+  async registerTeamForTournament(
+    tournamentId: string,
+    payload: {
+      teamName: string;
+      teamShortName?: string;
+      city?: string;
+      captainName: string;
+      captainPhone: string;
+      teamId?: string;
+      notes?: string;
+    }
+  ): Promise<{ registration: Record<string, unknown>; message?: string }> {
+    const { data } = await customerApi.post<{
+      registration: Record<string, unknown>;
+      message?: string;
+    }>(`/v1/tournaments/${encodeURIComponent(tournamentId)}/register`, payload);
+    return data;
+  },
 };

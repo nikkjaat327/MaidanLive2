@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import {
+  Archive,
   ArrowRight,
   Award,
   BadgeCheck,
@@ -42,6 +43,7 @@ import {
   MessageCircle,
   Newspaper,
   Pencil,
+  RotateCcw,
   Search,
   Settings,
   Share2,
@@ -49,6 +51,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sun,
+  Trash2,
   Trophy,
   User,
   UserCheck,
@@ -144,6 +147,9 @@ export default function ProfileTabScreen() {
   // Live summary counts matching web ProfilePage
   const [savedCount, setSavedCount] = useState(0);
   const [myTeamsCount, setMyTeamsCount] = useState(0);
+  const [archivedTeams, setArchivedTeams] = useState<Array<{ id: string; name: string; sportType?: string }>>([]);
+  const [deletedTeams, setDeletedTeams] = useState<Array<{ id: string; name: string; sportType?: string; scheduledPermanentDeleteAt?: string | null }>>([]);
+  const [teamActionId, setTeamActionId] = useState<string | null>(null);
   const [playerSummary, setPlayerSummary] = useState<MyPlayerSummary | null>(null);
   const [academyOwnedCount, setAcademyOwnedCount] = useState(0);
   const [academyUnread, setAcademyUnread] = useState(0);
@@ -191,6 +197,8 @@ export default function ProfileTabScreen() {
 
     if (teamsRes.status === 'fulfilled') {
       setMyTeamsCount(teamsRes.value.teams?.length || 0);
+      setArchivedTeams(teamsRes.value.archivedTeams || []);
+      setDeletedTeams(teamsRes.value.deletedTeams || []);
     }
     if (playerRes.status === 'fulfilled') {
       setPlayerSummary(playerRes.value);
@@ -623,6 +631,101 @@ export default function ProfileTabScreen() {
                 <ArrowRight size={16} color="#FFFFFF" />
               </Pressable>
             </View>
+
+            {/* Archived Teams */}
+            {archivedTeams.length > 0 ? (
+              <View style={[styles.uniformCard, { flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
+                <View style={styles.cardLeft}>
+                  <View style={[styles.cardIconBox, { backgroundColor: colors.surfaceMuted }]}>
+                    <Archive size={18} color={colors.textBody} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>
+                      {tr(`Archived Teams (${archivedTeams.length})`, `आर्काइव टीमें (${archivedTeams.length})`)}
+                    </Text>
+                    <Text style={styles.cardSub}>
+                      {tr('Tap Unarchive to bring a team back active.', 'टीम को सक्रिय करने के लिए अनआर्काइव करें।')}
+                    </Text>
+                  </View>
+                </View>
+                {archivedTeams.map((t) => (
+                  <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: colors.border }}>
+                    <Pressable onPress={() => router.push(`/teams/${encodeURIComponent(t.id)}`)} style={{ flex: 1 }}>
+                      <Text style={[styles.cardTitle, { fontSize: 13 }]} numberOfLines={1}>{t.name}</Text>
+                      {t.sportType ? <Text style={styles.cardSub}>{t.sportType}</Text> : null}
+                    </Pressable>
+                    <Pressable
+                      disabled={teamActionId === t.id}
+                      onPress={async () => {
+                        setTeamActionId(t.id);
+                        try {
+                          await teamsApi.unarchiveTeam(t.id);
+                          showToast(`${t.name} unarchived!`, 'ok', 2800);
+                          await loadSummaries();
+                        } catch (err) {
+                          showToast(extractApiError(err, 'Unable to unarchive team.'), 'err', 3500);
+                        } finally {
+                          setTeamActionId(null);
+                        }
+                      }}
+                      style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.brandSoft }}
+                    >
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: colors.brand }}>
+                        {teamActionId === t.id ? '...' : tr('Unarchive', 'अनआर्काइव')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+
+            {/* Deleted Teams (7-day Restore Window) */}
+            {deletedTeams.length > 0 ? (
+              <View style={[styles.uniformCard, { flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
+                <View style={styles.cardLeft}>
+                  <View style={[styles.cardIconBox, { backgroundColor: colors.dangerBg }]}>
+                    <Trash2 size={18} color={colors.dangerText} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.cardTitle}>
+                      {tr(`Deleted Teams (${deletedTeams.length})`, `हटाई गई टीमें (${deletedTeams.length})`)}
+                    </Text>
+                    <Text style={styles.cardSub}>
+                      {tr('Auto-deleted after 7 days. Restore anytime before expiry.', '7 दिनों में स्थायी रूप से हट जाएगी।')}
+                    </Text>
+                  </View>
+                </View>
+                {deletedTeams.map((t) => (
+                  <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: colors.border }}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.cardTitle, { fontSize: 13 }]} numberOfLines={1}>{t.name}</Text>
+                      {t.sportType ? <Text style={styles.cardSub}>{t.sportType}</Text> : null}
+                    </View>
+                    <Pressable
+                      disabled={teamActionId === t.id}
+                      onPress={async () => {
+                        setTeamActionId(t.id);
+                        try {
+                          await teamsApi.restoreTeam(t.id);
+                          showToast(`${t.name} restored!`, 'ok', 2800);
+                          await loadSummaries();
+                        } catch (err) {
+                          showToast(extractApiError(err, 'Unable to restore team.'), 'err', 3500);
+                        } finally {
+                          setTeamActionId(null);
+                        }
+                      }}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.emeraldSoft }}
+                    >
+                      <RotateCcw size={12} color={colors.emerald} />
+                      <Text style={{ fontSize: 12, fontWeight: '800', color: colors.emerald }}>
+                        {teamActionId === t.id ? '...' : tr('Restore', 'रीस्टोर')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ))}
+              </View>
+            ) : null}
 
             {/* 4. Verified Player ID / Register as a Player */}
             <View style={styles.uniformCard}>

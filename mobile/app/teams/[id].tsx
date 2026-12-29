@@ -14,19 +14,24 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import * as Clipboard from 'expo-clipboard';
 import {
+  Archive,
   BadgeCheck,
   Bookmark,
   Calendar,
+  Copy,
   Crown,
   LogOut,
   MapPin,
   Pencil,
   Plus,
   Radio,
+  RotateCcw,
   Share2,
   Shield,
   ShieldCheck,
+  Trash2,
   Trophy,
   UserPlus,
   Users,
@@ -54,6 +59,7 @@ import {
 } from '../../src/utils/matchStatus';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
+import { TeamShareCardModal } from '../../src/components/teams/TeamShareCardModal';
 import { LiveStreamData } from '../../src/types/models';
 
 type DetailTab = 'squad' | 'lineup' | 'matches';
@@ -89,6 +95,9 @@ export default function TeamDetailScreen() {
   });
   const [savingPlayer, setSavingPlayer] = useState(false);
   const [logoModalOpen, setLogoModalOpen] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [teamActionBusy, setTeamActionBusy] = useState(false);
+  const [deleteTeamConfirmOpen, setDeleteTeamConfirmOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['teams', 'detail', teamId, user?.id || 'guest'],
@@ -176,18 +185,76 @@ export default function TeamDetailScreen() {
       }));
   }, [team?.startingLineup?.slots]);
 
-  const handleShare = async () => {
+  const handleShare = () => {
     if (!team) return;
-    const url = ORIGIN_BASE ? `${ORIGIN_BASE}/teams/${team.id}` : '';
+    setShareCardOpen(true);
+  };
+
+  const handleCopyLink = async () => {
+    if (!team) return;
+    const url = `${ORIGIN_BASE || 'https://maidanlive.app'}/teams/${encodeURIComponent(team.id)}`;
     try {
-      await Share.share({
-        title: `${team.name} · MaidanLive`,
-        message: url
-          ? `Check out ${team.name} (${team.sportType || 'Squad'}) on MaidanLive\n${url}`
-          : `Check out ${team.name} (${team.sportType || 'Squad'}) on MaidanLive`,
-      });
+      await Clipboard.setStringAsync(url);
+      setBanner({ type: 'ok', text: 'Team link copied!' });
     } catch {
-      // Dismissed
+      setBanner({ type: 'err', text: 'Could not copy team link.' });
+    }
+  };
+
+  const handleArchiveToggle = async () => {
+    if (!team || teamActionBusy) return;
+    setTeamActionBusy(true);
+    setBanner(null);
+    try {
+      if (team.status === 'ARCHIVED') {
+        await teamsApi.unarchiveTeam(team.id);
+        setBanner({ type: 'ok', text: `${team.name} restored to active teams.` });
+      } else {
+        await teamsApi.archiveTeam(team.id);
+        setBanner({ type: 'ok', text: `${team.name} moved to Archived Teams in Profile.` });
+      }
+      await Promise.all([refetchDetail(), refetchMyTeams()]);
+      await qc.invalidateQueries({ queryKey: ['teams'] });
+    } catch (err) {
+      setBanner({ type: 'err', text: extractApiError(err, 'Unable to update team archive status.') });
+    } finally {
+      setTeamActionBusy(false);
+    }
+  };
+
+  const handleDeleteTeam = async () => {
+    if (!team || teamActionBusy) return;
+    setTeamActionBusy(true);
+    setBanner(null);
+    try {
+      await teamsApi.deleteTeam(team.id);
+      setDeleteTeamConfirmOpen(false);
+      setBanner({
+        type: 'ok',
+        text: 'Team moved to Deleted Teams (restorable for 7 days from Profile).',
+      });
+      await Promise.all([refetchDetail(), refetchMyTeams()]);
+      await qc.invalidateQueries({ queryKey: ['teams'] });
+    } catch (err) {
+      setBanner({ type: 'err', text: extractApiError(err, 'Failed to delete team.') });
+    } finally {
+      setTeamActionBusy(false);
+    }
+  };
+
+  const handleRestoreTeam = async () => {
+    if (!team || teamActionBusy) return;
+    setTeamActionBusy(true);
+    setBanner(null);
+    try {
+      await teamsApi.restoreTeam(team.id);
+      setBanner({ type: 'ok', text: `${team.name} restored successfully.` });
+      await Promise.all([refetchDetail(), refetchMyTeams()]);
+      await qc.invalidateQueries({ queryKey: ['teams'] });
+    } catch (err) {
+      setBanner({ type: 'err', text: extractApiError(err, 'Failed to restore team.') });
+    } finally {
+      setTeamActionBusy(false);
     }
   };
 
@@ -538,6 +605,92 @@ export default function TeamDetailScreen() {
                 </Pressable>
               )}
             </View>
+
+            {/* Quick Team Card, Copy, Archive & 7-day Soft Delete Controls */}
+            <View style={[styles.actionsRow, { marginTop: 8, flexWrap: 'wrap' }]}>
+              <Pressable
+                onPress={handleShare}
+                style={[styles.followBtn, { backgroundColor: colors.brandSoft, borderColor: colors.brandBorder }]}
+              >
+                <Share2 size={14} color={COLORS.brand} />
+                <Text style={[styles.followBtnText, { color: COLORS.brand }]}>Share Card</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => void handleCopyLink()}
+                style={[styles.followBtn, { flex: 0, paddingHorizontal: 12 }]}
+                accessibilityLabel="Copy team link"
+              >
+                <Copy size={14} color={COLORS.textPrimary} />
+              </Pressable>
+              {canManageTeam ? (
+                <>
+                  <Pressable
+                    onPress={() => setLogoModalOpen(true)}
+                    style={[styles.followBtn, { flex: 0, paddingHorizontal: 12 }]}
+                    accessibilityLabel="Edit team"
+                  >
+                    <Pencil size={14} color={COLORS.textPrimary} />
+                  </Pressable>
+                  {team.status === 'DELETED' ? (
+                    <Pressable
+                      onPress={() => void handleRestoreTeam()}
+                      disabled={teamActionBusy}
+                      style={[styles.followBtn, { borderColor: COLORS.emerald }]}
+                    >
+                      <RotateCcw size={14} color={COLORS.emerald} />
+                      <Text style={[styles.followBtnText, { color: COLORS.emerald }]}>Restore</Text>
+                    </Pressable>
+                  ) : (
+                    <>
+                      <Pressable
+                        onPress={() => void handleArchiveToggle()}
+                        disabled={teamActionBusy}
+                        style={[styles.followBtn, { flex: 0, paddingHorizontal: 12 }]}
+                      >
+                        <Archive size={14} color={COLORS.textPrimary} />
+                        <Text style={styles.followBtnText}>
+                          {team.status === 'ARCHIVED' ? 'Unarchive' : 'Archive'}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => setDeleteTeamConfirmOpen(true)}
+                        style={[styles.leaveBtn, { flex: 0, paddingHorizontal: 12 }]}
+                        accessibilityLabel="Delete team"
+                      >
+                        <Trash2 size={14} color={COLORS.live} />
+                      </Pressable>
+                    </>
+                  )}
+                </>
+              ) : null}
+            </View>
+
+            {deleteTeamConfirmOpen ? (
+              <View style={styles.confirmBox}>
+                <Text style={styles.confirmText}>
+                  Delete {team.name}? It will remain restorable in Deleted Teams for 7 days.
+                </Text>
+                <View style={styles.actionsRow}>
+                  <Pressable
+                    onPress={() => setDeleteTeamConfirmOpen(false)}
+                    style={[styles.followBtn, { flex: 1 }]}
+                  >
+                    <Text style={styles.followBtnText}>Cancel</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => void handleDeleteTeam()}
+                    disabled={teamActionBusy}
+                    style={[styles.leaveBtn, { flex: 1 }]}
+                  >
+                    {teamActionBusy ? (
+                      <ActivityIndicator size="small" color={COLORS.live} />
+                    ) : (
+                      <Text style={styles.leaveBtnText}>Delete (7 Days)</Text>
+                    )}
+                  </Pressable>
+                </View>
+              </View>
+            ) : null}
 
             {leaveConfirmOpen ? (
               <View style={styles.confirmBox}>
@@ -919,6 +1072,21 @@ export default function TeamDetailScreen() {
           </View>
         </View>
       </Modal>
+      <TeamShareCardModal
+        visible={shareCardOpen}
+        team={team ? {
+          id: team.id,
+          name: team.name,
+          shortName: team.shortName,
+          logoUrl: team.logoUrl,
+          sportType: team.sportType,
+          city: team.city,
+          captainName: team.captainName,
+          playerCount: players.length,
+        } : null}
+        record={record}
+        onClose={() => setShareCardOpen(false)}
+      />
     </SafeAreaView>
   );
 }

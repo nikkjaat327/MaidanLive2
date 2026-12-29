@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useState, useMemo } from 'react';
 import {
   Modal,
   Platform,
@@ -8,8 +8,9 @@ import {
   Text,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import Svg, { Rect } from 'react-native-svg';
-import { BadgeCheck, Share2, Shield, X } from 'lucide-react-native';
+import { BadgeCheck, Check, Copy, Share2, Shield, X } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 
@@ -338,6 +339,7 @@ export function PlayerQrCardModal({
 }) {
   const { colors } = useTheme();
   const { tr } = useLanguage();
+  const [copied, setCopied] = useState(false);
 
   const qrValue = (shareUrl || '').trim() || `MLP:${uniquePlayerId || playerName}`;
   const matrix = useMemo(() => encodeQrMatrix(qrValue), [qrValue]);
@@ -345,6 +347,18 @@ export function PlayerQrCardModal({
   const total = matrix.length + quiet * 2;
   const svgSize = 220;
   const cell = svgSize / total;
+
+  const handleCopyId = async () => {
+    const value = (uniquePlayerId || shareUrl || '').trim();
+    if (!value) return;
+    try {
+      await Clipboard.setStringAsync(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
 
   const handleShare = async () => {
     try {
@@ -430,13 +444,38 @@ export function PlayerQrCardModal({
             )}
           </Text>
 
-          <Pressable
-            onPress={() => void handleShare()}
-            style={[styles.shareBtn, { backgroundColor: colors.brand }]}
-          >
-            <Share2 size={15} color="#FFFFFF" />
-            <Text style={styles.shareText}>{tr('Share Player ID', 'प्लेयर ID शेयर करें')}</Text>
-          </Pressable>
+          <View style={{ flexDirection: 'row', gap: 10, width: '100%' }}>
+            {uniquePlayerId ? (
+              <Pressable
+                onPress={() => void handleCopyId()}
+                style={[
+                  styles.shareBtn,
+                  {
+                    flex: 1,
+                    backgroundColor: colors.surfaceMuted,
+                    borderWidth: 1,
+                    borderColor: colors.borderStrong,
+                  },
+                ]}
+              >
+                {copied ? (
+                  <Check size={15} color={colors.emerald} />
+                ) : (
+                  <Copy size={15} color={colors.text} />
+                )}
+                <Text style={[styles.shareText, { color: copied ? colors.emerald : colors.text }]}>
+                  {copied ? tr('Copied', 'कॉपी हुआ') : tr('Copy ID', 'ID कॉपी')}
+                </Text>
+              </Pressable>
+            ) : null}
+            <Pressable
+              onPress={() => void handleShare()}
+              style={[styles.shareBtn, { flex: 1, backgroundColor: colors.brand }]}
+            >
+              <Share2 size={15} color="#FFFFFF" />
+              <Text style={styles.shareText}>{tr('Share', 'शेयर करें')}</Text>
+            </Pressable>
+          </View>
         </Pressable>
       </Pressable>
     </Modal>

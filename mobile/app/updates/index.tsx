@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   KeyboardAvoidingView,
   LayoutAnimation,
-  Linking,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   RefreshControl,
@@ -50,6 +51,7 @@ import { useTheme } from '../../src/context/ThemeContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import { useToast } from '../../src/context/ToastContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
+import { VideoPlayerModal } from '../../src/components/common/InAppVideoPlayer';
 import {
   COMMUNITY_SPORT_OPTIONS,
   POST_CATEGORY_OPTIONS,
@@ -460,6 +462,73 @@ export function UpdatesScreenContent() {
 
   const activeHuddle: HuddleItem | null =
     activeGroup?.items?.[viewerItemIdx] || null;
+
+  const [huddleVideoUrl, setHuddleVideoUrl] = useState<string | null>(null);
+  const huddleDragY = useRef(new Animated.Value(0)).current;
+
+  const closeHuddleViewer = useCallback(() => {
+    huddleDragY.setValue(0);
+    setViewerGroupIdx(null);
+    setStandaloneGroup(null);
+    setViewerItemIdx(0);
+    setHuddleVideoUrl(null);
+  }, [huddleDragY]);
+
+  const advanceHuddle = useCallback(() => {
+    if (!activeGroup) {
+      closeHuddleViewer();
+      return;
+    }
+    if (viewerItemIdx < activeGroup.items.length - 1) {
+      setViewerItemIdx((i) => i + 1);
+      return;
+    }
+    if (standaloneGroup || viewerGroupIdx === null) {
+      closeHuddleViewer();
+      return;
+    }
+    // Look ahead for the next non-self huddle group; otherwise auto-close cleanly
+    for (let nextIdx = viewerGroupIdx + 1; nextIdx < huddleGroups.length; nextIdx += 1) {
+      const nextGroup = huddleGroups[nextIdx];
+      if (!nextGroup?.items?.length) continue;
+      if (user?.id && nextGroup.author.id === user.id) continue;
+      setViewerGroupIdx(nextIdx);
+      setViewerItemIdx(0);
+      return;
+    }
+    closeHuddleViewer();
+  }, [activeGroup, viewerItemIdx, standaloneGroup, viewerGroupIdx, huddleGroups, user?.id, closeHuddleViewer]);
+
+  const huddleSwipeResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_, gs) =>
+        gs.dy > 10 && Math.abs(gs.dy) > Math.abs(gs.dx) * 1.4,
+      onPanResponderMove: (_, gs) => {
+        if (gs.dy > 0) {
+          huddleDragY.setValue(gs.dy);
+        }
+      },
+      onPanResponderRelease: (_, gs) => {
+        if (gs.dy > 110 || gs.vy > 0.9) {
+          Animated.timing(huddleDragY, {
+            toValue: 480,
+            duration: 180,
+            useNativeDriver: true,
+          }).start(() => closeHuddleViewer());
+        } else {
+          Animated.spring(huddleDragY, {
+            toValue: 0,
+            useNativeDriver: true,
+            tension: 120,
+            friction: 14,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(huddleDragY, { toValue: 0, useNativeDriver: true }).start();
+      },
+    })
+  ).current;
 
   // Mark huddle as viewed
   useEffect(() => {
@@ -1511,14 +1580,14 @@ export function UpdatesScreenContent() {
       <Modal
         visible={Boolean(activeGroup && activeHuddle)}
         animationType="fade"
-        onRequestClose={() => {
-          setViewerGroupIdx(null);
-          setStandaloneGroup(null);
-        }}
+        onRequestClose={closeHuddleViewer}
       >
         <SafeAreaView style={styles.huddleViewerBg} edges={['top', 'bottom']}>
           {activeGroup && activeHuddle ? (
-            <View style={{ flex: 1 }}>
+            <Animated.View
+              {...huddleSwipeResponder.panHandlers}
+              style={{ flex: 1, transform: [{ translateY: huddleDragY }] }}
+            >
               <View style={styles.huddleViewerTop}>
                 <View style={styles.huddleViewerAuthor}>
                   <TeamAvatar
@@ -1545,13 +1614,7 @@ export function UpdatesScreenContent() {
                       <Trash2 size={19} color={COLORS.live} />
                     </Pressable>
                   ) : null}
-                  <Pressable
-                    onPress={() => {
-                      setViewerGroupIdx(null);
-                      setStandaloneGroup(null);
-                    }}
-                    hitSlop={8}
-                  >
+                  <Pressable onPress={closeHuddleViewer} hitSlop={8}>
                     <X size={22} color={COLORS.white} />
                   </Pressable>
                 </View>
@@ -1592,7 +1655,7 @@ export function UpdatesScreenContent() {
                         resolveApiMediaUrl(activeHuddle.mediaUrl) ||
                         activeHuddle.mediaUrl;
                       if (/^https?:\/\//i.test(url)) {
-                        void Linking.openURL(url).catch(() => {});
+                        setHuddleVideoUrl(url);
                       }
                     }}
                     style={styles.huddleVideoStage}
@@ -1636,18 +1699,12 @@ export function UpdatesScreenContent() {
                     <ChevronLeft size={22} color={COLORS.white} />
                   </Pressable>
                 ) : null}
-                {viewerItemIdx < activeGroup.items.length - 1 ? (
-                  <Pressable
-                    onPress={() =>
-                      setViewerItemIdx((i) =>
-                        Math.min(activeGroup.items.length - 1, i + 1)
-                      )
-                    }
-                    style={[styles.huddleNavBtn, { right: 10 }]}
-                  >
-                    <ChevronRight size={22} color={COLORS.white} />
-                  </Pressable>
-                ) : null}
+                <Pressable
+                  onPress={advanceHuddle}
+                  style={[styles.huddleNavBtn, { right: 10 }]}
+                >
+                  <ChevronRight size={22} color={COLORS.white} />
+                </Pressable>
               </View>
 
               {activeHuddle.caption && activeHuddle.mediaType !== 'text' ? (
@@ -1657,10 +1714,17 @@ export function UpdatesScreenContent() {
                   </Text>
                 </View>
               ) : null}
-            </View>
+            </Animated.View>
           ) : null}
         </SafeAreaView>
       </Modal>
+
+      <VideoPlayerModal
+        visible={Boolean(huddleVideoUrl)}
+        url={huddleVideoUrl || ''}
+        title={activeGroup?.author.name || 'Huddle Video'}
+        onClose={() => setHuddleVideoUrl(null)}
+      />
 
       {/* Comments Modal */}
       <Modal

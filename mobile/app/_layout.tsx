@@ -1,14 +1,15 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import * as SplashScreen from 'expo-splash-screen';
 import { ErrorBoundaryProps, Stack, router, usePathname } from 'expo-router';
-import { AuthProvider } from '../src/context/AuthContext';
+import { AuthProvider, useAuth } from '../src/context/AuthContext';
 import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
 import { LanguageProvider, useLanguage } from '../src/context/LanguageContext';
 import { LocationProvider } from '../src/context/LocationContext';
-import { ToastProvider } from '../src/context/ToastContext';
+import { ToastProvider, useToast } from '../src/context/ToastContext';
 import { PreferencesProvider } from '../src/context/PreferencesContext';
 import {
   isPrimaryPathname,
@@ -17,7 +18,14 @@ import {
 import { NearMeModal } from '../src/components/location/NearMeModal';
 import { GlobalBottomBar } from '../src/components/layout/GlobalBottomBar';
 import { PrimaryTabPager } from '../src/components/layout/PrimaryTabPager';
+import { OfflineBanner } from '../src/components/common/OfflineBanner';
+import {
+  attachNotificationNavigationListeners,
+  registerExpoPushToken,
+} from '../src/services/pushService';
 import { COLORS } from '../src/theme/colors';
+
+void SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
   return (
@@ -97,10 +105,59 @@ const errorStyles = StyleSheet.create({
 });
 
 function ThemedAppShell() {
-  const { colors, isDark } = useTheme();
+  const { colors, isDark, hydrated } = useTheme();
   const { tr } = useLanguage();
+  const { user } = useAuth();
+  const { showToast } = useToast();
   const pathname = usePathname() || '/';
   const isPrimaryRoute = isPrimaryPathname(pathname) !== null;
+  const lastBackPressRef = useRef(0);
+
+  useEffect(() => {
+    if (hydrated) {
+      void SplashScreen.hideAsync().catch(() => {});
+    }
+  }, [hydrated]);
+
+  useEffect(() => {
+    const detach = attachNotificationNavigationListeners((targetUrl) => {
+      try {
+        router.push(targetUrl as never);
+      } catch {
+        router.push('/notifications');
+      }
+    });
+    return detach;
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void registerExpoPushToken();
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (!isPrimaryRoute && router.canGoBack()) {
+        router.back();
+        return true;
+      }
+      const isHome = pathname === '/' || pathname === '/(tabs)' || pathname === '/(tabs)/index';
+      if (!isHome) {
+        router.replace('/(tabs)');
+        return true;
+      }
+      const now = Date.now();
+      if (now - lastBackPressRef.current < 2000) {
+        BackHandler.exitApp();
+        return true;
+      }
+      lastBackPressRef.current = now;
+      showToast(tr('Press back again to exit', 'बाहर निकलने के लिए फिर से बैक दबाएं'), 'ok', 2000);
+      return true;
+    });
+    return () => sub.remove();
+  }, [isPrimaryRoute, pathname, showToast, tr]);
 
   const headerOpts = {
     headerShown: true,
@@ -113,6 +170,7 @@ function ThemedAppShell() {
   return (
     <View style={[shellStyles.root, { backgroundColor: colors.bg }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
+      <OfflineBanner />
 
       {/* Instagram-style side-by-side horizontal pager for Home <-> Explore <-> Chat <-> Skills */}
       <PrimaryTabPager visible={isPrimaryRoute} />

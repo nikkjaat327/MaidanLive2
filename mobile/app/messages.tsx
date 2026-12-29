@@ -17,14 +17,18 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { Audio } from 'expo-av';
 import {
   Archive,
   ArrowLeft,
+  Ban,
   Camera,
   Check,
   CheckCheck,
   CornerUpLeft,
   FileText,
+  Flag,
+  Forward,
   Heart,
   Image as ImageIcon,
   ImagePlus,
@@ -40,6 +44,7 @@ import {
   Plus,
   Search,
   Send,
+  Square,
   Trash2,
   Users,
   Video,
@@ -60,6 +65,13 @@ import {
   resolveChatWallpaperColor,
 } from '../src/components/chat/ChatWallpaperModal';
 import { CreateTeamChatSheet } from '../src/components/chat/CreateTeamChatSheet';
+import {
+  MuteDurationModal,
+  type MuteDurationOption,
+} from '../src/components/chat/MuteDurationModal';
+import { ForwardMessageModal } from '../src/components/chat/ForwardMessageModal';
+import { VoiceMessageBubble } from '../src/components/chat/VoiceMessageBubble';
+import { triggerLightHaptic, triggerMediumHaptic } from '../src/utils/haptics';
 import {
   FullscreenMediaViewer,
   MediaComposerModal,
@@ -129,6 +141,26 @@ function formatDateDivider(iso: string, tr: (en: string, hi: string) => string):
     month: 'short',
     year: 'numeric',
   });
+}
+
+function formatLastSeen(
+  isOnline: boolean | undefined,
+  lastSeenAt: string | null | undefined,
+  tr: (en: string, hi: string) => string
+): string {
+  if (isOnline) return tr('Online', 'ऑनलाइन');
+  if (!lastSeenAt) return tr('Tap for info', 'जानकारी के लिए टैप करें');
+  const d = new Date(lastSeenAt);
+  if (Number.isNaN(d.getTime())) return tr('Tap for info', 'जानकारी के लिए टैप करें');
+  const diffMin = Math.floor((Date.now() - d.getTime()) / 60000);
+  if (diffMin < 1) return tr('Last seen just now', 'अभी देखा गया');
+  if (diffMin < 60) return tr(`Last seen ${diffMin}m ago`, `${diffMin} मि पहले देखा गया`);
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return tr(`Last seen ${diffHr}h ago`, `${diffHr} घं पहले देखा गया`);
+  return tr(
+    `Last seen ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}`,
+    `${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} को देखा गया`
+  );
 }
 
 function getConversationTitle(conv: DirectConversationItem): string {
@@ -240,6 +272,23 @@ export function MessagesScreenContent() {
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
   const [wallpaperOpen, setWallpaperOpen] = useState(false);
   const [wallpaperKey, setWallpaperKey] = useState('default');
+  const [muteModalOpen, setMuteModalOpen] = useState(false);
+  const [forwardMsg, setForwardMsg] = useState<DirectMessageItem | null>(null);
+  const [isRecording, setIsRecording] = useState(false);
+  const [recordSecs, setRecordSecs] = useState(0);
+  const [voiceSending, setVoiceSending] = useState(false);
+  const recordingRef = useRef<Audio.Recording | null>(null);
+  const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      if (recordingRef.current) {
+        void recordingRef.current.stopAndUnloadAsync().catch(() => {});
+        recordingRef.current = null;
+      }
+    };
+  }, []);
 
   useEffect(() => {
     void loadChatWallpaperKey().then((k) => setWallpaperKey(k));
@@ -811,11 +860,19 @@ export function MessagesScreenContent() {
     }
   };
 
-  const handleTogglePref = async (field: 'isPinned' | 'isArchived' | 'isMuted') => {
+  const handleTogglePref = async (
+    field: 'isPinned' | 'isArchived' | 'isMuted',
+    duration?: MuteDurationOption
+  ) => {
     if (!activeConv) return;
+    if (field === 'isMuted' && !activeConv.isMuted && !duration) {
+      setChatMenuOpen(false);
+      setMuteModalOpen(true);
+      return;
+    }
     const prevConv = activeConv;
     const prevList = conversations;
-    const nextVal = !activeConv[field];
+    const nextVal = field === 'isMuted' && duration ? true : !activeConv[field];
     setChatMenuOpen(false);
 
     // Instant optimistic update
@@ -831,13 +888,158 @@ export function MessagesScreenContent() {
     try {
       await messagesApi.updateConversationPreferences(activeConv.id, {
         [field]: nextVal,
-        ...(field === 'isMuted' && nextVal ? { muteDuration: 'always' as const } : {}),
+        ...(field === 'isMuted' && nextVal
+          ? { muteDuration: duration || ('always' as const) }
+          : {}),
       });
+      if (field === 'isMuted' && nextVal && duration) {
+        const label = duration === '8h' ? '8h' : duration === '1w' ? '1 week' : 'always';
+        showToast(tr(`Muted (${label})`, `म्यूट (${label})`), 'ok', 2200);
+      }
       void loadConversations(true);
     } catch (err) {
       setActiveConv(prevConv);
       setConversations(prevList);
       showToast(extractApiError(err, 'Could not update chat setting.'), 'err', 3600);
+    }
+  };
+
+  const handleBlockPeer = async () => {
+    const peerId = activeConv?.peer?.id;
+    if (!peerId) return;
+    setChatMenuOpen(false);
+    try {
+      const res = await communityApi.toggleBlockUser(peerId);
+      showToast(
+        res.blocked
+          ? tr('User blocked.', 'यूज़र ब्लॉक हो गया।')
+          : tr('User unblocked.', 'यूज़र अनब्लॉक हो गया।'),
+        'ok',
+        2800
+      );
+      if (res.blocked) {
+        setChatOpen(false);
+        void loadConversations(true);
+      }
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not update block status.'), 'err', 3500);
+    }
+  };
+
+  const handleReportPeer = async () => {
+    const peerId = activeConv?.peer?.id;
+    if (!peerId) return;
+    setChatMenuOpen(false);
+    try {
+      await communityApi.submitContentReport({
+        targetType: 'user',
+        targetId: peerId,
+        reason: 'Inappropriate behavior in chat',
+      });
+      showToast(
+        tr('Report submitted for review.', 'रिपोर्ट समीक्षा के लिए भेजी गई।'),
+        'ok',
+        3000
+      );
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not submit report.'), 'err', 3500);
+    }
+  };
+
+  const startVoiceRecording = async () => {
+    if (isRecording || voiceSending || !activeConv) return;
+    try {
+      const perm = await Audio.requestPermissionsAsync();
+      if (!perm.granted) {
+        showToast(
+          tr('Allow microphone permission to record voice notes.', 'वॉइस नोट के लिए माइक अनुमति दें।'),
+          'err',
+          3500
+        );
+        return;
+      }
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      });
+      const { recording } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY
+      );
+      recordingRef.current = recording;
+      setIsRecording(true);
+      setRecordSecs(0);
+      triggerLightHaptic();
+      if (recordTimerRef.current) clearInterval(recordTimerRef.current);
+      recordTimerRef.current = setInterval(() => {
+        setRecordSecs((s) => s + 1);
+      }, 1000);
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not start recording.'), 'err', 3200);
+    }
+  };
+
+  const cancelVoiceRecording = async () => {
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    const rec = recordingRef.current;
+    recordingRef.current = null;
+    setIsRecording(false);
+    setRecordSecs(0);
+    if (rec) {
+      try {
+        await rec.stopAndUnloadAsync();
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  };
+
+  const stopAndSendVoiceRecording = async () => {
+    if (!activeConv || !recordingRef.current || voiceSending) return;
+    if (recordTimerRef.current) {
+      clearInterval(recordTimerRef.current);
+      recordTimerRef.current = null;
+    }
+    const rec = recordingRef.current;
+    recordingRef.current = null;
+    const duration = Math.max(1, recordSecs);
+    setIsRecording(false);
+    setRecordSecs(0);
+    setVoiceSending(true);
+    try {
+      await rec.stopAndUnloadAsync();
+      const uri = rec.getURI();
+      if (!uri) throw new Error('Audio recording file missing.');
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+      });
+      const uploaded = await communityApi.uploadMedia({
+        uri,
+        name: `voice-${Date.now()}.m4a`,
+        mimeType: 'audio/mp4',
+        context: 'chat_audio',
+        durationSeconds: duration,
+      });
+      const msg = await messagesApi.sendDirectMessage(activeConv.id, {
+        messageType: 'audio',
+        mediaUrl: uploaded.url,
+        text: '',
+        replyToMessageId: replyTarget?.id || null,
+      });
+      setReplyTarget(null);
+      triggerLightHaptic();
+      setMessages((prev) =>
+        prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]
+      );
+      scrollToLatest(true);
+      void loadConversations(true);
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not send voice note.'), 'err', 3500);
+    } finally {
+      setVoiceSending(false);
     }
   };
 
@@ -1369,9 +1571,11 @@ export function MessagesScreenContent() {
                         ? `${peerTypingName} ${tr('typing...', 'टाइप कर रहे हैं...')}`
                         : activeConv.conversationType === 'group'
                           ? `${activeConv.group?.memberCount || 0} ${tr('members · tap for team info', 'सदस्य · टीम जानकारी')}`
-                          : activeConv.peer?.isOnline
-                            ? tr('Online', 'ऑनलाइन')
-                            : tr('Tap for info', 'जानकारी के लिए टैप करें')}
+                          : formatLastSeen(
+                              activeConv.peer?.isOnline,
+                              activeConv.peer?.lastSeenAt,
+                              tr
+                            )}
                     </Text>
                   </View>
                 </Pressable>
@@ -1496,7 +1700,10 @@ export function MessagesScreenContent() {
                         ]}
                       >
                         <Pressable
-                          onLongPress={() => setSelectedMsg(msg)}
+                          onLongPress={() => {
+                            triggerMediumHaptic();
+                            setSelectedMsg(msg);
+                          }}
                           onPress={() => handleMessagePress(msg)}
                           style={[
                             styles.bubble,
@@ -1565,14 +1772,13 @@ export function MessagesScreenContent() {
 
                           {/* Voice Note */}
                           {msg.messageType === 'audio' ? (
-                            <View style={styles.fileCard}>
-                              <View style={[styles.fileIconBox, { backgroundColor: '#10B981' }]}>
-                                <Mic size={16} color="#FFFFFF" />
-                              </View>
-                              <Text style={[styles.fileCardTitle, { color: textColor }]}>
-                                {tr('Voice note', 'वॉइस नोट')}
-                              </Text>
-                            </View>
+                            <VoiceMessageBubble
+                              uri={resolveApiMediaUrl(msg.mediaUrl) || msg.mediaUrl}
+                              durationSeconds={msg.durationSeconds}
+                              textColor={textColor}
+                              timeColor={timeColor}
+                              accentColor={mine ? '#10B981' : colors.brand}
+                            />
                           ) : null}
 
                           {/* Shared Card */}
@@ -1704,43 +1910,103 @@ export function MessagesScreenContent() {
                 { backgroundColor: colors.headerBg, borderTopColor: colors.border },
               ]}
             >
-              <Pressable
-                onPress={() => setAttachMenuOpen(true)}
-                style={[
-                  styles.attachBtn,
-                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
-                ]}
-                hitSlop={6}
-              >
-                <ImageIcon size={19} color={colors.icon} />
-              </Pressable>
-              <TextInput
-                value={draft}
-                onChangeText={handleDraftChange}
-                placeholder={tr('Message', 'मैसेज लिखें')}
-                placeholderTextColor={colors.muted}
-                style={[
-                  styles.composerInput,
-                  {
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
-                ]}
-                multiline
-                maxLength={1500}
-              />
-              <Pressable
-                disabled={sending || !draft.trim()}
-                onPress={() => void handleSendText()}
-                style={[
-                  styles.sendBtn,
-                  { backgroundColor: colors.brand },
-                  !draft.trim() && { opacity: 0.5 },
-                ]}
-              >
-                <Send size={17} color="#FFFFFF" />
-              </Pressable>
+              {isRecording ? (
+                <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <Pressable
+                    onPress={() => void cancelVoiceRecording()}
+                    style={[
+                      styles.attachBtn,
+                      { backgroundColor: 'rgba(220,38,38,0.12)', borderColor: 'rgba(220,38,38,0.35)' },
+                    ]}
+                    hitSlop={6}
+                  >
+                    <Trash2 size={18} color="#DC2626" />
+                  </Pressable>
+                  <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <View
+                      style={{
+                        width: 10,
+                        height: 10,
+                        borderRadius: 5,
+                        backgroundColor: '#DC2626',
+                      }}
+                    />
+                    <Text
+                      style={{
+                        color: colors.text,
+                        fontSize: 14,
+                        fontWeight: '700',
+                        fontVariant: ['tabular-nums'],
+                      }}
+                    >
+                      {tr('Recording', 'रिकॉर्डिंग')} {Math.floor(recordSecs / 60)}:
+                      {String(recordSecs % 60).padStart(2, '0')}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => void stopAndSendVoiceRecording()}
+                    style={[styles.sendBtn, { backgroundColor: '#10B981' }]}
+                  >
+                    <Square size={14} color="#FFFFFF" fill="#FFFFFF" />
+                  </Pressable>
+                </View>
+              ) : (
+                <>
+                  <Pressable
+                    onPress={() => setAttachMenuOpen(true)}
+                    style={[
+                      styles.attachBtn,
+                      { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                    ]}
+                    hitSlop={6}
+                  >
+                    <ImageIcon size={19} color={colors.icon} />
+                  </Pressable>
+                  <TextInput
+                    value={draft}
+                    onChangeText={handleDraftChange}
+                    placeholder={tr('Message', 'मैसेज लिखें')}
+                    placeholderTextColor={colors.muted}
+                    style={[
+                      styles.composerInput,
+                      {
+                        backgroundColor: colors.inputBg,
+                        borderColor: colors.border,
+                        color: colors.text,
+                      },
+                    ]}
+                    multiline
+                    maxLength={1500}
+                  />
+                  {draft.trim() ? (
+                    <Pressable
+                      disabled={sending}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        void handleSendText();
+                      }}
+                      style={[styles.sendBtn, { backgroundColor: colors.brand }]}
+                    >
+                      <Send size={17} color="#FFFFFF" />
+                    </Pressable>
+                  ) : (
+                    <Pressable
+                      disabled={voiceSending}
+                      onPress={() => void startVoiceRecording()}
+                      style={[
+                        styles.sendBtn,
+                        { backgroundColor: voiceSending ? colors.muted : colors.emerald },
+                      ]}
+                    >
+                      {voiceSending ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Mic size={18} color="#FFFFFF" />
+                      )}
+                    </Pressable>
+                  )}
+                </>
+              )}
             </View>
           </KeyboardAvoidingView>
         </SafeAreaView>
@@ -1916,6 +2182,18 @@ export function MessagesScreenContent() {
             </Pressable>
             <Pressable
               onPress={() => {
+                if (selectedMsg) setForwardMsg(selectedMsg);
+                setSelectedMsg(null);
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Forward size={16} color={colors.brand} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {tr('Forward Message', 'फ़ॉरवर्ड करें')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
                 if (selectedMsg) setMsgInfoTarget(selectedMsg);
                 setSelectedMsg(null);
               }}
@@ -2047,6 +2325,27 @@ export function MessagesScreenContent() {
                   {tr('Leave Team', 'टीम छोड़ें')}
                 </Text>
               </Pressable>
+            ) : activeConv?.peer?.id ? (
+              <>
+                <Pressable
+                  onPress={() => void handleReportPeer()}
+                  style={styles.menuRowBtn}
+                >
+                  <Flag size={16} color={colors.amber} />
+                  <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                    {tr('Report User', 'यूज़र रिपोर्ट करें')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleBlockPeer()}
+                  style={styles.menuRowBtn}
+                >
+                  <Ban size={16} color="#DC2626" />
+                  <Text style={[styles.menuRowBtnText, { color: '#DC2626' }]}>
+                    {tr('Block User', 'यूज़र ब्लॉक करें')}
+                  </Text>
+                </Pressable>
+              </>
             ) : null}
           </Pressable>
         </Pressable>
@@ -2220,6 +2519,25 @@ export function MessagesScreenContent() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <MuteDurationModal
+        visible={muteModalOpen}
+        onClose={() => setMuteModalOpen(false)}
+        onSelect={(dur) => {
+          void handleTogglePref('isMuted', dur);
+        }}
+      />
+
+      <ForwardMessageModal
+        visible={Boolean(forwardMsg)}
+        message={forwardMsg}
+        conversations={conversations}
+        excludeConversationId={activeConv?.id}
+        onClose={() => setForwardMsg(null)}
+        onForwarded={() => {
+          void loadConversations(true);
+        }}
+      />
     </SafeAreaView>
   );
 }
