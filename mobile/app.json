@@ -35,7 +35,8 @@
           "photosPermission": "MaidanLive needs access to your photos and videos so you can share posts, huddles, and chat media.",
           "cameraPermission": "MaidanLive needs access to your camera so you can capture match photos and short videos."
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true
