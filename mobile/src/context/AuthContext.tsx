@@ -7,6 +7,7 @@ import {
   useMemo,
   useState,
 } from 'react';
+import axios from 'axios';
 import { getStoredToken, clearSessionTokens } from '../api/client';
 import { authApi, CustomerUser, LoginResponse } from '../services/authApi';
 
@@ -35,9 +36,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await authApi.fetchMe();
       setUser(me);
-    } catch {
-      await clearSessionTokens();
-      setUser(null);
+    } catch (err) {
+      if (
+        axios.isAxiosError(err) &&
+        (err.response?.status === 401 || err.response?.status === 403)
+      ) {
+        await clearSessionTokens();
+        setUser(null);
+      }
     } finally {
       setLoading(false);
     }

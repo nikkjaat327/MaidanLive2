@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { resolveApiMediaUrl } from '../../api/client';
 import { COLORS } from '../../theme/colors';
@@ -14,6 +14,10 @@ export function TeamAvatar({ name, logoUrl, size = 36 }: TeamAvatarProps) {
   const [failed, setFailed] = useState(false);
   const uri = resolveApiMediaUrl(logoUrl);
   const radius = size / 2;
+
+  useEffect(() => {
+    setFailed(false);
+  }, [uri]);
 
   if (uri && !failed) {
     return (

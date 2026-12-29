@@ -21,6 +21,9 @@ export const reelsApi = {
     if (params.feedMode && params.feedMode !== 'for-you') {
       cleanParams.feedMode = params.feedMode;
     }
+    if (params.authorId) {
+      cleanParams.authorId = params.authorId;
+    }
     const { data } = await client.get<ReelsFeedPage>('/reels', { params: cleanParams });
     return {
       reels: Array.isArray(data?.reels) ? data.reels : [],

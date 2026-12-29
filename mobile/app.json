@@ -22,6 +22,10 @@
         "backgroundColor": "#070D1A"
       }
     },
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    },
     "plugins": [
       "expo-router",
       "expo-secure-store"

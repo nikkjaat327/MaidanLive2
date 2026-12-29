@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -61,9 +61,11 @@ export default function CustomerRegisterScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const didNavigateRef = useRef(false);
 
   useEffect(() => {
-    if (user) {
+    if (user && !didNavigateRef.current) {
+      didNavigateRef.current = true;
       router.replace('/(tabs)/profile');
     }
   }, [user]);
@@ -93,6 +95,7 @@ export default function CustomerRegisterScreen() {
   if (user) return null;
 
   const completeUserSession = (nextUser?: CustomerUser) => {
+    didNavigateRef.current = true;
     if (nextUser) {
       setUser(
         nextUser.id ? nextUser : { ...nextUser, id: String(nextUser._id || '') }

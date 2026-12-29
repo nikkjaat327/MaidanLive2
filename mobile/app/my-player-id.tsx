@@ -434,13 +434,26 @@ export default function MyPlayerIdScreen() {
                 />
               </View>
               {profile.uniquePlayerId ? (
-                <Pressable
-                  onPress={() => void handleShare()}
-                  style={styles.cardMiniBtn}
-                >
-                  <Share2 size={13} color={COLORS.emerald} />
-                  <Text style={styles.cardMiniBtnText}>Share</Text>
-                </Pressable>
+                <View style={{ gap: 6, width: '100%' }}>
+                  <Pressable
+                    onPress={() =>
+                      router.push(
+                        `/verified-player/${encodeURIComponent(profile.uniquePlayerId!)}`
+                      )
+                    }
+                    style={styles.cardMiniBtn}
+                  >
+                    <IdCard size={13} color={COLORS.emerald} />
+                    <Text style={styles.cardMiniBtnText}>View Card</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => void handleShare()}
+                    style={styles.cardMiniBtn}
+                  >
+                    <Share2 size={13} color={COLORS.emerald} />
+                    <Text style={styles.cardMiniBtnText}>Share</Text>
+                  </Pressable>
+                </View>
               ) : null}
             </View>
 

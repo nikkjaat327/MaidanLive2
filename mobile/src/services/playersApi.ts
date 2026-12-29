@@ -102,6 +102,8 @@ export interface PublicPlayerCardStats {
   }>;
 }
 
+export type PlayerCardStats = PublicPlayerCardStats;
+
 export interface PublicVerifiedPlayer {
   id: string;
   userId?: string;

@@ -24,6 +24,7 @@ process.env.TOURNAMENT_CREATE_FEE = '0';
 const { connectDatabase, disconnectDatabase } = await import('../config/db.ts');
 const { initSocketServer } = await import('../../backend/realtime/socket.ts');
 const { User } = await import('../models/User.ts');
+const { PlayerProfile } = await import('../models/PlayerProfile.ts');
 const { signAuthToken } = await import('../middleware/auth.ts');
 const {
   loadCommunityMediaFallbackFromDb,
@@ -92,6 +93,16 @@ before(async () => {
   });
 
   customerId = customer._id.toString();
+  await PlayerProfile.create({
+    userId: customer._id,
+    uniquePlayerId: 'ML-MEDIA-001',
+    fullName: 'Mobile Uploader',
+    dateOfBirth: '1998-04-12',
+    mobileNumber: '9876543210',
+    city: 'Meerut',
+    state: 'UP',
+    approvalStatus: 'APPROVED',
+  });
   adminToken = signAuthToken(admin as any, 'admin');
   customerToken = signAuthToken(customer as any, 'customer');
 

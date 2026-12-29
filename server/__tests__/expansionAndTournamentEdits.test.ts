@@ -117,6 +117,16 @@ describe('Expansion Features: Geocoding, 1-Time Post-Approval Tournament Edit, A
     adminUserId = String(admin._id);
     creatorUserId = String(creator._id);
     peerUserId = String(peer._id);
+    await PlayerProfile.create({
+      userId: creator._id,
+      uniquePlayerId: 'ML-EXP-CREATOR',
+      fullName: 'Tournament Creator',
+      dateOfBirth: '1996-08-15',
+      mobileNumber: '9876500001',
+      city: 'Chandigarh',
+      state: 'Punjab',
+      approvalStatus: 'APPROVED',
+    });
     adminToken = signAuthToken(admin, 'admin');
     creatorToken = signAuthToken(creator, 'customer');
     peerToken = signAuthToken(peer, 'customer');
@@ -196,6 +206,7 @@ describe('Expansion Features: Geocoding, 1-Time Post-Approval Tournament Edit, A
       },
     });
     assert.equal(academyCreate.status, 201);
+    assert.equal(academyCreate.json.academy.approvalStatus, 'PENDING_APPROVAL');
     assert.equal(academyCreate.json.academy.latitude, 28.991234);
     assert.equal(academyCreate.json.academy.longitude, 77.721098);
   });

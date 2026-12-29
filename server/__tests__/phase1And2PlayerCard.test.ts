@@ -280,7 +280,7 @@ describe('Phase 1 & 2: Share URLs, Instant Player ID, Non-Recycling Deletion, Di
       linkedAcademyIds: [academy._id.toString()],
     });
     assert.equal(reqUpd.status, 200);
-    assert.equal(reqUpd.json.pendingConnectionRequests.length, 1);
+    assert.equal(reqUpd.json.pendingConnectionRequests.length, 0);
 
     await AcademyConnectionRequest.updateMany(
       { academyId: academy._id, userId: player1Id },

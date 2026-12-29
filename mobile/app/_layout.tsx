@@ -1,10 +1,88 @@
 import { useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { Stack } from 'expo-router';
+import { ErrorBoundaryProps, Stack, router } from 'expo-router';
 import { AuthProvider } from '../src/context/AuthContext';
 import { COLORS } from '../src/theme/colors';
+
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return (
+    <SafeAreaProvider>
+      <View style={errorStyles.container}>
+        <Text style={errorStyles.title}>Something went wrong</Text>
+        <Text style={errorStyles.message} numberOfLines={4}>
+          {error?.message || 'An unexpected error occurred while rendering this screen.'}
+        </Text>
+        <View style={errorStyles.actions}>
+          <Pressable onPress={() => void retry()} style={errorStyles.primaryBtn}>
+            <Text style={errorStyles.primaryText}>Retry</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => router.replace('/(tabs)')}
+            style={errorStyles.secondaryBtn}
+          >
+            <Text style={errorStyles.secondaryText}>Go Home</Text>
+          </Pressable>
+        </View>
+      </View>
+    </SafeAreaProvider>
+  );
+}
+
+const errorStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 24,
+    gap: 12,
+  },
+  title: {
+    color: COLORS.textPrimary,
+    fontSize: 20,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  message: {
+    color: COLORS.textSecondary,
+    fontSize: 13,
+    textAlign: 'center',
+    lineHeight: 19,
+    maxWidth: 340,
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 8,
+  },
+  primaryBtn: {
+    backgroundColor: COLORS.brand,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  primaryText: {
+    color: COLORS.white,
+    fontSize: 14,
+    fontWeight: '700',
+  },
+  secondaryBtn: {
+    backgroundColor: COLORS.surfaceElevated,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 10,
+  },
+  secondaryText: {
+    color: COLORS.textPrimary,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+});
 
 export default function RootLayout() {
   const [queryClient] = useState(
@@ -157,6 +235,16 @@ export default function RootLayout() {
               options={{
                 headerShown: true,
                 title: 'Player',
+                headerStyle: { backgroundColor: COLORS.surface },
+                headerTintColor: COLORS.textPrimary,
+                headerShadowVisible: false,
+              }}
+            />
+            <Stack.Screen
+              name="players/id/[identifier]"
+              options={{
+                headerShown: true,
+                title: 'Player Card',
                 headerStyle: { backgroundColor: COLORS.surface },
                 headerTintColor: COLORS.textPrimary,
                 headerShadowVisible: false,

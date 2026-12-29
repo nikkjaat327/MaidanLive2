@@ -15,6 +15,7 @@ process.env.TOURNAMENT_CREATE_FEE = '0';
 const { connectDatabase, disconnectDatabase } = await import('../config/db.ts');
 const { initSocketServer } = await import('../../backend/realtime/socket.ts');
 const { User } = await import('../models/User.ts');
+const { PlayerProfile } = await import('../models/PlayerProfile.ts');
 const { signAuthToken } = await import('../middleware/auth.ts');
 const entityRoutes = (await import('../routes/entityRoutes.ts')).default;
 const v1Routes = (await import('../routes/v1Routes.ts')).default;
@@ -77,6 +78,17 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
       passwordHash: 'not_used',
       role: 'SPECTATOR',
       isActive: true,
+    });
+
+    await PlayerProfile.create({
+      userId: creator._id,
+      uniquePlayerId: 'ML-TOUR-CREATOR',
+      fullName: 'Organizer Applicant',
+      dateOfBirth: '1995-03-20',
+      mobileNumber: '9876543210',
+      city: 'Jaipur',
+      state: 'Rajasthan',
+      approvalStatus: 'APPROVED',
     });
 
     adminToken = signAuthToken(admin, 'admin');
@@ -147,7 +159,19 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
   });
 
   it('supports 4-step user application, UNDER_REVIEW/APPROVE/REJECT re-decisions, and organizer status override with reason', async () => {
-    // 1. User submits all 4 steps
+    // 0. User without completed Player ID is rejected with 403 PLAYER_ID_REQUIRED
+    const blockedApplyRes = await apiJson('POST', '/api/v1/tournaments/apply', otherCustomerToken, {
+      name: 'Blocked No Player ID Cup',
+      sportType: 'Cricket',
+      startDate: daysOffsetYmd(2),
+      endDate: daysOffsetYmd(5),
+      location: 'Jaipur',
+      applicantPhone: '+91 9876543210',
+    });
+    assert.equal(blockedApplyRes.status, 403);
+    assert.equal(blockedApplyRes.json.code, 'PLAYER_ID_REQUIRED');
+
+    // 1. User with completed Player ID submits all 4 steps
     const applyRes = await apiJson('POST', '/api/v1/tournaments/apply', creatorToken, {
       name: 'District Monsoon Cup 2026',
       sportType: 'Cricket',
@@ -320,11 +344,23 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
       true
     );
 
-    // 7b. Team registration is disabled once tournament has started (ONGOING)
-    const regWhileOngoingRes = await apiJson(
+    // 7b. Customer tournament team registration is disabled (403); admin calls validate ONGOING & squad caps
+    const blockedCustomerReg = await apiJson(
       'POST',
       `/api/v1/tournaments/${tournamentId}/register`,
       otherCustomerToken,
+      {
+        teamName: 'Late Strikers',
+        captainName: 'Late Captain',
+        roster: [{ name: 'Player 1' }],
+      }
+    );
+    assert.equal(blockedCustomerReg.status, 403);
+
+    const regWhileOngoingRes = await apiJson(
+      'POST',
+      `/api/v1/tournaments/${tournamentId}/register`,
+      adminToken,
       {
         teamName: 'Late Strikers',
         captainName: 'Late Captain',
@@ -349,7 +385,7 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
     const oversizedRegRes = await apiJson(
       'POST',
       `/api/v1/tournaments/${tournamentId}/register`,
-      otherCustomerToken,
+      adminToken,
       {
         teamName: 'Oversized XI',
         captainName: 'Captain Big',
@@ -361,7 +397,7 @@ describe('Tournament Creation, Review/Re-Decision, & Date/Manual Status Workflow
     const validSquadRes = await apiJson(
       'POST',
       `/api/v1/tournaments/${tournamentId}/register`,
-      otherCustomerToken,
+      adminToken,
       {
         teamName: 'Jaipur Royals',
         captainName: 'Captain Valid',

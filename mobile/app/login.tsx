@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -45,9 +45,11 @@ export default function CustomerLoginScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const didNavigateRef = useRef(false);
 
   useEffect(() => {
-    if (user) {
+    if (user && !didNavigateRef.current) {
+      didNavigateRef.current = true;
       router.replace('/(tabs)/profile');
     }
   }, [user]);
@@ -58,7 +60,7 @@ export default function CustomerLoginScreen() {
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
-      setError('Enter your email and password.');
+      setError('Enter your email, username, or mobile number and password.');
       return;
     }
     setSubmitting(true);
@@ -71,7 +73,10 @@ export default function CustomerLoginScreen() {
         setNotice(res.message || 'Enter your 6-digit authenticator code.');
         return;
       }
-      router.replace('/(tabs)');
+      if (!didNavigateRef.current) {
+        didNavigateRef.current = true;
+        router.replace('/(tabs)');
+      }
     } catch (err) {
       setError(extractApiError(err, 'Unable to sign in.'));
     } finally {
@@ -172,13 +177,13 @@ export default function CustomerLoginScreen() {
             {mode === 'login' ? (
               <>
                 <View style={styles.field}>
-                  <Text style={styles.label}>Email or Username</Text>
+                  <Text style={styles.label}>Email, Username, or Mobile</Text>
                   <View style={styles.inputRow}>
                     <Mail size={16} color={COLORS.textMuted} />
                     <TextInput
                       value={email}
                       onChangeText={setEmail}
-                      placeholder="you@example.com"
+                      placeholder="you@example.com or @username"
                       placeholderTextColor={COLORS.textMuted}
                       style={styles.input}
                       autoCapitalize="none"

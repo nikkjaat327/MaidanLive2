@@ -2,7 +2,7 @@ import { io, Socket } from 'socket.io-client';
 import { API_ORIGIN } from '../api/client';
 
 const RAW_SOCKET_URL = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
-const SOCKET_URL = RAW_SOCKET_URL || API_ORIGIN || 'http://10.0.2.2:3000';
+const SOCKET_URL = RAW_SOCKET_URL || API_ORIGIN;
 
 let socketInstance: Socket | null = null;
 let feedRoomRefCount = 0;

@@ -458,6 +458,15 @@ router.get(
   authenticate,
   async (req: AuthenticatedRequest, res: Response) => {
     try {
+      const isAdminCaller = Boolean(
+        req.user && ADMIN_PORTAL_ROLES.includes(req.user.role) && req.authPortal === 'admin'
+      );
+      if (!isAdminCaller) {
+        res.status(403).json({
+          message: 'Academy joining and invitations are currently disabled.',
+        });
+        return;
+      }
       const { id } = req.params;
       if (!mongoose.Types.ObjectId.isValid(id)) {
         res.status(400).json({ message: 'Invalid academy ID.' });
