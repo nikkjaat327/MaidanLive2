@@ -3,11 +3,20 @@
   "version": "1.0.0",
   "private": true,
   "main": "expo-router/entry",
+  "engines": {
+    "node": ">=22.0.0 <25.0.0",
+    "npm": ">=10.0.0"
+  },
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
     "ios": "expo start --ios",
-    "typecheck": "tsc --noEmit"
+    "web": "expo start --web",
+    "typecheck": "tsc --noEmit",
+    "lint": "node scripts/lint-check.mjs",
+    "deps:check": "npx expo install --check",
+    "doctor": "npx --yes expo-doctor",
+    "verify": "npm run deps:check && npm run doctor && npm run typecheck && npm run lint"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.66.0",

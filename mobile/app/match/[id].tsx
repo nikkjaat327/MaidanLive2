@@ -472,7 +472,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceMuted,
   },
   videoScrim: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(7,13,26,0.46)',
   },
   videoTopRow: {

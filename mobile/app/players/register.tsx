@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -107,7 +107,7 @@ export default function PlayerRegistrationScreen() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ step?: string; next?: string }>();
-  const scrollRef = useRef<ScrollView | null>(null);
+  const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
 
   const safeNextPath = useMemo(() => sanitizeSafeInternalPath(params.next), [params.next]);
 

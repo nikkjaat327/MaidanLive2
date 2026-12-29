@@ -678,7 +678,7 @@ export default function PostDetailScreen() {
         visible={deleteOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => !deleteBusy && setDeleteOpen(false)}
+        onRequestClose={() => { if (!deleteBusy) setDeleteOpen(false); }}
       >
         <View style={styles.overlay}>
           <View style={styles.dialogCard}>
@@ -713,7 +713,7 @@ export default function PostDetailScreen() {
         visible={reportOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => !reportBusy && setReportOpen(false)}
+        onRequestClose={() => { if (!reportBusy) setReportOpen(false); }}
       >
         <View style={styles.overlay}>
           <View style={styles.dialogCard}>

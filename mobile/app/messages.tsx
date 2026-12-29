@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -174,7 +174,7 @@ export default function MessagesScreen() {
   const [selectedGroupUsers, setSelectedGroupUsers] = useState<DiscoverUserItem[]>([]);
   const [creatingGroup, setCreatingGroup] = useState(false);
 
-  const chatScrollRef = useRef<ScrollView | null>(null);
+  const chatScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeConvIdRef = useRef<string>('');
   activeConvIdRef.current = chatOpen && activeConv ? activeConv.id : '';

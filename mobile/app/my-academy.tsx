@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -214,7 +214,7 @@ export default function MyAcademyDashboardScreen() {
   const [rescheduleMode, setRescheduleMode] = useState(false);
   const [rescheduleDate, setRescheduleDate] = useState('');
   const [rescheduleSlot, setRescheduleSlot] = useState('');
-  const chatScrollRef = useRef<ScrollView | null>(null);
+  const chatScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
 
   const allThreads = useMemo(
     () =>
@@ -1716,7 +1716,7 @@ export default function MyAcademyDashboardScreen() {
         visible={Boolean(rejectTarget)}
         transparent
         animationType="fade"
-        onRequestClose={() => !connActionBusy && setRejectTarget(null)}
+        onRequestClose={() => { if (!connActionBusy) setRejectTarget(null); }}
       >
         <View style={styles.dialogOverlay}>
           <View style={styles.dialogCard}>
@@ -1768,7 +1768,7 @@ export default function MyAcademyDashboardScreen() {
         visible={Boolean(removeTarget)}
         transparent
         animationType="fade"
-        onRequestClose={() => !connActionBusy && setRemoveTarget(null)}
+        onRequestClose={() => { if (!connActionBusy) setRemoveTarget(null); }}
       >
         <View style={styles.dialogOverlay}>
           <View style={styles.dialogCard}>

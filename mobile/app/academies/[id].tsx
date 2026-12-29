@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Dimensions,
@@ -184,7 +184,7 @@ export default function AcademyDetailScreen() {
   const [messageInput, setMessageInput] = useState('');
   const [sportInterest, setSportInterest] = useState('');
   const [sendingMsg, setSendingMsg] = useState(false);
-  const chatScrollRef = useRef<ScrollView | null>(null);
+  const chatScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const chatThreadRef = useRef<AcademyEnquiryThread | null>(null);
   chatThreadRef.current = chatThread;
 

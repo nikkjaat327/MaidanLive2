@@ -448,7 +448,11 @@ const styles = StyleSheet.create({
     padding: 16,
   },
   heroScrim: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(7,13,26,0.68)',
   },
   heroTopRow: {
@@ -691,7 +695,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceElevated,
   },
   reelScrim: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(7,13,26,0.34)',
   },
   reelTop: {

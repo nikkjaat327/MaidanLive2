@@ -24,5 +24,21 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist", "android", "node_modules", ".data", "public"]
+  "exclude": [
+    "dist",
+    "dev-dist",
+    "build",
+    "coverage",
+    "android",
+    "mobile",
+    "desktop",
+    "deploy",
+    "node_modules",
+    ".data",
+    ".expo",
+    ".backups",
+    "backups",
+    "public",
+    "dist-installers"
+  ]
 }

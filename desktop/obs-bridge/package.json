@@ -5,9 +5,14 @@
   "author": "MaidanLive",
   "license": "MIT",
   "main": "main.cjs",
+  "engines": {
+    "node": ">=22.0.0 <25.0.0",
+    "npm": ">=10.0.0"
+  },
   "scripts": {
     "start": "electron .",
-    "dist:win": "node scripts/build-win.cjs"
+    "dist:win": "node scripts/build-win.cjs",
+    "verify": "node --check main.cjs && node --check preload.cjs && node --check store.cjs && node --check obsDetector.cjs && node --check mediamtxManager.cjs && node --check bridgeEngine.cjs && node --check localServer.cjs"
   },
   "dependencies": {
     "obs-websocket-js": "^5.0.6",

@@ -972,7 +972,7 @@ export default function MyPlayerIdScreen() {
         visible={deleteConfirmOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => !deletingProfile && setDeleteConfirmOpen(false)}
+        onRequestClose={() => { if (!deletingProfile) setDeleteConfirmOpen(false); }}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>
@@ -1008,7 +1008,7 @@ export default function MyPlayerIdScreen() {
         visible={Boolean(leaveTarget)}
         transparent
         animationType="fade"
-        onRequestClose={() => !connBusy && setLeaveTarget(null)}
+        onRequestClose={() => { if (!connBusy) setLeaveTarget(null); }}
       >
         <View style={styles.modalBackdrop}>
           <View style={styles.modalCard}>

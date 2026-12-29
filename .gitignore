@@ -2,13 +2,27 @@ node_modules/
 build/
 dist/
 dev-dist/
+web-build/
 dist-installers/
 coverage/
 .data/
+.expo/
+.backups/
+backups/
 .DS_Store
 *.log
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 .env*
 !.env.example
+
+# Expo Mobile
+mobile/.expo/
+mobile/dist/
+mobile/web-build/
+mobile/expo-env.d.ts
 
 # Firebase Android Configuration
 android/app/google-services.json

@@ -11,7 +11,6 @@ import {
   StyleSheet,
   Text,
   View,
-  ViewToken,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useInfiniteQuery } from '@tanstack/react-query';
@@ -197,7 +196,7 @@ export default function ReelsScreen() {
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
   const onViewableItemsChanged = useRef(
-    ({ viewableItems }: { viewableItems: ViewToken[] }) => {
+    ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
       if (viewableItems.length > 0 && typeof viewableItems[0].index === 'number') {
         setActiveIndex(viewableItems[0].index);
       }
@@ -619,7 +618,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceElevated,
   },
   reelScrim: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(7,13,26,0.34)',
   },
   playOverlayBtn: {

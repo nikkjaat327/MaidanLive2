@@ -4,8 +4,13 @@
   "private": true,
   "type": "module",
   "description": "Local OBS Studio WebSocket v5 bridge agent for MaidanLive Multi-Camera Broadcast Studio",
+  "engines": {
+    "node": ">=22.0.0 <25.0.0",
+    "npm": ">=10.0.0"
+  },
   "scripts": {
-    "start": "node maidanlive-obs-agent.mjs"
+    "start": "node maidanlive-obs-agent.mjs",
+    "verify": "node --check maidanlive-obs-agent.mjs"
   },
   "dependencies": {
     "obs-websocket-js": "^5.0.6",

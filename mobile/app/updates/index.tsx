@@ -1665,7 +1665,7 @@ export default function UpdatesScreen() {
         visible={Boolean(deleteTarget)}
         transparent
         animationType="fade"
-        onRequestClose={() => !deleteBusy && setDeleteTarget(null)}
+        onRequestClose={() => { if (!deleteBusy) setDeleteTarget(null); }}
       >
         <View style={styles.overlay}>
           <View style={styles.dialogCard}>
@@ -1704,7 +1704,7 @@ export default function UpdatesScreen() {
         visible={Boolean(reportTarget)}
         transparent
         animationType="fade"
-        onRequestClose={() => !reportBusy && setReportTarget(null)}
+        onRequestClose={() => { if (!reportBusy) setReportTarget(null); }}
       >
         <View style={styles.overlay}>
           <View style={styles.dialogCard}>
@@ -2137,7 +2137,11 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.surfaceMuted,
   },
   videoOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(0,0,0,0.45)',
     alignItems: 'center',
     justifyContent: 'center',
