@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import {
   Award,
@@ -22,6 +23,7 @@ import {
 } from '../../types/models';
 import { resolveApiMediaUrl } from '../../api/client';
 import { COLORS } from '../../theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
 import {
   formatMatchTime,
   formatTournamentDateRange,
@@ -90,6 +92,8 @@ export function LiveScoreboardCard({
   score: LiveScoreData | null;
   connected: boolean;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const mergedStream = score ? { ...stream, score } : stream;
   const parts = getHeroScoreParts(mergedStream);
   const isLive = stream.status === 'LIVE';
@@ -173,6 +177,8 @@ export function TimelineSection({
   history: ScoreHistoryItem[];
   stream: LiveStreamData;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const visible = history.filter((item) => !item.reverted);
   if (visible.length === 0) {
     return (
@@ -244,6 +250,8 @@ export function TimelineSection({
 }
 
 export function StatsSection({ stats }: { stats: PlayerMatchStatRecord[] }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   if (stats.length === 0) {
     return (
       <View style={styles.emptyCard}>
@@ -333,6 +341,8 @@ export function SquadsSection({
   teamA: PlayerSummary[];
   teamB: PlayerSummary[];
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   if (teamA.length === 0 && teamB.length === 0) {
     return (
       <View style={styles.emptyCard}>
@@ -383,6 +393,8 @@ export function HighlightsSection({
   highlights: MatchHighlightData[];
   stream: LiveStreamData;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   if (highlights.length === 0) {
     return (
       <View style={styles.emptyCard}>
@@ -434,6 +446,8 @@ export function MatchInfoSection({
   stream: LiveStreamData;
   sponsors: SponsorData[];
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const venueObj = typeof stream.venueId === 'object' && stream.venueId ? stream.venueId : null;
   const venueText =
     stream.location ||
@@ -506,7 +520,12 @@ export function MatchInfoSection({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   scoreboardCard: {
     marginHorizontal: 16,
     backgroundColor: COLORS.surface,

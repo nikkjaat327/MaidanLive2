@@ -21,6 +21,8 @@ import {
   Crown,
   LogOut,
   MapPin,
+  Pencil,
+  Plus,
   Radio,
   Share2,
   Shield,
@@ -31,6 +33,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { useTheme } from '../../src/context/ThemeContext';
 import {
   TeamLineupSlot,
   TeamPlayerItem,
@@ -39,6 +42,7 @@ import {
 import { extractApiError } from '../../src/api/client';
 import { getSocketClient, retainFeedRoom } from '../../src/socket/client';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import {
   formatCompactCount,
   formatMatchTime,
@@ -49,6 +53,7 @@ import {
   resolveMatchStatus,
 } from '../../src/utils/matchStatus';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
 import { LiveStreamData } from '../../src/types/models';
 
 type DetailTab = 'squad' | 'lineup' | 'matches';
@@ -56,9 +61,12 @@ type DetailTab = 'squad' | 'lineup' | 'matches';
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
 
 export default function TeamDetailScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { id } = useLocalSearchParams<{ id: string }>();
   const teamId = String(id || '').trim();
   const { user, setUser } = useAuth();
+  const { colors, isDark } = useTheme();
   const qc = useQueryClient();
 
   const [tab, setTab] = useState<DetailTab>('squad');
@@ -70,6 +78,17 @@ export default function TeamDetailScreen() {
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
   const [leaveBusy, setLeaveBusy] = useState(false);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [playerModalOpen, setPlayerModalOpen] = useState(false);
+  const [editingPlayer, setEditingPlayer] = useState<TeamPlayerItem | null>(null);
+  const [playerDraft, setPlayerDraft] = useState({
+    name: '',
+    position: '',
+    jerseyNumber: '',
+    avatarUrl: '',
+    avatarPublicId: '',
+  });
+  const [savingPlayer, setSavingPlayer] = useState(false);
+  const [logoModalOpen, setLogoModalOpen] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ['teams', 'detail', teamId, user?.id || 'guest'],
@@ -128,6 +147,11 @@ export default function TeamDetailScreen() {
     () => (user ? myTeamsQuery.data?.teams.find((t) => t.id === teamId) ?? null : null),
     [myTeamsQuery.data?.teams, teamId, user]
   );
+
+  const canManageTeam = useMemo(() => {
+    const role = String(myMembership?.myRoleInTeam || '').toUpperCase();
+    return ['CAPTAIN', 'VICE_CAPTAIN', 'MANAGER', 'OWNER', 'COACH'].includes(role);
+  }, [myMembership?.myRoleInTeam]);
 
   const isFollowed = useMemo(
     () => Boolean(team && user?.followedTeamIds?.includes(team.id)),
@@ -239,6 +263,64 @@ export default function TeamDetailScreen() {
     }
   };
 
+  const openAddPlayer = () => {
+    setEditingPlayer(null);
+    setPlayerDraft({ name: '', position: '', jerseyNumber: '', avatarUrl: '', avatarPublicId: '' });
+    setPlayerModalOpen(true);
+  };
+
+  const openEditPlayer = (p: TeamPlayerItem) => {
+    setEditingPlayer(p);
+    setPlayerDraft({
+      name: p.name || '',
+      position: p.position || p.role || '',
+      jerseyNumber: typeof p.jerseyNumber === 'number' ? String(p.jerseyNumber) : '',
+      avatarUrl: p.avatarUrl || '',
+      avatarPublicId: '',
+    });
+    setPlayerModalOpen(true);
+  };
+
+  const handleSaveSquadPlayer = async () => {
+    if (!team) return;
+    const trimmed = playerDraft.name.trim();
+    if (trimmed.length < 2) {
+      setBanner({ type: 'err', text: 'Enter a valid player name (min 2 chars).' });
+      return;
+    }
+    const jrRaw = playerDraft.jerseyNumber.trim();
+    const parsedJersey = jrRaw !== '' ? Number(jrRaw) : null;
+    if (parsedJersey !== null && (!Number.isFinite(parsedJersey) || parsedJersey < 0 || parsedJersey > 999)) {
+      setBanner({ type: 'err', text: 'Jersey number must be between 0 and 999.' });
+      return;
+    }
+    setSavingPlayer(true);
+    setBanner(null);
+    try {
+      const payload = {
+        name: trimmed,
+        position: playerDraft.position.trim() || undefined,
+        jerseyNumber: parsedJersey !== null ? Math.floor(parsedJersey) : null,
+        avatarUrl: playerDraft.avatarUrl || undefined,
+        avatarPublicId: playerDraft.avatarPublicId || undefined,
+      };
+      if (editingPlayer?.id) {
+        await teamsApi.updateSquadPlayer(team.id, editingPlayer.id, payload);
+        setBanner({ type: 'ok', text: `${trimmed} updated in squad.` });
+      } else {
+        await teamsApi.addSquadPlayer(team.id, payload);
+        setBanner({ type: 'ok', text: `${trimmed} added to squad.` });
+      }
+      setPlayerModalOpen(false);
+      await refetchDetail();
+      void qc.invalidateQueries({ queryKey: ['teams', 'list'] });
+    } catch (err) {
+      setBanner({ type: 'err', text: extractApiError(err, 'Could not save squad player.') });
+    } finally {
+      setSavingPlayer(false);
+    }
+  };
+
   const tourName =
     team && typeof team.tournamentId === 'object' && team.tournamentId
       ? team.tournamentId.name || ''
@@ -246,13 +328,16 @@ export default function TeamDetailScreen() {
   const verified = Boolean(team && (team.tournamentId || team.hasStartingLineup));
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]} edges={['bottom']}>
       <Stack.Screen
         options={{
           title: team?.name || 'Team',
+          headerStyle: { backgroundColor: colors.headerBg },
+          headerTintColor: colors.text,
+          headerTitleStyle: { color: colors.text, fontWeight: '800' },
           headerRight: () => (
             <Pressable onPress={() => void handleShare()} hitSlop={10}>
-              <Share2 size={18} color={COLORS.textPrimary} />
+              <Share2 size={18} color={colors.text} />
             </Pressable>
           ),
         }}
@@ -310,15 +395,31 @@ export default function TeamDetailScreen() {
           ) : null}
 
           {/* Hero Card */}
-          <View style={styles.heroCard}>
+          <View style={[styles.heroCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
             <View style={styles.heroRow}>
-              <TeamAvatar name={team.name} logoUrl={team.logoUrl} size={66} />
+              <Pressable
+                disabled={!canManageTeam}
+                onPress={() => setLogoModalOpen(true)}
+                style={{ position: 'relative' }}
+              >
+                <TeamAvatar name={team.name} logoUrl={team.logoUrl} size={66} />
+                {canManageTeam ? (
+                  <View
+                    style={[
+                      styles.avatarEditBadge,
+                      { backgroundColor: colors.brand, borderColor: colors.surface },
+                    ]}
+                  >
+                    <Pencil size={11} color={colors.white} />
+                  </View>
+                ) : null}
+              </Pressable>
               <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
                 <View style={styles.nameLine}>
-                  <Text style={styles.teamName} numberOfLines={2}>
+                  <Text style={[styles.teamName, { color: colors.text }]} numberOfLines={2}>
                     {team.name}
                   </Text>
-                  {verified ? <BadgeCheck size={17} color={COLORS.brand} /> : null}
+                  {verified ? <BadgeCheck size={17} color={colors.brand} /> : null}
                 </View>
                 <Text style={styles.subLine} numberOfLines={1}>
                   {[team.sportType, team.shortName].filter(Boolean).join(' · ')}
@@ -495,21 +596,40 @@ export default function TeamDetailScreen() {
 
           {/* Tab Bodies */}
           {tab === 'squad' ? (
-            players.length === 0 ? (
-              <View style={styles.emptyBox}>
-                <Users size={24} color={COLORS.textMuted} />
-                <Text style={styles.emptyTitle}>No players listed yet</Text>
-                <Text style={styles.mutedText}>
-                  Once the captain adds squad members, they will appear here.
-                </Text>
-              </View>
-            ) : (
-              <View style={{ gap: 9 }}>
-                {players.map((p, idx) => (
-                  <PlayerCard key={p.id || p._id || `${p.name}-${idx}`} player={p} />
-                ))}
-              </View>
-            )
+            <View style={{ gap: 9 }}>
+              {canManageTeam ? (
+                <Pressable
+                  onPress={openAddPlayer}
+                  style={[
+                    styles.addPlayerBar,
+                    { backgroundColor: colors.brandSoft, borderColor: colors.brandBorder },
+                  ]}
+                >
+                  <Plus size={16} color={colors.brand} />
+                  <Text style={[styles.addPlayerBarText, { color: colors.brand }]}>
+                    Add Squad Player (with Photo)
+                  </Text>
+                </Pressable>
+              ) : null}
+              {players.length === 0 ? (
+                <View style={[styles.emptyBox, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+                  <Users size={24} color={colors.muted} />
+                  <Text style={[styles.emptyTitle, { color: colors.text }]}>No players listed yet</Text>
+                  <Text style={[styles.mutedText, { color: colors.muted }]}>
+                    Once the captain adds squad members, they will appear here.
+                  </Text>
+                </View>
+              ) : (
+                players.map((p, idx) => (
+                  <PlayerCard
+                    key={p.id || p._id || `${p.name}-${idx}`}
+                    player={p}
+                    canEdit={canManageTeam}
+                    onEdit={() => openEditPlayer(p)}
+                  />
+                ))
+              )}
+            </View>
           ) : tab === 'lineup' ? (
             lineupRows.length === 0 ? (
               <View style={styles.emptyBox}>
@@ -663,6 +783,142 @@ export default function TeamDetailScreen() {
           </View>
         </View>
       </Modal>
+      {/* Team Logo Upload Modal */}
+      <Modal
+        visible={logoModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setLogoModalOpen(false)}
+      >
+        <View style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setLogoModalOpen(false)}
+          />
+          <View style={[styles.modalSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>Update Team Logo</Text>
+              <Pressable onPress={() => setLogoModalOpen(false)} hitSlop={10}>
+                <X size={20} color={colors.muted} />
+              </Pressable>
+            </View>
+            <View style={{ padding: 18, alignItems: 'center', gap: 14 }}>
+              <TeamAvatar name={team?.name || 'Team'} logoUrl={team?.logoUrl} size={86} />
+              <ImageCropUploadButtons
+                aspect={[1, 1]}
+                target="community_avatar"
+                onUploaded={async (res) => {
+                  if (!team) return;
+                  try {
+                    await teamsApi.updateTeamDetails(team.id, { logoUrl: res.url });
+                    setLogoModalOpen(false);
+                    setBanner({ type: 'ok', text: 'Team logo updated!' });
+                    await refetchDetail();
+                    void qc.invalidateQueries({ queryKey: ['teams', 'list'] });
+                    void qc.invalidateQueries({ queryKey: ['teams', 'my'] });
+                  } catch (err) {
+                    setBanner({ type: 'err', text: extractApiError(err, 'Failed to save team logo.') });
+                  }
+                }}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Add / Edit Squad Player Modal */}
+      <Modal
+        visible={playerModalOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setPlayerModalOpen(false)}
+      >
+        <View style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={() => setPlayerModalOpen(false)}
+          />
+          <View style={[styles.modalSheet, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <View style={[styles.modalHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {editingPlayer ? 'Edit Squad Player' : 'Add Squad Player'}
+              </Text>
+              <Pressable onPress={() => setPlayerModalOpen(false)} hitSlop={10}>
+                <X size={20} color={colors.muted} />
+              </Pressable>
+            </View>
+            <View style={{ padding: 18, gap: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                <TeamAvatar
+                  name={playerDraft.name || 'Player'}
+                  logoUrl={playerDraft.avatarUrl || undefined}
+                  size={56}
+                />
+                <View style={{ flex: 1 }}>
+                  <ImageCropUploadButtons
+                    label="Player Photo (with Crop)"
+                    aspect={[1, 1]}
+                    target="community_avatar"
+                    compact
+                    onUploaded={(res) =>
+                      setPlayerDraft((d) => ({
+                        ...d,
+                        avatarUrl: res.url,
+                        avatarPublicId: res.id || '',
+                      }))
+                    }
+                  />
+                </View>
+              </View>
+              <TextInput
+                value={playerDraft.name}
+                onChangeText={(v) => setPlayerDraft((d) => ({ ...d, name: v }))}
+                placeholder="Player full name *"
+                placeholderTextColor={colors.muted}
+                style={[styles.singleInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
+              />
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <TextInput
+                  value={playerDraft.position}
+                  onChangeText={(v) => setPlayerDraft((d) => ({ ...d, position: v }))}
+                  placeholder="Role / Position"
+                  placeholderTextColor={colors.muted}
+                  style={[styles.singleInput, { flex: 1, backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
+                />
+                <TextInput
+                  value={playerDraft.jerseyNumber}
+                  onChangeText={(v) => setPlayerDraft((d) => ({ ...d, jerseyNumber: v.replace(/[^\d]/g, '').slice(0, 3) }))}
+                  placeholder="Jersey #"
+                  placeholderTextColor={colors.muted}
+                  keyboardType="number-pad"
+                  style={[styles.singleInput, { width: 92, backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
+                />
+              </View>
+              <View style={styles.actionsRow}>
+                <Pressable
+                  onPress={() => setPlayerModalOpen(false)}
+                  style={[styles.followBtn, { flex: 1, backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+                >
+                  <Text style={[styles.followBtnText, { color: colors.text }]}>Cancel</Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => void handleSaveSquadPlayer()}
+                  disabled={savingPlayer}
+                  style={[styles.primaryBtn, { flex: 1, marginTop: 0, backgroundColor: colors.brand }]}
+                >
+                  {savingPlayer ? (
+                    <ActivityIndicator size="small" color={colors.white} />
+                  ) : (
+                    <Text style={[styles.primaryBtnText, { color: colors.white }]}>
+                      {editingPlayer ? 'Save Changes' : 'Add Player'}
+                    </Text>
+                  )}
+                </Pressable>
+              </View>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -676,6 +932,7 @@ function RecordCell({
   value: number | string;
   accent?: string;
 }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.recordCell}>
       <Text style={[styles.recordVal, accent ? { color: accent } : null]}>
@@ -686,7 +943,17 @@ function RecordCell({
   );
 }
 
-function PlayerCard({ player }: { player: TeamPlayerItem }) {
+function PlayerCard({
+  player,
+  canEdit,
+  onEdit,
+}: {
+  player: TeamPlayerItem;
+  canEdit?: boolean;
+  onEdit?: () => void;
+}) {
+  const styles = useScreenStyles();
+  const { colors } = useTheme();
   const details = [
     player.position || player.role,
     player.battingStyle,
@@ -699,32 +966,45 @@ function PlayerCard({ player }: { player: TeamPlayerItem }) {
       onPress={() => {
         if (player.id) router.push(`/players/${player.id}`);
       }}
-      style={styles.playerCard}
+      style={[styles.playerCard, { backgroundColor: colors.surface, borderColor: colors.border }]}
     >
       <TeamAvatar name={player.name} logoUrl={player.avatarUrl} size={44} />
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <View style={styles.nameLine}>
-          <Text style={styles.playerName} numberOfLines={1}>
+          <Text style={[styles.playerName, { color: colors.text }]} numberOfLines={1}>
             {player.name}
           </Text>
-          {player.isVerified ? <BadgeCheck size={14} color={COLORS.emerald} /> : null}
+          {player.isVerified ? <BadgeCheck size={14} color={colors.emerald} /> : null}
         </View>
         {details.length > 0 ? (
-          <Text style={styles.metaText} numberOfLines={1}>
+          <Text style={[styles.metaText, { color: colors.muted }]} numberOfLines={1}>
             {details.join(' · ')}
           </Text>
         ) : null}
       </View>
       {typeof player.jerseyNumber === 'number' ? (
-        <View style={styles.jerseyBox}>
-          <Text style={styles.jerseyText}>#{player.jerseyNumber}</Text>
+        <View style={[styles.jerseyBox, { backgroundColor: colors.bg, borderColor: colors.border }]}>
+          <Text style={[styles.jerseyText, { color: colors.brand }]}>#{player.jerseyNumber}</Text>
         </View>
+      ) : null}
+      {canEdit && onEdit ? (
+        <Pressable
+          onPress={(e) => {
+            e.stopPropagation();
+            onEdit();
+          }}
+          hitSlop={8}
+          style={[styles.editPlayerBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+        >
+          <Pencil size={13} color={colors.brand} />
+        </Pressable>
       ) : null}
     </Pressable>
   );
 }
 
 function TeamStreamCard({ stream }: { stream: LiveStreamData }) {
+  const styles = useScreenStyles();
   const status = resolveMatchStatus(stream, stream.score || null);
   const stStyle = getMatchStatusStyle(status);
   const score = getHeroScoreParts(stream);
@@ -771,7 +1051,12 @@ function TeamStreamCard({ stream }: { stream: LiveStreamData }) {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   center: {
     flex: 1,
@@ -934,7 +1219,7 @@ const styles = StyleSheet.create({
   },
   tabBtnActive: { borderBottomColor: COLORS.brand },
   tabText: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
-  tabTextActive: { color: COLORS.white },
+  tabTextActive: { color: COLORS.textPrimary },
   emptyBox: {
     paddingVertical: 30,
     paddingHorizontal: 20,
@@ -1025,7 +1310,7 @@ const styles = StyleSheet.create({
   },
   scoreTeam: { flex: 1, color: COLORS.textPrimary, fontSize: 13, fontWeight: '700' },
   scoreVal: {
-    color: COLORS.white,
+    color: COLORS.textPrimary,
     fontSize: 14,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
@@ -1081,5 +1366,44 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     fontSize: 13,
     textAlignVertical: 'top',
+  },
+  avatarEditBadge: {
+    position: 'absolute',
+    right: -2,
+    bottom: -2,
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addPlayerBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    paddingVertical: 11,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  addPlayerBarText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  singleInput: {
+    height: 44,
+    borderRadius: 11,
+    borderWidth: 1,
+    paddingHorizontal: 12,
+    fontSize: 13.5,
+  },
+  editPlayerBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 8,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

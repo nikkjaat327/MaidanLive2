@@ -31,6 +31,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import { homeApi } from '../../src/services/homeApi';
 import {
   MyTeamItem,
@@ -40,8 +41,10 @@ import {
 } from '../../src/services/teamsApi';
 import { extractApiError } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { SPORT_KEYS, formatCompactCount } from '../../src/utils/formatters';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
 
 type TeamsTab = 'all' | 'verified' | 'my-teams' | 'following';
 type AvailabilityFilter = '' | 'trials' | 'open-slots' | 'full';
@@ -53,6 +56,9 @@ function isTeamVerified(team: TeamItem): boolean {
 }
 
 export default function TeamsScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { user, setUser } = useAuth();
   const qc = useQueryClient();
   const { create: createParam } = useLocalSearchParams<{ create?: string }>();
@@ -89,6 +95,7 @@ export default function TeamsScreen() {
     city: '',
     captainName: '',
     bio: '',
+    logoUrl: '',
   });
 
   const allTeamsQuery = useQuery({
@@ -295,6 +302,7 @@ export default function TeamsScreen() {
         city: createDraft.city.trim() || undefined,
         captainName: createDraft.captainName.trim() || undefined,
         bio: createDraft.bio.trim() || undefined,
+        logoUrl: createDraft.logoUrl || undefined,
       });
       setCreateModalOpen(false);
       setCreateDraft({
@@ -304,6 +312,7 @@ export default function TeamsScreen() {
         city: '',
         captainName: user?.name || '',
         bio: '',
+        logoUrl: '',
       });
       setBannerSuccess(`${res.team.name} created successfully.`);
       setActiveTab('my-teams');
@@ -343,23 +352,26 @@ export default function TeamsScreen() {
             <View style={{ flex: 1, gap: 4 }}>
               <View style={styles.heroEyebrowRow}>
                 <Users size={13} color={COLORS.emerald} />
-                <Text style={styles.heroEyebrow}>SQUADS & CLUBS</Text>
+                <Text style={styles.heroEyebrow}>{tr('SQUADS & CLUBS', 'स्क्वाड और क्लब')}</Text>
               </View>
-              <Text style={styles.heroTitle}>Teams</Text>
+              <Text style={styles.heroTitle}>{tr('Teams', 'टीमें')}</Text>
               <Text style={styles.heroDesc}>
-                Registered squads and clubs competing across MaidanLive broadcasts.
+                {tr(
+                  'Registered squads and clubs competing across MaidanLive broadcasts.',
+                  'MaidanLive पर प्रतिस्पर्धा करने वाली पंजीकृत टीमें और क्लब।'
+                )}
               </Text>
             </View>
             <Pressable onPress={openCreateModal} style={styles.createBtn}>
               <Plus size={15} color={COLORS.white} />
-              <Text style={styles.createBtnText}>Create</Text>
+              <Text style={styles.createBtnText}>{tr('Create', 'बनाएं')}</Text>
             </Pressable>
           </View>
 
           <View style={styles.statsRow}>
-            <StatTile value={formatCompactCount(allTeams.length)} label="Teams" />
-            <StatTile value={formatCompactCount(tournamentsCount)} label="Tournaments" />
-            <StatTile value={formatCompactCount(liveMatchesCount)} label="Live Now" />
+            <StatTile value={formatCompactCount(allTeams.length)} label={tr('Teams', 'टीमें')} />
+            <StatTile value={formatCompactCount(tournamentsCount)} label={tr('Tournaments', 'टूर्नामेंट')} />
+            <StatTile value={formatCompactCount(liveMatchesCount)} label={tr('Live Now', 'अभी लाइव')} />
           </View>
         </View>
 
@@ -370,7 +382,7 @@ export default function TeamsScreen() {
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Search teams by name, city or sport..."
+              placeholder={tr('Search teams by name, city or sport...', 'नाम, शहर या खेल से टीम खोजें...')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
               returnKeyType="search"
@@ -414,7 +426,7 @@ export default function TeamsScreen() {
                 !sportFilter && styles.sportChipTextActive,
               ]}
             >
-              All Sports
+              {tr('All Sports', 'सभी खेल')}
             </Text>
           </Pressable>
           {SPORT_KEYS.map((sp) => {
@@ -446,10 +458,10 @@ export default function TeamsScreen() {
         >
           {(
             [
-              { id: 'all', label: `All (${filteredTeams.length})` },
-              { id: 'verified', label: 'Verified' },
-              { id: 'my-teams', label: 'My Teams' },
-              { id: 'following', label: 'Following' },
+              { id: 'all', label: `${tr('All', 'सभी')} (${filteredTeams.length})` },
+              { id: 'verified', label: tr('Verified', 'सत्यापित') },
+              { id: 'my-teams', label: tr('My Teams', 'मेरी टीमें') },
+              { id: 'following', label: tr('Following', 'फ़ॉलोइंग') },
             ] as const
           ).map((t) => {
             const active = activeTab === t.id;
@@ -516,36 +528,36 @@ export default function TeamsScreen() {
         {activeTab === 'my-teams' ? (
           !user ? (
             <GuestGateCard
-              title="View Your Teams"
-              desc="Sign in to create squads and manage teams you joined on MaidanLive."
+              title={tr('View Your Teams', 'अपनी टीमें देखें')}
+              desc={tr('Sign in to create squads and manage teams you joined on MaidanLive.', 'टीम बनाने और शामिल टीमों को मैनेज करने के लिए साइन इन करें।')}
             />
           ) : myTeamsQuery.isPending && myTeams.length === 0 ? (
-            <LoadingBox label="Loading your teams..." />
+            <LoadingBox label={tr('Loading your teams...', 'आपकी टीमें लोड हो रही हैं...')} />
           ) : myTeamsQuery.isError && myTeams.length === 0 ? (
             <ErrorBox
-              message={extractApiError(myTeamsQuery.error, 'Unable to load your teams.')}
+              message={extractApiError(myTeamsQuery.error, tr('Unable to load your teams.', 'आपकी टीमें लोड नहीं हो सकीं।'))}
               onRetry={() => void refetchMyTeams()}
             />
           ) : myTeams.length === 0 ? (
             <EmptyBox
               icon={<Shield size={26} color={COLORS.textMuted} />}
-              title="No teams yet"
-              desc="Create your own squad to invite players and register for tournaments."
-              actionLabel="Create Team"
+              title={tr('No teams yet', 'अभी कोई टीम नहीं')}
+              desc={tr('Create your own squad to invite players and register for tournaments.', 'खिलाड़ियों को आमंत्रित करने और टूर्नामेंट में शामिल होने के लिए अपनी टीम बनाएं।')}
+              actionLabel={tr('Create Team', 'टीम बनाएं')}
               onAction={openCreateModal}
             />
           ) : (
             <View style={{ gap: 12 }}>
               <View style={styles.mySummaryCard}>
                 <View>
-                  <Text style={styles.mySummaryEyebrow}>COMMAND CENTER</Text>
-                  <Text style={styles.mySummaryTitle}>My Teams ({myTeams.length})</Text>
+                  <Text style={styles.mySummaryEyebrow}>{tr('COMMAND CENTER', 'कमांड सेंटर')}</Text>
+                  <Text style={styles.mySummaryTitle}>{tr('My Teams', 'मेरी टीमें')} ({myTeams.length})</Text>
                 </View>
                 <View style={styles.mySummaryStat}>
                   <Text style={styles.mySummaryStatVal}>
                     {myTeams.filter((t) => Boolean(t.hasStartingLineup)).length}
                   </Text>
-                  <Text style={styles.mySummaryStatLabel}>Lineup Ready</Text>
+                  <Text style={styles.mySummaryStatLabel}>{tr('Lineup Ready', 'लाइनअप तैयार')}</Text>
                 </View>
               </View>
               {myTeams.map((team) => (
@@ -555,11 +567,11 @@ export default function TeamsScreen() {
           )
         ) : activeTab === 'following' && !user ? (
           <GuestGateCard
-            title="Followed Teams"
-            desc="Sign in to bookmark and follow squads for live match updates."
+            title={tr('Followed Teams', 'फ़ॉलो की गई टीमें')}
+            desc={tr('Sign in to bookmark and follow squads for live match updates.', 'लाइव मैच अपडेट के लिए टीमों को बुकमार्क व फ़ॉलो करने के लिए साइन इन करें।')}
           />
         ) : loadingAll ? (
-          <LoadingBox label="Loading registered teams..." />
+          <LoadingBox label={tr('Loading registered teams...', 'पंजीकृत टीमें लोड हो रही हैं...')} />
         ) : loadError && allTeams.length === 0 ? (
           <ErrorBox message={loadError} onRetry={() => void refetchTeams()} />
         ) : displayedTeams.length === 0 ? (
@@ -567,15 +579,15 @@ export default function TeamsScreen() {
             icon={<Users size={26} color={COLORS.textMuted} />}
             title={
               activeTab === 'following'
-                ? 'No followed teams yet'
+                ? tr('No followed teams yet', 'अभी कोई फ़ॉलो की गई टीम नहीं')
                 : activeTab === 'verified'
-                ? 'No verified teams found'
-                : 'No teams found'
+                ? tr('No verified teams found', 'कोई सत्यापित टीम नहीं मिली')
+                : tr('No teams found', 'कोई टीम नहीं मिली')
             }
             desc={
               activeTab === 'following'
-                ? 'Tap the bookmark icon on any team card to pin it here.'
-                : 'Try clearing your search or filters to view registered squads.'
+                ? tr('Tap the bookmark icon on any team card to pin it here.', 'किसी भी टीम को यहाँ पिन करने के लिए बुकमार्क आइकन दबाएं।')
+                : tr('Try clearing your search or filters to view registered squads.', 'पंजीकृत टीमें देखने के लिए खोज या फ़िल्टर साफ़ करें।')
             }
           />
         ) : (
@@ -608,7 +620,7 @@ export default function TeamsScreen() {
           />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Filter Teams</Text>
+              <Text style={styles.modalTitle}>{tr('Filter Teams', 'टीमें फ़िल्टर करें')}</Text>
               <Pressable onPress={() => setFilterModalOpen(false)} hitSlop={10}>
                 <X size={20} color={COLORS.textSecondary} />
               </Pressable>
@@ -731,12 +743,31 @@ export default function TeamsScreen() {
           />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Create New Team</Text>
+              <Text style={styles.modalTitle}>{tr('Create New Team', 'नई टीम बनाएं')}</Text>
               <Pressable onPress={() => setCreateModalOpen(false)} hitSlop={10}>
                 <X size={20} color={COLORS.textSecondary} />
               </Pressable>
             </View>
             <ScrollView contentContainerStyle={styles.modalBody}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 4 }}>
+                <TeamAvatar
+                  name={createDraft.name || 'Team'}
+                  logoUrl={createDraft.logoUrl || undefined}
+                  size={56}
+                />
+                <View style={{ flex: 1 }}>
+                  <ImageCropUploadButtons
+                    label="Team Logo (optional)"
+                    aspect={[1, 1]}
+                    target="community_avatar"
+                    compact
+                    onUploaded={(res) =>
+                      setCreateDraft((d) => ({ ...d, logoUrl: res.url }))
+                    }
+                  />
+                </View>
+              </View>
+
               <Text style={styles.groupLabel}>Team Name *</Text>
               <TextInput
                 value={createDraft.name}
@@ -852,6 +883,8 @@ function TeamCard({
   onFollow: () => void;
   onShare: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const verified = isTeamVerified(team);
   const maxSquad = getTeamMaxSquadSize(team);
   const tourName =
@@ -944,6 +977,8 @@ function TeamCard({
 }
 
 function MyTeamCard({ team }: { team: MyTeamItem }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const maxSquad = getTeamMaxSquadSize(team);
   const current = Math.max(team.playerCount ?? 0, team.memberCount ?? 0);
   const pct = maxSquad > 0 ? Math.min(100, Math.round((current / maxSquad) * 100)) : 0;
@@ -1009,6 +1044,7 @@ function MyTeamCard({ team }: { team: MyTeamItem }) {
 }
 
 function StatTile({ value, label }: { value: string; label: string }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.statTile}>
       <Text style={styles.statVal}>{value}</Text>
@@ -1018,6 +1054,8 @@ function StatTile({ value, label }: { value: string; label: string }) {
 }
 
 function FilterChip({ label, onClear }: { label: string; onClear: () => void }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <Pressable onPress={onClear} style={styles.activeChip}>
       <Text style={styles.activeChipText}>{label}</Text>
@@ -1027,6 +1065,8 @@ function FilterChip({ label, onClear }: { label: string; onClear: () => void }) 
 }
 
 function GuestGateCard({ title, desc }: { title: string; desc: string }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <View style={styles.stateBox}>
       <View style={styles.lockCircle}>
@@ -1047,6 +1087,8 @@ function GuestGateCard({ title, desc }: { title: string; desc: string }) {
 }
 
 function LoadingBox({ label }: { label: string }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <View style={styles.stateBox}>
       <ActivityIndicator size="small" color={COLORS.brand} />
@@ -1056,6 +1098,8 @@ function LoadingBox({ label }: { label: string }) {
 }
 
 function ErrorBox({ message, onRetry }: { message: string; onRetry: () => void }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <View style={styles.stateBox}>
       <Users size={26} color={COLORS.textMuted} />
@@ -1081,6 +1125,7 @@ function EmptyBox({
   actionLabel?: string;
   onAction?: () => void;
 }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.stateBox}>
       {icon}
@@ -1095,7 +1140,12 @@ function EmptyBox({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -1266,7 +1316,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   tabTextActive: {
-    color: COLORS.white,
+    color: COLORS.textPrimary,
   },
   errorBanner: {
     flexDirection: 'row',

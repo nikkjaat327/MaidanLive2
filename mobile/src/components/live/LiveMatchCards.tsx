@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import {
   Bell,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react-native';
 import { LiveStreamData } from '../../types/models';
 import { COLORS } from '../../theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
 import {
   formatCompactCount,
   getHeroScoreParts,
@@ -106,6 +108,8 @@ export function LiveBroadcastCard({
   featured?: boolean;
   onPress: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const thumb = resolveStreamThumbnailUrl(stream, false);
   const score = getHeroScoreParts(stream);
   const showViewers =
@@ -217,6 +221,8 @@ export function UpcomingFixtureCard({
   onToggleReminder: () => void;
   onPress: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const dp = getUpcomingDateParts(stream.matchDate);
   const cardTitle =
     stream.tournamentName ||
@@ -329,7 +335,12 @@ export function UpcomingFixtureCard({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   liveCard: {
     aspectRatio: 16 / 10.6,
     borderRadius: 16,

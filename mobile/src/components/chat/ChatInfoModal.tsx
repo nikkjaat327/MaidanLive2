@@ -129,12 +129,21 @@ export function ChatInfoModal({
     if (!canEditInfo) return;
     const res =
       source === 'camera'
-        ? await captureMediaWithCamera({ allowVideos: false }).then((r) => ({
+        ? await captureMediaWithCamera({
+            allowVideos: false,
+            allowsEditing: true,
+            aspect: [1, 1],
+          }).then((r) => ({
             assets: r.asset ? [r.asset] : [],
             error: r.error,
             cancelled: r.cancelled,
           }))
-        : await pickMediaFromLibrary({ allowVideos: false, allowsMultiple: false });
+        : await pickMediaFromLibrary({
+            allowVideos: false,
+            allowsMultiple: false,
+            allowsEditing: true,
+            aspect: [1, 1],
+          });
     if (res.error) {
       showToast(res.error, 'err', 3500);
       return;
@@ -778,7 +787,11 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   avatarBusy: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     borderRadius: 42,
     backgroundColor: 'rgba(0,0,0,0.5)',
     alignItems: 'center',

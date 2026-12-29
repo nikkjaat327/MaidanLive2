@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -31,6 +31,7 @@ import {
   ScoreHistoryItem,
 } from '../../src/types/models';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import {
   formatCompactCount,
   resolveStreamThumbnailUrl,
@@ -49,6 +50,8 @@ import {
 type DetailTab = 'timeline' | 'stats' | 'squads' | 'highlights' | 'info';
 
 export default function LiveMatchDetailScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { id } = useLocalSearchParams<{ id: string }>();
   const matchId = typeof id === 'string' ? id : '';
 
@@ -417,7 +420,12 @@ export default function LiveMatchDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

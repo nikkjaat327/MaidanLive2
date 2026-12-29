@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -37,8 +37,11 @@ import {
   type AcademySportProgram,
 } from '../../src/services/academiesApi';
 import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
+import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
 
@@ -114,6 +117,9 @@ function normalizeBatches(raw?: unknown): Array<'Boys' | 'Girls'> {
 }
 
 export default function AcademyRegistrationScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { user } = useAuth();
   const { editId: rawEditId } = useLocalSearchParams<{ editId?: string }>();
   const editAcademyId = Array.isArray(rawEditId) ? rawEditId[0] : rawEditId || '';
@@ -600,16 +606,18 @@ export default function AcademyRegistrationScreen() {
   if (!user) {
     return (
       <View style={styles.center}>
-        <Stack.Screen options={{ title: 'Register Academy' }} />
+        <Stack.Screen options={{ title: tr('Register Academy', 'एकेडमी रजिस्टर करें') }} />
         <Building2 size={36} color={COLORS.brand} />
-        <Text style={styles.guestTitle}>Sign in to Register Your Academy</Text>
+        <Text style={styles.guestTitle}>{tr('Sign in to Register Your Academy', 'एकेडमी रजिस्टर करने के लिए साइन इन करें')}</Text>
         <Text style={styles.mutedCenter}>
-          Create or sign in to your MaidanLive account to list your sports academy and manage
-          student enquiries.
+          {tr(
+            'Create or sign in to your MaidanLive account to list your sports academy and manage student enquiries.',
+            'अपनी स्पोर्ट्स एकेडमी लिस्ट करने और पूछताछ मैनेज करने के लिए MaidanLive अकाउंट में साइन इन करें।'
+          )}
         </Text>
         <Pressable onPress={() => router.push('/login')} style={styles.primaryBtn}>
           <LogIn size={16} color={COLORS.white} />
-          <Text style={styles.primaryBtnText}>Sign In</Text>
+          <Text style={styles.primaryBtnText}>{tr('Sign In', 'साइन इन')}</Text>
         </Pressable>
       </View>
     );
@@ -618,9 +626,9 @@ export default function AcademyRegistrationScreen() {
   if (loadingExisting) {
     return (
       <View style={styles.center}>
-        <Stack.Screen options={{ title: 'Edit Academy' }} />
+        <Stack.Screen options={{ title: tr('Edit Academy', 'एकेडमी संपादित करें') }} />
         <ActivityIndicator size="small" color={COLORS.brand} />
-        <Text style={styles.mutedCenter}>Loading academy details...</Text>
+        <Text style={styles.mutedCenter}>{tr('Loading academy details...', 'एकेडमी विवरण लोड हो रहा है...')}</Text>
       </View>
     );
   }
@@ -632,7 +640,7 @@ export default function AcademyRegistrationScreen() {
     >
       <Stack.Screen
         options={{
-          title: isEditMode ? 'Edit Academy' : 'Register Academy',
+          title: isEditMode ? tr('Edit Academy', 'एकेडमी संपादित करें') : tr('Register Academy', 'एकेडमी रजिस्टर करें'),
         }}
       />
 
@@ -642,16 +650,18 @@ export default function AcademyRegistrationScreen() {
       >
         <View style={styles.headerCard}>
           <Text style={styles.eyebrow}>
-            {isEditMode ? 'UPDATE LISTING' : 'LIST YOUR CENTER'}
+            {isEditMode ? tr('UPDATE LISTING', 'लिस्टिंग अपडेट करें') : tr('LIST YOUR CENTER', 'अपना केंद्र जोड़ें')}
           </Text>
           <Text style={styles.pageTitle}>
             {isEditMode
-              ? `Edit ${existingAcademy?.name || 'Academy'}`
-              : 'Register Your Sports Academy'}
+              ? `${tr('Edit', 'संपादित करें')} ${existingAcademy?.name || tr('Academy', 'एकेडमी')}`
+              : tr('Register Your Sports Academy', 'अपनी स्पोर्ट्स एकेडमी रजिस्टर करें')}
           </Text>
           <Text style={styles.mutedText}>
-            Submit academy details, photos, programs, fees, and owner ID. Listings publish
-            after Admin verification.
+            {tr(
+              'Submit academy details, photos, programs, fees, and owner ID. Listings publish after Admin verification.',
+              'एकेडमी विवरण, फ़ोटो, प्रोग्राम, फ़ीस और मालिक का आईडी सबमिट करें। एडमिन सत्यापन के बाद लिस्टिंग लाइव होगी।'
+            )}
           </Text>
         </View>
 
@@ -709,7 +719,7 @@ export default function AcademyRegistrationScreen() {
 
         {/* 1. Basic & Contact Info */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>1. Basic & Contact Info</Text>
+          <Text style={styles.sectionTitle}>{tr('1. Basic & Contact Info', '1. बुनियादी और संपर्क जानकारी')}</Text>
           <Field label="Academy Name *" value={name} onChangeText={setName} placeholder="e.g. Champions Elite Academy" />
           <Field label="Owner / Manager Name *" value={ownerManagerName} onChangeText={setOwnerManagerName} placeholder="e.g. Rajesh Sharma" />
           <View style={styles.twoCol}>
@@ -761,25 +771,48 @@ export default function AcademyRegistrationScreen() {
 
         {/* 2. Academy Photos */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>2. Academy Photos ({images.length}/5) *</Text>
+          <Text style={styles.sectionTitle}>{tr('2. Academy Photos', '2. एकेडमी फ़ोटो')} ({images.length}/5) *</Text>
           <Text style={styles.mutedSmall}>
-            Add 1–5 public image URLs or upload files from camera/gallery on the web app.
+            {tr(
+              'Upload 1–5 photos from gallery or camera (crop before upload) or paste a URL.',
+              'गैलरी या कैमरे से 1–5 फ़ोटो अपलोड करें (अपलोड से पहले क्रॉप करें) या URL पेस्ट करें।'
+            )}
           </Text>
           {images.length < 5 ? (
-            <View style={styles.inlineAddRow}>
-              <TextInput
-                value={imageUrlInput}
-                onChangeText={setImageUrlInput}
-                placeholder="https://... photo URL"
-                placeholderTextColor={COLORS.textMuted}
-                autoCapitalize="none"
-                style={[styles.input, { flex: 1 }]}
+            <>
+              <ImageCropUploadButtons
+                aspect={[16, 9]}
+                target="ACADEMY_IMAGE"
+                compact
+                onUploaded={(uploaded) => {
+                  setImages((prev) => {
+                    if (prev.length >= 5) return prev;
+                    return [
+                      ...prev,
+                      {
+                        url: uploaded.url,
+                        fileId: uploaded.fileId || uploaded.id,
+                        isPrimary: prev.length === 0,
+                      },
+                    ];
+                  });
+                }}
               />
-              <Pressable onPress={handleAddImageUrl} style={styles.addMiniBtn}>
-                <Plus size={16} color={COLORS.white} />
-                <Text style={styles.addMiniBtnText}>Add</Text>
-              </Pressable>
-            </View>
+              <View style={styles.inlineAddRow}>
+                <TextInput
+                  value={imageUrlInput}
+                  onChangeText={setImageUrlInput}
+                  placeholder="https://... photo URL"
+                  placeholderTextColor={COLORS.textMuted}
+                  autoCapitalize="none"
+                  style={[styles.input, { flex: 1 }]}
+                />
+                <Pressable onPress={handleAddImageUrl} style={styles.addMiniBtn}>
+                  <Plus size={16} color={COLORS.white} />
+                  <Text style={styles.addMiniBtnText}>Add</Text>
+                </Pressable>
+              </View>
+            </>
           ) : null}
 
           {images.map((img, idx) => {
@@ -829,13 +862,13 @@ export default function AcademyRegistrationScreen() {
         {/* 3. Sports Programs */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>3. Sports Programs (Optional)</Text>
+            <Text style={styles.sectionTitle}>{tr('3. Sports Programs (Optional)', '3. स्पोर्ट्स प्रोग्राम (वैकल्पिक)')}</Text>
             <Pressable
               onPress={() => setSports((prev) => [createEmptyProgram(), ...prev])}
               style={styles.addChipBtn}
             >
               <Plus size={14} color={COLORS.white} />
-              <Text style={styles.addChipText}>Add Sport</Text>
+              <Text style={styles.addChipText}>{tr('Add Sport', 'खेल जोड़ें')}</Text>
             </Pressable>
           </View>
 
@@ -980,7 +1013,7 @@ export default function AcademyRegistrationScreen() {
 
         {/* 4. General Fees */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>4. General Fee Structure (Optional)</Text>
+          <Text style={styles.sectionTitle}>{tr('4. General Fee Structure (Optional)', '4. सामान्य फ़ीस संरचना (वैकल्पिक)')}</Text>
           <View style={styles.chipWrap}>
             {FEE_MODES.map((m) => {
               const active = feeDisplayMode === m.id;
@@ -1033,7 +1066,7 @@ export default function AcademyRegistrationScreen() {
 
         {/* 5. Facilities & Hostel */}
         <View style={styles.sectionCard}>
-          <Text style={styles.sectionTitle}>5. Facilities & Hostel</Text>
+          <Text style={styles.sectionTitle}>{tr('5. Facilities & Hostel', '5. सुविधाएँ और हॉस्टल')}</Text>
           <View style={styles.chipWrap}>
             {FACILITY_OPTIONS.map((opt) => {
               const active = Boolean(facilities[opt.key]);
@@ -1082,7 +1115,7 @@ export default function AcademyRegistrationScreen() {
         {/* 6. Coaches */}
         <View style={styles.sectionCard}>
           <View style={styles.sectionHeaderRow}>
-            <Text style={styles.sectionTitle}>6. Coaches (Optional)</Text>
+            <Text style={styles.sectionTitle}>{tr('6. Coaches (Optional)', '6. कोच (वैकल्पिक)')}</Text>
             <Pressable
               onPress={() =>
                 setCoaches((prev) => [
@@ -1093,7 +1126,7 @@ export default function AcademyRegistrationScreen() {
               style={styles.addChipBtn}
             >
               <Plus size={14} color={COLORS.white} />
-              <Text style={styles.addChipText}>Add Coach</Text>
+              <Text style={styles.addChipText}>{tr('Add Coach', 'कोच जोड़ें')}</Text>
             </Pressable>
           </View>
 
@@ -1305,6 +1338,8 @@ function Field({
   multiline?: boolean;
   maxLength?: number;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <View style={{ gap: 5 }}>
       <Text style={styles.label}>{label}</Text>
@@ -1325,7 +1360,12 @@ function Field({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   center: {
     flex: 1,
     backgroundColor: COLORS.bg,

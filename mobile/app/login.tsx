@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Animated,
@@ -32,9 +32,11 @@ import {
   User,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
+import { useLanguage } from '../src/context/LanguageContext';
 import { authApi } from '../src/services/authApi';
 import { extractApiError } from '../src/api/client';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 
 type Mode = 'login' | 'forgot' | 'reset';
 
@@ -43,6 +45,9 @@ const TRANSITION_DURATION_MS = 1450;
 const AUTH_HERO_IMAGE = require('../assets/auth-athletes.jpg');
 
 export default function CustomerLoginScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { login, user } = useAuth();
   const { height: windowHeight } = useWindowDimensions();
 
@@ -120,7 +125,7 @@ export default function CustomerLoginScreen() {
 
   const handleLogin = async () => {
     if (!email.trim() || !password) {
-      setError('Enter your username, email, or mobile number and password.');
+      setError(tr('Enter your username, email, or mobile number and password.', 'अपना यूज़रनेम, ईमेल या मोबाइल नंबर और पासवर्ड दर्ज करें।'));
       return;
     }
     setSubmitting(true);
@@ -130,7 +135,7 @@ export default function CustomerLoginScreen() {
       const res = await login(email, password, requires2FA ? totpCode : undefined);
       if (res.requires2FA) {
         setRequires2FA(true);
-        setNotice(res.message || 'Enter your 6-digit authenticator code.');
+        setNotice(res.message || tr('Enter your 6-digit authenticator code.', 'अपना 6-अंकों का ऑथेंटिकेटर कोड दर्ज करें।'));
         return;
       }
       if (!didNavigateRef.current) {
@@ -138,7 +143,7 @@ export default function CustomerLoginScreen() {
         router.replace('/(tabs)');
       }
     } catch (err) {
-      setError(extractApiError(err, 'Unable to sign in.'));
+      setError(extractApiError(err, tr('Unable to sign in.', 'साइन इन नहीं हो सका।')));
     } finally {
       setSubmitting(false);
     }
@@ -146,7 +151,7 @@ export default function CustomerLoginScreen() {
 
   const handleForgot = async () => {
     if (!email.trim()) {
-      setError('Enter the email address for your account.');
+      setError(tr('Enter the email address for your account.', 'अपने अकाउंट का ईमेल पता दर्ज करें।'));
       return;
     }
     setSubmitting(true);
@@ -155,10 +160,10 @@ export default function CustomerLoginScreen() {
     try {
       const res = await authApi.forgotPassword(email);
       if (res.resetToken) setResetToken(res.resetToken);
-      setNotice(res.message || 'Reset instructions sent.');
+      setNotice(res.message || tr('Reset instructions sent.', 'रीसेट निर्देश भेजे गए।'));
       setMode('reset');
     } catch (err) {
-      setError(extractApiError(err, 'Unable to request password reset.'));
+      setError(extractApiError(err, tr('Unable to request password reset.', 'पासवर्ड रीसेट का अनुरोध नहीं हो सका।')));
     } finally {
       setSubmitting(false);
     }
@@ -166,7 +171,7 @@ export default function CustomerLoginScreen() {
 
   const handleReset = async () => {
     if (!resetToken.trim() || newPassword.length < 6) {
-      setError('Enter your reset token and a new password (min 6 characters).');
+      setError(tr('Enter your reset token and a new password (min 6 characters).', 'रीसेट टोकन और नया पासवर्ड (कम से कम 6 अक्षर) दर्ज करें।'));
       return;
     }
     setSubmitting(true);
@@ -177,11 +182,11 @@ export default function CustomerLoginScreen() {
         token: resetToken.trim(),
         newPassword,
       });
-      setNotice(res.message || 'Password reset complete. You can now sign in.');
+      setNotice(res.message || tr('Password reset complete. You can now sign in.', 'पासवर्ड रीसेट पूरा हुआ। अब आप साइन इन कर सकते हैं।'));
       setPassword('');
       setMode('login');
     } catch (err) {
-      setError(extractApiError(err, 'Password reset failed.'));
+      setError(extractApiError(err, tr('Password reset failed.', 'पासवर्ड रीसेट विफल रहा।')));
     } finally {
       setSubmitting(false);
     }
@@ -257,7 +262,7 @@ export default function CustomerLoginScreen() {
             >
               <Path
                 d="M0,32 Q0,18 22,15 Q150,1 200,1 Q250,1 378,15 Q400,18 400,32 Z"
-                fill={COLORS.white}
+                fill={COLORS.surface}
               />
             </Svg>
 
@@ -275,15 +280,21 @@ export default function CustomerLoginScreen() {
 
                 <Text style={styles.heading}>
                   {mode === 'login'
-                    ? 'Sign In to MaidanLive'
+                    ? tr('Sign In to MaidanLive', 'MaidanLive में साइन इन करें')
                     : mode === 'forgot'
-                      ? 'Forgot Password'
-                      : 'Reset Your Password'}
+                      ? tr('Forgot Password', 'पासवर्ड भूल गए')
+                      : tr('Reset Your Password', 'अपना पासवर्ड रीसेट करें')}
                 </Text>
                 <Text style={styles.subtitle}>
                   {mode === 'login'
-                    ? 'Access your profile, live streams, highlights, replays, team registrations, and tournament requests.'
-                    : 'Recover access to your MaidanLive account securely.'}
+                    ? tr(
+                        'Access your profile, live streams, highlights, replays, team registrations, and tournament requests.',
+                        'अपनी प्रोफ़ाइल, लाइव स्ट्रीम, हाइलाइट्स, रिप्ले, टीम रजिस्ट्रेशन और टूर्नामेंट अनुरोध देखें।'
+                      )
+                    : tr(
+                        'Recover access to your MaidanLive account securely.',
+                        'अपने MaidanLive अकाउंट तक सुरक्षित रूप से पहुँच प्राप्त करें।'
+                      )}
                 </Text>
               </View>
 
@@ -305,16 +316,16 @@ export default function CustomerLoginScreen() {
                 <View style={styles.form}>
                   <View style={styles.field}>
                     <View style={styles.labelRow}>
-                      <User size={15} color="#475569" />
+                      <User size={15} color={COLORS.textSecondary} />
                       <Text style={styles.label}>
-                        Username, Email, or Mobile Number
+                        {tr('Username, Email, or Mobile Number', 'यूज़रनेम, ईमेल या मोबाइल नंबर')}
                       </Text>
                     </View>
                     <TextInput
                       value={email}
                       onChangeText={setEmail}
-                      placeholder="Enter username, email, or mobile number"
-                      placeholderTextColor="#94A3B8"
+                      placeholder={tr('Enter username, email, or mobile number', 'यूज़रनेम, ईमेल या मोबाइल नंबर दर्ज करें')}
+                      placeholderTextColor={COLORS.textMuted}
                       style={styles.input}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -325,8 +336,8 @@ export default function CustomerLoginScreen() {
                   <View style={styles.field}>
                     <View style={styles.labelBetween}>
                       <View style={styles.labelRow}>
-                        <Lock size={15} color="#475569" />
-                        <Text style={styles.label}>Password</Text>
+                        <Lock size={15} color={COLORS.textSecondary} />
+                        <Text style={styles.label}>{tr('Password', 'पासवर्ड')}</Text>
                       </View>
                       <Pressable
                         onPress={() => {
@@ -336,15 +347,15 @@ export default function CustomerLoginScreen() {
                         }}
                         hitSlop={6}
                       >
-                        <Text style={styles.forgotText}>Forgot password?</Text>
+                        <Text style={styles.forgotText}>{tr('Forgot password?', 'पासवर्ड भूल गए?')}</Text>
                       </Pressable>
                     </View>
                     <View style={styles.passwordWrap}>
                       <TextInput
                         value={password}
                         onChangeText={setPassword}
-                        placeholder="Enter your password"
-                        placeholderTextColor="#94A3B8"
+                        placeholder={tr('Enter your password', 'अपना पासवर्ड दर्ज करें')}
+                        placeholderTextColor={COLORS.textMuted}
                         style={[styles.input, styles.passwordInput]}
                         secureTextEntry={!showPassword}
                         autoCapitalize="none"
@@ -354,13 +365,15 @@ export default function CustomerLoginScreen() {
                         style={styles.eyeBtn}
                         hitSlop={8}
                         accessibilityLabel={
-                          showPassword ? 'Hide password' : 'Show password'
+                          showPassword
+                            ? tr('Hide password', 'पासवर्ड छुपाएं')
+                            : tr('Show password', 'पासवर्ड दिखाएं')
                         }
                       >
                         {showPassword ? (
-                          <Eye size={17} color="#64748B" />
+                          <Eye size={17} color={COLORS.textMuted} />
                         ) : (
-                          <EyeOff size={17} color="#64748B" />
+                          <EyeOff size={17} color={COLORS.textMuted} />
                         )}
                       </Pressable>
                     </View>
@@ -371,14 +384,14 @@ export default function CustomerLoginScreen() {
                       <View style={styles.labelRow}>
                         <ShieldCheck size={15} color={COLORS.brand} />
                         <Text style={styles.label}>
-                          6-Digit Authenticator Code
+                          {tr('6-Digit Authenticator Code', '6-अंकों का ऑथेंटिकेटर कोड')}
                         </Text>
                       </View>
                       <TextInput
                         value={totpCode}
                         onChangeText={setTotpCode}
                         placeholder="000000"
-                        placeholderTextColor="#94A3B8"
+                        placeholderTextColor={COLORS.textMuted}
                         style={styles.input}
                         keyboardType="number-pad"
                         maxLength={6}
@@ -400,7 +413,7 @@ export default function CustomerLoginScreen() {
                     ) : (
                       <>
                         <LogIn size={16} color={COLORS.white} />
-                        <Text style={styles.primaryBtnText}>Sign In</Text>
+                        <Text style={styles.primaryBtnText}>{tr('Sign In', 'साइन इन')}</Text>
                       </>
                     )}
                   </Pressable>
@@ -409,14 +422,14 @@ export default function CustomerLoginScreen() {
                 <View style={styles.form}>
                   <View style={styles.field}>
                     <View style={styles.labelRow}>
-                      <Mail size={15} color="#475569" />
-                      <Text style={styles.label}>Account Email</Text>
+                      <Mail size={15} color={COLORS.textSecondary} />
+                      <Text style={styles.label}>{tr('Account Email', 'अकाउंट ईमेल')}</Text>
                     </View>
                     <TextInput
                       value={email}
                       onChangeText={setEmail}
                       placeholder="you@example.com"
-                      placeholderTextColor="#94A3B8"
+                      placeholderTextColor={COLORS.textMuted}
                       style={styles.input}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -432,7 +445,7 @@ export default function CustomerLoginScreen() {
                     {submitting ? (
                       <ActivityIndicator size="small" color={COLORS.white} />
                     ) : (
-                      <Text style={styles.primaryBtnText}>Send Reset Token</Text>
+                      <Text style={styles.primaryBtnText}>{tr('Send Reset Token', 'रीसेट टोकन भेजें')}</Text>
                     )}
                   </Pressable>
 
@@ -444,21 +457,21 @@ export default function CustomerLoginScreen() {
                     }}
                     style={styles.secondaryLink}
                   >
-                    <Text style={styles.linkMuted}>Back to Sign In</Text>
+                    <Text style={styles.linkMuted}>{tr('Back to Sign In', 'साइन इन पर लौटें')}</Text>
                   </Pressable>
                 </View>
               ) : (
                 <View style={styles.form}>
                   <View style={styles.field}>
                     <View style={styles.labelRow}>
-                      <KeyRound size={15} color="#475569" />
-                      <Text style={styles.label}>Reset Token</Text>
+                      <KeyRound size={15} color={COLORS.textSecondary} />
+                      <Text style={styles.label}>{tr('Reset Token', 'रीसेट टोकन')}</Text>
                     </View>
                     <TextInput
                       value={resetToken}
                       onChangeText={setResetToken}
-                      placeholder="Paste reset token"
-                      placeholderTextColor="#94A3B8"
+                      placeholder={tr('Paste reset token', 'रीसेट टोकन पेस्ट करें')}
+                      placeholderTextColor={COLORS.textMuted}
                       style={styles.input}
                       autoCapitalize="none"
                       autoCorrect={false}
@@ -467,14 +480,14 @@ export default function CustomerLoginScreen() {
 
                   <View style={styles.field}>
                     <View style={styles.labelRow}>
-                      <Lock size={15} color="#475569" />
-                      <Text style={styles.label}>New Password</Text>
+                      <Lock size={15} color={COLORS.textSecondary} />
+                      <Text style={styles.label}>{tr('New Password', 'नया पासवर्ड')}</Text>
                     </View>
                     <TextInput
                       value={newPassword}
                       onChangeText={setNewPassword}
-                      placeholder="Minimum 6 characters"
-                      placeholderTextColor="#94A3B8"
+                      placeholder={tr('Minimum 6 characters', 'कम से कम 6 अक्षर')}
+                      placeholderTextColor={COLORS.textMuted}
                       style={styles.input}
                       secureTextEntry={!showPassword}
                       autoCapitalize="none"
@@ -489,7 +502,7 @@ export default function CustomerLoginScreen() {
                     {submitting ? (
                       <ActivityIndicator size="small" color={COLORS.white} />
                     ) : (
-                      <Text style={styles.primaryBtnText}>Update Password</Text>
+                      <Text style={styles.primaryBtnText}>{tr('Update Password', 'पासवर्ड अपडेट करें')}</Text>
                     )}
                   </Pressable>
 
@@ -501,16 +514,16 @@ export default function CustomerLoginScreen() {
                     }}
                     style={styles.secondaryLink}
                   >
-                    <Text style={styles.linkMuted}>Back to Sign In</Text>
+                    <Text style={styles.linkMuted}>{tr('Back to Sign In', 'साइन इन पर लौटें')}</Text>
                   </Pressable>
                 </View>
               )}
 
               {mode === 'login' ? (
                 <View style={styles.footerRow}>
-                  <Text style={styles.footerText}>New to MaidanLive?</Text>
+                  <Text style={styles.footerText}>{tr('New to MaidanLive?', 'MaidanLive पर नए हैं?')}</Text>
                   <Pressable onPress={() => router.push('/register')} hitSlop={6}>
-                    <Text style={styles.linkAccent}>Create Account</Text>
+                    <Text style={styles.linkAccent}>{tr('Create Account', 'अकाउंट बनाएं')}</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -522,7 +535,12 @@ export default function CustomerLoginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: COLORS.lightBg,
@@ -531,7 +549,11 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   heroStage: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: '#040B1B',
     overflow: 'hidden',
   },
@@ -557,7 +579,8 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     height: '38%',
-    backgroundColor: 'rgba(244, 246, 250, 0.92)',
+    backgroundColor: COLORS.bg,
+    opacity: 0.72,
   },
   topBarSafe: {
     position: 'absolute',
@@ -594,12 +617,12 @@ const styles = StyleSheet.create({
     marginBottom: -1,
   },
   card: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderBottomLeftRadius: 28,
     borderBottomRightRadius: 28,
     borderWidth: 1,
     borderTopWidth: 0,
-    borderColor: 'rgba(226, 232, 240, 0.85)',
+    borderColor: COLORS.border,
     paddingHorizontal: 20,
     paddingTop: 6,
     paddingBottom: 28,
@@ -629,7 +652,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brandLogo: {
-    color: '#0F172A',
+    color: COLORS.textPrimary,
     fontSize: 20,
     fontWeight: '800',
     letterSpacing: -0.4,
@@ -638,14 +661,14 @@ const styles = StyleSheet.create({
     color: COLORS.brand,
   },
   heading: {
-    color: '#0F172A',
+    color: COLORS.textPrimary,
     fontSize: 24,
     fontWeight: '800',
     textAlign: 'center',
     letterSpacing: -0.4,
   },
   subtitle: {
-    color: '#475569',
+    color: COLORS.textSecondary,
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 19,
@@ -673,12 +696,12 @@ const styles = StyleSheet.create({
     gap: 8,
     backgroundColor: COLORS.emeraldLightBg,
     borderWidth: 1,
-    borderColor: '#A7F3D0',
+    borderColor: COLORS.emerald,
     borderRadius: 12,
     padding: 12,
   },
   noticeText: {
-    color: '#047857',
+    color: COLORS.emeraldLightText,
     fontSize: 12.5,
     fontWeight: '600',
     flex: 1,
@@ -701,7 +724,7 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   label: {
-    color: '#1E293B',
+    color: COLORS.textPrimary,
     fontSize: 13,
     fontWeight: '700',
   },
@@ -714,10 +737,10 @@ const styles = StyleSheet.create({
     height: 46,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#CBD5E1',
-    backgroundColor: COLORS.white,
+    borderColor: COLORS.borderStrong,
+    backgroundColor: COLORS.surfaceMuted,
     paddingHorizontal: 14,
-    color: '#0F172A',
+    color: COLORS.textPrimary,
     fontSize: 14,
   },
   passwordWrap: {
@@ -764,7 +787,7 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
   },
   linkMuted: {
-    color: '#475569',
+    color: COLORS.textSecondary,
     fontSize: 13,
     fontWeight: '600',
   },
@@ -776,7 +799,7 @@ const styles = StyleSheet.create({
     paddingTop: 4,
   },
   footerText: {
-    color: '#475569',
+    color: COLORS.textSecondary,
     fontSize: 13,
   },
   linkAccent: {

@@ -83,4 +83,55 @@ export const reelsApi = {
   async deleteReel(reelId: string): Promise<void> {
     await customerApi.delete(`/reels/${encodeURIComponent(reelId)}`);
   },
+
+  async uploadReelVideo(input: {
+    uri: string;
+    name: string;
+    mimeType: string;
+    durationSeconds?: number;
+  }): Promise<{
+    storageProvider: 'cloudinary' | 'local';
+    rawUrl: string;
+    playbackUrl: string;
+    thumbnailUrl: string;
+    publicId: string;
+    bytes: number;
+    mimeType: string;
+    durationSeconds: number;
+    width: number | null;
+    height: number | null;
+  }> {
+    const form = new FormData();
+    form.append('file', {
+      uri: input.uri,
+      name: input.name || 'reel.mp4',
+      type: input.mimeType || 'video/mp4',
+    } as unknown as Blob);
+    if (typeof input.durationSeconds === 'number' && input.durationSeconds > 0) {
+      form.append('durationSeconds', String(Math.round(input.durationSeconds * 10) / 10));
+    }
+    const { data } = await customerApi.post('/reels/upload-local', form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 120_000,
+    });
+    return data;
+  },
+
+  async createReel(payload: {
+    rawUrl: string;
+    publicId?: string;
+    storageProvider?: 'cloudinary' | 'local';
+    thumbnailUrl?: string;
+    mimeType?: string;
+    bytes?: number;
+    durationSeconds?: number;
+    width?: number | null;
+    height?: number | null;
+    caption?: string;
+    sportType?: string;
+    skillTag?: string;
+  }) {
+    const { data } = await customerApi.post('/reels', payload);
+    return data;
+  },
 };

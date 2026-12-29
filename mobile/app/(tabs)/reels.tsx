@@ -39,11 +39,14 @@ import { formatCompactCount } from '../../src/utils/formatters';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { ReelCommentsSheet } from '../../src/components/reels/ReelCommentsSheet';
 import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
+import { useIsInsidePagerSlot } from '../../src/context/PrimaryPagerContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 
 type FeedMode = 'for-you' | 'verified' | 'following';
 const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
 
-export default function ReelsScreen() {
+export function ReelsScreenContent() {
+  const { tr } = useLanguage();
   const [feedMode, setFeedMode] = useState<FeedMode>('for-you');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -238,7 +241,7 @@ export default function ReelsScreen() {
             <Play size={28} color={COLORS.white} fill={COLORS.white} style={{ marginLeft: 3 }} />
           </View>
           <View style={styles.playCaptionRow}>
-            <Text style={styles.playCaption}>Watch video</Text>
+            <Text style={styles.playCaption}>{tr('Watch video', 'वीडियो देखें')}</Text>
             <ExternalLink size={12} color={COLORS.white} />
           </View>
         </Pressable>
@@ -323,9 +326,9 @@ export default function ReelsScreen() {
       <View style={styles.topBar}>
         <View style={styles.modeTabs}>
           {([
-            { key: 'for-you', label: 'For You' },
-            { key: 'verified', label: 'Verified' },
-            { key: 'following', label: 'Following' },
+            { key: 'for-you', label: tr('For You', 'आपके लिए') },
+            { key: 'verified', label: tr('Verified', 'सत्यापित') },
+            { key: 'following', label: tr('Following', 'फ़ॉलोइंग') },
           ] as const).map((tab) => {
             const active = feedMode === tab.key;
             return (
@@ -377,38 +380,51 @@ export default function ReelsScreen() {
         {feedMode === 'following' && !signedIn ? (
           <View style={styles.centerBox}>
             <Film size={28} color={COLORS.brand} />
-            <Text style={styles.emptyTitle}>Sign in to view Following</Text>
+            <Text style={styles.emptyTitle}>
+              {tr('Sign in to view Following', 'फ़ॉलोइंग देखने के लिए साइन इन करें')}
+            </Text>
             <Text style={styles.emptyDesc}>
-              Switch to For You or Verified to browse reels publicly.
+              {tr(
+                'Switch to For You or Verified to browse reels publicly.',
+                'पब्लिक रील्स देखने के लिए आपके लिए या सत्यापित पर जाएं।'
+              )}
             </Text>
           </View>
         ) : isLoading ? (
           <View style={styles.centerBox}>
             <ActivityIndicator size="small" color={COLORS.brand} />
-            <Text style={styles.emptyDesc}>Loading reels...</Text>
+            <Text style={styles.emptyDesc}>{tr('Loading reels...', 'रील्स लोड हो रही हैं...')}</Text>
           </View>
         ) : errorMessage ? (
           <View style={styles.centerBox}>
             <AlertCircle size={24} color={COLORS.live} />
-            <Text style={styles.emptyTitle}>Couldn't load reels</Text>
+            <Text style={styles.emptyTitle}>
+              {tr("Couldn't load reels", 'रील्स लोड नहीं हो सकीं')}
+            </Text>
             <Text style={styles.emptyDesc}>{errorMessage}</Text>
             <Pressable onPress={() => void feedQuery.refetch()} style={styles.retryBtn}>
               <RefreshCw size={14} color={COLORS.white} />
-              <Text style={styles.retryBtnText}>Retry</Text>
+              <Text style={styles.retryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
             </Pressable>
           </View>
         ) : reels.length === 0 ? (
           <View style={styles.centerBox}>
             <Film size={26} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>No reels found</Text>
+            <Text style={styles.emptyTitle}>{tr('No reels found', 'कोई रील नहीं मिली')}</Text>
             <Text style={styles.emptyDesc}>
               {sportFilter === 'ALL'
-                ? 'Pull down to refresh for newly uploaded clips.'
-                : `No ${sportFilter} reels published yet.`}
+                ? tr(
+                    'Pull down to refresh for newly uploaded clips.',
+                    'नई अपलोड की गई क्लिप्स के लिए नीचे खींचकर रिफ्रेश करें।'
+                  )
+                : tr(
+                    `No ${sportFilter} reels published yet.`,
+                    `अभी ${sportFilter} की कोई रील नहीं है।`
+                  )}
             </Text>
             {sportFilter !== 'ALL' ? (
               <Pressable onPress={() => setSportFilter('ALL')} style={styles.retryBtn}>
-                <Text style={styles.retryBtnText}>All Sports</Text>
+                <Text style={styles.retryBtnText}>{tr('All Sports', 'सभी खेल')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -465,7 +481,9 @@ export default function ReelsScreen() {
         <Pressable style={styles.modalOverlay} onPress={() => setFilterOpen(false)}>
           <Pressable style={styles.modalSheet} onPress={() => {}}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Filter Reels by Sport</Text>
+              <Text style={styles.modalTitle}>
+                {tr('Filter Reels by Sport', 'खेल के अनुसार रील्स फ़िल्टर करें')}
+              </Text>
               <Pressable onPress={() => setFilterOpen(false)} hitSlop={8}>
                 <X size={20} color={COLORS.textSecondary} />
               </Pressable>
@@ -774,3 +792,9 @@ const styles = StyleSheet.create({
     color: COLORS.white,
   },
 });
+
+export default function ReelsScreenRoute() {
+  const inPager = useIsInsidePagerSlot();
+  if (!inPager) return null;
+  return <ReelsScreenContent />;
+}

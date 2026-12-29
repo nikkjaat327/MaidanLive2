@@ -27,9 +27,12 @@ import {
 } from 'lucide-react-native';
 import { homeApi } from '../src/services/homeApi';
 import { useAuth } from '../src/context/AuthContext';
+import { usePreferences } from '../src/context/PreferencesContext';
+import { useLanguage } from '../src/context/LanguageContext';
 import { extractApiError } from '../src/api/client';
 import { LiveStreamData } from '../src/types/models';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 import {
   getHeroScoreParts,
   resolveStreamThumbnailUrl,
@@ -41,13 +44,16 @@ type ArchiveTab = 'highlights' | 'replays';
 const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
 
 export default function ReplaysScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { user, loading: authLoading } = useAuth();
+  const { spoilerFree, toggleSpoilerFree } = usePreferences();
   const isAuthenticated = Boolean(user);
 
   const [activeTab, setActiveTab] = useState<ArchiveTab>('highlights');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [search, setSearch] = useState('');
-  const [spoilerFree, setSpoilerFree] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
   const streamsQuery = useQuery({
@@ -201,8 +207,8 @@ export default function ReplaysScreen() {
 
           <Text style={styles.footerText} numberOfLines={1}>
             {spoilerFree
-              ? 'Scores hidden · Tap to watch'
-              : item.score?.finalSummary || item.location || 'Completed match'}
+              ? tr('Scores hidden · Tap to watch', 'स्कोर छुपा है · देखने के लिए टैप करें')
+              : item.score?.finalSummary || item.location || tr('Completed match', 'पूरा हुआ मैच')}
           </Text>
         </View>
       </Pressable>
@@ -213,10 +219,10 @@ export default function ReplaysScreen() {
     <>
       <Stack.Screen
         options={{
-          title: 'Replays & Highlights',
+          title: tr('Replays & Highlights', 'रीप्ले और हाइलाइट्स'),
           headerRight: () => (
             <Pressable
-              onPress={() => setSpoilerFree((p) => !p)}
+              onPress={toggleSpoilerFree}
               style={[styles.spoilerBtn, spoilerFree && styles.spoilerBtnActive]}
               hitSlop={8}
             >
@@ -226,7 +232,7 @@ export default function ReplaysScreen() {
                 <Eye size={14} color={COLORS.textSecondary} />
               )}
               <Text style={[styles.spoilerText, spoilerFree && { color: COLORS.white }]}>
-                {spoilerFree ? 'Hidden' : 'Scores'}
+                {spoilerFree ? tr('Hidden', 'छुपा हुआ') : tr('Scores', 'स्कोर')}
               </Text>
             </Pressable>
           ),
@@ -237,8 +243,8 @@ export default function ReplaysScreen() {
         <View style={styles.controls}>
           <View style={styles.tabsRow}>
             {([
-              { key: 'highlights', label: `Highlights (${highlightsList.length})` },
-              { key: 'replays', label: `Full Replays${isAuthenticated ? ` (${replays.length})` : ''}` },
+              { key: 'highlights', label: `${tr('Highlights', 'हाइलाइट्स')} (${highlightsList.length})` },
+              { key: 'replays', label: `${tr('Full Replays', 'पूरे रीप्ले')}${isAuthenticated ? ` (${replays.length})` : ''}` },
             ] as const).map((tab) => {
               const active = activeTab === tab.key;
               return (
@@ -260,7 +266,7 @@ export default function ReplaysScreen() {
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Search teams, match, tournament..."
+              placeholder={tr('Search teams, match, tournament...', 'टीम, मैच, टूर्नामेंट खोजें...')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
               autoCorrect={false}
@@ -362,7 +368,12 @@ export default function ReplaysScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

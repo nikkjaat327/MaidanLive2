@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   ImageBackground,
@@ -76,8 +76,10 @@ import {
 } from '../../src/services/notificationsApi';
 import { extractApiError } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { EditProfileModal } from '../../src/components/profile/EditProfileModal';
+import { SavedItemsModal } from '../../src/components/profile/SavedItemsModal';
 
 const STADIUM_BANNER = require('../../assets/profile-stadium-banner.jpg');
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
@@ -102,16 +104,20 @@ const DEFAULT_PREFS: NotificationPreferences = {
   directMessages: true,
 };
 
-const ALERT_PREF_ROWS: Array<{ key: keyof NotificationPreferences; label: string }> = [
-  { key: 'matchLive', label: 'Live match start alerts' },
-  { key: 'matchResults', label: 'Match results & finals' },
-  { key: 'scoreUpdates', label: 'Ball-by-ball score alerts' },
-  { key: 'followedTeams', label: 'Followed teams updates' },
-  { key: 'tournamentUpdates', label: 'Tournament announcements' },
-  { key: 'directMessages', label: 'Direct messages' },
-  { key: 'socialFollows', label: 'New followers & requests' },
-  { key: 'socialComments', label: 'Likes & comments' },
-  { key: 'teamInvites', label: 'Team & squad invites' },
+const ALERT_PREF_ROWS: Array<{
+  key: keyof NotificationPreferences;
+  label: string;
+  labelHi: string;
+}> = [
+  { key: 'matchLive', label: 'Live match start alerts', labelHi: 'लाइव मैच शुरू होने के अलर्ट' },
+  { key: 'matchResults', label: 'Match results & finals', labelHi: 'मैच के परिणाम और फ़ाइनल' },
+  { key: 'scoreUpdates', label: 'Ball-by-ball score alerts', labelHi: 'बॉल-बाय-बॉल स्कोर अलर्ट' },
+  { key: 'followedTeams', label: 'Followed teams updates', labelHi: 'फ़ॉलो की गई टीमों के अपडेट' },
+  { key: 'tournamentUpdates', label: 'Tournament announcements', labelHi: 'टूर्नामेंट घोषणाएं' },
+  { key: 'directMessages', label: 'Direct messages', labelHi: 'डायरेक्ट मैसेज' },
+  { key: 'socialFollows', label: 'New followers & requests', labelHi: 'नए फ़ॉलोअर्स और अनुरोध' },
+  { key: 'socialComments', label: 'Likes & comments', labelHi: 'लाइक्स और कमेंट्स' },
+  { key: 'teamInvites', label: 'Team & squad invites', labelHi: 'टीम और स्क्वाड आमंत्रण' },
 ];
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
@@ -121,6 +127,8 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 type AccordionKey = 'alerts' | 'appearance' | 'explore' | 'security';
 
 export default function ProfileTabScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { user, loading, logout, refreshProfile, setUser } = useAuth();
   const { isDark, setMode, accentKey, setAccentKey, accent, colors } =
     useTheme();
@@ -129,6 +137,7 @@ export default function ProfileTabScreen() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [savedOpen, setSavedOpen] = useState(false);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
 
@@ -345,7 +354,7 @@ export default function ProfileTabScreen() {
             onRefresh={onRefresh}
             tintColor={COLORS.brand}
             colors={[COLORS.brand]}
-            progressBackgroundColor={COLORS.white}
+            progressBackgroundColor={colors.surface}
           />
         }
       >
@@ -412,7 +421,9 @@ export default function ProfileTabScreen() {
                     style={styles.myProfilePill}
                   >
                     <User size={13} color="#C2410C" />
-                    <Text style={styles.myProfilePillText}>My Profile</Text>
+                    <Text style={styles.myProfilePillText}>
+                      {tr('My Profile', 'मेरी प्रोफ़ाइल')}
+                    </Text>
                     <ArrowRight size={13} color="#C2410C" />
                   </Pressable>
                 </View>
@@ -449,7 +460,7 @@ export default function ProfileTabScreen() {
                     <UserPlus size={15} color={COLORS.brandOrangeDark} />
                   </View>
                   <Text style={styles.reqTitle}>
-                    Pending Follow Requests ({followRequests.length})
+                    {tr('Pending Follow Requests', 'लंबित फ़ॉलो अनुरोध')} ({followRequests.length})
                   </Text>
                 </View>
                 <View style={{ gap: 8 }}>
@@ -486,8 +497,10 @@ export default function ProfileTabScreen() {
                           }
                           style={styles.acceptBtn}
                         >
-                          <Check size={13} color={COLORS.white} />
-                          <Text style={styles.acceptBtnText}>Accept</Text>
+                          <Check size={13} color="#FFFFFF" />
+                          <Text style={styles.acceptBtnText}>
+                            {tr('Accept', 'स्वीकार करें')}
+                          </Text>
                         </Pressable>
                         <Pressable
                           onPress={() =>
@@ -495,7 +508,9 @@ export default function ProfileTabScreen() {
                           }
                           style={styles.declineBtn}
                         >
-                          <Text style={styles.declineBtnText}>Decline</Text>
+                          <Text style={styles.declineBtnText}>
+                            {tr('Decline', 'अस्वीकार')}
+                          </Text>
                         </Pressable>
                       </View>
                     </View>
@@ -506,7 +521,7 @@ export default function ProfileTabScreen() {
 
             {/* 1. Saved */}
             <Pressable
-              onPress={() => router.push('/updates')}
+              onPress={() => setSavedOpen(true)}
               style={styles.uniformCard}
             >
               <View style={styles.cardLeft}>
@@ -519,9 +534,14 @@ export default function ProfileTabScreen() {
                   <Bookmark size={20} color={COLORS.brand} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>Saved</Text>
+                  <Text style={styles.cardTitle}>
+                    {tr('Saved', 'सेव किया गया')}
+                  </Text>
                   <Text style={styles.cardSub} numberOfLines={1}>
-                    Your saved posts, reels, highlights and more.
+                    {tr(
+                      'Your saved posts, reels, highlights and more.',
+                      'आपकी सेव पोस्ट, रील्स, हाइलाइट्स और बहुत कुछ।'
+                    )}
                   </Text>
                 </View>
               </View>
@@ -545,9 +565,14 @@ export default function ProfileTabScreen() {
                   <Trophy size={20} color={COLORS.brand} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>Tournament Applications</Text>
+                  <Text style={styles.cardTitle}>
+                    {tr('Tournament Applications', 'टूर्नामेंट आवेदन')}
+                  </Text>
                   <Text style={styles.cardSub} numberOfLines={2}>
-                    Track, verify and get refund updates.
+                    {tr(
+                      'Track, verify and get refund updates.',
+                      'ट्रैक करें, सत्यापित करें और रिफंड अपडेट पाएं।'
+                    )}
                   </Text>
                 </View>
               </View>
@@ -574,11 +599,19 @@ export default function ProfileTabScreen() {
                   <Users size={20} color={COLORS.emeraldLightText} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>My Teams & Squad Invites</Text>
+                  <Text style={styles.cardTitle}>
+                    {tr('My Teams & Squad Invites', 'मेरी टीमें और आमंत्रण')}
+                  </Text>
                   <Text style={styles.cardSub} numberOfLines={2}>
                     {myTeamsCount > 0
-                      ? `View and manage ${myTeamsCount} squad(s) & invites.`
-                      : 'View and manage team invitations.'}
+                      ? tr(
+                          `View and manage ${myTeamsCount} squad(s) & invites.`,
+                          `${myTeamsCount} टीम और आमंत्रण देखें व प्रबंधित करें।`
+                        )
+                      : tr(
+                          'View and manage team invitations.',
+                          'टीम आमंत्रण देखें और प्रबंधित करें।'
+                        )}
                   </Text>
                 </View>
               </View>
@@ -587,7 +620,7 @@ export default function ProfileTabScreen() {
                 style={styles.squareBtnOrange}
                 accessibilityLabel="My Teams"
               >
-                <ArrowRight size={16} color={COLORS.white} />
+                <ArrowRight size={16} color="#FFFFFF" />
               </Pressable>
             </View>
 
@@ -610,9 +643,9 @@ export default function ProfileTabScreen() {
                   <Text style={styles.cardTitle}>
                     {playerSummary?.isApproved
                       ? playerSummary.hasVerificationBadge
-                        ? 'Verified Player ID'
-                        : 'Player ID'
-                      : 'Register as a Player'}
+                        ? tr('Verified Player ID', 'सत्यापित प्लेयर आईडी')
+                        : tr('Player ID', 'प्लेयर आईडी')
+                      : tr('Register as a Player', 'खिलाड़ी के रूप में जुड़ें')}
                   </Text>
                   {playerSummary?.isApproved && playerSummary.uniquePlayerId ? (
                     <View style={styles.playerIdPill}>
@@ -626,8 +659,14 @@ export default function ProfileTabScreen() {
                   ) : (
                     <Text style={styles.cardSub} numberOfLines={2}>
                       {playerSummary?.hasProfile
-                        ? `Status: ${(playerSummary.approvalStatus || '').replace(/_/g, ' ')}`
-                        : 'Get your MLP ID & verified QR card.'}
+                        ? tr(
+                            `Status: ${(playerSummary.approvalStatus || '').replace(/_/g, ' ')}`,
+                            `स्थिति: ${(playerSummary.approvalStatus || '').replace(/_/g, ' ')}`
+                          )
+                        : tr(
+                            'Get your MLP ID & verified QR card.',
+                            'अपनी MLP आईडी और सत्यापित QR कार्ड पाएं।'
+                          )}
                     </Text>
                   )}
                 </View>
@@ -642,7 +681,7 @@ export default function ProfileTabScreen() {
                     ]}
                     accessibilityLabel="My Player ID"
                   >
-                    <IdCard size={16} color="#15803D" />
+                    <IdCard size={16} color={COLORS.emeraldLightText} />
                   </Pressable>
                   <Pressable
                     onPress={() => router.push('/players/register')}
@@ -679,13 +718,23 @@ export default function ProfileTabScreen() {
                   <GraduationCap size={20} color={COLORS.indigoText} />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.cardTitle}>Sports Academy Portal</Text>
+                  <Text style={styles.cardTitle}>
+                    {tr('Sports Academy Portal', 'स्पोर्ट्स एकेडमी पोर्टल')}
+                  </Text>
                   <Text style={styles.cardSub} numberOfLines={2}>
                     {academyOwnedCount > 0
-                      ? `Managing ${academyOwnedCount} listing(s)${
-                          academyUnread > 0 ? ` · ${academyUnread} unread` : ''
-                        }.`
-                      : 'Explore verified academies and register for training.'}
+                      ? tr(
+                          `Managing ${academyOwnedCount} listing(s)${
+                            academyUnread > 0 ? ` · ${academyUnread} unread` : ''
+                          }.`,
+                          `${academyOwnedCount} एकेडमी प्रबंधित${
+                            academyUnread > 0 ? ` · ${academyUnread} अपठित` : ''
+                          }।`
+                        )
+                      : tr(
+                          'Explore verified academies and register for training.',
+                          'सत्यापित एकेडमी खोजें और ट्रेनिंग के लिए जुड़ें।'
+                        )}
                   </Text>
                 </View>
               </View>
@@ -696,11 +745,14 @@ export default function ProfileTabScreen() {
                 style={
                   academyOwnedCount > 0
                     ? styles.squareBtnOrange
-                    : styles.squareBtnDark
+                    : styles.squareBtnNeutral
                 }
                 accessibilityLabel="Sports Academy Portal"
               >
-                <ArrowRight size={16} color={COLORS.white} />
+                <ArrowRight
+                  size={16}
+                  color={academyOwnedCount > 0 ? '#FFFFFF' : COLORS.lightText}
+                />
               </Pressable>
             </View>
 
@@ -746,13 +798,15 @@ export default function ProfileTabScreen() {
                 <View style={styles.accordionBody}>
                   {ALERT_PREF_ROWS.map((row) => (
                     <View key={row.key} style={styles.prefRow}>
-                      <Text style={styles.prefLabel}>{row.label}</Text>
+                      <Text style={styles.prefLabel}>
+                        {tr(row.label, row.labelHi)}
+                      </Text>
                       <Switch
                         value={Boolean(prefs[row.key])}
                         disabled={savingPrefKey === row.key}
                         onValueChange={() => void handleTogglePref(row.key)}
-                        trackColor={{ false: '#CBD5E1', true: '#1CA32D' }}
-                        thumbColor={COLORS.white}
+                        trackColor={{ false: colors.borderStrong, true: '#1CA32D' }}
+                        thumbColor="#FFFFFF"
                       />
                     </View>
                   ))}
@@ -812,10 +866,12 @@ export default function ProfileTabScreen() {
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={[styles.settingTitle, { color: colors.text }]}>
-                          Theme Mode
+                          {tr('Theme Mode', 'थीम मोड')}
                         </Text>
                         <Text style={[styles.settingSub, { color: colors.muted }]}>
-                          {isDark ? 'Dark Arena' : 'Light Arena (Web Match)'}
+                          {isDark
+                            ? tr('Dark Arena', 'डार्क एरीना')
+                            : tr('Light Arena', 'लाइट एरीना')}
                         </Text>
                       </View>
                     </View>
@@ -823,30 +879,33 @@ export default function ProfileTabScreen() {
                       onPress={() => setMode(isDark ? 'light' : 'dark')}
                       style={[
                         styles.langToggle,
-                        { backgroundColor: colors.surfaceMuted },
+                        {
+                          backgroundColor: colors.surfaceMuted,
+                          borderColor: colors.border,
+                        },
                       ]}
                     >
                       <Text
                         style={[
                           styles.langChip,
+                          { color: !isDark ? '#FFFFFF' : colors.muted },
                           !isDark && {
                             backgroundColor: colors.brand,
-                            color: '#FFFFFF',
                           },
                         ]}
                       >
-                        Light
+                        {tr('Light', 'लाइट')}
                       </Text>
                       <Text
                         style={[
                           styles.langChip,
+                          { color: isDark ? '#FFFFFF' : colors.muted },
                           isDark && {
                             backgroundColor: colors.brand,
-                            color: '#FFFFFF',
                           },
                         ]}
                       >
-                        Dark
+                        {tr('Dark', 'डार्क')}
                       </Text>
                     </Pressable>
                   </View>
@@ -856,12 +915,12 @@ export default function ProfileTabScreen() {
                       paddingVertical: 10,
                       paddingHorizontal: 14,
                       borderBottomWidth: StyleSheet.hairlineWidth,
-                      borderBottomColor: COLORS.lightBorderSoft,
+                      borderBottomColor: colors.border,
                       gap: 8,
                     }}
                   >
                     <Text style={[styles.settingTitle, { color: colors.text }]}>
-                      Accent Color ({accent.label})
+                      {tr('Accent Color', 'एक्सेंट रंग')} ({accent.label})
                     </Text>
                     <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
                       {ACCENT_PRESETS.map((preset) => {
@@ -953,17 +1012,22 @@ export default function ProfileTabScreen() {
                         )}
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.settingTitle}>Spoiler-Free</Text>
+                        <Text style={styles.settingTitle}>
+                          {tr('Spoiler-Free', 'स्पॉइलर-फ़्री')}
+                        </Text>
                         <Text style={styles.settingSub}>
-                          Hide scores on completed replays
+                          {tr(
+                            'Hide scores on completed replays',
+                            'पूरे हुए रीप्ले पर स्कोर छुपाएं'
+                          )}
                         </Text>
                       </View>
                     </View>
                     <Switch
                       value={spoilerFree}
                       onValueChange={setSpoilerFree}
-                      trackColor={{ false: '#CBD5E1', true: '#1CA32D' }}
-                      thumbColor={COLORS.white}
+                      trackColor={{ false: colors.borderStrong, true: '#1CA32D' }}
+                      thumbColor="#FFFFFF"
                     />
                   </View>
                 </View>
@@ -1011,42 +1075,42 @@ export default function ProfileTabScreen() {
                 <View style={styles.accordionBody}>
                   <MenuLink
                     icon={<Film size={17} color={COLORS.brand} />}
-                    label="Replays & Highlights"
+                    label={tr('Replays & Highlights', 'रीप्ले और हाइलाइट्स')}
                     onPress={() => router.push('/replays')}
                   />
                   <MenuLink
                     icon={<CalendarDays size={17} color={COLORS.brand} />}
-                    label="Match Calendar"
+                    label={tr('Match Calendar', 'मैच कैलेंडर')}
                     onPress={() => router.push('/calendar')}
                   />
                   <MenuLink
                     icon={<Award size={17} color={COLORS.brand} />}
-                    label="Leaderboards"
+                    label={tr('Leaderboards', 'लीडरबोर्ड')}
                     onPress={() => router.push('/leaderboards')}
                   />
                   <MenuLink
                     icon={<Heart size={17} color={COLORS.brand} />}
-                    label="Following & Favorites"
+                    label={tr('Following & Favorites', 'फ़ॉलोइंग और पसंदीदा')}
                     onPress={() => router.push('/following')}
                   />
                   <MenuLink
                     icon={<Newspaper size={17} color={COLORS.brand} />}
-                    label="Community Updates"
+                    label={tr('Community Updates', 'कम्युनिटी अपडेट')}
                     onPress={() => router.push('/updates')}
                   />
                   <MenuLink
                     icon={<MessageCircle size={17} color={COLORS.emeraldLightText} />}
-                    label="Messages"
+                    label={tr('Messages', 'मैसेज')}
                     onPress={() => router.push('/messages')}
                   />
                   <MenuLink
                     icon={<Bell size={17} color={COLORS.brand} />}
-                    label="Notifications"
+                    label={tr('Notifications', 'सूचनाएं')}
                     onPress={() => router.push('/notifications')}
                   />
                   <MenuLink
                     icon={<Search size={17} color={COLORS.brand} />}
-                    label="Global Search"
+                    label={tr('Global Search', 'खोजें')}
                     onPress={() => router.push('/search')}
                     last
                   />
@@ -1097,16 +1161,19 @@ export default function ProfileTabScreen() {
                   <TextInput
                     value={currentPassword}
                     onChangeText={setCurrentPassword}
-                    placeholder="Current password"
-                    placeholderTextColor="#94A3B8"
+                    placeholder={tr('Current password', 'वर्तमान पासवर्ड')}
+                    placeholderTextColor={colors.muted}
                     secureTextEntry
                     style={styles.input}
                   />
                   <TextInput
                     value={newPassword}
                     onChangeText={setNewPassword}
-                    placeholder="New password (min 6 chars)"
-                    placeholderTextColor="#94A3B8"
+                    placeholder={tr(
+                      'New password (min 6 chars)',
+                      'नया पासवर्ड (कम से कम 6 अक्षर)'
+                    )}
+                    placeholderTextColor={colors.muted}
                     secureTextEntry
                     style={styles.input}
                   />
@@ -1116,11 +1183,13 @@ export default function ProfileTabScreen() {
                     style={[styles.primaryBtn, pwBusy && { opacity: 0.6 }]}
                   >
                     {pwBusy ? (
-                      <ActivityIndicator size="small" color={COLORS.white} />
+                      <ActivityIndicator size="small" color="#FFFFFF" />
                     ) : (
                       <>
-                        <Lock size={15} color={COLORS.white} />
-                        <Text style={styles.primaryBtnText}>Update Password</Text>
+                        <Lock size={15} color="#FFFFFF" />
+                        <Text style={styles.primaryBtnText}>
+                          {tr('Update Password', 'पासवर्ड अपडेट करें')}
+                        </Text>
                       </>
                     )}
                   </Pressable>
@@ -1132,14 +1201,16 @@ export default function ProfileTabScreen() {
             {confirmLogout ? (
               <View style={styles.confirmCard}>
                 <Text style={styles.confirmText}>
-                  Sign out from this device?
+                  {tr('Sign out from this device?', 'इस डिवाइस से साइन आउट करें?')}
                 </Text>
                 <View style={styles.pairBtns}>
                   <Pressable
                     onPress={() => setConfirmLogout(false)}
                     style={[styles.cancelBtn, { flex: 1 }]}
                   >
-                    <Text style={styles.cancelBtnText}>Cancel</Text>
+                    <Text style={styles.cancelBtnText}>
+                      {tr('Cancel', 'रद्द करें')}
+                    </Text>
                   </Pressable>
                   <Pressable
                     onPress={() => {
@@ -1149,7 +1220,9 @@ export default function ProfileTabScreen() {
                     style={[styles.logoutBtn, { flex: 1 }]}
                   >
                     <LogOut size={16} color={COLORS.dangerText} />
-                    <Text style={styles.logoutText}>Confirm</Text>
+                    <Text style={styles.logoutText}>
+                      {tr('Confirm', 'पुष्टि करें')}
+                    </Text>
                   </Pressable>
                 </View>
               </View>
@@ -1159,7 +1232,9 @@ export default function ProfileTabScreen() {
                 style={styles.logoutBtn}
               >
                 <LogOut size={17} color={COLORS.dangerText} />
-                <Text style={styles.logoutText}>Sign Out</Text>
+                <Text style={styles.logoutText}>
+                  {tr('Sign Out', 'साइन आउट')}
+                </Text>
               </Pressable>
             )}
 
@@ -1169,68 +1244,90 @@ export default function ProfileTabScreen() {
               onClose={() => setEditOpen(false)}
               onSaved={(updated) => {
                 setUser(updated);
-                setBanner({ type: 'ok', text: 'Profile updated successfully.' });
+                setBanner({
+                  type: 'ok',
+                  text: tr(
+                    'Profile updated successfully.',
+                    'प्रोफ़ाइल सफलतापूर्वक अपडेट हो गई।'
+                  ),
+                });
               }}
+            />
+
+            <SavedItemsModal
+              visible={savedOpen}
+              onClose={() => setSavedOpen(false)}
             />
           </>
         ) : (
           <>
             <View style={styles.guestCard}>
-              <Text style={styles.guestTitle}>Join MaidanLive</Text>
+              <Text style={styles.guestTitle}>
+                {tr('Join MaidanLive', 'MaidanLive से जुड़ें')}
+              </Text>
               <Text style={styles.guestDesc}>
-                Sign in to manage your player ID, create teams or tournaments, follow athletes, chat, and upload highlights.
+                {tr(
+                  'Sign in to manage your player ID, create teams or tournaments, follow athletes, chat, and upload highlights.',
+                  'अपनी प्लेयर आईडी प्रबंधित करने, टीम या टूर्नामेंट बनाने, खिलाड़ियों को फ़ॉलो करने, चैट और हाइलाइट्स अपलोड करने के लिए साइन इन करें।'
+                )}
               </Text>
               <Pressable
                 onPress={() => router.push('/login')}
                 style={styles.primaryBtn}
               >
-                <LogIn size={16} color={COLORS.white} />
-                <Text style={styles.primaryBtnText}>Sign In</Text>
+                <LogIn size={16} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>
+                  {tr('Sign In', 'साइन इन')}
+                </Text>
               </Pressable>
               <Pressable
                 onPress={() => router.push('/register')}
                 style={styles.secondaryBtn}
               >
                 <UserPlus size={16} color={COLORS.lightText} />
-                <Text style={styles.secondaryBtnText}>Create Account</Text>
+                <Text style={styles.secondaryBtnText}>
+                  {tr('Create Account', 'अकाउंट बनाएं')}
+                </Text>
               </Pressable>
             </View>
 
             <View style={styles.sectionCard}>
-              <Text style={styles.sectionLabel}>Explore</Text>
+              <Text style={styles.sectionLabel}>
+                {tr('Explore', 'एक्सप्लोर')}
+              </Text>
               <MenuLink
                 icon={<Film size={17} color={COLORS.brand} />}
-                label="Replays & Highlights"
+                label={tr('Replays & Highlights', 'रीप्ले और हाइलाइट्स')}
                 onPress={() => router.push('/replays')}
               />
               <MenuLink
                 icon={<CalendarDays size={17} color={COLORS.brand} />}
-                label="Match Calendar"
+                label={tr('Match Calendar', 'मैच कैलेंडर')}
                 onPress={() => router.push('/calendar')}
               />
               <MenuLink
                 icon={<Award size={17} color={COLORS.brand} />}
-                label="Leaderboards"
+                label={tr('Leaderboards', 'लीडरबोर्ड')}
                 onPress={() => router.push('/leaderboards')}
               />
               <MenuLink
                 icon={<Users size={17} color={COLORS.brand} />}
-                label="Teams & Clubs"
+                label={tr('Teams & Clubs', 'टीमें और क्लब')}
                 onPress={() => router.push('/teams')}
               />
               <MenuLink
                 icon={<UserCheck size={17} color={COLORS.brand} />}
-                label="Players Directory"
+                label={tr('Players Directory', 'खिलाड़ी डायरेक्टरी')}
                 onPress={() => router.push('/players')}
               />
               <MenuLink
                 icon={<GraduationCap size={17} color={COLORS.indigoText} />}
-                label="Sports Academies"
+                label={tr('Sports Academies', 'स्पोर्ट्स एकेडमी')}
                 onPress={() => router.push('/academies')}
               />
               <MenuLink
                 icon={<Newspaper size={17} color={COLORS.brand} />}
-                label="Community Updates"
+                label={tr('Community Updates', 'कम्युनिटी अपडेट')}
                 onPress={() => router.push('/updates')}
                 last
               />
@@ -1253,6 +1350,8 @@ function MenuLink({
   onPress: () => void;
   last?: boolean;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -1267,7 +1366,12 @@ function MenuLink({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   center: {
     flex: 1,
     backgroundColor: COLORS.lightBg,
@@ -1297,7 +1401,11 @@ const styles = StyleSheet.create({
     borderRadius: 22,
   },
   heroOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(8, 15, 32, 0.72)',
   },
   heroInner: {
@@ -1386,7 +1494,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   sectionCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.lightBorderSoft,
@@ -1407,7 +1515,7 @@ const styles = StyleSheet.create({
     width: 30,
     height: 30,
     borderRadius: 9,
-    backgroundColor: '#FFF7ED',
+    backgroundColor: COLORS.brandOrangeSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1456,7 +1564,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.brand,
   },
   acceptBtnText: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 11.5,
     fontWeight: '700',
   },
@@ -1464,7 +1572,7 @@ const styles = StyleSheet.create({
     height: 32,
     paddingHorizontal: 10,
     borderRadius: 8,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.lightBorder,
     justifyContent: 'center',
@@ -1475,7 +1583,7 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   uniformCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.lightBorderSoft,
@@ -1560,7 +1668,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: '#EFF3F8',
+    backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1568,7 +1676,7 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.lightBorder,
     alignItems: 'center',
@@ -1591,12 +1699,12 @@ const styles = StyleSheet.create({
     width: 38,
     height: 38,
     borderRadius: 12,
-    backgroundColor: COLORS.lightText,
+    backgroundColor: COLORS.surfaceMuted,
     alignItems: 'center',
     justifyContent: 'center',
   },
   accordionCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.lightBorderSoft,
@@ -1668,7 +1776,7 @@ const styles = StyleSheet.create({
   },
   langToggle: {
     flexDirection: 'row',
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.lightBorder,
     borderRadius: 10,
@@ -1685,7 +1793,7 @@ const styles = StyleSheet.create({
   },
   langChipActive: {
     backgroundColor: COLORS.brand,
-    color: COLORS.white,
+    color: '#FFFFFF',
   },
   menuRow: {
     flexDirection: 'row',
@@ -1727,14 +1835,14 @@ const styles = StyleSheet.create({
     gap: 7,
   },
   primaryBtnText: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 14,
     fontWeight: '800',
   },
   secondaryBtn: {
     height: 46,
     borderRadius: 13,
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.lightBorder,
     flexDirection: 'row',
@@ -1748,7 +1856,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   confirmCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.dangerLightBorder,
     borderRadius: 18,
@@ -1790,7 +1898,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   guestCard: {
-    backgroundColor: COLORS.white,
+    backgroundColor: COLORS.surface,
     borderRadius: 20,
     borderWidth: 1,
     borderColor: COLORS.lightBorderSoft,

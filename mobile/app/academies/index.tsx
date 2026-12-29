@@ -50,19 +50,21 @@ import {
   type AcademyFacilityFilterKey,
 } from '../../src/services/academiesApi';
 import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { BookTrialModal } from '../../src/components/academies/BookTrialModal';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
 const PAGE_LIMIT = 12;
 
 type SortOption = 'recent' | 'alpha' | 'location';
 
-const SORT_OPTIONS: Array<{ value: SortOption; label: string }> = [
-  { value: 'recent', label: 'Most Recent' },
-  { value: 'alpha', label: 'A → Z' },
-  { value: 'location', label: 'Location' },
+const SORT_OPTIONS: Array<{ value: SortOption; label: string; hi: string }> = [
+  { value: 'recent', label: 'Most Recent', hi: 'नवीनतम' },
+  { value: 'alpha', label: 'A → Z', hi: 'A → Z' },
+  { value: 'location', label: 'Location', hi: 'स्थान' },
 ];
 
 const GENDER_OPTIONS = ['', 'Boys', 'Girls'] as const;
@@ -112,6 +114,9 @@ function buildAcademyShareUrl(id: string): string {
 }
 
 export default function AcademyDirectoryScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { user } = useAuth();
   const qc = useQueryClient();
 
@@ -425,7 +430,7 @@ export default function AcademyDirectoryScreen() {
           <View style={styles.heroTopRow}>
             <View style={styles.eyebrowRow}>
               <Building2 size={13} color={COLORS.brand} />
-              <Text style={styles.eyebrow}>TRAINING CENTERS</Text>
+              <Text style={styles.eyebrow}>{tr('TRAINING CENTERS', 'प्रशिक्षण केंद्र')}</Text>
             </View>
             {user && ownedCount > 0 ? (
               <Pressable
@@ -434,31 +439,33 @@ export default function AcademyDirectoryScreen() {
                 hitSlop={6}
               >
                 <Text style={styles.ownerBadgeText}>
-                  {ownedCount} Managed
-                  {unreadEnquiries > 0 ? ` · ${unreadEnquiries} unread` : ''}
+                  {ownedCount} {tr('Managed', 'प्रबंधित')}
+                  {unreadEnquiries > 0 ? ` · ${unreadEnquiries} ${tr('unread', 'अपठित')}` : ''}
                 </Text>
               </Pressable>
             ) : null}
           </View>
-          <Text style={styles.heroTitle}>Sports Academy Directory</Text>
+          <Text style={styles.heroTitle}>{tr('Sports Academy Directory', 'स्पोर्ट्स एकेडमी डायरेक्टरी')}</Text>
           <Text style={styles.heroSubtitle}>
-            Discover verified coaching centers, compare fees and facilities, and book trial
-            sessions directly.
+            {tr(
+              'Discover verified coaching centers, compare fees and facilities, and book trial sessions directly.',
+              'सत्यापित कोचिंग सेंटर खोजें, फ़ीस और सुविधाओं की तुलना करें और सीधे ट्रायल बुक करें।'
+            )}
           </Text>
           <View style={styles.heroStatsRow}>
             <View style={styles.heroStatItem}>
               <Text style={styles.heroStatValue}>{total}</Text>
-              <Text style={styles.heroStatLabel}>Verified</Text>
+              <Text style={styles.heroStatLabel}>{tr('Verified', 'सत्यापित')}</Text>
             </View>
             <View style={styles.heroStatDivider} />
             <View style={styles.heroStatItem}>
-              <Text style={styles.heroStatValue}>Direct</Text>
-              <Text style={styles.heroStatLabel}>Trial Booking</Text>
+              <Text style={styles.heroStatValue}>{tr('Direct', 'सीधा')}</Text>
+              <Text style={styles.heroStatLabel}>{tr('Trial Booking', 'ट्रायल बुकिंग')}</Text>
             </View>
             <View style={styles.heroStatDivider} />
             <View style={styles.heroStatItem}>
-              <Text style={styles.heroStatValue}>Compare</Text>
-              <Text style={styles.heroStatLabel}>Up to 3</Text>
+              <Text style={styles.heroStatValue}>{tr('Compare', 'तुलना')}</Text>
+              <Text style={styles.heroStatLabel}>{tr('Up to 3', '3 तक')}</Text>
             </View>
           </View>
           <Pressable
@@ -466,7 +473,7 @@ export default function AcademyDirectoryScreen() {
             style={[styles.secondaryBtn, { height: 38, marginTop: 4 }]}
           >
             <Text style={[styles.secondaryBtnText, { fontSize: 12.5 }]}>
-              Register Your Academy
+              {tr('Register Your Academy', 'अपनी एकेडमी रजिस्टर करें')}
             </Text>
           </Pressable>
         </View>
@@ -492,7 +499,7 @@ export default function AcademyDirectoryScreen() {
             <TextInput
               value={searchInput}
               onChangeText={setSearchInput}
-              placeholder="Search academy, city, sport..."
+              placeholder={tr('Search academy, city, sport...', 'एकेडमी, शहर, खेल खोजें...')}
               placeholderTextColor={COLORS.textMuted}
               returnKeyType="search"
               style={styles.searchInput}
@@ -527,7 +534,7 @@ export default function AcademyDirectoryScreen() {
             style={[styles.qChip, admissionOpenOnly && styles.qChipActive]}
           >
             <Text style={[styles.qChipText, admissionOpenOnly && styles.qChipTextActive]}>
-              Admissions Open
+              {tr('Admissions Open', 'प्रवेश खुला')}
             </Text>
           </Pressable>
           <Pressable
@@ -542,7 +549,7 @@ export default function AcademyDirectoryScreen() {
               color={hostelOnly ? COLORS.brand : COLORS.textSecondary}
             />
             <Text style={[styles.qChipText, hostelOnly && styles.qChipTextActive]}>
-              Hostel
+              {tr('Hostel', 'हॉस्टल')}
             </Text>
           </Pressable>
           {user ? (
@@ -555,7 +562,7 @@ export default function AcademyDirectoryScreen() {
                 color={savedOnly ? COLORS.brand : COLORS.textSecondary}
               />
               <Text style={[styles.qChipText, savedOnly && styles.qChipTextActive]}>
-                Saved ({bookmarkedIds.size})
+                {tr('Saved', 'सेव्ड')} ({bookmarkedIds.size})
               </Text>
             </Pressable>
           ) : null}
@@ -584,11 +591,11 @@ export default function AcademyDirectoryScreen() {
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
               <GitCompare size={16} color={COLORS.brand} />
               <Text style={styles.compareBarText}>
-                {compareIds.length} / 3 selected for comparison
+                {compareIds.length} / 3 {tr('selected for comparison', 'तुलना के लिए चयनित')}
               </Text>
             </View>
             <Pressable onPress={() => setCompareIds([])} hitSlop={8}>
-              <Text style={styles.clearLink}>Clear</Text>
+              <Text style={styles.clearLink}>{tr('Clear', 'साफ़ करें')}</Text>
             </Pressable>
             <Pressable
               onPress={() => setCompareOpen(true)}
@@ -598,7 +605,7 @@ export default function AcademyDirectoryScreen() {
               ]}
               disabled={compareIds.length < 2}
             >
-              <Text style={styles.compareOpenText}>Compare</Text>
+              <Text style={styles.compareOpenText}>{tr('Compare', 'तुलना करें')}</Text>
             </Pressable>
           </View>
         ) : null}
@@ -607,30 +614,30 @@ export default function AcademyDirectoryScreen() {
         {listQuery.isLoading ? (
           <View style={styles.stateCard}>
             <ActivityIndicator size="small" color={COLORS.brand} />
-            <Text style={styles.stateText}>Loading sports academies...</Text>
+            <Text style={styles.stateText}>{tr('Loading sports academies...', 'स्पोर्ट्स एकेडमी लोड हो रही हैं...')}</Text>
           </View>
         ) : listQuery.isError ? (
           <View style={styles.stateCard}>
-            <Text style={styles.stateTitle}>Unable to load academies</Text>
+            <Text style={styles.stateTitle}>{tr('Unable to load academies', 'एकेडमी लोड नहीं हो सकीं')}</Text>
             <Text style={styles.stateText}>
-              {extractApiError(listQuery.error, 'Please check your connection and try again.')}
+              {extractApiError(listQuery.error, tr('Please check your connection and try again.', 'कृपया अपना कनेक्शन जांचें और फिर प्रयास करें।'))}
             </Text>
             <Pressable onPress={() => void listQuery.refetch()} style={styles.primaryBtn}>
-              <Text style={styles.primaryBtnText}>Retry</Text>
+              <Text style={styles.primaryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
             </Pressable>
           </View>
         ) : displayedAcademies.length === 0 ? (
           <View style={styles.stateCard}>
             <Building2 size={28} color={COLORS.textMuted} />
-            <Text style={styles.stateTitle}>No academies found</Text>
+            <Text style={styles.stateTitle}>{tr('No academies found', 'कोई एकेडमी नहीं मिली')}</Text>
             <Text style={styles.stateText}>
               {savedOnly
-                ? 'No bookmarked academies match the current page and filters.'
-                : 'Try adjusting your search or clearing active filters.'}
+                ? tr('No bookmarked academies match the current page and filters.', 'मौजूदा फ़िल्टर में कोई बुकमार्क एकेडमी नहीं मिली।')
+                : tr('Try adjusting your search or clearing active filters.', 'अपनी खोज बदलकर या फ़िल्टर साफ़ करके देखें।')}
             </Text>
             {activeFilterCount > 0 || debouncedSearch ? (
               <Pressable onPress={clearAllFilters} style={styles.secondaryBtn}>
-                <Text style={styles.secondaryBtnText}>Clear Filters</Text>
+                <Text style={styles.secondaryBtnText}>{tr('Clear Filters', 'फ़िल्टर साफ़ करें')}</Text>
               </Pressable>
             ) : null}
           </View>
@@ -892,7 +899,7 @@ export default function AcademyDirectoryScreen() {
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setFilterOpen(false)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Filter Academies</Text>
+              <Text style={styles.modalTitle}>{tr('Filter Academies', 'एकेडमी फ़िल्टर करें')}</Text>
               <Pressable
                 onPress={() => setFilterOpen(false)}
                 style={styles.closeBtn}
@@ -906,7 +913,7 @@ export default function AcademyDirectoryScreen() {
               contentContainerStyle={styles.modalBody}
               keyboardShouldPersistTaps="handled"
             >
-              <Text style={styles.fieldLabel}>Sort By</Text>
+              <Text style={styles.fieldLabel}>{tr('Sort By', 'क्रमबद्ध करें')}</Text>
               <View style={styles.chipWrap}>
                 {SORT_OPTIONS.map((opt) => {
                   const active = draftSort === opt.value;
@@ -919,7 +926,7 @@ export default function AcademyDirectoryScreen() {
                       <Text
                         style={[styles.mChipText, active && styles.mChipTextActive]}
                       >
-                        {opt.label}
+                        {tr(opt.label, opt.hi)}
                       </Text>
                     </Pressable>
                   );
@@ -1109,10 +1116,10 @@ export default function AcademyDirectoryScreen() {
                 }}
                 style={[styles.secondaryBtn, { flex: 1 }]}
               >
-                <Text style={styles.secondaryBtnText}>Reset All</Text>
+                <Text style={styles.secondaryBtnText}>{tr('Reset All', 'सभी रीसेट करें')}</Text>
               </Pressable>
               <Pressable onPress={applyFilters} style={[styles.primaryBtn, { flex: 1.5 }]}>
-                <Text style={styles.primaryBtnText}>Apply Filters</Text>
+                <Text style={styles.primaryBtnText}>{tr('Apply Filters', 'फ़िल्टर लागू करें')}</Text>
               </Pressable>
             </View>
           </View>
@@ -1265,6 +1272,8 @@ function CompareRow({
   values: string[];
   bold?: boolean;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <View style={styles.cmpRow}>
       <Text style={styles.cmpAttr}>{label}</Text>
@@ -1283,7 +1292,12 @@ function CompareRow({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

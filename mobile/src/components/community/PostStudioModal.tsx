@@ -157,16 +157,16 @@ export function PostStudioModal({
 
   const handlePickGallery = async () => {
     setError(null);
-    const res = await pickMediaFromLibrary({ allowsMultiple: true, mediaType: 'all' });
+    const res = await pickMediaFromLibrary({ allowsMultiple: true, allowVideos: true });
     if (res.error) {
       setError(res.error);
       return;
     }
-    if (res.canceled || res.assets.length === 0) return;
+    if (res.cancelled || res.assets.length === 0) return;
     const added: PendingMediaDraft[] = res.assets.slice(0, 10).map((a, idx) => ({
       id: `local-${Date.now()}-${idx}`,
       uri: a.uri,
-      name: a.fileName,
+      name: a.name,
       mimeType: a.mimeType,
       type: a.type === 'video' ? 'video' : 'image',
       durationSeconds: a.durationSeconds,
@@ -182,17 +182,17 @@ export function PostStudioModal({
 
   const handleCaptureCamera = async () => {
     setError(null);
-    const res = await captureMediaWithCamera({ mediaType: 'all' });
+    const res = await captureMediaWithCamera({ allowVideos: true });
     if (res.error) {
       setError(res.error);
       return;
     }
-    if (res.canceled || res.assets.length === 0) return;
-    const a = res.assets[0];
+    if (res.cancelled || !res.asset) return;
+    const a = res.asset;
     const item: PendingMediaDraft = {
       id: `cam-${Date.now()}`,
       uri: a.uri,
-      name: a.fileName,
+      name: a.name,
       mimeType: a.mimeType,
       type: a.type === 'video' ? 'video' : 'image',
       durationSeconds: a.durationSeconds,

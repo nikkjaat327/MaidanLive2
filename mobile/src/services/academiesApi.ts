@@ -622,6 +622,17 @@ export const academiesApi = {
     return data;
   },
 
+  async updateCover(
+    id: string,
+    coverImageUrl: string
+  ): Promise<{ id: string; coverImageUrl: string }> {
+    const { data } = await customerApi.patch<{ id: string; coverImageUrl: string }>(
+      `/academies/${encodeURIComponent(id)}/cover`,
+      { coverImageUrl }
+    );
+    return data;
+  },
+
   async getAcademyConnections(academyId: string): Promise<AcademyConnectionsResponse> {
     const { data } = await customerApi.get<AcademyConnectionsResponse>(
       `/academies/${encodeURIComponent(academyId)}/connections`

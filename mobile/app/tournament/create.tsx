@@ -26,9 +26,12 @@ import {
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTheme } from '../../src/context/ThemeContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import { tournamentsApi } from '../../src/services/tournamentsApi';
-import { extractApiError } from '../../src/api/client';
+import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { SPORT_KEYS } from '../../src/utils/formatters';
+import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
+import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 
 const FORMAT_OPTIONS = [
   'Knockout',
@@ -40,6 +43,7 @@ const FORMAT_OPTIONS = [
 export default function CreateTournamentScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
+  const { tr } = useLanguage();
 
   const [name, setName] = useState('');
   const [sportType, setSportType] = useState<string>('Cricket');
@@ -56,6 +60,8 @@ export default function CreateTournamentScreen() {
   const [organizerPhone, setOrganizerPhone] = useState(user?.phone || '');
   const [description, setDescription] = useState('');
   const [rules, setRules] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
+  const [bannerUrl, setBannerUrl] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -82,15 +88,15 @@ export default function CreateTournamentScreen() {
       return;
     }
     if (!name.trim()) {
-      setError('Tournament name is required.');
+      setError(tr('Tournament name is required.', 'टूर्नामेंट का नाम आवश्यक है।'));
       return;
     }
     if (!location.trim()) {
-      setError('Ground / Venue location is required.');
+      setError(tr('Ground / Venue location is required.', 'मैदान / स्थान आवश्यक है।'));
       return;
     }
     if (!organizerName.trim() || !organizerPhone.trim()) {
-      setError('Organizer name and contact phone are required.');
+      setError(tr('Organizer name and contact phone are required.', 'आयोजक का नाम और फ़ोन नंबर आवश्यक है।'));
       return;
     }
 
@@ -110,6 +116,8 @@ export default function CreateTournamentScreen() {
         organizerPhone: organizerPhone.trim(),
         description: description.trim() || undefined,
         rules: rules.trim() || undefined,
+        logoUrl: logoUrl.trim() || undefined,
+        bannerUrl: bannerUrl.trim() || undefined,
       };
       if (startDate.trim()) payload.startDate = startDate.trim();
       if (endDate.trim()) payload.endDate = endDate.trim();
@@ -134,7 +142,7 @@ export default function CreateTournamentScreen() {
         style={[styles.container, { backgroundColor: colors.bg }]}
         edges={['bottom']}
       >
-        <Stack.Screen options={{ title: 'Tournament Submitted' }} />
+        <Stack.Screen options={{ title: tr('Tournament Submitted', 'टूर्नामेंट सबमिट हो गया') }} />
         <View style={styles.successWrap}>
           <View
             style={[styles.successIconBox, { backgroundColor: colors.emeraldSoft }]}
@@ -142,7 +150,7 @@ export default function CreateTournamentScreen() {
             <CheckCircle2 size={40} color={colors.emerald} />
           </View>
           <Text style={[styles.successTitle, { color: colors.text }]}>
-            Application Received!
+            {tr('Application Received!', 'आवेदन प्राप्त हुआ!')}
           </Text>
           <Text style={[styles.successSub, { color: colors.muted }]}>
             {submittedMessage}
@@ -151,7 +159,7 @@ export default function CreateTournamentScreen() {
             onPress={() => router.replace('/(tabs)')}
             style={[styles.primaryBtn, { backgroundColor: colors.brand, width: '100%' }]}
           >
-            <Text style={styles.primaryBtnText}>Back to Home</Text>
+            <Text style={styles.primaryBtnText}>{tr('Back to Home', 'होम पर वापस जाएं')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -163,7 +171,7 @@ export default function CreateTournamentScreen() {
       style={[styles.container, { backgroundColor: colors.bg }]}
       edges={['bottom']}
     >
-      <Stack.Screen options={{ title: 'Create Tournament' }} />
+      <Stack.Screen options={{ title: tr('Create Tournament', 'टूर्नामेंट बनाएं') }} />
       <KeyboardAvoidingView
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         style={{ flex: 1 }}
@@ -187,11 +195,56 @@ export default function CreateTournamentScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={[styles.heroTitle, { color: colors.text }]}>
-                Host a Tournament
+                {tr('Host a Tournament', 'टूर्नामेंट आयोजित करें')}
               </Text>
               <Text style={[styles.heroSub, { color: colors.textBody }]}>
-                Submit your tournament details for admin verification and live scoring setup.
+                {tr(
+                  'Submit your tournament details for admin verification and live scoring setup.',
+                  'एडमिन वेरिफ़िकेशन और लाइव स्कोरिंग सेटअप के लिए टूर्नामेंट विवरण सबमिट करें।'
+                )}
               </Text>
+            </View>
+          </View>
+
+          {/* Tournament Logo & Banner Upload (crop before upload) */}
+          <View
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
+              borderRadius: 16,
+              padding: 14,
+              gap: 12,
+            }}
+          >
+            <Text style={{ color: colors.text, fontSize: 14, fontWeight: '800' }}>
+              {tr('Tournament Photos', 'टूर्नामेंट फ़ोटो')}
+            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <TeamAvatar name={name || 'T'} logoUrl={logoUrl} size={56} />
+              <View style={{ flex: 1 }}>
+                <ImageCropUploadButtons
+                  label={tr('Tournament Logo (1:1)', 'टूर्नामेंट लोगो (1:1)')}
+                  aspect={[1, 1]}
+                  target="TOURNAMENT_IMAGE"
+                  compact
+                  onUploaded={(res) => setLogoUrl(res.url)}
+                />
+              </View>
+            </View>
+            <View style={{ gap: 6 }}>
+              <ImageCropUploadButtons
+                label={tr('Banner / Poster (16:9)', 'बैनर / पोस्टर (16:9)')}
+                aspect={[16, 9]}
+                target="TOURNAMENT_IMAGE"
+                compact
+                onUploaded={(res) => setBannerUrl(res.url)}
+              />
+              {bannerUrl ? (
+                <Text style={{ color: colors.emerald, fontSize: 12, fontWeight: '600' }} numberOfLines={1}>
+                  Banner attached: {resolveApiMediaUrl(bannerUrl) ? 'Ready' : bannerUrl}
+                </Text>
+              ) : null}
             </View>
           </View>
 
@@ -220,7 +273,7 @@ export default function CreateTournamentScreen() {
             >
               <AlertTriangle size={16} color={colors.dangerText} />
               <Text style={[styles.infoBannerText, { color: colors.dangerText }]}>
-                Please sign in first to submit a tournament application.
+                {tr('Please sign in first to submit a tournament application.', 'टूर्नामेंट आवेदन सबमिट करने के लिए कृपया पहले साइन इन करें।')}
               </Text>
             </Pressable>
           ) : null}
@@ -240,7 +293,7 @@ export default function CreateTournamentScreen() {
           ) : null}
 
           {/* Tournament Name */}
-          <Text style={[styles.label, { color: colors.text }]}>Tournament Name *</Text>
+          <Text style={[styles.label, { color: colors.text }]}>{tr('Tournament Name *', 'टूर्नामेंट का नाम *')}</Text>
           <View
             style={[
               styles.inputBox,
@@ -574,7 +627,7 @@ export default function CreateTournamentScreen() {
               <>
                 <Trophy size={18} color="#FFFFFF" />
                 <Text style={styles.primaryBtnText}>
-                  Submit Tournament Application
+                  {tr('Submit Tournament Application', 'टूर्नामेंट आवेदन सबमिट करें')}
                 </Text>
               </>
             )}

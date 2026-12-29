@@ -1,4 +1,8 @@
 import { customerApi, getViewerApi, publicApi } from '../api/client';
+import {
+  appendFileToFormData,
+  postMultipartFormData,
+} from '../utils/mediaPicker';
 
 export type SocialPostCategory =
   | 'SPORTS_POST'
@@ -468,23 +472,6 @@ export const communityApi = {
     height?: number | null;
   }> {
     const formData = new FormData();
-    const fallbackExt = payload.mimeType?.startsWith('video/')
-      ? 'mp4'
-      : payload.mimeType?.startsWith('audio/')
-        ? 'm4a'
-        : 'jpg';
-    const fileName =
-      payload.name && payload.name.includes('.')
-        ? payload.name
-        : `upload-${Date.now()}.${fallbackExt}`;
-    const mimeType =
-      payload.mimeType ||
-      (fallbackExt === 'mp4'
-        ? 'video/mp4'
-        : fallbackExt === 'm4a'
-          ? 'audio/mp4'
-          : 'image/jpeg');
-
     formData.append('context', payload.context);
     if (
       typeof payload.durationSeconds === 'number' &&
@@ -493,13 +480,13 @@ export const communityApi = {
     ) {
       formData.append('durationSeconds', String(payload.durationSeconds));
     }
-    formData.append('file', {
+    await appendFileToFormData(formData, 'file', {
       uri: payload.uri,
-      name: fileName,
-      type: mimeType,
-    } as unknown as Blob);
+      name: payload.name,
+      mimeType: payload.mimeType,
+    });
 
-    const { data } = await customerApi.post<{
+    const data = await postMultipartFormData<{
       media: {
         type: 'image' | 'video' | 'audio';
         url: string;
@@ -510,12 +497,7 @@ export const communityApi = {
         width?: number | null;
         height?: number | null;
       };
-    }>('/community/media/upload', formData, {
-      headers: {
-        'Content-Type': 'multipart/form-data',
-      },
-      timeout: 120_000,
-    });
+    }>('/community/media/upload', formData, 120_000);
     return data.media;
   },
 

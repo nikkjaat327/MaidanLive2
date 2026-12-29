@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { Image, Linking, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Calendar, Eye, MapPin, Play, Radio, Trophy } from 'lucide-react-native';
 import {
@@ -8,6 +9,7 @@ import {
 } from '../../types/models';
 import { resolveApiMediaUrl } from '../../api/client';
 import { COLORS } from '../../theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
 import {
   formatCompactCount,
   formatMatchTime,
@@ -29,6 +31,7 @@ export function SectionHeader({
   actionLabel?: string;
   onAction?: () => void;
 }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.sectionHeader}>
       <View style={styles.sectionTitleRow}>
@@ -55,6 +58,8 @@ export function HeroMatchCard({
   width: number;
   onPress: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const thumb = resolveStreamThumbnailUrl(stream, stream.status === 'ENDED');
   const score = getHeroScoreParts(stream);
   const isLive = stream.status === 'LIVE';
@@ -137,6 +142,8 @@ export function MatchRailCard({
   stream: LiveStreamData;
   onPress: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const thumb = resolveStreamThumbnailUrl(stream, stream.status === 'ENDED');
   const score = getHeroScoreParts(stream);
   const isLive = stream.status === 'LIVE';
@@ -208,6 +215,8 @@ export function MatchListRow({
   stream: LiveStreamData;
   onPress: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const score = getHeroScoreParts(stream);
   const isLive = stream.status === 'LIVE';
   const sportName = stream.gameName || stream.score?.sportType || 'Match';
@@ -274,6 +283,8 @@ export function ReelRailCard({
   reel: ReelItem;
   onPress: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const thumb = resolveApiMediaUrl(reel.thumbnailUrl);
   return (
     <Pressable onPress={onPress} style={styles.reelCard}>
@@ -316,6 +327,8 @@ export function TournamentRailCard({
   tournament: TournamentData;
   onPress: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const logo = resolveApiMediaUrl(tournament.logoUrl);
   const dateRange = formatTournamentDateRange(tournament.startDate, tournament.endDate);
 
@@ -380,6 +393,7 @@ export function SponsorCard({
   sponsor: SponsorData;
   onClick: () => void;
 }) {
+  const styles = useScreenStyles();
   const logo = resolveApiMediaUrl(sponsor.logoUrl);
   const handlePress = () => {
     onClick();
@@ -408,7 +422,12 @@ export function SponsorCard({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',

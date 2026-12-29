@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, usePathname } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -12,12 +12,19 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import {
+  PRIMARY_TAB_ROUTES,
+  usePrimaryPager,
+  type PrimaryTabKey,
+} from '../../context/PrimaryPagerContext';
 import { messagesApi } from '../../services/messagesApi';
 import { getSocketClient } from '../../socket/client';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   CreateActionSheet,
   type CreateSheetAction,
 } from '../community/CreateActionSheet';
+import { CreateReelModal } from '../community/CreateReelModal';
 
 const HIDDEN_PREFIXES = ['/login', '/register'];
 
@@ -28,14 +35,24 @@ function isBarHidden(pathname: string): boolean {
   );
 }
 
+const PILL_WIDTH = 40;
+const ROW_PAD_H = 6;
+const CENTER_SLOT_W = 68;
+
 export function GlobalBottomBar() {
   const pathname = usePathname() || '/';
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
+  const pager = usePrimaryPager();
+  const queryClient = useQueryClient();
+
   const [createOpen, setCreateOpen] = useState(false);
+  const [reelModalOpen, setReelModalOpen] = useState(false);
+  const [reelMode, setReelMode] = useState<'video' | 'drill'>('video');
   const [unreadDmCount, setUnreadDmCount] = useState(0);
+  const [barRowWidth, setBarRowWidth] = useState(0);
 
   const loadUnread = useCallback(async () => {
     if (!user) {
@@ -70,26 +87,32 @@ export function GlobalBottomBar() {
     return null;
   }
 
-  const exploreActive =
-    pathname === '/updates' || pathname.startsWith('/updates/');
-  const chatActive =
-    pathname === '/messages' || pathname.startsWith('/messages/');
-  const skillsActive =
-    pathname === '/reels' ||
-    pathname === '/(tabs)/reels' ||
-    pathname.startsWith('/reels/');
-  const homeActive =
-    !exploreActive &&
-    !chatActive &&
-    !skillsActive &&
-    (pathname === '/' ||
-      pathname === '/index' ||
-      pathname === '/(tabs)' ||
-      pathname === '/(tabs)/index' ||
-      pathname === '/live' ||
-      pathname === '/tournaments' ||
-      pathname === '/(tabs)/live' ||
-      pathname === '/(tabs)/tournaments');
+  const pagerActive = Boolean(pager?.isPagerVisible);
+
+  const exploreActive = pagerActive
+    ? pager?.activeTab === 'explore'
+    : pathname === '/updates' || pathname.startsWith('/updates/');
+  const chatActive = pagerActive
+    ? pager?.activeTab === 'chat'
+    : pathname === '/messages' || pathname.startsWith('/messages/');
+  const skillsActive = pagerActive
+    ? pager?.activeTab === 'skills'
+    : pathname === '/reels' ||
+      pathname === '/(tabs)/reels' ||
+      pathname.startsWith('/reels/');
+  const homeActive = pagerActive
+    ? pager?.activeTab === 'home'
+    : !exploreActive &&
+      !chatActive &&
+      !skillsActive &&
+      (pathname === '/' ||
+        pathname === '/index' ||
+        pathname === '/(tabs)' ||
+        pathname === '/(tabs)/index' ||
+        pathname === '/live' ||
+        pathname === '/tournaments' ||
+        pathname === '/(tabs)/live' ||
+        pathname === '/(tabs)/tournaments');
 
   const inactiveColor = isDark ? '#94A3B8' : '#475569';
 
@@ -100,20 +123,28 @@ export function GlobalBottomBar() {
     }
     switch (action) {
       case 'quick_story':
+        if (pager) pager.pendingTabRef.current = 'explore';
         router.push('/updates?create=huddle');
         break;
       case 'create_post':
+        if (pager) pager.pendingTabRef.current = 'explore';
         router.push('/updates?create=post');
         break;
       case 'quick_photo':
+        if (pager) pager.pendingTabRef.current = 'explore';
         router.push('/updates?create=photo');
         break;
       case 'quick_text':
+        if (pager) pager.pendingTabRef.current = 'explore';
         router.push('/updates?create=text');
         break;
       case 'add_skill_drill':
+        setReelMode('drill');
+        setReelModalOpen(true);
+        break;
       case 'quick_reel':
-        router.replace('/(tabs)/reels');
+        setReelMode('video');
+        setReelModalOpen(true);
         break;
       case 'create_tournament':
         router.push('/tournament/create');
@@ -127,31 +158,38 @@ export function GlobalBottomBar() {
     }
   };
 
-  const navigateTab = (target: 'home' | 'explore' | 'chat' | 'skills') => {
-    if (target === 'home') {
-      if (pathname !== '/' && pathname !== '/(tabs)') {
-        router.replace('/(tabs)');
-      }
+  const navigateTab = (target: PrimaryTabKey) => {
+    if (pagerActive && pager) {
+      pager.goToTab(target, true);
       return;
     }
-    if (target === 'explore') {
-      if (!exploreActive) {
-        router.replace('/updates');
-      }
-      return;
+    if (pager) {
+      pager.pendingTabRef.current = target;
     }
-    if (target === 'chat') {
-      if (!chatActive) {
-        router.replace('/messages');
-      }
-      return;
-    }
-    if (target === 'skills') {
-      if (!skillsActive) {
-        router.replace('/(tabs)/reels');
-      }
-    }
+    router.replace(PRIMARY_TAB_ROUTES[target] as never);
   };
+
+  // Compute live sliding top pill translateX tied directly to horizontal swipe offset
+  const tabW = barRowWidth > 0 ? (barRowWidth - ROW_PAD_H * 2 - CENTER_SLOT_W) / 4 : 0;
+  const pillCenters =
+    tabW > 0
+      ? [
+          ROW_PAD_H + tabW * 0.5 - PILL_WIDTH / 2,
+          ROW_PAD_H + tabW * 1.5 - PILL_WIDTH / 2,
+          ROW_PAD_H + tabW * 2 + CENTER_SLOT_W + tabW * 0.5 - PILL_WIDTH / 2,
+          ROW_PAD_H + tabW * 2 + CENTER_SLOT_W + tabW * 1.5 - PILL_WIDTH / 2,
+        ]
+      : null;
+
+  const pageW = Math.max(1, pager?.pageWidth ?? 390);
+  const slidingPillTranslateX =
+    pager && pillCenters
+      ? pager.scrollX.interpolate({
+          inputRange: [0, pageW, pageW * 2, pageW * 3],
+          outputRange: pillCenters,
+          extrapolate: 'clamp',
+        })
+      : null;
 
   return (
     <>
@@ -167,7 +205,24 @@ export function GlobalBottomBar() {
           },
         ]}
       >
-        <View style={styles.barRow}>
+        <View
+          style={styles.barRow}
+          onLayout={(e) => setBarRowWidth(e.nativeEvent.layout.width)}
+        >
+          {/* Live sliding top active indicator synchronized with Instagram-style pager drag */}
+          {pagerActive && slidingPillTranslateX ? (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                styles.slidingTopPill,
+                {
+                  backgroundColor: colors.brand,
+                  transform: [{ translateX: slidingPillTranslateX }],
+                },
+              ]}
+            />
+          ) : null}
+
           {/* 1. Home */}
           <Pressable
             onPress={() => navigateTab('home')}
@@ -176,7 +231,7 @@ export function GlobalBottomBar() {
             accessibilityState={{ selected: homeActive }}
             accessibilityLabel="Home"
           >
-            {homeActive ? (
+            {!pagerActive && homeActive ? (
               <View
                 style={[styles.activeTopPill, { backgroundColor: colors.brand }]}
               />
@@ -209,7 +264,7 @@ export function GlobalBottomBar() {
             accessibilityState={{ selected: exploreActive }}
             accessibilityLabel="Explore"
           >
-            {exploreActive ? (
+            {!pagerActive && exploreActive ? (
               <View
                 style={[styles.activeTopPill, { backgroundColor: colors.brand }]}
               />
@@ -263,7 +318,7 @@ export function GlobalBottomBar() {
             accessibilityState={{ selected: chatActive }}
             accessibilityLabel="Chat"
           >
-            {chatActive ? (
+            {!pagerActive && chatActive ? (
               <View
                 style={[styles.activeTopPill, { backgroundColor: colors.brand }]}
               />
@@ -311,7 +366,7 @@ export function GlobalBottomBar() {
             accessibilityState={{ selected: skillsActive }}
             accessibilityLabel="Skills"
           >
-            {skillsActive ? (
+            {!pagerActive && skillsActive ? (
               <View
                 style={[styles.activeTopPill, { backgroundColor: colors.brand }]}
               />
@@ -345,6 +400,21 @@ export function GlobalBottomBar() {
         onClose={() => setCreateOpen(false)}
         onSelect={handleSelectAction}
       />
+
+      <CreateReelModal
+        visible={reelModalOpen}
+        mode={reelMode}
+        onClose={() => setReelModalOpen(false)}
+        onCreated={() => {
+          void queryClient.invalidateQueries({ queryKey: ['reels-tab'] });
+          if (pagerActive && pager) {
+            pager.goToTab('skills', true);
+          } else {
+            if (pager) pager.pendingTabRef.current = 'skills';
+            router.replace('/(tabs)/reels');
+          }
+        }}
+      />
     </>
   );
 }
@@ -360,7 +430,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     height: 60,
-    paddingHorizontal: 6,
+    paddingHorizontal: ROW_PAD_H,
+    position: 'relative',
+  },
+  slidingTopPill: {
+    position: 'absolute',
+    top: -1,
+    left: 0,
+    width: PILL_WIDTH,
+    height: 3,
+    borderBottomLeftRadius: 3,
+    borderBottomRightRadius: 3,
+    zIndex: 4,
   },
   tabItem: {
     flex: 1,
@@ -373,7 +454,7 @@ const styles = StyleSheet.create({
   activeTopPill: {
     position: 'absolute',
     top: -1,
-    width: 40,
+    width: PILL_WIDTH,
     height: 3,
     borderBottomLeftRadius: 3,
     borderBottomRightRadius: 3,
@@ -414,7 +495,7 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
   centerSlot: {
-    width: 68,
+    width: CENTER_SLOT_W,
     alignItems: 'center',
     justifyContent: 'center',
   },

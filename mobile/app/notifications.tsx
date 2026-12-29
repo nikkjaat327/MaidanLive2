@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   FlatList,
-  LayoutAnimation,
   Modal,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
-  UIManager,
   View,
 } from 'react-native';
-import { router } from 'expo-router';
+import { router, Stack } from 'expo-router';
 import {
   ArrowRight,
   Bell,
@@ -38,12 +37,11 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
-import { useTheme } from '../src/context/ThemeContext';
+import { useTheme, type ThemePalette } from '../src/context/ThemeContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { useToast } from '../src/context/ToastContext';
 import { extractApiError, getStoredToken } from '../src/api/client';
 import { getSocketClient } from '../src/socket/client';
-import { COLORS } from '../src/theme/colors';
 import {
   classifyNotificationCategory,
   getNotificationId,
@@ -54,10 +52,6 @@ import {
   type NotificationData,
   type NotificationPreferences,
 } from '../src/services/notificationsApi';
-
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
 
 const DEFAULT_PREFS: NotificationPreferences = {
   matchStart: true,
@@ -252,7 +246,11 @@ function isNotFoundError(err: unknown): boolean {
   return status === 404;
 }
 
-function getNotificationVisual(n: NotificationData): {
+function getNotificationVisual(
+  n: NotificationData,
+  colors: ThemePalette,
+  isDark: boolean
+): {
   icon: typeof Bell;
   bg: string;
   tint: string;
@@ -276,16 +274,16 @@ function getNotificationVisual(n: NotificationData): {
   ) {
     return {
       icon: Megaphone,
-      bg: 'rgba(16,185,129,0.18)',
-      tint: '#6EE7B7',
+      bg: isDark ? 'rgba(16,185,129,0.18)' : '#DCFCE7',
+      tint: isDark ? '#6EE7B7' : '#059669',
     };
   }
 
   if (type.includes('LIKE') || title.includes('liked')) {
     return {
       icon: Heart,
-      bg: 'rgba(244,63,94,0.18)',
-      tint: '#FDA4AF',
+      bg: isDark ? 'rgba(244,63,94,0.18)' : '#FFE4E6',
+      tint: isDark ? '#FDA4AF' : '#E11D48',
     };
   }
 
@@ -294,32 +292,32 @@ function getNotificationVisual(n: NotificationData): {
   if (cat === 'tournament') {
     return {
       icon: Calendar,
-      bg: 'rgba(14,165,233,0.18)',
-      tint: '#7DD3FC',
+      bg: isDark ? 'rgba(14,165,233,0.18)' : '#E0F2FE',
+      tint: isDark ? '#7DD3FC' : '#0284C7',
     };
   }
 
   if (cat === 'teams') {
     return {
       icon: Users,
-      bg: 'rgba(168,85,247,0.18)',
-      tint: '#D8B4FE',
+      bg: isDark ? 'rgba(168,85,247,0.18)' : '#F3E8FF',
+      tint: isDark ? '#D8B4FE' : '#7C3AED',
     };
   }
 
   if (cat === 'matches') {
     return {
       icon: Trophy,
-      bg: COLORS.brandSoft,
-      tint: COLORS.brand,
+      bg: colors.brandSoft,
+      tint: colors.brand,
     };
   }
 
   if (type.includes('FOLLOW')) {
     return {
       icon: UserPlus,
-      bg: 'rgba(99,102,241,0.18)',
-      tint: '#A5B4FC',
+      bg: isDark ? 'rgba(99,102,241,0.18)' : '#EEF2FF',
+      tint: isDark ? '#A5B4FC' : '#4F46E5',
     };
   }
 
@@ -331,15 +329,15 @@ function getNotificationVisual(n: NotificationData): {
   ) {
     return {
       icon: MessageCircle,
-      bg: 'rgba(244,63,94,0.18)',
-      tint: '#FDA4AF',
+      bg: isDark ? 'rgba(244,63,94,0.18)' : '#FFE4E6',
+      tint: isDark ? '#FDA4AF' : '#E11D48',
     };
   }
 
   return {
     icon: Bell,
-    bg: COLORS.brandSoft,
-    tint: COLORS.brand,
+    bg: colors.brandSoft,
+    tint: colors.brand,
   };
 }
 
@@ -359,10 +357,156 @@ function formatTimestamp(iso: string): string {
   return `${datePart} · ${timePart}`;
 }
 
+interface PrefAccordionProps {
+  cat: AlertCategoryDef;
+  isOpen: boolean;
+  onToggle: () => void;
+  prefs: NotificationPreferences;
+  onTogglePref: (key: keyof NotificationPreferences) => void;
+  colors: ThemePalette;
+  isDark: boolean;
+  isHindi: boolean;
+  tr: (en: string, hi: string) => string;
+}
+
+function PrefAccordion({
+  cat,
+  isOpen,
+  onToggle,
+  prefs,
+  onTogglePref,
+  colors,
+  isDark,
+  isHindi,
+  tr,
+}: PrefAccordionProps) {
+  const Icon = cat.icon;
+  const enabledCount = cat.items.filter((i) => Boolean(prefs[i.key])).length;
+  const estimatedHeight = cat.items.length * 48 + 16;
+  const progress = useRef(new Animated.Value(isOpen ? 1 : 0)).current;
+  const [contentHeight, setContentHeight] = useState(estimatedHeight);
+
+  useEffect(() => {
+    Animated.timing(progress, {
+      toValue: isOpen ? 1 : 0,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    }).start();
+  }, [isOpen, progress]);
+
+  const maxHeight = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, Math.max(contentHeight, estimatedHeight)],
+  });
+
+  const opacity = progress.interpolate({
+    inputRange: [0, 0.3, 1],
+    outputRange: [0, 0.35, 1],
+  });
+
+  const rotate = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '180deg'],
+  });
+
+  return (
+    <View
+      style={[
+        styles.prefCatBox,
+        {
+          backgroundColor: isDark ? colors.surfaceElevated : colors.surfaceMuted,
+          borderColor: isOpen ? colors.brandBorder : colors.border,
+        },
+      ]}
+    >
+      <Pressable
+        onPress={onToggle}
+        style={styles.prefCatHeader}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: isOpen }}
+      >
+        <View style={styles.prefCatLeft}>
+          <View
+            style={[
+              styles.prefCatIcon,
+              { backgroundColor: isDark ? cat.tintBgDark : cat.tintBgLight },
+            ]}
+          >
+            <Icon size={16} color={cat.tintColor} />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text
+              style={[styles.prefCatTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {isHindi ? cat.titleHi : cat.titleEn}
+            </Text>
+            <Text style={[styles.prefCatSub, { color: colors.muted }]}>
+              {enabledCount}/{cat.items.length} {tr('enabled', 'चालू')}
+            </Text>
+          </View>
+        </View>
+        <Animated.View style={{ transform: [{ rotate }] }}>
+          <ChevronDown size={17} color={isOpen ? colors.brand : colors.muted} />
+        </Animated.View>
+      </Pressable>
+
+      <Animated.View
+        style={{
+          maxHeight,
+          opacity,
+          overflow: 'hidden',
+        }}
+        pointerEvents={isOpen ? 'auto' : 'none'}
+      >
+        <View
+          onLayout={(e) => {
+            const h = e.nativeEvent.layout.height;
+            if (h > 0 && Math.abs(h - contentHeight) > 2) {
+              setContentHeight(h);
+            }
+          }}
+          style={[
+            styles.prefItemsWrap,
+            { borderTopColor: colors.border },
+          ]}
+        >
+          {cat.items.map((item) => {
+            const checked = Boolean(prefs[item.key]);
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => onTogglePref(item.key)}
+                style={styles.prefItemRow}
+              >
+                <Text
+                  style={[styles.prefItemLabel, { color: colors.textBody }]}
+                >
+                  {isHindi ? item.labelHi : item.labelEn}
+                </Text>
+                <Switch
+                  value={checked}
+                  onValueChange={() => onTogglePref(item.key)}
+                  trackColor={{
+                    false: isDark ? '#475569' : '#CBD5E1',
+                    true: colors.brand,
+                  }}
+                  thumbColor={colors.white}
+                />
+              </Pressable>
+            );
+          })}
+        </View>
+      </Animated.View>
+    </View>
+  );
+}
+
 export default function NotificationsScreen() {
   const { user, loading: authLoading, setUser } = useAuth();
   const { colors, isDark } = useTheme();
-  const { isHindi, tr } = useLanguage();
+  const { isHi: isHindi, tr } = useLanguage();
   const toast = useToast();
 
   const [notifications, setNotifications] = useState<NotificationData[]>([]);
@@ -373,7 +517,7 @@ export default function NotificationsScreen() {
   const [menuTarget, setMenuTarget] = useState<NotificationData | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [openPrefCategory, setOpenPrefCategory] = useState<PrefCategoryId | null>(null);
+  const [openPrefCategory, setOpenPrefCategory] = useState<PrefCategoryId | null>('matches');
   const [prefs, setPrefs] = useState<NotificationPreferences>({
     ...DEFAULT_PREFS,
     ...(user?.notificationPreferences || {}),
@@ -390,6 +534,18 @@ export default function NotificationsScreen() {
   const deletedIdsRef = useRef<Set<string>>(new Set());
   const notificationsRef = useRef<NotificationData[]>([]);
   notificationsRef.current = notifications;
+
+  const tabScrollRef = useRef<ScrollView>(null);
+  const tabScrollWidthRef = useRef(0);
+  const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
+
+  const scrollTabIntoView = useCallback((tabId: NotificationCategory) => {
+    const layout = tabLayoutsRef.current[tabId];
+    if (!layout || !tabScrollRef.current) return;
+    const viewport = tabScrollWidthRef.current || 320;
+    const targetX = Math.max(0, layout.x - viewport / 2 + layout.width / 2);
+    tabScrollRef.current.scrollTo({ x: targetX, animated: true });
+  }, []);
 
   useEffect(() => {
     if (user?.notificationPreferences) {
@@ -415,7 +571,7 @@ export default function NotificationsScreen() {
       );
       setNotifications(filtered);
     } catch (err) {
-      toast.show(extractApiError(err, 'Failed to load notifications.'), 'error', 4000);
+      toast.showToast(extractApiError(err, 'Failed to load notifications.'), 'err', 4000);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -477,7 +633,6 @@ export default function NotificationsScreen() {
   }, [user]);
 
   const togglePrefCategory = useCallback((id: PrefCategoryId) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setOpenPrefCategory((prev) => (prev === id ? null : id));
   }, []);
 
@@ -492,7 +647,6 @@ export default function NotificationsScreen() {
         [key]: nextValue,
       };
 
-      // Instant optimistic update
       prefsRef.current = optimisticPrefs;
       setPrefs(optimisticPrefs);
 
@@ -506,13 +660,13 @@ export default function NotificationsScreen() {
           if (userRef.current) {
             setUser({ ...userRef.current, notificationPreferences: saved });
           }
-          toast.show(
+          toast.showToast(
             key === 'browserPushEnabled'
               ? nextValue
                 ? tr('Push notifications enabled.', 'पुश नोटिफिकेशन चालू किए गए।')
                 : tr('Push notifications disabled.', 'पुश नोटिफिकेशन बंद किए गए।')
               : tr('Alert preference saved.', 'अलर्ट प्राथमिकता सहेजी गई।'),
-            'success',
+            'ok',
             4000
           );
         })
@@ -523,9 +677,12 @@ export default function NotificationsScreen() {
           };
           prefsRef.current = reverted;
           setPrefs(reverted);
-          toast.show(
-            extractApiError(err, tr('Failed to save alert preference.', 'अलर्ट प्राथमिकता सहेजी नहीं जा सकी।')),
-            'error',
+          toast.showToast(
+            extractApiError(
+              err,
+              tr('Failed to save alert preference.', 'अलर्ट प्राथमिकता सहेजी नहीं जा सकी।')
+            ),
+            'err',
             4000
           );
         });
@@ -533,37 +690,40 @@ export default function NotificationsScreen() {
     [setUser, toast, tr]
   );
 
-  const handleMarkRead = useCallback(async (id: string) => {
-    if (!id || inFlightReadRef.current.has(id)) return;
-    const target = notificationsRef.current.find((n) => n.id === id);
-    if (!target || target.isRead) return;
+  const handleMarkRead = useCallback(
+    async (id: string) => {
+      if (!id || inFlightReadRef.current.has(id)) return;
+      const target = notificationsRef.current.find((n) => n.id === id);
+      if (!target || target.isRead) return;
 
-    inFlightReadRef.current.add(id);
-    setMenuTarget(null);
-    setNotifications((prev) =>
-      prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
-    );
+      inFlightReadRef.current.add(id);
+      setMenuTarget(null);
+      setNotifications((prev) =>
+        prev.map((n) => (n.id === id ? { ...n, isRead: true } : n))
+      );
 
-    try {
-      await notificationsApi.markRead(id);
-    } catch (err) {
-      if (isNotFoundError(err)) {
-        deletedIdsRef.current.add(id);
-        setNotifications((prev) => prev.filter((n) => n.id !== id));
-      } else {
-        setNotifications((prev) =>
-          prev.map((n) => (n.id === id ? { ...n, isRead: false } : n))
-        );
-        toast.show(
-          extractApiError(err, 'Unable to mark notification as read.'),
-          'error',
-          4000
-        );
+      try {
+        await notificationsApi.markRead(id);
+      } catch (err) {
+        if (isNotFoundError(err)) {
+          deletedIdsRef.current.add(id);
+          setNotifications((prev) => prev.filter((n) => n.id !== id));
+        } else {
+          setNotifications((prev) =>
+            prev.map((n) => (n.id === id ? { ...n, isRead: false } : n))
+          );
+          toast.showToast(
+            extractApiError(err, 'Unable to mark notification as read.'),
+            'err',
+            4000
+          );
+        }
+      } finally {
+        inFlightReadRef.current.delete(id);
       }
-    } finally {
-      inFlightReadRef.current.delete(id);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   const handleMarkAllRead = useCallback(async () => {
     const hasUnread = notifications.some((n) => !n.isRead);
@@ -575,16 +735,16 @@ export default function NotificationsScreen() {
 
     try {
       await notificationsApi.markAllRead();
-      toast.show(
+      toast.showToast(
         tr('All notifications marked as read.', 'सभी नोटिफिकेशन पढ़े हुए चिह्नित किए गए।'),
-        'success',
+        'ok',
         4000
       );
     } catch (err) {
       setNotifications(snapshot);
-      toast.show(
+      toast.showToast(
         extractApiError(err, 'Unable to mark notifications as read.'),
-        'error',
+        'err',
         4000
       );
     } finally {
@@ -592,39 +752,42 @@ export default function NotificationsScreen() {
     }
   }, [notifications, markingAll, toast, tr]);
 
-  const handleDelete = useCallback(async (item: NotificationData) => {
-    const targetId = getNotificationId(item);
-    if (!targetId || inFlightDeleteRef.current.has(targetId)) return;
+  const handleDelete = useCallback(
+    async (item: NotificationData) => {
+      const targetId = getNotificationId(item);
+      if (!targetId || inFlightDeleteRef.current.has(targetId)) return;
 
-    const removedIndex = notificationsRef.current.findIndex((n) => n.id === targetId);
-    inFlightDeleteRef.current.add(targetId);
-    deletedIdsRef.current.add(targetId);
-    setMenuTarget(null);
-    setNotifications((prev) => prev.filter((n) => n.id !== targetId));
+      const removedIndex = notificationsRef.current.findIndex((n) => n.id === targetId);
+      inFlightDeleteRef.current.add(targetId);
+      deletedIdsRef.current.add(targetId);
+      setMenuTarget(null);
+      setNotifications((prev) => prev.filter((n) => n.id !== targetId));
 
-    try {
-      await notificationsApi.remove(targetId);
-    } catch (err) {
-      if (isNotFoundError(err)) {
-        return;
+      try {
+        await notificationsApi.remove(targetId);
+      } catch (err) {
+        if (isNotFoundError(err)) {
+          return;
+        }
+        deletedIdsRef.current.delete(targetId);
+        setNotifications((prev) => {
+          if (prev.some((n) => n.id === targetId)) return prev;
+          const next = [...prev];
+          const idx = removedIndex >= 0 ? Math.min(removedIndex, next.length) : next.length;
+          next.splice(idx, 0, item);
+          return next;
+        });
+        toast.showToast(
+          extractApiError(err, 'Could not delete notification. It has been restored.'),
+          'err',
+          4000
+        );
+      } finally {
+        inFlightDeleteRef.current.delete(targetId);
       }
-      deletedIdsRef.current.delete(targetId);
-      setNotifications((prev) => {
-        if (prev.some((n) => n.id === targetId)) return prev;
-        const next = [...prev];
-        const idx = removedIndex >= 0 ? Math.min(removedIndex, next.length) : next.length;
-        next.splice(idx, 0, item);
-        return next;
-      });
-      toast.show(
-        extractApiError(err, 'Could not delete notification. It has been restored.'),
-        'error',
-        4000
-      );
-    } finally {
-      inFlightDeleteRef.current.delete(targetId);
-    }
-  }, [toast]);
+    },
+    [toast]
+  );
 
   const handleOpenNotification = useCallback(
     (item: NotificationData) => {
@@ -654,38 +817,87 @@ export default function NotificationsScreen() {
     return filteredNotifications.slice(0, 10);
   }, [filteredNotifications, showAll]);
 
+  const screenOptions = useMemo(
+    () => ({
+      title: tr('Notifications', 'नोटिफिकेशन'),
+      headerStyle: { backgroundColor: colors.headerBg },
+      headerTintColor: colors.text,
+      headerTitleStyle: { color: colors.text, fontWeight: '800' as const },
+      headerShadowVisible: false,
+      headerRight: user
+        ? () => (
+            <Pressable
+              onPress={() => setSettingsOpen(true)}
+              hitSlop={8}
+              accessibilityLabel={tr('Alert preferences', 'अलर्ट प्राथमिकताएं')}
+              style={[
+                styles.navSettingsBtn,
+                {
+                  backgroundColor: settingsOpen ? colors.brandSoft : colors.surfaceMuted,
+                  borderColor: settingsOpen ? colors.brandBorder : colors.border,
+                },
+              ]}
+            >
+              <Settings
+                size={18}
+                color={settingsOpen ? colors.brand : colors.text}
+              />
+            </Pressable>
+          )
+        : undefined,
+    }),
+    [colors, settingsOpen, tr, user]
+  );
+
   if (authLoading || (user && loading && !refreshing && notifications.length === 0)) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="small" color={COLORS.brand} />
+      <View style={[styles.center, { backgroundColor: colors.bg }]}>
+        <Stack.Screen options={screenOptions} />
+        <ActivityIndicator size="small" color={colors.brand} />
       </View>
     );
   }
 
   if (!user) {
     return (
-      <View style={styles.guestWrap}>
-        <View style={styles.guestCard}>
-          <View style={styles.guestIcon}>
-            <Bell size={26} color={COLORS.brand} />
+      <View style={[styles.guestWrap, { backgroundColor: colors.bg }]}>
+        <Stack.Screen options={screenOptions} />
+        <View
+          style={[
+            styles.guestCard,
+            { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+          ]}
+        >
+          <View style={[styles.guestIcon, { backgroundColor: colors.brandSoft }]}>
+            <Bell size={26} color={colors.brand} />
           </View>
-          <Text style={styles.guestTitle}>Sign in for match notifications</Text>
-          <Text style={styles.guestDesc}>
+          <Text style={[styles.guestTitle, { color: colors.text }]}>
+            Sign in for match notifications
+          </Text>
+          <Text style={[styles.guestDesc, { color: colors.muted }]}>
             Receive live kickoff alerts, match delay notices, and updates from teams,
             players, and tournaments you follow.
           </Text>
           <Pressable
             onPress={() => router.push('/login')}
-            style={styles.primaryBtn}
+            style={[styles.primaryBtn, { backgroundColor: colors.brand }]}
           >
-            <LogIn size={16} color={COLORS.white} />
-            <Text style={styles.primaryBtnText}>Sign In</Text>
+            <LogIn size={16} color={colors.white} />
+            <Text style={[styles.primaryBtnText, { color: colors.white }]}>Sign In</Text>
           </Pressable>
           <Pressable
             onPress={() => router.push('/register')}
-            style={styles.secondaryBtn}
+            style={[
+              styles.secondaryBtn,
+              {
+                backgroundColor: colors.surfaceElevated,
+                borderColor: colors.borderStrong,
+              },
+            ]}
           >
-            <Text style={styles.secondaryBtnText}>Create Account</Text>
+            <Text style={[styles.secondaryBtnText, { color: colors.text }]}>
+              Create Account
+            </Text>
           </Pressable>
         </View>
       </View>
@@ -694,6 +906,8 @@ export default function NotificationsScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
+      <Stack.Screen options={screenOptions} />
+
       <FlatList
         data={visibleNotifications}
         keyExtractor={(item) => item.id}
@@ -709,176 +923,15 @@ export default function NotificationsScreen() {
         }
         ListHeaderComponent={
           <View style={styles.headerBlock}>
-            {/* Top summary header — exact wording preserved */}
-            <View style={styles.topRow}>
-              <View style={styles.topLeft}>
-                <View style={styles.bellBadge}>
-                  <Bell size={20} color={COLORS.brand} />
-                </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.heading, { color: colors.text }]}>Notifications</Text>
-                  <Text style={[styles.subheading, { color: colors.textSecondary }]} numberOfLines={2}>
-                    Real-time match, team, and activity alerts.
-                  </Text>
-                </View>
-              </View>
-
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                {unreadCount > 0 ? (
-                  <Pressable
-                    onPress={() => void handleMarkAllRead()}
-                    disabled={markingAll}
-                    style={[styles.markAllBtn, markingAll && { opacity: 0.6 }]}
-                  >
-                    <CheckCheck size={14} color={COLORS.brand} />
-                    <Text style={styles.markAllText}>{tr('Read all', 'सब पढ़ें')}</Text>
-                    <Text style={[styles.markAllCount, { color: colors.text }]}>{unreadCount}</Text>
-                  </Pressable>
-                ) : null}
-
-                <Pressable
-                  onPress={() => {
-                    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                    setSettingsOpen((v) => !v);
-                  }}
-                  style={[
-                    styles.settingsIconBtn,
-                    {
-                      backgroundColor: settingsOpen ? COLORS.brandSoft : colors.surface,
-                      borderColor: settingsOpen ? 'rgba(255,107,0,0.45)' : colors.border,
-                    },
-                  ]}
-                  hitSlop={6}
-                  accessibilityLabel={tr('Alert preferences', 'अलर्ट प्राथमिकताएं')}
-                >
-                  <Settings size={17} color={settingsOpen ? COLORS.brand : colors.textSecondary} />
-                </Pressable>
-              </View>
-            </View>
-
-            {/* Collapsible Alert Preferences — all 5 web categories & 16 switches */}
-            {settingsOpen ? (
-              <View
-                style={[
-                  styles.prefsCard,
-                  {
-                    backgroundColor: colors.surface,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <View style={styles.prefsHeaderRow}>
-                  <Text style={[styles.prefsTitle, { color: colors.text }]}>
-                    {tr('Alert Preferences', 'अलर्ट प्राथमिकताएं')}
-                  </Text>
-                  <Pressable
-                    onPress={() => {
-                      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                      setSettingsOpen(false);
-                    }}
-                    hitSlop={8}
-                  >
-                    <X size={16} color={colors.textSecondary} />
-                  </Pressable>
-                </View>
-
-                {ALERT_CATEGORIES.map((cat) => {
-                  const Icon = cat.icon;
-                  const isOpen = openPrefCategory === cat.id;
-                  const enabledCount = cat.items.filter((i) => Boolean(prefs[i.key])).length;
-
-                  return (
-                    <View
-                      key={cat.id}
-                      style={[
-                        styles.prefCatBox,
-                        {
-                          backgroundColor: isDark ? 'rgba(255,255,255,0.04)' : '#F7F9FC',
-                          borderColor: isDark ? 'rgba(255,255,255,0.08)' : colors.border,
-                        },
-                      ]}
-                    >
-                      <Pressable
-                        onPress={() => togglePrefCategory(cat.id)}
-                        style={styles.prefCatHeader}
-                      >
-                        <View style={styles.prefCatLeft}>
-                          <View
-                            style={[
-                              styles.prefCatIcon,
-                              { backgroundColor: isDark ? cat.tintBgDark : cat.tintBgLight },
-                            ]}
-                          >
-                            <Icon size={16} color={cat.tintColor} />
-                          </View>
-                          <View style={{ flex: 1 }}>
-                            <Text
-                              style={[styles.prefCatTitle, { color: colors.text }]}
-                              numberOfLines={1}
-                            >
-                              {isHindi ? cat.titleHi : cat.titleEn}
-                            </Text>
-                            <Text style={[styles.prefCatSub, { color: colors.textMuted }]}>
-                              {enabledCount}/{cat.items.length} {tr('enabled', 'चालू')}
-                            </Text>
-                          </View>
-                        </View>
-                        <ChevronDown
-                          size={16}
-                          color={colors.textSecondary}
-                          style={{ transform: [{ rotate: isOpen ? '180deg' : '0deg' }] }}
-                        />
-                      </Pressable>
-
-                      {isOpen ? (
-                        <View
-                          style={[
-                            styles.prefItemsWrap,
-                            {
-                              borderTopColor: isDark
-                                ? 'rgba(255,255,255,0.08)'
-                                : colors.border,
-                            },
-                          ]}
-                        >
-                          {cat.items.map((item) => {
-                            const checked = Boolean(prefs[item.key]);
-                            return (
-                              <Pressable
-                                key={item.key}
-                                onPress={() => handleTogglePreference(item.key)}
-                                style={styles.prefItemRow}
-                              >
-                                <Text
-                                  style={[styles.prefItemLabel, { color: colors.textBody }]}
-                                >
-                                  {isHindi ? item.labelHi : item.labelEn}
-                                </Text>
-                                <Switch
-                                  value={checked}
-                                  onValueChange={() => handleTogglePreference(item.key)}
-                                  trackColor={{
-                                    false: isDark ? '#475569' : '#CBD5E1',
-                                    true: '#FF6B00',
-                                  }}
-                                  thumbColor="#FFFFFF"
-                                />
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            ) : null}
-
-            {/* Horizontal category filter cards */}
+            {/* Horizontal category filter cards with auto-scroll */}
             <ScrollView
+              ref={tabScrollRef}
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.tabsRow}
+              onLayout={(e) => {
+                tabScrollWidthRef.current = e.nativeEvent.layout.width;
+              }}
             >
               {CATEGORY_TABS.map((tab) => {
                 const Icon = tab.icon;
@@ -886,18 +939,32 @@ export default function NotificationsScreen() {
                 return (
                   <Pressable
                     key={tab.id}
+                    onLayout={(e) => {
+                      const { x, width } = e.nativeEvent.layout;
+                      tabLayoutsRef.current[tab.id] = { x, width };
+                    }}
                     onPress={() => {
                       setCategory(tab.id);
                       setMenuTarget(null);
+                      scrollTabIntoView(tab.id);
                     }}
-                    style={[styles.tabCard, active && styles.tabCardActive]}
+                    style={[
+                      styles.tabCard,
+                      {
+                        backgroundColor: active ? colors.brandSoft : colors.surface,
+                        borderColor: active ? colors.brandBorder : colors.border,
+                      },
+                    ]}
                   >
                     <Icon
                       size={18}
-                      color={active ? COLORS.brand : COLORS.textSecondary}
+                      color={active ? colors.brand : colors.muted}
                     />
                     <Text
-                      style={[styles.tabLabel, active && styles.tabLabelActive]}
+                      style={[
+                        styles.tabLabel,
+                        { color: active ? colors.brand : colors.textBody },
+                      ]}
                       numberOfLines={1}
                     >
                       {tab.label}
@@ -909,31 +976,62 @@ export default function NotificationsScreen() {
 
             {/* Section bar */}
             <View style={styles.sectionBar}>
-              <Text style={styles.sectionTitle}>Recent Notifications</Text>
-              {filteredNotifications.length > 10 || category !== 'all' ? (
-                <Pressable
-                  onPress={() => {
-                    if (category !== 'all') {
-                      setCategory('all');
-                      setShowAll(true);
-                    } else {
-                      setShowAll((v) => !v);
-                    }
-                  }}
-                  style={styles.viewAllBtn}
-                  hitSlop={8}
-                >
-                  <Text style={styles.viewAllText}>
-                    {showAll && category === 'all' ? 'Show Less' : 'View All'}
-                  </Text>
-                  <ArrowRight size={13} color={COLORS.brand} />
-                </Pressable>
-              ) : null}
+              <Text style={[styles.sectionTitle, { color: colors.text }]}>
+                {tr('Recent Notifications', 'हाल के नोटिफिकेशन')}
+              </Text>
+
+              <View style={styles.sectionActions}>
+                {unreadCount > 0 ? (
+                  <Pressable
+                    onPress={() => void handleMarkAllRead()}
+                    disabled={markingAll}
+                    style={[
+                      styles.markAllBtn,
+                      {
+                        backgroundColor: colors.brandSoft,
+                        borderColor: colors.brandBorder,
+                      },
+                      markingAll && { opacity: 0.6 },
+                    ]}
+                  >
+                    <CheckCheck size={13} color={colors.brand} />
+                    <Text style={[styles.markAllText, { color: colors.brand }]}>
+                      {tr('Read all', 'सब पढ़ें')}
+                    </Text>
+                    <Text style={[styles.markAllCount, { color: colors.text }]}>
+                      {unreadCount}
+                    </Text>
+                  </Pressable>
+                ) : null}
+
+                {filteredNotifications.length > 10 || category !== 'all' ? (
+                  <Pressable
+                    onPress={() => {
+                      if (category !== 'all') {
+                        setCategory('all');
+                        setShowAll(true);
+                        scrollTabIntoView('all');
+                      } else {
+                        setShowAll((v) => !v);
+                      }
+                    }}
+                    style={styles.viewAllBtn}
+                    hitSlop={8}
+                  >
+                    <Text style={[styles.viewAllText, { color: colors.brand }]}>
+                      {showAll && category === 'all'
+                        ? tr('Show Less', 'कम दिखाएं')
+                        : tr('View All', 'सभी देखें')}
+                    </Text>
+                    <ArrowRight size={13} color={colors.brand} />
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           </View>
         }
         renderItem={({ item, index }) => {
-          const visual = getNotificationVisual(item);
+          const visual = getNotificationVisual(item, colors, isDark);
           const Icon = visual.icon;
           const isFirst = index === 0;
           const isLast = index === visibleNotifications.length - 1;
@@ -943,10 +1041,20 @@ export default function NotificationsScreen() {
               onPress={() => handleOpenNotification(item)}
               style={[
                 styles.notifRow,
-                !item.isRead && styles.notifRowUnread,
+                {
+                  backgroundColor: !item.isRead
+                    ? isDark
+                      ? 'rgba(255,107,0,0.10)'
+                      : colors.brandSoft
+                    : colors.surface,
+                  borderColor: colors.border,
+                },
                 isFirst && styles.notifRowFirst,
                 isLast && styles.notifRowLast,
-                !isLast && styles.notifRowBorder,
+                !isLast && {
+                  borderBottomWidth: StyleSheet.hairlineWidth,
+                  borderBottomColor: colors.border,
+                },
               ]}
             >
               <View style={[styles.iconBadge, { backgroundColor: visual.bg }]}>
@@ -955,17 +1063,21 @@ export default function NotificationsScreen() {
 
               <View style={styles.notifBody}>
                 <View style={styles.titleRow}>
-                  {!item.isRead ? <View style={styles.unreadDot} /> : null}
-                  <Text style={styles.notifTitle} numberOfLines={1}>
+                  {!item.isRead ? (
+                    <View style={[styles.unreadDot, { backgroundColor: colors.brand }]} />
+                  ) : null}
+                  <Text style={[styles.notifTitle, { color: colors.text }]} numberOfLines={1}>
                     {item.title}
                   </Text>
                 </View>
-                <Text style={styles.notifMsg} numberOfLines={2}>
+                <Text style={[styles.notifMsg, { color: colors.textBody }]} numberOfLines={2}>
                   {item.message}
                 </Text>
                 <View style={styles.timeRow}>
-                  <Calendar size={11} color={COLORS.textMuted} />
-                  <Text style={styles.timeText}>{formatTimestamp(item.createdAt)}</Text>
+                  <Calendar size={11} color={colors.muted} />
+                  <Text style={[styles.timeText, { color: colors.muted }]}>
+                    {formatTimestamp(item.createdAt)}
+                  </Text>
                 </View>
               </View>
 
@@ -976,9 +1088,9 @@ export default function NotificationsScreen() {
                     handleOpenNotification(item);
                   }}
                   hitSlop={6}
-                  style={styles.openBtn}
+                  style={[styles.openBtn, { backgroundColor: colors.brandSoft }]}
                 >
-                  <ExternalLink size={15} color={COLORS.brand} />
+                  <ExternalLink size={15} color={colors.brand} />
                 </Pressable>
                 <Pressable
                   onPress={(e) => {
@@ -988,19 +1100,26 @@ export default function NotificationsScreen() {
                   hitSlop={6}
                   style={styles.moreBtn}
                 >
-                  <MoreHorizontal size={17} color={COLORS.textSecondary} />
+                  <MoreHorizontal size={17} color={colors.muted} />
                 </Pressable>
               </View>
             </Pressable>
           );
         }}
         ListEmptyComponent={
-          <View style={styles.emptyCard}>
-            <View style={styles.emptyIcon}>
-              <Bell size={22} color={COLORS.textMuted} />
+          <View
+            style={[
+              styles.emptyCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceMuted }]}>
+              <Bell size={22} color={colors.muted} />
             </View>
-            <Text style={styles.emptyTitle}>No notifications here</Text>
-            <Text style={styles.emptyDesc}>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
+              No notifications here
+            </Text>
+            <Text style={[styles.emptyDesc, { color: colors.muted }]}>
               {category === 'all'
                 ? 'Follow teams, players, or tournaments to get live alerts.'
                 : 'No alerts in this category yet.'}
@@ -1009,6 +1128,68 @@ export default function NotificationsScreen() {
         }
       />
 
+      {/* Alert Preferences Modal — smooth animated accordion transitions */}
+      <Modal
+        visible={settingsOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSettingsOpen(false)}
+      >
+        <Pressable
+          style={[styles.prefsBackdrop, { backgroundColor: colors.overlay }]}
+          onPress={() => setSettingsOpen(false)}
+        >
+          <Pressable
+            style={[
+              styles.prefsModalSheet,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderStrong,
+              },
+            ]}
+            onPress={() => {}}
+          >
+            <View style={[styles.prefsModalHeader, { borderBottomColor: colors.border }]}>
+              <View style={styles.prefsModalTitleWrap}>
+                <View style={[styles.prefsHeaderIcon, { backgroundColor: colors.brandSoft }]}>
+                  <Settings size={16} color={colors.brand} />
+                </View>
+                <Text style={[styles.prefsTitle, { color: colors.text }]}>
+                  {tr('Alert Preferences', 'अलर्ट प्राथमिकताएं')}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setSettingsOpen(false)}
+                hitSlop={8}
+                style={[styles.closeIconBtn, { backgroundColor: colors.surfaceMuted }]}
+              >
+                <X size={16} color={colors.textBody} />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.prefsScrollContent}
+            >
+              {ALERT_CATEGORIES.map((cat) => (
+                <PrefAccordion
+                  key={cat.id}
+                  cat={cat}
+                  isOpen={openPrefCategory === cat.id}
+                  onToggle={() => togglePrefCategory(cat.id)}
+                  prefs={prefs}
+                  onTogglePref={handleTogglePreference}
+                  colors={colors}
+                  isDark={isDark}
+                  isHindi={isHindi}
+                  tr={tr}
+                />
+              ))}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
       {/* Row options modal */}
       <Modal
         visible={Boolean(menuTarget)}
@@ -1016,34 +1197,48 @@ export default function NotificationsScreen() {
         animationType="fade"
         onRequestClose={() => setMenuTarget(null)}
       >
-        <Pressable style={styles.modalBackdrop} onPress={() => setMenuTarget(null)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <View style={styles.sheetHeader}>
-              <Text style={styles.sheetTitle} numberOfLines={1}>
+        <Pressable
+          style={[styles.modalBackdrop, { backgroundColor: colors.overlay }]}
+          onPress={() => setMenuTarget(null)}
+        >
+          <Pressable
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderStrong,
+              },
+            ]}
+            onPress={() => {}}
+          >
+            <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.sheetTitle, { color: colors.text }]} numberOfLines={1}>
                 {menuTarget?.title || 'Notification options'}
               </Text>
               <Pressable onPress={() => setMenuTarget(null)} hitSlop={8}>
-                <X size={18} color={COLORS.textSecondary} />
+                <X size={18} color={colors.muted} />
               </Pressable>
             </View>
 
             {menuTarget && !menuTarget.isRead ? (
               <Pressable
                 onPress={() => void handleMarkRead(menuTarget.id)}
-                style={styles.sheetRow}
+                style={[styles.sheetRow, { borderBottomColor: colors.border }]}
               >
-                <Check size={18} color={COLORS.emerald} />
-                <Text style={styles.sheetRowText}>Mark as read</Text>
+                <Check size={18} color={colors.emerald} />
+                <Text style={[styles.sheetRowText, { color: colors.text }]}>
+                  Mark as read
+                </Text>
               </Pressable>
             ) : null}
 
             {menuTarget ? (
               <Pressable
                 onPress={() => handleOpenNotification(menuTarget)}
-                style={styles.sheetRow}
+                style={[styles.sheetRow, { borderBottomColor: colors.border }]}
               >
-                <ExternalLink size={18} color={COLORS.brand} />
-                <Text style={styles.sheetRowText}>Open</Text>
+                <ExternalLink size={18} color={colors.brand} />
+                <Text style={[styles.sheetRowText, { color: colors.text }]}>Open</Text>
               </Pressable>
             ) : null}
 
@@ -1052,8 +1247,8 @@ export default function NotificationsScreen() {
                 onPress={() => void handleDelete(menuTarget)}
                 style={[styles.sheetRow, { borderBottomWidth: 0 }]}
               >
-                <Trash2 size={18} color={COLORS.live} />
-                <Text style={[styles.sheetRowText, { color: COLORS.live }]}>Delete</Text>
+                <Trash2 size={18} color={colors.live} />
+                <Text style={[styles.sheetRowText, { color: colors.live }]}>Delete</Text>
               </Pressable>
             ) : null}
           </Pressable>
@@ -1066,13 +1261,20 @@ export default function NotificationsScreen() {
 const styles = StyleSheet.create({
   center: {
     flex: 1,
-    backgroundColor: COLORS.bg,
     alignItems: 'center',
     justifyContent: 'center',
   },
   container: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+  },
+  navSettingsBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 11,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 2,
   },
   listContent: {
     padding: 14,
@@ -1080,14 +1282,11 @@ const styles = StyleSheet.create({
   },
   guestWrap: {
     flex: 1,
-    backgroundColor: COLORS.bg,
     justifyContent: 'center',
     padding: 20,
   },
   guestCard: {
-    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     borderRadius: 20,
     padding: 24,
     alignItems: 'center',
@@ -1097,18 +1296,15 @@ const styles = StyleSheet.create({
     width: 54,
     height: 54,
     borderRadius: 16,
-    backgroundColor: COLORS.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
   guestTitle: {
-    color: COLORS.textPrimary,
     fontSize: 18,
     fontWeight: '800',
     textAlign: 'center',
   },
   guestDesc: {
-    color: COLORS.textSecondary,
     fontSize: 13,
     lineHeight: 19,
     textAlign: 'center',
@@ -1117,7 +1313,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 44,
     borderRadius: 12,
-    backgroundColor: COLORS.brand,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1125,7 +1320,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   primaryBtnText: {
-    color: COLORS.white,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -1133,147 +1327,71 @@ const styles = StyleSheet.create({
     width: '100%',
     height: 44,
     borderRadius: 12,
-    backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
     alignItems: 'center',
     justifyContent: 'center',
   },
   secondaryBtnText: {
-    color: COLORS.textPrimary,
     fontSize: 14,
     fontWeight: '700',
   },
   headerBlock: {
     gap: 12,
-    marginBottom: 8,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  topLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    flex: 1,
-  },
-  bellBadge: {
-    width: 42,
-    height: 42,
-    borderRadius: 13,
-    backgroundColor: COLORS.brandSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  heading: {
-    color: COLORS.textPrimary,
-    fontSize: 19,
-    fontWeight: '800',
-  },
-  subheading: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    marginTop: 1,
-  },
-  markAllBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
-    borderRadius: 11,
-    backgroundColor: COLORS.brandSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(255,107,0,0.35)',
-  },
-  markAllText: {
-    color: COLORS.brand,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  markAllCount: {
-    color: COLORS.textPrimary,
-    fontSize: 11,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: COLORS.liveSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.4)',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  errorText: {
-    color: COLORS.textPrimary,
-    fontSize: 12.5,
-    flex: 1,
-  },
-  retryLink: {
-    color: COLORS.brand,
-    fontSize: 12.5,
-    fontWeight: '800',
-  },
-  successBanner: {
-    backgroundColor: COLORS.emeraldSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(16,185,129,0.4)',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  successText: {
-    color: COLORS.emerald,
-    fontSize: 12.5,
-    fontWeight: '700',
+    marginBottom: 10,
   },
   tabsRow: {
     gap: 8,
     paddingVertical: 2,
   },
   tabCard: {
-    minWidth: 88,
-    paddingHorizontal: 12,
+    minWidth: 90,
+    paddingHorizontal: 13,
     paddingVertical: 10,
     borderRadius: 14,
-    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 5,
   },
-  tabCardActive: {
-    backgroundColor: COLORS.brandSoft,
-    borderColor: 'rgba(255,107,0,0.55)',
-  },
   tabLabel: {
-    color: COLORS.textSecondary,
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: '700',
-  },
-  tabLabelActive: {
-    color: COLORS.brand,
   },
   sectionBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
     paddingHorizontal: 2,
-    marginTop: 4,
+    marginTop: 2,
   },
   sectionTitle: {
-    color: COLORS.textPrimary,
     fontSize: 15,
     fontWeight: '800',
+    flexShrink: 1,
+  },
+  sectionActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  markAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  markAllText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  markAllCount: {
+    fontSize: 11,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   viewAllBtn: {
     flexDirection: 'row',
@@ -1281,7 +1399,6 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   viewAllText: {
-    color: COLORS.brand,
     fontSize: 12.5,
     fontWeight: '700',
   },
@@ -1291,13 +1408,8 @@ const styles = StyleSheet.create({
     gap: 11,
     paddingHorizontal: 13,
     paddingVertical: 13,
-    backgroundColor: COLORS.surface,
     borderLeftWidth: 1,
     borderRightWidth: 1,
-    borderColor: COLORS.border,
-  },
-  notifRowUnread: {
-    backgroundColor: 'rgba(255,107,0,0.09)',
   },
   notifRowFirst: {
     borderTopWidth: 1,
@@ -1308,10 +1420,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomLeftRadius: 18,
     borderBottomRightRadius: 18,
-  },
-  notifRowBorder: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
   },
   iconBadge: {
     width: 42,
@@ -1333,16 +1441,13 @@ const styles = StyleSheet.create({
     width: 7,
     height: 7,
     borderRadius: 4,
-    backgroundColor: COLORS.brand,
   },
   notifTitle: {
-    color: COLORS.textPrimary,
     fontSize: 13.5,
     fontWeight: '800',
     flexShrink: 1,
   },
   notifMsg: {
-    color: COLORS.textSecondary,
     fontSize: 12,
     lineHeight: 16,
   },
@@ -1353,7 +1458,6 @@ const styles = StyleSheet.create({
     marginTop: 2,
   },
   timeText: {
-    color: COLORS.textMuted,
     fontSize: 11,
     fontVariant: ['tabular-nums'],
   },
@@ -1366,7 +1470,6 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: COLORS.brandSoft,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1378,9 +1481,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   emptyCard: {
-    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
     borderRadius: 18,
     padding: 28,
     alignItems: 'center',
@@ -1390,88 +1491,64 @@ const styles = StyleSheet.create({
     width: 46,
     height: 46,
     borderRadius: 14,
-    backgroundColor: COLORS.surfaceElevated,
     alignItems: 'center',
     justifyContent: 'center',
   },
   emptyTitle: {
-    color: COLORS.textPrimary,
     fontSize: 15,
     fontWeight: '800',
   },
   emptyDesc: {
-    color: COLORS.textSecondary,
     fontSize: 12.5,
     textAlign: 'center',
     lineHeight: 18,
   },
-  modalBackdrop: {
+  prefsBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
+    justifyContent: 'center',
     padding: 16,
   },
-  sheet: {
-    backgroundColor: COLORS.surface,
+  prefsModalSheet: {
+    maxHeight: '82%',
+    borderRadius: 20,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 18,
     overflow: 'hidden',
   },
-  sheetHeader: {
+  prefsModalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 13,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
   },
-  sheetTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-    flex: 1,
-  },
-  sheetRow: {
+  prefsModalTitleWrap: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
+    gap: 10,
   },
-  sheetRowText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  settingsIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    borderWidth: 1,
+  prefsHeaderIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  prefsCard: {
-    borderRadius: 16,
-    borderWidth: 1,
+  prefsTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  closeIconBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  prefsScrollContent: {
     padding: 12,
     gap: 8,
-  },
-  prefsHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 2,
-    paddingBottom: 2,
-  },
-  prefsTitle: {
-    fontSize: 14,
-    fontWeight: '800',
   },
   prefCatBox: {
     borderRadius: 14,
@@ -1526,5 +1603,41 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '500',
     lineHeight: 17,
+  },
+  modalBackdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+    padding: 16,
+  },
+  sheet: {
+    borderWidth: 1,
+    borderRadius: 18,
+    overflow: 'hidden',
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetTitle: {
+    fontSize: 14,
+    fontWeight: '800',
+    flex: 1,
+  },
+  sheetRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetRowText: {
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

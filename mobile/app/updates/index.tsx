@@ -10,7 +10,6 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
-  Share,
   StyleSheet,
   Text,
   TextInput,
@@ -71,7 +70,12 @@ import {
 } from '../../src/components/community/CommunityPostCard';
 import { HuddleStudioModal } from '../../src/components/community/HuddleStudioModal';
 import { PostStudioModal } from '../../src/components/community/PostStudioModal';
+import {
+  ShareToChatModal,
+  type ShareToChatPayload,
+} from '../../src/components/community/ShareToChatModal';
 import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
+import { useIsInsidePagerSlot } from '../../src/context/PrimaryPagerContext';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { COLORS } from '../../src/theme/colors';
 
@@ -94,7 +98,7 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-export default function UpdatesScreen() {
+export function UpdatesScreenContent() {
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
@@ -104,8 +108,9 @@ export default function UpdatesScreen() {
   const scope = user?.id || 'guest';
 
   const [tab, setTab] = useState<FeedTab>('all');
-  const [topTabsExpanded, setTopTabsExpanded] = useState(true);
   const tabScrollRef = useRef<ScrollView | null>(null);
+  const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
+  const handledCreateParamRef = useRef<string | null>(null);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all');
   const [sportFilter, setSportFilter] = useState('');
   const [sort, setSort] = useState<'recent' | 'popular'>('recent');
@@ -159,23 +164,25 @@ export default function UpdatesScreen() {
   const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[0]);
   const [reportDetails, setReportDetails] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
+  const [sharePostState, setSharePostState] = useState<{
+    postId: string;
+    payload: ShareToChatPayload;
+  } | null>(null);
 
   const showNotice = useCallback(
     (type: 'ok' | 'err', text: string) => {
-      toast.show(text, type === 'ok' ? 'success' : 'error', 4000);
+      toast.showToast(text, type, 4000);
     },
     [toast]
   );
 
   const handleSelectTopTab = useCallback((nextTab: FeedTab) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setTab(nextTab);
+    const layout = tabLayoutsRef.current[nextTab];
     if (nextTab === 'all') {
-      setTopTabsExpanded(true);
       tabScrollRef.current?.scrollTo({ x: 0, animated: true });
-    } else {
-      // Auto-remove unselected top buttons when user picks a specific filter
-      setTopTabsExpanded(false);
+    } else if (layout) {
+      tabScrollRef.current?.scrollTo({ x: Math.max(0, layout.x - 36), animated: true });
     }
   }, []);
 
@@ -373,6 +380,29 @@ export default function UpdatesScreen() {
       void queryClient.invalidateQueries({ queryKey: huddlesKey });
     };
 
+    const onFollowChanged = (payload: {
+      followerUserId?: string;
+      followingUserId?: string;
+      targetUserId?: string;
+      followStatus?: 'NONE' | 'PENDING' | 'ACCEPTED';
+      following?: boolean;
+    }) => {
+      if (!payload || !user?.id) return;
+      if (payload.followerUserId !== user.id) return;
+      const targetId = payload.targetUserId || payload.followingUserId || '';
+      if (!targetId) return;
+      const isFollowing =
+        payload.followStatus === 'ACCEPTED' ||
+        (payload.followStatus === undefined && Boolean(payload.following));
+      updatePostsCache((prev) =>
+        prev.map((p) =>
+          p.authorUserId === targetId && p.author
+            ? { ...p, author: { ...p.author, isFollowedByMe: isFollowing } }
+            : p
+        )
+      );
+    };
+
     socket.on('community:post:approved', onPostApproved);
     socket.on('community:post:deleted', onPostDeleted);
     socket.on('community:post:liked', onPostLiked);
@@ -381,6 +411,7 @@ export default function UpdatesScreen() {
     socket.on('community:huddle:new', onHuddleChanged);
     socket.on('community:huddle:deleted', onHuddleChanged);
     socket.on('community:huddle:viewed', onHuddleChanged);
+    socket.on('community:follow-changed', onFollowChanged);
 
     return () => {
       release();
@@ -392,8 +423,9 @@ export default function UpdatesScreen() {
       socket.off('community:huddle:new', onHuddleChanged);
       socket.off('community:huddle:deleted', onHuddleChanged);
       socket.off('community:huddle:viewed', onHuddleChanged);
+      socket.off('community:follow-changed', onFollowChanged);
     };
-  }, [queryClient, huddlesKey, sportFilter, tab, updatePostsCache]);
+  }, [queryClient, huddlesKey, sportFilter, tab, updatePostsCache, user?.id]);
 
   // Deep link to a specific huddle (?huddle=<id>)
   useEffect(() => {
@@ -464,26 +496,37 @@ export default function UpdatesScreen() {
   }, [user]);
 
   useEffect(() => {
-    if (!params.create) return;
-    if (!user) {
+    const createParam = typeof params.create === 'string' ? params.create.trim() : '';
+    if (!createParam) {
+      handledCreateParamRef.current = null;
+      return;
+    }
+    if (handledCreateParamRef.current === createParam) {
+      return;
+    }
+    handledCreateParamRef.current = createParam;
+    // Clear route param immediately so subsequent AuthContext refreshes (like follow/unfollow)
+    // never re-open the Huddle or Post studio unexpectedly.
+    router.setParams({ create: undefined } as never);
+    if (!user?.id) {
       router.push('/login');
       return;
     }
-    if (params.create === 'huddle') {
+    if (createParam === 'huddle') {
       setCreateHuddleOpen(true);
-    } else if (params.create === 'text') {
+    } else if (createParam === 'text') {
       setEditingPost(null);
       setPostInitialMode('text');
       setPostModalOpen(true);
-    } else if (params.create === 'photo') {
+    } else if (createParam === 'photo') {
       setEditingPost(null);
       setPostInitialMode('photo');
       setPostModalOpen(true);
-    } else if (params.create === 'post') {
+    } else if (createParam === 'post') {
       setPostInitialMode('default');
       openCreatePost();
     }
-  }, [params.create, user, openCreatePost]);
+  }, [params.create, user?.id, openCreatePost]);
 
   const handleUploadPostMedia = async (source: 'library' | 'camera') => {
     if (!user) {
@@ -829,22 +872,16 @@ export default function UpdatesScreen() {
     }
   };
 
-  const handleShare = async (post: SocialPostData) => {
-    try {
-      await Share.share({
-        message: `${post.author?.name || 'MaidanLive'}: ${post.caption}`,
-      });
-      const res = await communityApi.recordShare(post.id).catch(() => null);
-      if (res) {
-        updatePostsCache((prev) =>
-          prev.map((p) =>
-            p.id === post.id ? { ...p, sharesCount: res.sharesCount } : p
-          )
-        );
-      }
-    } catch {
-      // Dismissed
-    }
+  const handleShare = (post: SocialPostData) => {
+    setSharePostState({
+      postId: post.id,
+      payload: {
+        messageType: 'text',
+        title: post.author?.name || 'MaidanLive Update',
+        subtitle: post.sportType || undefined,
+        textFallback: `${post.author?.name || 'MaidanLive'}: ${post.caption}`,
+      },
+    });
   };
 
   const openComments = async (post: SocialPostData) => {
@@ -965,107 +1002,59 @@ export default function UpdatesScreen() {
   };
 
   const visibleTabs = tabs.filter((t) => !t.authOnly || Boolean(user));
-  const activeTabItem = visibleTabs.find((t) => t.id === tab);
 
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.bg }]}
       edges={['top']}
     >
-      <Stack.Screen options={{ headerShown: false, title: tr('Explore', 'एक्सप्लोर') }} />
-
       <SwipeTabWrapper currentTab="explore" enabled={!isZoomingPost}>
-        {/* Instagram-style Explore Header */}
+        {/* Clean Explore Filter Navbar (no "Explore" title, no "+" button, auto-scrolling tabs) */}
         <View
           style={[
             styles.topBar,
             { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
           ]}
         >
-          <Text
-            style={{
-              color: colors.text,
-              fontSize: 20,
-              fontWeight: '800',
-              letterSpacing: -0.4,
-              marginRight: 6,
-            }}
+          <ScrollView
+            ref={tabScrollRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabStrip}
+            style={{ flex: 1 }}
           >
-            {tr('Explore', 'एक्सप्लोर')}
-          </Text>
-          {!topTabsExpanded && tab !== 'all' && activeTabItem ? (
-            <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Pressable
-                onPress={() => handleSelectTopTab('all')}
-                style={[
-                  styles.tabChip,
-                  {
-                    backgroundColor: colors.brand,
-                    borderColor: colors.brand,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    gap: 5,
-                  },
-                ]}
-              >
-                <Text style={[styles.tabChipText, { color: '#FFFFFF' }]}>
-                  {activeTabItem.label}
-                </Text>
-                <X size={13} color="#FFFFFF" />
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-                  setTopTabsExpanded(true);
-                }}
-                style={[
-                  styles.tabChip,
-                  {
-                    backgroundColor: colors.surfaceMuted,
-                    borderColor: colors.border,
-                  },
-                ]}
-              >
-                <Text style={[styles.tabChipText, { color: colors.textBody }]}>
-                  {tr('More', 'और')}
-                </Text>
-              </Pressable>
-            </View>
-          ) : (
-            <ScrollView
-              ref={tabScrollRef}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.tabStrip}
-              style={{ flex: 1 }}
-            >
-              {visibleTabs.map((item) => {
-                const active = tab === item.id;
-                return (
-                  <Pressable
-                    key={item.id}
-                    onPress={() => handleSelectTopTab(item.id)}
+            {visibleTabs.map((item) => {
+              const active = tab === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  onLayout={(e) => {
+                    tabLayoutsRef.current[item.id] = {
+                      x: e.nativeEvent.layout.x,
+                      width: e.nativeEvent.layout.width,
+                    };
+                  }}
+                  onPress={() => handleSelectTopTab(item.id)}
+                  style={[
+                    styles.tabChip,
+                    {
+                      backgroundColor: active ? colors.brand : colors.surfaceMuted,
+                      borderColor: active ? colors.brand : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
                     style={[
-                      styles.tabChip,
-                      {
-                        backgroundColor: active ? colors.brand : colors.surfaceMuted,
-                        borderColor: active ? colors.brand : colors.border,
-                      },
+                      styles.tabChipText,
+                      { color: active ? '#FFFFFF' : colors.textBody },
                     ]}
                   >
-                    <Text
-                      style={[
-                        styles.tabChipText,
-                        { color: active ? '#FFFFFF' : colors.textBody },
-                      ]}
-                    >
-                      {item.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-          )}
+                    {item.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
           <Pressable
             onPress={() => setFilterOpen(true)}
             style={[
@@ -1075,17 +1064,9 @@ export default function UpdatesScreen() {
                 borderColor: activeFilterCount > 0 ? colors.brand : colors.border,
               },
             ]}
+            accessibilityLabel={tr('Filter updates', 'अपडेट फ़िल्टर करें')}
           >
-            <SlidersHorizontal size={16} color={colors.text} />
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              setPostInitialMode('default');
-              openCreatePost();
-            }}
-            style={[styles.newPostBtn, { backgroundColor: colors.brand }]}
-          >
-            <Plus size={16} color="#FFFFFF" />
+            <SlidersHorizontal size={16} color={activeFilterCount > 0 ? colors.brand : colors.text} />
           </Pressable>
         </View>
 
@@ -1119,18 +1100,20 @@ export default function UpdatesScreen() {
             />
           }
         >
-          {/* 24h Huddles Strip */}
+          {/* 24h Story Strip (matching attached screenshot & webapp HuddleStrip) */}
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={[
               styles.huddleStrip,
               {
-                backgroundColor: colors.surface,
-                borderBottomWidth: 1,
+                backgroundColor: 'transparent',
+                borderBottomWidth: StyleSheet.hairlineWidth,
                 borderBottomColor: colors.border,
-                paddingHorizontal: 12,
+                paddingHorizontal: 14,
                 paddingVertical: 12,
+                alignItems: 'center',
+                minWidth: '100%',
               },
             ]}
           >
@@ -1142,93 +1125,112 @@ export default function UpdatesScreen() {
                 }
                 setCreateHuddleOpen(true);
               }}
-              style={styles.huddleTile}
+              style={styles.myStoryTile}
             >
-              <View
-                style={[
-                  styles.addHuddleRing,
-                  {
-                    backgroundColor: colors.brandSoft,
-                    borderColor: colors.brand,
-                  },
-                ]}
-              >
-                <Plus size={22} color={colors.brand} />
+              <View style={styles.myStoryAvatarWrap}>
+                <TeamAvatar
+                  name={user?.name || 'M'}
+                  logoUrl={user?.avatarUrl}
+                  size={60}
+                />
+                <View
+                  style={[
+                    styles.myStoryPlusBadge,
+                    {
+                      backgroundColor: colors.brand,
+                      borderColor: colors.surface,
+                    },
+                  ]}
+                >
+                  <Plus size={13} color="#FFFFFF" strokeWidth={3} />
+                </View>
               </View>
               <Text
-                style={[styles.huddleLabel, { color: colors.textBody }]}
+                style={[styles.myStoryLabel, { color: colors.text }]}
                 numberOfLines={1}
               >
-                Your Huddle
+                {tr('My Story', 'मेरी स्टोरी')}
               </Text>
             </Pressable>
 
-            {huddleGroups.map((g, idx) => (
-              <Pressable
-                key={g.author.id || idx}
-                onPress={() => {
-                  setStandaloneGroup(null);
-                  setViewerItemIdx(0);
-                  setViewerGroupIdx(idx);
-                }}
-                style={styles.huddleTile}
+            {huddleGroups.length === 0 ? (
+              <Text
+                style={[styles.storyHintText, { color: colors.muted }]}
+                numberOfLines={2}
               >
-                <View
-                  style={[
-                    styles.huddleRing,
-                    g.hasUnseen
-                      ? { borderColor: colors.brand, borderWidth: 2.5 }
-                      : {
-                          borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
-                          borderWidth: 1.5,
-                        },
-                  ]}
+                {tr(
+                  'Tap Your Story or + to share a 24h match story.',
+                  '24 घंटे की मैच स्टोरी शेयर करने के लिए My Story या + दबाएँ।'
+                )}
+              </Text>
+            ) : (
+              huddleGroups.map((g, idx) => (
+                <Pressable
+                  key={g.author.id || idx}
+                  onPress={() => {
+                    setStandaloneGroup(null);
+                    setViewerItemIdx(0);
+                    setViewerGroupIdx(idx);
+                  }}
+                  style={styles.huddleTile}
                 >
-                  <TeamAvatar
-                    name={g.author.name}
-                    logoUrl={g.author.avatarUrl}
-                    size={54}
-                  />
-                </View>
-                <Text
-                  style={[styles.huddleLabel, { color: colors.textBody }]}
-                  numberOfLines={1}
-                >
-                  {g.isOwn ? 'You' : g.author.name}
-                </Text>
-              </Pressable>
-            ))}
+                  <View
+                    style={[
+                      styles.huddleRing,
+                      g.hasUnseen
+                        ? { borderColor: colors.brand, borderWidth: 2.5 }
+                        : {
+                            borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
+                            borderWidth: 1.5,
+                          },
+                    ]}
+                  >
+                    <TeamAvatar
+                      name={g.author.name}
+                      logoUrl={g.author.avatarUrl}
+                      size={54}
+                    />
+                  </View>
+                  <Text
+                    style={[styles.huddleLabel, { color: colors.textBody }]}
+                    numberOfLines={1}
+                  >
+                    {g.isOwn ? tr('You', 'आप') : g.author.name}
+                  </Text>
+                </Pressable>
+              ))
+            )}
           </ScrollView>
 
         {postsQuery.isLoading ? (
           <View style={styles.loadingBox}>
-            <ActivityIndicator size="small" color={COLORS.brand} />
-            <Text style={styles.mutedText}>Loading updates...</Text>
+            <ActivityIndicator size="small" color={colors.brand} />
+            <Text style={[styles.mutedText, { color: colors.muted }]}>Loading updates...</Text>
           </View>
         ) : postsQuery.isError && posts.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <AlertTriangle size={28} color={COLORS.live} />
-            <Text style={styles.emptyTitle}>Could not load updates</Text>
-            <Text style={styles.mutedText}>
+          <View style={[styles.emptyCard, { margin: 14, backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <AlertTriangle size={28} color={colors.live} />
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>Could not load updates</Text>
+            <Text style={[styles.mutedText, { color: colors.muted, textAlign: 'center' }]}>
               {extractApiError(postsQuery.error, 'Please try again.')}
             </Text>
             <Pressable
               onPress={() => void postsQuery.refetch()}
-              style={styles.primaryBtn}
+              style={[styles.primaryBtn, { backgroundColor: colors.brand }]}
             >
               <Text style={styles.primaryBtnText}>Retry</Text>
             </Pressable>
           </View>
         ) : filteredPosts.length === 0 ? (
-          <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>
+          <View style={[styles.emptyCard, { margin: 14, backgroundColor: colors.surface, borderColor: colors.border }]}>
+            <Text style={[styles.emptyTitle, { color: colors.text }]}>
               {tab === 'following'
                 ? 'No updates from people you follow'
                 : tab === 'saved'
                   ? 'No saved updates yet'
                   : 'No community updates yet'}
             </Text>
-            <Text style={styles.mutedText}>
+            <Text style={[styles.mutedText, { color: colors.muted, textAlign: 'center' }]}>
               {activeFilterCount > 0
                 ? 'Try resetting your filters to browse more updates.'
                 : 'Share match news, squad moments, or announcements with the community.'}
@@ -1241,13 +1243,13 @@ export default function UpdatesScreen() {
                   setMediaFilter('all');
                   setSort('recent');
                 }}
-                style={styles.secondaryBtn}
+                style={[styles.secondaryBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
               >
-                <Text style={styles.secondaryBtnText}>{tr('Reset Filters', 'फ़िल्टर रीसेट करें')}</Text>
+                <Text style={[styles.secondaryBtnText, { color: colors.text }]}>{tr('Reset Filters', 'फ़िल्टर रीसेट करें')}</Text>
               </Pressable>
             ) : (
-              <Pressable onPress={openCreatePost} style={styles.primaryBtn}>
-                <Plus size={15} color={COLORS.white} />
+              <Pressable onPress={openCreatePost} style={[styles.primaryBtn, { backgroundColor: colors.brand }]}>
+                <Plus size={15} color="#FFFFFF" />
                 <Text style={styles.primaryBtnText}>Share an Update</Text>
               </Pressable>
             )}
@@ -1332,16 +1334,22 @@ export default function UpdatesScreen() {
               </Pressable>
             </View>
 
-            <Text style={styles.fieldLabel}>Sport</Text>
+            <Text style={[styles.fieldLabel, { color: colors.textBody }]}>Sport</Text>
             <View style={styles.chipRow}>
               <Pressable
                 onPress={() => setSportFilter('')}
-                style={[styles.filterChip, !sportFilter && styles.filterChipActive]}
+                style={[
+                  styles.filterChip,
+                  {
+                    backgroundColor: !sportFilter ? colors.brand : colors.surfaceMuted,
+                    borderColor: !sportFilter ? colors.brand : colors.border,
+                  },
+                ]}
               >
                 <Text
                   style={[
                     styles.filterChipText,
-                    !sportFilter && { color: COLORS.white },
+                    { color: !sportFilter ? '#FFFFFF' : colors.textBody },
                   ]}
                 >
                   All
@@ -1353,12 +1361,18 @@ export default function UpdatesScreen() {
                   <Pressable
                     key={sp}
                     onPress={() => setSportFilter(sp)}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
+                    style={[
+                      styles.filterChip,
+                      {
+                        backgroundColor: active ? colors.brand : colors.surfaceMuted,
+                        borderColor: active ? colors.brand : colors.border,
+                      },
+                    ]}
                   >
                     <Text
                       style={[
                         styles.filterChipText,
-                        active && { color: COLORS.white },
+                        { color: active ? '#FFFFFF' : colors.textBody },
                       ]}
                     >
                       {sp}
@@ -1368,7 +1382,7 @@ export default function UpdatesScreen() {
               })}
             </View>
 
-            <Text style={styles.fieldLabel}>Media Type</Text>
+            <Text style={[styles.fieldLabel, { color: colors.textBody }]}>Media Type</Text>
             <View style={styles.chipRow}>
               {(
                 [
@@ -1383,12 +1397,18 @@ export default function UpdatesScreen() {
                   <Pressable
                     key={m.id}
                     onPress={() => setMediaFilter(m.id)}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
+                    style={[
+                      styles.filterChip,
+                      {
+                        backgroundColor: active ? colors.brand : colors.surfaceMuted,
+                        borderColor: active ? colors.brand : colors.border,
+                      },
+                    ]}
                   >
                     <Text
                       style={[
                         styles.filterChipText,
-                        active && { color: COLORS.white },
+                        { color: active ? '#FFFFFF' : colors.textBody },
                       ]}
                     >
                       {m.label}
@@ -1398,7 +1418,7 @@ export default function UpdatesScreen() {
               })}
             </View>
 
-            <Text style={styles.fieldLabel}>Sort</Text>
+            <Text style={[styles.fieldLabel, { color: colors.textBody }]}>Sort</Text>
             <View style={styles.chipRow}>
               {(
                 [
@@ -1411,12 +1431,18 @@ export default function UpdatesScreen() {
                   <Pressable
                     key={s.id}
                     onPress={() => setSort(s.id)}
-                    style={[styles.filterChip, active && styles.filterChipActive]}
+                    style={[
+                      styles.filterChip,
+                      {
+                        backgroundColor: active ? colors.brand : colors.surfaceMuted,
+                        borderColor: active ? colors.brand : colors.border,
+                      },
+                    ]}
                   >
                     <Text
                       style={[
                         styles.filterChipText,
-                        active && { color: COLORS.white },
+                        { color: active ? '#FFFFFF' : colors.textBody },
                       ]}
                     >
                       {s.label}
@@ -1440,7 +1466,7 @@ export default function UpdatesScreen() {
               </Pressable>
               <Pressable
                 onPress={() => setFilterOpen(false)}
-                style={[styles.primaryBtn, { flex: 1 }]}
+                style={[styles.primaryBtn, { flex: 1, backgroundColor: colors.brand }]}
               >
                 <Text style={styles.primaryBtnText}>{tr('Apply', 'लागू करें')}</Text>
               </Pressable>
@@ -1642,51 +1668,51 @@ export default function UpdatesScreen() {
         animationType="slide"
         onRequestClose={() => setCommentsPost(null)}
       >
-        <SafeAreaView style={styles.modalScreen} edges={['top', 'bottom']}>
+        <SafeAreaView style={[styles.modalScreen, { backgroundColor: colors.bg }]} edges={['top', 'bottom']}>
           <KeyboardAvoidingView
             style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
-            <View style={styles.modalHeader}>
-              <Text style={styles.dialogTitle}>
+            <View style={[styles.modalHeader, { backgroundColor: colors.headerBg, borderBottomColor: colors.border }]}>
+              <Text style={[styles.dialogTitle, { color: colors.text }]}>
                 Comments ({commentsPost?.commentsCount || comments.length})
               </Text>
               <Pressable onPress={() => setCommentsPost(null)} hitSlop={8}>
-                <X size={20} color={COLORS.textPrimary} />
+                <X size={20} color={colors.text} />
               </Pressable>
             </View>
             <ScrollView contentContainerStyle={styles.modalBody}>
               {commentsLoading ? (
-                <ActivityIndicator size="small" color={COLORS.brand} />
+                <ActivityIndicator size="small" color={colors.brand} />
               ) : comments.length === 0 ? (
-                <Text style={styles.mutedText}>
+                <Text style={[styles.mutedText, { color: colors.muted }]}>
                   No comments yet. Start the conversation!
                 </Text>
               ) : (
                 comments.map((c) => {
                   const mine = Boolean(user && c.userId === user.id);
                   return (
-                    <View key={c.id} style={styles.commentRow}>
+                    <View key={c.id} style={[styles.commentRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                       <TeamAvatar
                         name={c.author?.name || 'User'}
                         logoUrl={c.author?.avatarUrl}
                         size={32}
                       />
                       <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={styles.commentAuthor}>
+                        <Text style={[styles.commentAuthor, { color: colors.text }]}>
                           {c.author?.name || 'User'}{' '}
-                          <Text style={styles.commentTime}>
+                          <Text style={[styles.commentTime, { color: colors.muted }]}>
                             {formatRelativeTime(c.createdAt)}
                           </Text>
                         </Text>
-                        <Text style={styles.commentBody}>{c.text}</Text>
+                        <Text style={[styles.commentBody, { color: colors.textBody }]}>{c.text}</Text>
                       </View>
                       {mine ? (
                         <Pressable
                           onPress={() => void handleDeleteComment(c.id)}
                           hitSlop={8}
                         >
-                          <Trash2 size={14} color={COLORS.live} />
+                          <Trash2 size={14} color={colors.live} />
                         </Pressable>
                       ) : null}
                     </View>
@@ -1694,13 +1720,13 @@ export default function UpdatesScreen() {
                 })
               )}
             </ScrollView>
-            <View style={styles.composer}>
+            <View style={[styles.composer, { backgroundColor: colors.surface, borderTopColor: colors.border }]}>
               <TextInput
                 value={commentText}
                 onChangeText={setCommentText}
                 placeholder={user ? 'Add a comment...' : 'Sign in to comment'}
-                placeholderTextColor={COLORS.textMuted}
-                style={styles.composerInput}
+                placeholderTextColor={colors.muted}
+                style={[styles.composerInput, { backgroundColor: colors.inputBg, borderColor: colors.border, color: colors.text }]}
                 editable={Boolean(user)}
                 maxLength={600}
               />
@@ -1709,13 +1735,14 @@ export default function UpdatesScreen() {
                 onPress={() => void handleAddComment()}
                 style={[
                   styles.sendBtn,
+                  { backgroundColor: colors.brand },
                   (commentBusy || !commentText.trim() || !user) && { opacity: 0.5 },
                 ]}
               >
                 {commentBusy ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
+                  <ActivityIndicator size="small" color="#FFFFFF" />
                 ) : (
-                  <Send size={16} color={COLORS.white} />
+                  <Send size={16} color="#FFFFFF" />
                 )}
               </Pressable>
             </View>
@@ -1739,7 +1766,7 @@ export default function UpdatesScreen() {
             onPress={() => {}}
           >
             <Text style={[styles.dialogTitle, { color: colors.text }]}>{tr('Delete Update?', 'अपडेट हटाएं?')}</Text>
-            <Text style={[styles.mutedText, { color: colors.textSecondary }]}>
+            <Text style={[styles.mutedText, { color: colors.textBody }]}>
               {tr(
                 'This post will be permanently removed from the community feed.',
                 'यह पोस्ट कम्युनिटी फ़ीड से स्थायी रूप से हट जाएगी।'
@@ -1802,13 +1829,16 @@ export default function UpdatesScreen() {
                   onPress={() => setReportReason(r)}
                   style={[
                     styles.filterChip,
-                    reportReason === r && styles.filterChipActive,
+                    {
+                      backgroundColor: reportReason === r ? colors.brand : colors.surfaceMuted,
+                      borderColor: reportReason === r ? colors.brand : colors.border,
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.filterChipText,
-                      reportReason === r && { color: COLORS.white },
+                      { color: reportReason === r ? '#FFFFFF' : colors.textBody },
                     ]}
                   >
                     {r}
@@ -1820,7 +1850,7 @@ export default function UpdatesScreen() {
               value={reportDetails}
               onChangeText={setReportDetails}
               placeholder={tr('Optional details...', 'वैकल्पिक विवरण...')}
-              placeholderTextColor={colors.textMuted}
+              placeholderTextColor={colors.muted}
               style={[
                 styles.input,
                 {
@@ -1846,6 +1876,28 @@ export default function UpdatesScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <ShareToChatModal
+        visible={Boolean(sharePostState)}
+        payload={sharePostState?.payload ?? null}
+        onClose={() => setSharePostState(null)}
+        onShared={() => {
+          if (!sharePostState) return;
+          const pid = sharePostState.postId;
+          void communityApi
+            .recordShare(pid)
+            .then((res) => {
+              if (res) {
+                updatePostsCache((prev) =>
+                  prev.map((p) =>
+                    p.id === pid ? { ...p, sharesCount: res.sharesCount } : p
+                  )
+                );
+              }
+            })
+            .catch(() => {});
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -1939,6 +1991,7 @@ const styles = StyleSheet.create({
     width: 66,
     alignItems: 'center',
     gap: 5,
+    backgroundColor: 'transparent',
   },
   addHuddleRing: {
     width: 58,
@@ -1947,7 +2000,7 @@ const styles = StyleSheet.create({
     borderWidth: 2,
     borderColor: COLORS.brand,
     borderStyle: 'dashed',
-    backgroundColor: COLORS.surface,
+    backgroundColor: 'transparent',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1958,12 +2011,49 @@ const styles = StyleSheet.create({
     borderWidth: 2.5,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
   huddleRingUnseen: {
     borderColor: COLORS.brand,
   },
   huddleRingSeen: {
     borderColor: COLORS.borderStrong,
+  },
+  myStoryTile: {
+    alignItems: 'center',
+    gap: 5,
+    marginRight: 4,
+    backgroundColor: 'transparent',
+  },
+  myStoryAvatarWrap: {
+    position: 'relative',
+    width: 62,
+    height: 62,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  myStoryPlusBadge: {
+    position: 'absolute',
+    bottom: 0,
+    right: 0,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  myStoryLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    textAlign: 'center',
+  },
+  storyHintText: {
+    fontSize: 13.5,
+    fontWeight: '500',
+    marginLeft: 12,
+    flexShrink: 1,
+    maxWidth: 260,
   },
   huddleLabel: {
     color: COLORS.textSecondary,
@@ -2407,3 +2497,9 @@ const styles = StyleSheet.create({
     height: '100%',
   },
 });
+
+export default function UpdatesScreenRoute() {
+  const inPager = useIsInsidePagerSlot();
+  if (!inPager) return null;
+  return <UpdatesScreenContent />;
+}

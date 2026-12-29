@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -57,6 +57,7 @@ import { CommunityPostCard } from '../../src/components/community/CommunityPostC
 import { EditProfileModal } from '../../src/components/profile/EditProfileModal';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
 
@@ -66,6 +67,8 @@ function isSafeHttpUrl(raw?: string | null): boolean {
 }
 
 export default function UserProfileScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const identifier = typeof id === 'string' ? id.trim() : '';
   const { user: currentUser, setUser, refreshProfile } = useAuth();
@@ -1467,7 +1470,12 @@ export default function UserProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   center: {
     flex: 1,
     backgroundColor: COLORS.bg,

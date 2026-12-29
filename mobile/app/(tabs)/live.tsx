@@ -29,6 +29,8 @@ import { extractApiError } from '../../src/api/client';
 import { getSocketClient, retainFeedRoom } from '../../src/socket/client';
 import { LiveStreamData } from '../../src/types/models';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
+import { useLanguage } from '../../src/context/LanguageContext';
 import {
   LiveBroadcastCard,
   UpcomingFixtureCard,
@@ -44,6 +46,9 @@ const QUICK_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball'] as const;
 type HeroViewMode = 'ALL' | 'LIVE' | 'UPCOMING';
 
 export default function LiveStreamsScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { width } = useWindowDimensions();
   const liveRailCardWidth = Math.min(320, Math.max(256, Math.round(width * 0.76)));
 
@@ -201,14 +206,16 @@ export default function LiveStreamsScreen() {
       {/* Header */}
       <View style={styles.header}>
         <View style={styles.headerTitleWrap}>
-          <Text style={styles.eyebrow}>LIVE COVERAGE</Text>
+          <Text style={styles.eyebrow}>{tr('LIVE COVERAGE', 'लाइव कवरेज')}</Text>
           <View style={styles.titleRow}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Text style={styles.title}>Broadcasts</Text>
+              <Text style={styles.title}>{tr('Broadcasts', 'प्रसारण')}</Text>
               {totalLiveCount > 0 ? (
                 <View style={styles.liveCountChip}>
                   <View style={styles.liveDot} />
-                  <Text style={styles.liveCountText}>{totalLiveCount} LIVE</Text>
+                  <Text style={styles.liveCountText}>
+                    {totalLiveCount} {tr('LIVE', 'लाइव')}
+                  </Text>
                 </View>
               ) : null}
             </View>
@@ -217,7 +224,7 @@ export default function LiveStreamsScreen() {
               style={styles.replaysLinkBtn}
               hitSlop={8}
             >
-              <Text style={styles.replaysLinkText}>Replays</Text>
+              <Text style={styles.replaysLinkText}>{tr('Replays', 'रीप्ले')}</Text>
             </Pressable>
           </View>
         </View>
@@ -227,9 +234,9 @@ export default function LiveStreamsScreen() {
       <View style={styles.controlsBlock}>
         <View style={styles.modeTabsRow}>
           {([
-            { key: 'ALL', label: 'All' },
-            { key: 'LIVE', label: `Live (${liveMatches.length})` },
-            { key: 'UPCOMING', label: `Scheduled (${upcomingMatches.length})` },
+            { key: 'ALL', label: tr('All', 'सभी') },
+            { key: 'LIVE', label: `${tr('Live', 'लाइव')} (${liveMatches.length})` },
+            { key: 'UPCOMING', label: `${tr('Scheduled', 'आगामी')} (${upcomingMatches.length})` },
           ] as const).map((tab) => {
             const active = heroView === tab.key;
             return (
@@ -256,7 +263,10 @@ export default function LiveStreamsScreen() {
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Search teams, match, tournament..."
+              placeholder={tr(
+                'Search teams, match, tournament...',
+                'टीम, मैच, टूर्नामेंट खोजें...'
+              )}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
               returnKeyType="search"
@@ -299,7 +309,7 @@ export default function LiveStreamsScreen() {
                 sportFilter === 'ALL' && styles.sportChipTextActive,
               ]}
             >
-              All Sports
+              {tr('All Sports', 'सभी खेल')}
             </Text>
           </Pressable>
           {QUICK_SPORTS.map((sp) => {
@@ -575,7 +585,12 @@ export default function LiveStreamsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

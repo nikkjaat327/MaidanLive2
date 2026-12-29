@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -39,6 +39,7 @@ import {
   Pencil,
   Phone,
   Plus,
+  QrCode,
   RefreshCw,
   Share2,
   Shield,
@@ -52,6 +53,9 @@ import {
   XCircle,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
+import { useLanguage } from '../src/context/LanguageContext';
+import { ImageCropUploadButtons } from '../src/components/common/ImageCropUploadButton';
+import { PlayerQrCardModal } from '../src/components/common/PlayerQrCardModal';
 import {
   MyPlayerProfileData,
   playersApi,
@@ -62,6 +66,7 @@ import {
 } from '../src/services/academiesApi';
 import { extractApiError } from '../src/api/client';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 import { TeamAvatar } from '../src/components/home/TeamAvatar';
 
 const SHARE_ORIGIN = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
@@ -69,12 +74,16 @@ const SHARE_ORIGIN = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/
 type AvailabilityStatus = 'NONE' | 'OPEN_TO_JOIN' | 'LOOKING_FOR_TRIALS';
 
 export default function MyPlayerIdScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { user } = useAuth();
   const queryClient = useQueryClient();
 
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
 
   const [availabilityStatus, setAvailabilityStatus] = useState<AvailabilityStatus>('NONE');
   const [availabilityNote, setAvailabilityNote] = useState('');
@@ -393,9 +402,12 @@ export default function MyPlayerIdScreen() {
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <Stack.Screen
         options={{
-          title: 'My Player ID',
+          title: tr('My Player ID', 'मेरी प्लेयर ID'),
           headerRight: () => (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, paddingRight: 4 }}>
+              <Pressable onPress={() => setQrOpen(true)} hitSlop={8}>
+                <QrCode size={18} color={COLORS.emerald} />
+              </Pressable>
               <Pressable
                 onPress={() => router.push({ pathname: '/players/register', params: { step: '1' } })}
                 hitSlop={8}
@@ -433,6 +445,23 @@ export default function MyPlayerIdScreen() {
                   size={74}
                 />
               </View>
+              <ImageCropUploadButtons
+                aspect={[1, 1]}
+                target="PLAYER_AVATAR"
+                compact
+                onUploaded={async (uploaded) => {
+                  try {
+                    await playersApi.updateMyPhoto({
+                      profilePhotoUrl: uploaded.url,
+                      profilePhotoFileId: uploaded.fileId || uploaded.id || null,
+                    });
+                    setSuccess('Player ID photo updated!');
+                    await refetchProfile();
+                  } catch (err) {
+                    setError(extractApiError(err, 'Could not save player photo.'));
+                  }
+                }}
+              />
               {profile.uniquePlayerId ? (
                 <View style={{ gap: 6, width: '100%' }}>
                   <Pressable
@@ -444,14 +473,21 @@ export default function MyPlayerIdScreen() {
                     style={styles.cardMiniBtn}
                   >
                     <IdCard size={13} color={COLORS.emerald} />
-                    <Text style={styles.cardMiniBtnText}>View Card</Text>
+                    <Text style={styles.cardMiniBtnText}>{tr('View Card', 'कार्ड देखें')}</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setQrOpen(true)}
+                    style={styles.cardMiniBtn}
+                  >
+                    <QrCode size={13} color={COLORS.emerald} />
+                    <Text style={styles.cardMiniBtnText}>{tr('View QR', 'QR देखें')}</Text>
                   </Pressable>
                   <Pressable
                     onPress={() => void handleShare()}
                     style={styles.cardMiniBtn}
                   >
                     <Share2 size={13} color={COLORS.emerald} />
-                    <Text style={styles.cardMiniBtnText}>Share</Text>
+                    <Text style={styles.cardMiniBtnText}>{tr('Share', 'शेयर')}</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -1071,6 +1107,19 @@ export default function MyPlayerIdScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+      <PlayerQrCardModal
+        visible={qrOpen}
+        playerName={profile.fullName}
+        uniquePlayerId={profile.uniquePlayerId}
+        sport={sports[0]?.sportName}
+        isVerified={hasVerificationBadge}
+        shareUrl={
+          SHARE_ORIGIN
+            ? `${SHARE_ORIGIN}/players/id/${encodeURIComponent(profile.uniquePlayerId || profile.id)}`
+            : null
+        }
+        onClose={() => setQrOpen(false)}
+      />
     </SafeAreaView>
   );
 }
@@ -1086,6 +1135,7 @@ function InfoLine({
   value: string;
   mono?: boolean;
 }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.infoLine}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
@@ -1106,7 +1156,12 @@ function InfoLine({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   scrollContent: { padding: 14, gap: 12, paddingBottom: 30 },
   centerBox: {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -27,12 +27,15 @@ import {
 } from '../../../src/services/communityApi';
 import { TeamAvatar } from '../../../src/components/home/TeamAvatar';
 import { COLORS } from '../../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../../src/theme/themedPalette';
 
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '')
   .trim()
   .replace(/\/+$/, '');
 
 export default function GroupInvitePreviewScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { code } = useLocalSearchParams<{ code?: string }>();
   const token = typeof code === 'string' ? code.trim() : '';
   const { user, loading: authLoading } = useAuth();
@@ -273,7 +276,12 @@ export default function GroupInvitePreviewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   center: {
     flex: 1,
     backgroundColor: COLORS.bg,

@@ -28,11 +28,13 @@ import {
   Heart,
   Image as ImageIcon,
   ImagePlus,
+  Info,
   LogIn,
   LogOut,
   MessageCircle,
   Mic,
   MoreVertical,
+  Palette,
   Pin,
   Play,
   Plus,
@@ -50,7 +52,13 @@ import { useTheme } from '../src/context/ThemeContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { useToast } from '../src/context/ToastContext';
 import { SwipeTabWrapper } from '../src/components/layout/SwipeTabWrapper';
+import { useIsInsidePagerSlot } from '../src/context/PrimaryPagerContext';
 import { ChatInfoModal } from '../src/components/chat/ChatInfoModal';
+import {
+  ChatWallpaperModal,
+  loadChatWallpaperKey,
+  resolveChatWallpaperColor,
+} from '../src/components/chat/ChatWallpaperModal';
 import { CreateTeamChatSheet } from '../src/components/chat/CreateTeamChatSheet';
 import {
   FullscreenMediaViewer,
@@ -179,7 +187,7 @@ function getSharedLabel(msg: DirectMessageItem): string {
   return msg.text || 'Shared file';
 }
 
-export default function MessagesScreen() {
+export function MessagesScreenContent() {
   const { user, loading: authLoading } = useAuth();
   const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
@@ -228,7 +236,14 @@ export default function MessagesScreen() {
   // Info / Actions / Menus
   const [infoOpen, setInfoOpen] = useState(false);
   const [selectedMsg, setSelectedMsg] = useState<DirectMessageItem | null>(null);
+  const [msgInfoTarget, setMsgInfoTarget] = useState<DirectMessageItem | null>(null);
   const [chatMenuOpen, setChatMenuOpen] = useState(false);
+  const [wallpaperOpen, setWallpaperOpen] = useState(false);
+  const [wallpaperKey, setWallpaperKey] = useState('default');
+
+  useEffect(() => {
+    void loadChatWallpaperKey().then((k) => setWallpaperKey(k));
+  }, []);
 
   // Double-tap heart flash per message
   const [heartFlashId, setHeartFlashId] = useState<string | null>(null);
@@ -941,7 +956,6 @@ export default function MessagesScreen() {
   if (authLoading) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: colors.bg }]} edges={['top']}>
-        <Stack.Screen options={{ headerShown: false }} />
         <ActivityIndicator size="small" color={colors.brand} />
       </SafeAreaView>
     );
@@ -950,7 +964,7 @@ export default function MessagesScreen() {
   if (!user) {
     return (
       <SafeAreaView style={[styles.center, { backgroundColor: colors.bg }]} edges={['top']}>
-        <Stack.Screen options={{ headerShown: false }} />
+        <SwipeTabWrapper currentTab="chat">
         <View style={[styles.guestCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
           <MessageCircle size={32} color={colors.brand} />
           <Text style={[styles.guestTitle, { color: colors.text }]}>
@@ -970,6 +984,7 @@ export default function MessagesScreen() {
             <Text style={styles.primaryBtnText}>{tr('Sign In', 'साइन इन')}</Text>
           </Pressable>
         </View>
+        </SwipeTabWrapper>
       </SafeAreaView>
     );
   }
@@ -1035,8 +1050,7 @@ export default function MessagesScreen() {
       style={[styles.container, { backgroundColor: colors.bg }]}
       edges={['top']}
     >
-      <Stack.Screen options={{ headerShown: false, title: 'Chat' }} />
-      <SwipeTabWrapper currentTab="chat">
+      <SwipeTabWrapper currentTab="chat" enabled={!chatOpen}>
         {/* Top Header */}
         <View
           style={[
@@ -1299,7 +1313,13 @@ export default function MessagesScreen() {
         <SafeAreaView
           style={[
             styles.modalScreen,
-            { backgroundColor: isDark ? '#0B141A' : '#EFEAE2' },
+            {
+              backgroundColor: resolveChatWallpaperColor(
+                wallpaperKey,
+                isDark,
+                isDark ? '#0B141A' : '#EFEAE2'
+              ),
+            },
           ]}
           edges={['top', 'bottom']}
         >
@@ -1895,6 +1915,18 @@ export default function MessagesScreen() {
               </Text>
             </Pressable>
             <Pressable
+              onPress={() => {
+                if (selectedMsg) setMsgInfoTarget(selectedMsg);
+                setSelectedMsg(null);
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Info size={16} color={colors.emerald} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {tr('Message Info', 'मैसेज जानकारी')}
+              </Text>
+            </Pressable>
+            <Pressable
               onPress={() =>
                 selectedMsg && void handleDeleteMessage(selectedMsg, 'me')
               }
@@ -1954,6 +1986,18 @@ export default function MessagesScreen() {
                 {activeConv?.conversationType === 'group'
                   ? tr('Team Info & Settings', 'टीम जानकारी और सेटिंग्स')
                   : tr('Contact Info', 'संपर्क जानकारी')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setChatMenuOpen(false);
+                setWallpaperOpen(true);
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Palette size={16} color={colors.brand} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {tr('Chat Wallpaper', 'चैट वॉलपेपर')}
               </Text>
             </Pressable>
             <Pressable
@@ -2099,6 +2143,83 @@ export default function MessagesScreen() {
           void loadConversations(true);
         }}
       />
+
+      {/* Chat Wallpaper Preset Picker */}
+      <ChatWallpaperModal
+        visible={wallpaperOpen}
+        selectedKey={wallpaperKey}
+        onSelect={(key) => setWallpaperKey(key)}
+        onClose={() => setWallpaperOpen(false)}
+      />
+
+      {/* Message Info Modal */}
+      <Modal
+        visible={Boolean(msgInfoTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMsgInfoTarget(null)}
+      >
+        <Pressable style={styles.overlay} onPress={() => setMsgInfoTarget(null)}>
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.dialogCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.dialogHeader}>
+              <Text style={[styles.dialogTitle, { color: colors.text }]}>
+                {tr('Message Info', 'मैसेज जानकारी')}
+              </Text>
+              <Pressable onPress={() => setMsgInfoTarget(null)} hitSlop={8}>
+                <X size={20} color={colors.muted} />
+              </Pressable>
+            </View>
+            {msgInfoTarget ? (
+              <View style={{ gap: 10 }}>
+                <View style={{ padding: 10, borderRadius: 10, backgroundColor: colors.surfaceMuted }}>
+                  <Text style={{ color: colors.text, fontSize: 13 }} numberOfLines={3}>
+                    {msgInfoTarget.text || getSharedLabel(msgInfoTarget)}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ color: colors.muted, fontSize: 12.5 }}>{tr('Sent', 'भेजा गया')}</Text>
+                  <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>
+                    {formatClockTime(msgInfoTarget.createdAt) || '—'}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ color: colors.muted, fontSize: 12.5 }}>{tr('Delivered', 'पहुँचाया गया')}</Text>
+                  <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>
+                    {msgInfoTarget.deliveredAt ? formatClockTime(msgInfoTarget.deliveredAt) : tr('Pending', 'लंबित')}
+                  </Text>
+                </View>
+                <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
+                  <Text style={{ color: colors.muted, fontSize: 12.5 }}>{tr('Seen', 'देखा गया')}</Text>
+                  <Text style={{ color: BLUE_TICK, fontSize: 12.5, fontWeight: '700' }}>
+                    {msgInfoTarget.seenAt ? formatClockTime(msgInfoTarget.seenAt) : tr('Not yet', 'अभी नहीं')}
+                  </Text>
+                </View>
+                {(msgInfoTarget.reactions || []).length > 0 ? (
+                  <View style={{ borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border, paddingTop: 8, gap: 6 }}>
+                    <Text style={{ color: colors.muted, fontSize: 12, fontWeight: '700' }}>
+                      {tr('Reactions', 'प्रतिक्रियाएं')} ({msgInfoTarget.reactions!.length})
+                    </Text>
+                    {msgInfoTarget.reactions!.map((r, idx) => (
+                      <View key={`${r.userId}-${idx}`} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                        <Text style={{ color: colors.text, fontSize: 12.5 }}>
+                          {r.user?.name || 'Member'}
+                        </Text>
+                        <Text style={{ fontSize: 16 }}>{r.emoji}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+              </View>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -2671,3 +2792,9 @@ const styles = StyleSheet.create({
     padding: 10,
   },
 });
+
+export default function MessagesScreenRoute() {
+  const inPager = useIsInsidePagerSlot();
+  if (!inPager) return null;
+  return <MessagesScreenContent />;
+}

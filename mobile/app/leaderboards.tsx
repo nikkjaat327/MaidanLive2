@@ -30,12 +30,14 @@ import {
   Zap,
 } from 'lucide-react-native';
 import { homeApi } from '../src/services/homeApi';
+import { useLanguage } from '../src/context/LanguageContext';
 import {
   LeaderboardEntry,
   leaderboardsApi,
 } from '../src/services/leaderboardsApi';
 import { extractApiError } from '../src/api/client';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 import { SPORT_KEYS } from '../src/utils/formatters';
 import { TeamAvatar } from '../src/components/home/TeamAvatar';
 
@@ -115,6 +117,7 @@ function getMetricValue(row: LeaderboardEntry | TeamRankRow, key: MetricKey): nu
 }
 
 function CrownBadge({ rank }: { rank: 1 | 2 | 3 }) {
+  const styles = useScreenStyles();
   const fill = rank === 1 ? '#F5B82E' : rank === 2 ? '#B5C0CE' : '#C97D45';
   const stroke = rank === 1 ? '#D99214' : rank === 2 ? '#8D9BAE' : '#A25C2A';
   return (
@@ -172,6 +175,9 @@ function LaurelWreath({ rank }: { rank: 1 | 2 | 3 }) {
 }
 
 export default function LeaderboardsScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const [boardMode, setBoardMode] = useState<BoardMode>('players');
   const [sportType, setSportType] = useState<string>('Cricket');
   const [tournamentId, setTournamentId] = useState<string>('');
@@ -346,9 +352,12 @@ export default function LeaderboardsScreen() {
             <Text style={styles.heroEyebrowGold}>MAIDAN</Text>
             <Text style={styles.heroEyebrowOrange}>LIVE</Text>
           </View>
-          <Text style={styles.heroTitle}>Leaderboards</Text>
+          <Text style={styles.heroTitle}>{tr('Leaderboards', 'लीडरबोर्ड')}</Text>
           <Text style={styles.heroDesc}>
-            Official player and team rankings based on verified match statistics and events.
+            {tr(
+              'Official player and team rankings based on verified match statistics and events.',
+              'सत्यापित मैच आंकड़ों और आयोजनों के आधार पर आधिकारिक खिलाड़ी व टीम रैंकिंग।'
+            )}
           </Text>
         </View>
 
@@ -371,7 +380,7 @@ export default function LeaderboardsScreen() {
                 boardMode === 'players' && styles.segTextActive,
               ]}
             >
-              Players
+              {tr('Players', 'खिलाड़ी')}
             </Text>
           </Pressable>
           <Pressable
@@ -391,7 +400,7 @@ export default function LeaderboardsScreen() {
                 boardMode === 'teams' && styles.segTextActive,
               ]}
             >
-              Teams
+              {tr('Teams', 'टीमें')}
             </Text>
           </Pressable>
         </View>
@@ -480,24 +489,27 @@ export default function LeaderboardsScreen() {
         {loading ? (
           <View style={styles.stateBox}>
             <ActivityIndicator size="small" color={COLORS.brand} />
-            <Text style={styles.mutedText}>Loading verified rankings...</Text>
+            <Text style={styles.mutedText}>{tr('Loading verified rankings...', 'सत्यापित रैंकिंग लोड हो रही है...')}</Text>
           </View>
         ) : errorMsg && totalListLength === 0 ? (
           <View style={styles.stateBox}>
             <Award size={28} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>Could not load leaderboards</Text>
+            <Text style={styles.emptyTitle}>{tr('Could not load leaderboards', 'लीडरबोर्ड लोड नहीं हो सका')}</Text>
             <Text style={styles.mutedText}>{errorMsg}</Text>
             <Pressable onPress={() => void refetchBoard()} style={styles.primaryBtn}>
-              <Text style={styles.primaryBtnText}>Retry</Text>
+              <Text style={styles.primaryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
             </Pressable>
           </View>
         ) : insufficientData || totalListLength === 0 ? (
           <View style={styles.stateBox}>
             <Award size={28} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>No verified stats available yet</Text>
+            <Text style={styles.emptyTitle}>{tr('No verified stats available yet', 'अभी कोई सत्यापित आंकड़े उपलब्ध नहीं हैं')}</Text>
             <Text style={styles.mutedText}>
               {infoMessage ||
-                'Leaderboards stay hidden until verified player match statistics are recorded for this sport or tournament.'}
+                tr(
+                  'Leaderboards stay hidden until verified player match statistics are recorded for this sport or tournament.',
+                  'इस खेल या टूर्नामेंट के सत्यापित मैच आंकड़े दर्ज होने तक लीडरबोर्ड छिपा रहेगा।'
+                )}
             </Text>
           </View>
         ) : (
@@ -507,8 +519,8 @@ export default function LeaderboardsScreen() {
                 <ActiveHeadingIcon size={16} color={COLORS.brand} />
                 <Text style={styles.boardTitle} numberOfLines={1}>
                   {boardMode === 'players'
-                    ? `Top Players · ${activeMetricConfig.label}`
-                    : `Top Teams · ${activeMetricConfig.label}`}
+                    ? `${tr('Top Players', 'शीर्ष खिलाड़ी')} · ${activeMetricConfig.label}`
+                    : `${tr('Top Teams', 'शीर्ष टीमें')} · ${activeMetricConfig.label}`}
                 </Text>
               </View>
               {totalListLength > 5 ? (
@@ -517,7 +529,7 @@ export default function LeaderboardsScreen() {
                   style={styles.viewAllBtn}
                 >
                   <Text style={styles.viewAllText}>
-                    {showAll ? 'Top 5' : 'View All'}
+                    {showAll ? tr('Top 5', 'शीर्ष 5') : tr('View All', 'सभी देखें')}
                   </Text>
                   <ArrowRight size={13} color={COLORS.brand} />
                 </Pressable>
@@ -664,6 +676,7 @@ function RankRow({
   unit: string;
   onPress?: () => void;
 }) {
+  const styles = useScreenStyles();
   const isPodium = rank <= 3;
   const podiumStyle =
     rank === 1
@@ -722,7 +735,12 @@ function RankRow({
   return <View style={[styles.rankRow, isPodium && podiumStyle]}>{content}</View>;
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,
@@ -1037,7 +1055,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   podiumVal: {
-    color: COLORS.white,
+    color: COLORS.textPrimary,
     fontSize: 17,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
@@ -1054,7 +1072,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   stdVal: {
-    color: COLORS.white,
+    color: COLORS.textPrimary,
     fontSize: 15,
     fontWeight: '800',
     fontVariant: ['tabular-nums'],

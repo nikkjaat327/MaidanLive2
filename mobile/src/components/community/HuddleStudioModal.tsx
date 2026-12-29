@@ -176,17 +176,17 @@ export function HuddleStudioModal({
 
   const handlePickGallery = async () => {
     setError(null);
-    const res = await pickMediaFromLibrary({ allowsMultiple: false, mediaType: 'all' });
+    const res = await pickMediaFromLibrary({ allowsMultiple: false, allowVideos: true });
     if (res.error) {
       setError(res.error);
       return;
     }
-    if (res.canceled || res.assets.length === 0) return;
+    if (res.cancelled || res.assets.length === 0) return;
     const asset = res.assets[0];
     setMode('media');
     setPicked({
       uri: asset.uri,
-      name: asset.fileName,
+      name: asset.name,
       mimeType: asset.mimeType,
       mediaType: asset.type === 'video' ? 'video' : 'image',
       durationSeconds: asset.durationSeconds,
@@ -196,17 +196,17 @@ export function HuddleStudioModal({
 
   const handleCaptureCamera = async () => {
     setError(null);
-    const res = await captureMediaWithCamera({ mediaType: 'all' });
+    const res = await captureMediaWithCamera({ allowVideos: true });
     if (res.error) {
       setError(res.error);
       return;
     }
-    if (res.canceled || res.assets.length === 0) return;
-    const asset = res.assets[0];
+    if (res.cancelled || !res.asset) return;
+    const asset = res.asset;
     setMode('media');
     setPicked({
       uri: asset.uri,
-      name: asset.fileName,
+      name: asset.name,
       mimeType: asset.mimeType,
       mediaType: asset.type === 'video' ? 'video' : 'image',
       durationSeconds: asset.durationSeconds,

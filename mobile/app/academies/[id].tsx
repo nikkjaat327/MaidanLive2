@@ -74,6 +74,7 @@ import { getSocketClient } from '../../src/socket/client';
 import { BookTrialModal } from '../../src/components/academies/BookTrialModal';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 
 type SectionId = 'programs' | 'roster' | 'fees' | 'facilities' | 'about';
 
@@ -147,6 +148,8 @@ function formatRupee(val?: number | null): string {
 }
 
 export default function AcademyDetailScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { id: rawId, enquiry } = useLocalSearchParams<{ id: string; enquiry?: string }>();
   const id = Array.isArray(rawId) ? rawId[0] : rawId || '';
   const enquiryParam = Array.isArray(enquiry) ? enquiry[0] : enquiry || '';
@@ -1532,6 +1535,8 @@ function ActionTile({
   highlight?: boolean;
   disabled?: boolean;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -1558,6 +1563,7 @@ function ActionTile({
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.infoRow}>
       <Text style={styles.mutedText}>{label}</Text>
@@ -1566,7 +1572,12 @@ function InfoRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   center: {
     flex: 1,

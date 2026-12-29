@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -25,11 +25,14 @@ import { useAuth } from '../../src/context/AuthContext';
 import { playersApi } from '../../src/services/playersApi';
 import { extractApiError } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
 
 export default function PlayerDetailScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { id } = useLocalSearchParams<{ id: string }>();
   const playerId = String(id || '').trim();
   const { user, setUser } = useAuth();
@@ -414,7 +417,12 @@ export default function PlayerDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   center: {
     flex: 1,

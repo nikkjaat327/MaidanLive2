@@ -32,6 +32,7 @@ import {
 } from '../../src/services/tournamentsApi';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import {
   formatMatchTime,
   formatTournamentDateRange,
@@ -51,6 +52,8 @@ function extractStreamId(ref: TournamentFixtureItem['liveStreamId']): string {
 }
 
 export default function TournamentDetailScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { id } = useLocalSearchParams<{ id: string }>();
   const tournamentId = typeof id === 'string' ? id : '';
 
@@ -442,7 +445,12 @@ export default function TournamentDetailScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

@@ -21,6 +21,7 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { extractApiError } from '../../api/client';
 import { COLORS } from '../../theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
 
 const TIME_SLOTS = [
   'Morning (6:00 AM – 9:00 AM)',
@@ -53,6 +54,8 @@ export function BookTrialModal({
   onClose,
   onBooked,
 }: BookTrialModalProps) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { user } = useAuth();
 
   const sportOptions = useMemo(() => {
@@ -329,7 +332,12 @@ export function BookTrialModal({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(2,6,23,0.78)',

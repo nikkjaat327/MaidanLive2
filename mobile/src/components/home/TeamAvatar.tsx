@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { resolveApiMediaUrl } from '../../api/client';
 import { COLORS } from '../../theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
 import { getTeamInitials } from '../../utils/formatters';
 
 interface TeamAvatarProps {
@@ -11,6 +12,7 @@ interface TeamAvatarProps {
 }
 
 export function TeamAvatar({ name, logoUrl, size = 36 }: TeamAvatarProps) {
+  const styles = useScreenStyles();
   const [failed, setFailed] = useState(false);
   const uri = resolveApiMediaUrl(logoUrl);
   const radius = size / 2;
@@ -46,7 +48,12 @@ export function TeamAvatar({ name, logoUrl, size = 36 }: TeamAvatarProps) {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   image: {
     backgroundColor: COLORS.surfaceMuted,
     borderWidth: 1,

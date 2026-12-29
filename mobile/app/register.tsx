@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -26,6 +26,7 @@ import {
   UserPlus,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
+import { useLanguage } from '../src/context/LanguageContext';
 import {
   authApi,
   CustomerUser,
@@ -33,10 +34,14 @@ import {
 } from '../src/services/authApi';
 import { extractApiError } from '../src/api/client';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 
 const SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
 
 export default function CustomerRegisterScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { user, setUser } = useAuth();
 
   const [name, setName] = useState('');
@@ -106,7 +111,7 @@ export default function CustomerRegisterScreen() {
 
   const handleRegister = async () => {
     if (!name.trim() || username.trim().length < 3 || !email.trim() || password.length < 6) {
-      setError('Fill in name, username (min 3 chars), email, and password (min 6 chars).');
+      setError(tr('Fill in name, username (min 3 chars), email, and password (min 6 chars).', 'नाम, यूज़रनेम (कम से कम 3 अक्षर), ईमेल और पासवर्ड (कम से कम 6 अक्षर) भरें।'));
       return;
     }
     setSubmitting(true);
@@ -127,7 +132,7 @@ export default function CustomerRegisterScreen() {
       if (res.requiresVerification && res.verificationToken && res.pending) {
         setVerificationToken(res.verificationToken);
         setPending(res.pending);
-        setNotice(res.message || 'Verification codes sent.');
+        setNotice(res.message || tr('Verification codes sent.', 'सत्यापन कोड भेजे गए।'));
         return;
       }
 
@@ -136,10 +141,10 @@ export default function CustomerRegisterScreen() {
         return;
       }
 
-      setNotice(res.message || 'Account created. Please sign in.');
+      setNotice(res.message || tr('Account created. Please sign in.', 'अकाउंट बन गया। कृपया साइन इन करें।'));
       router.replace('/login');
     } catch (err) {
-      setError(extractApiError(err, 'Unable to create account.'));
+      setError(extractApiError(err, tr('Unable to create account.', 'अकाउंट नहीं बन सका।')));
     } finally {
       setSubmitting(false);
     }
@@ -147,7 +152,7 @@ export default function CustomerRegisterScreen() {
 
   const handleVerifyEmail = async () => {
     if (!verificationToken || emailOtp.trim().length < 4) {
-      setError('Enter the email OTP code.');
+      setError(tr('Enter the email OTP code.', 'ईमेल OTP कोड दर्ज करें।'));
       return;
     }
     setSubmitting(true);
@@ -155,12 +160,12 @@ export default function CustomerRegisterScreen() {
     try {
       const res = await authApi.verifyEmailOtp(verificationToken, emailOtp);
       setPending(res.pending);
-      setNotice(res.message || 'Email verified.');
+      setNotice(res.message || tr('Email verified.', 'ईमेल सत्यापित हो गया।'));
       if (res.completed && res.user) {
         completeUserSession(res.user);
       }
     } catch (err) {
-      setError(extractApiError(err, 'Invalid email OTP code.'));
+      setError(extractApiError(err, tr('Invalid email OTP code.', 'अमान्य ईमेल OTP कोड।')));
     } finally {
       setSubmitting(false);
     }
@@ -168,7 +173,7 @@ export default function CustomerRegisterScreen() {
 
   const handleVerifyMobile = async () => {
     if (!verificationToken || mobileOtp.trim().length < 4) {
-      setError('Enter the mobile OTP code.');
+      setError(tr('Enter the mobile OTP code.', 'मोबाइल OTP कोड दर्ज करें।'));
       return;
     }
     setSubmitting(true);
@@ -176,12 +181,12 @@ export default function CustomerRegisterScreen() {
     try {
       const res = await authApi.verifyMobileOtp(verificationToken, mobileOtp);
       setPending(res.pending);
-      setNotice(res.message || 'Mobile verified.');
+      setNotice(res.message || tr('Mobile verified.', 'मोबाइल सत्यापित हो गया।'));
       if (res.completed && res.user) {
         completeUserSession(res.user);
       }
     } catch (err) {
-      setError(extractApiError(err, 'Invalid mobile OTP code.'));
+      setError(extractApiError(err, tr('Invalid mobile OTP code.', 'अमान्य मोबाइल OTP कोड।')));
     } finally {
       setSubmitting(false);
     }
@@ -196,9 +201,9 @@ export default function CustomerRegisterScreen() {
           ? await authApi.resendEmailOtp(verificationToken)
           : await authApi.resendMobileOtp(verificationToken);
       setPending(res.pending);
-      setNotice(res.message || 'OTP resent.');
+      setNotice(res.message || tr('OTP resent.', 'OTP फिर से भेजा गया।'));
     } catch (err) {
-      setError(extractApiError(err, 'Could not resend OTP right now.'));
+      setError(extractApiError(err, tr('Could not resend OTP right now.', 'अभी OTP फिर से नहीं भेजा जा सका।')));
     }
   };
 
@@ -216,7 +221,7 @@ export default function CustomerRegisterScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Create Account' }} />
+      <Stack.Screen options={{ title: tr('Create Account', 'अकाउंट बनाएं') }} />
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -231,12 +236,12 @@ export default function CustomerRegisterScreen() {
               Maidan<Text style={styles.brandAccent}>Live</Text>
             </Text>
             <Text style={styles.heading}>
-              {pending ? 'Verify your account' : 'Create your account'}
+              {pending ? tr('Verify your account', 'अपना अकाउंट सत्यापित करें') : tr('Create your account', 'अपना अकाउंट बनाएं')}
             </Text>
             <Text style={styles.subtitle}>
               {pending
-                ? 'Enter the verification code(s) sent to complete signup.'
-                : 'Follow local matches, upload reels, and build your sports profile.'}
+                ? tr('Enter the verification code(s) sent to complete signup.', 'साइनअप पूरा करने के लिए भेजे गए सत्यापन कोड दर्ज करें।')
+                : tr('Follow local matches, upload reels, and build your sports profile.', 'स्थानीय मैच फॉलो करें, रील अपलोड करें और अपनी स्पोर्ट्स प्रोफ़ाइल बनाएं।')}
             </Text>
           </View>
 
@@ -260,10 +265,10 @@ export default function CustomerRegisterScreen() {
                 <View style={styles.otpBlock}>
                   <View style={styles.otpHeader}>
                     <Text style={styles.label}>
-                      Email OTP {pending.maskedEmail ? `(${pending.maskedEmail})` : ''}
+                      {tr('Email OTP', 'ईमेल OTP')} {pending.maskedEmail ? `(${pending.maskedEmail})` : ''}
                     </Text>
                     {pending.emailVerified ? (
-                      <Text style={styles.verifiedTag}>VERIFIED</Text>
+                      <Text style={styles.verifiedTag}>{tr('VERIFIED', 'सत्यापित')}</Text>
                     ) : null}
                   </View>
                   {!pending.emailVerified ? (
@@ -273,7 +278,7 @@ export default function CustomerRegisterScreen() {
                         <TextInput
                           value={emailOtp}
                           onChangeText={setEmailOtp}
-                          placeholder="Enter email OTP"
+                          placeholder={tr('Enter email OTP', 'ईमेल OTP दर्ज करें')}
                           placeholderTextColor={COLORS.textMuted}
                           style={styles.input}
                           keyboardType="number-pad"
@@ -286,10 +291,10 @@ export default function CustomerRegisterScreen() {
                           disabled={submitting}
                           style={styles.otpVerifyBtn}
                         >
-                          <Text style={styles.primaryBtnText}>Verify Email</Text>
+                          <Text style={styles.primaryBtnText}>{tr('Verify Email', 'ईमेल सत्यापित करें')}</Text>
                         </Pressable>
                         <Pressable onPress={() => void handleResend('email')}>
-                          <Text style={styles.linkText}>Resend</Text>
+                          <Text style={styles.linkText}>{tr('Resend', 'फिर भेजें')}</Text>
                         </Pressable>
                       </View>
                     </>
@@ -301,10 +306,10 @@ export default function CustomerRegisterScreen() {
                 <View style={styles.otpBlock}>
                   <View style={styles.otpHeader}>
                     <Text style={styles.label}>
-                      Mobile OTP {pending.maskedPhone ? `(${pending.maskedPhone})` : ''}
+                      {tr('Mobile OTP', 'मोबाइल OTP')} {pending.maskedPhone ? `(${pending.maskedPhone})` : ''}
                     </Text>
                     {pending.phoneVerified ? (
-                      <Text style={styles.verifiedTag}>VERIFIED</Text>
+                      <Text style={styles.verifiedTag}>{tr('VERIFIED', 'सत्यापित')}</Text>
                     ) : null}
                   </View>
                   {!pending.phoneVerified ? (
@@ -314,7 +319,7 @@ export default function CustomerRegisterScreen() {
                         <TextInput
                           value={mobileOtp}
                           onChangeText={setMobileOtp}
-                          placeholder="Enter mobile OTP"
+                          placeholder={tr('Enter mobile OTP', 'मोबाइल OTP दर्ज करें')}
                           placeholderTextColor={COLORS.textMuted}
                           style={styles.input}
                           keyboardType="number-pad"
@@ -327,10 +332,10 @@ export default function CustomerRegisterScreen() {
                           disabled={submitting}
                           style={styles.otpVerifyBtn}
                         >
-                          <Text style={styles.primaryBtnText}>Verify Mobile</Text>
+                          <Text style={styles.primaryBtnText}>{tr('Verify Mobile', 'मोबाइल सत्यापित करें')}</Text>
                         </Pressable>
                         <Pressable onPress={() => void handleResend('mobile')}>
-                          <Text style={styles.linkText}>Resend</Text>
+                          <Text style={styles.linkText}>{tr('Resend', 'फिर भेजें')}</Text>
                         </Pressable>
                       </View>
                     </>
@@ -342,19 +347,19 @@ export default function CustomerRegisterScreen() {
                 onPress={() => void handleCancelPending()}
                 style={styles.secondaryLink}
               >
-                <Text style={styles.linkMuted}>Cancel & Edit Details</Text>
+                <Text style={styles.linkMuted}>{tr('Cancel & Edit Details', 'रद्द करें व विवरण बदलें')}</Text>
               </Pressable>
             </View>
           ) : (
             <View style={styles.card}>
               <View style={styles.field}>
-                <Text style={styles.label}>Full Name *</Text>
+                <Text style={styles.label}>{tr('Full Name *', 'पूरा नाम *')}</Text>
                 <View style={styles.inputRow}>
                   <User size={16} color={COLORS.textMuted} />
                   <TextInput
                     value={name}
                     onChangeText={setName}
-                    placeholder="Your name"
+                    placeholder={tr('Your name', 'आपका नाम')}
                     placeholderTextColor={COLORS.textMuted}
                     style={styles.input}
                   />
@@ -362,7 +367,7 @@ export default function CustomerRegisterScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Username *</Text>
+                <Text style={styles.label}>{tr('Username *', 'यूज़रनेम *')}</Text>
                 <View style={styles.inputRow}>
                   <AtSign size={16} color={COLORS.textMuted} />
                   <TextInput
@@ -376,7 +381,7 @@ export default function CustomerRegisterScreen() {
                   />
                 </View>
                 {usernameStatus.checking ? (
-                  <Text style={styles.helperMuted}>Checking username...</Text>
+                  <Text style={styles.helperMuted}>{tr('Checking username...', 'यूज़रनेम जांचा जा रहा है...')}</Text>
                 ) : usernameStatus.message ? (
                   <Text
                     style={[
@@ -392,7 +397,7 @@ export default function CustomerRegisterScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Email *</Text>
+                <Text style={styles.label}>{tr('Email *', 'ईमेल *')}</Text>
                 <View style={styles.inputRow}>
                   <Mail size={16} color={COLORS.textMuted} />
                   <TextInput
@@ -409,7 +414,7 @@ export default function CustomerRegisterScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Mobile Number (optional)</Text>
+                <Text style={styles.label}>{tr('Mobile Number (optional)', 'मोबाइल नंबर (वैकल्पिक)')}</Text>
                 <View style={styles.inputRow}>
                   <Phone size={16} color={COLORS.textMuted} />
                   <Text style={styles.prefix}>+91</Text>
@@ -425,13 +430,13 @@ export default function CustomerRegisterScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>City (optional)</Text>
+                <Text style={styles.label}>{tr('City (optional)', 'शहर (वैकल्पिक)')}</Text>
                 <View style={styles.inputRow}>
                   <MapPin size={16} color={COLORS.textMuted} />
                   <TextInput
                     value={city}
                     onChangeText={setCity}
-                    placeholder="e.g. Jaipur, Rohtak, Pune"
+                    placeholder={tr('e.g. Jaipur, Rohtak, Pune', 'जैसे जयपुर, रोहतक, पुणे')}
                     placeholderTextColor={COLORS.textMuted}
                     style={styles.input}
                   />
@@ -439,7 +444,7 @@ export default function CustomerRegisterScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Favorite Sport</Text>
+                <Text style={styles.label}>{tr('Favorite Sport', 'पसंदीदा खेल')}</Text>
                 <View style={styles.sportsGrid}>
                   {SPORTS.map((sp) => {
                     const active = favoriteSport === sp;
@@ -464,13 +469,13 @@ export default function CustomerRegisterScreen() {
               </View>
 
               <View style={styles.field}>
-                <Text style={styles.label}>Password *</Text>
+                <Text style={styles.label}>{tr('Password *', 'पासवर्ड *')}</Text>
                 <View style={styles.inputRow}>
                   <Lock size={16} color={COLORS.textMuted} />
                   <TextInput
                     value={password}
                     onChangeText={setPassword}
-                    placeholder="Minimum 6 characters"
+                    placeholder={tr('Minimum 6 characters', 'कम से कम 6 अक्षर')}
                     placeholderTextColor={COLORS.textMuted}
                     style={styles.input}
                     secureTextEntry={!showPassword}
@@ -496,7 +501,7 @@ export default function CustomerRegisterScreen() {
                 ) : (
                   <>
                     <UserPlus size={16} color={COLORS.white} />
-                    <Text style={styles.primaryBtnText}>Create Account</Text>
+                    <Text style={styles.primaryBtnText}>{tr('Create Account', 'अकाउंट बनाएं')}</Text>
                   </>
                 )}
               </Pressable>
@@ -504,9 +509,9 @@ export default function CustomerRegisterScreen() {
           )}
 
           <View style={styles.footerRow}>
-            <Text style={styles.footerText}>Already have an account?</Text>
+            <Text style={styles.footerText}>{tr('Already have an account?', 'पहले से अकाउंट है?')}</Text>
             <Pressable onPress={() => router.replace('/login')}>
-              <Text style={styles.linkText}>Sign In</Text>
+              <Text style={styles.linkText}>{tr('Sign In', 'साइन इन')}</Text>
             </Pressable>
           </View>
         </ScrollView>
@@ -515,7 +520,12 @@ export default function CustomerRegisterScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   flex: {
     flex: 1,
     backgroundColor: COLORS.bg,

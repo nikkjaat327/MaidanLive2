@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -16,6 +16,7 @@ import { reelsApi } from '../../services/reelsApi';
 import { extractApiError, getStoredToken } from '../../api/client';
 import { ReelCommentItem, ReelItem } from '../../types/models';
 import { COLORS } from '../../theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
 import { TeamAvatar } from '../home/TeamAvatar';
 
 interface ReelCommentsSheetProps {
@@ -29,6 +30,8 @@ export function ReelCommentsSheet({
   onClose,
   onCommentsCountChange,
 }: ReelCommentsSheetProps) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const [comments, setComments] = useState<ReelCommentItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -164,7 +167,12 @@ export function ReelCommentsSheet({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(2,6,23,0.72)',

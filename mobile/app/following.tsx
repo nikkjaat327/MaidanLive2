@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -25,6 +25,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
+import { useLanguage } from '../src/context/LanguageContext';
 import { extractApiError } from '../src/api/client';
 import {
   followingApi,
@@ -35,12 +36,16 @@ import { MatchListRow } from '../src/components/home/HomeCards';
 import { TeamAvatar } from '../src/components/home/TeamAvatar';
 import type { LiveStreamData } from '../src/types/models';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 
 function matchStreamId(s: LiveStreamData, targetId?: string): boolean {
   return Boolean(targetId && (s.id === targetId || s._id === targetId));
 }
 
 export default function FollowingScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { user, loading: authLoading, setUser } = useAuth();
   const queryClient = useQueryClient();
   const feedKey = ['following-feed', user?.id || 'guest'] as const;
@@ -290,7 +295,7 @@ export default function FollowingScreen() {
   if (authLoading || (Boolean(user) && feedQuery.isLoading && !feedData)) {
     return (
       <SafeAreaView style={styles.center} edges={['bottom']}>
-        <Stack.Screen options={{ title: 'Following' }} />
+        <Stack.Screen options={{ title: tr('Following', 'फ़ॉलोइंग') }} />
         <ActivityIndicator size="small" color={COLORS.brand} />
       </SafeAreaView>
     );
@@ -299,23 +304,25 @@ export default function FollowingScreen() {
   if (!user) {
     return (
       <SafeAreaView style={styles.center} edges={['bottom']}>
-        <Stack.Screen options={{ title: 'Following' }} />
+        <Stack.Screen options={{ title: tr('Following', 'फ़ॉलोइंग') }} />
         <View style={styles.guestCard}>
           <Bell size={32} color={COLORS.brand} />
-          <Text style={styles.guestTitle}>Sign in for My Favorites</Text>
+          <Text style={styles.guestTitle}>{tr('Sign in for My Favorites', 'पसंदीदा फ़ीड के लिए साइन इन करें')}</Text>
           <Text style={styles.guestDesc}>
-            Follow your favorite local teams, players, and tournaments to get a
-            personalized hub of live streams, schedules, and results.
+            {tr(
+              'Follow your favorite local teams, players, and tournaments to get a personalized hub of live streams, schedules, and results.',
+              'लाइव स्ट्रीम, शेड्यूल और परिणामों के पर्सनलाइज़्ड हब के लिए अपनी पसंदीदा टीमों, खिलाड़ियों और टूर्नामेंट्स को फ़ॉलो करें।'
+            )}
           </Text>
           <Pressable onPress={() => router.push('/login')} style={styles.primaryBtn}>
             <LogIn size={16} color={COLORS.white} />
-            <Text style={styles.primaryBtnText}>Sign In</Text>
+            <Text style={styles.primaryBtnText}>{tr('Sign In', 'साइन इन')}</Text>
           </Pressable>
           <Pressable
             onPress={() => router.push('/teams')}
             style={styles.secondaryBtn}
           >
-            <Text style={styles.secondaryBtnText}>Explore Teams</Text>
+            <Text style={styles.secondaryBtnText}>{tr('Explore Teams', 'टीमें देखें')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -327,7 +334,7 @@ export default function FollowingScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <Stack.Screen options={{ title: 'Following' }} />
+      <Stack.Screen options={{ title: tr('Following', 'फ़ॉलोइंग') }} />
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -345,12 +352,14 @@ export default function FollowingScreen() {
         <View style={styles.heroCard}>
           <View style={styles.eyebrowRow}>
             <Heart size={14} color={COLORS.brand} />
-            <Text style={styles.eyebrow}>PERSONALIZED FEED</Text>
+            <Text style={styles.eyebrow}>{tr('PERSONALIZED FEED', 'पर्सनलाइज़्ड फ़ीड')}</Text>
           </View>
-          <Text style={styles.title}>My Favorites &amp; Following</Text>
+          <Text style={styles.title}>{tr('My Favorites & Following', 'मेरे पसंदीदा और फ़ॉलोइंग')}</Text>
           <Text style={styles.subtitle}>
-            Matches, stats, and schedules for your followed teams, players, and
-            tournaments.
+            {tr(
+              'Matches, stats, and schedules for your followed teams, players, and tournaments.',
+              'आपकी फ़ॉलो की गई टीमों, खिलाड़ियों और टूर्नामेंट्स के मैच, आंकड़े और शेड्यूल।'
+            )}
           </Text>
 
           <View style={styles.quickNavRow}>
@@ -359,21 +368,21 @@ export default function FollowingScreen() {
               style={styles.quickNavBtn}
             >
               <Users size={14} color={COLORS.textPrimary} />
-              <Text style={styles.quickNavText}>Teams</Text>
+              <Text style={styles.quickNavText}>{tr('Teams', 'टीमें')}</Text>
             </Pressable>
             <Pressable
               onPress={() => router.push('/players')}
               style={styles.quickNavBtn}
             >
               <UserCheck size={14} color={COLORS.textPrimary} />
-              <Text style={styles.quickNavText}>Players</Text>
+              <Text style={styles.quickNavText}>{tr('Players', 'खिलाड़ी')}</Text>
             </Pressable>
             <Pressable
               onPress={() => router.push('/(tabs)/tournaments')}
               style={styles.quickNavBtn}
             >
               <Trophy size={14} color={COLORS.textPrimary} />
-              <Text style={styles.quickNavText}>Tournaments</Text>
+              <Text style={styles.quickNavText}>{tr('Tournaments', 'टूर्नामेंट')}</Text>
             </Pressable>
           </View>
         </View>
@@ -391,36 +400,38 @@ export default function FollowingScreen() {
         {queryError && !hasAnyFollowed ? (
           <View style={styles.emptyCard}>
             <AlertTriangle size={28} color={COLORS.live} />
-            <Text style={styles.emptyTitle}>Could not load your feed</Text>
+            <Text style={styles.emptyTitle}>{tr('Could not load your feed', 'आपकी फ़ीड लोड नहीं हो सकी')}</Text>
             <Pressable
               onPress={() => void onRefresh()}
               style={styles.primaryBtn}
             >
-              <Text style={styles.primaryBtnText}>Retry</Text>
+              <Text style={styles.primaryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
             </Pressable>
           </View>
         ) : !hasAnyFollowed ? (
           <View style={styles.emptyCard}>
             <Heart size={32} color={COLORS.textMuted} />
             <Text style={styles.emptyTitle}>
-              Not following anything yet
+              {tr('Not following anything yet', 'अभी कुछ भी फ़ॉलो नहीं किया है')}
             </Text>
             <Text style={styles.emptyDesc}>
-              Tap Follow on any team, player profile, or tournament page to build
-              your personalized sports feed.
+              {tr(
+                'Tap Follow on any team, player profile, or tournament page to build your personalized sports feed.',
+                'अपनी पर्सनलाइज़्ड स्पोर्ट्स फ़ीड बनाने के लिए किसी भी टीम, खिलाड़ी या टूर्नामेंट पर फ़ॉलो दबाएं।'
+              )}
             </Text>
             <View style={styles.emptyBtnRow}>
               <Pressable
                 onPress={() => router.push('/(tabs)/tournaments')}
                 style={[styles.primaryBtn, { flex: 1 }]}
               >
-                <Text style={styles.primaryBtnText}>Tournaments</Text>
+                <Text style={styles.primaryBtnText}>{tr('Tournaments', 'टूर्नामेंट')}</Text>
               </Pressable>
               <Pressable
                 onPress={() => router.push('/teams')}
                 style={[styles.secondaryBtn, { flex: 1 }]}
               >
-                <Text style={styles.secondaryBtnText}>Teams</Text>
+                <Text style={styles.secondaryBtnText}>{tr('Teams', 'टीमें')}</Text>
               </Pressable>
             </View>
           </View>
@@ -631,7 +642,12 @@ export default function FollowingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   center: {
     flex: 1,
     backgroundColor: COLORS.bg,

@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   Animated,
   PanResponder,
@@ -6,17 +6,15 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import { router } from 'expo-router';
+import {
+  PRIMARY_TAB_ROUTES,
+  PRIMARY_TABS,
+  useIsInsidePagerSlot,
+  usePrimaryPager,
+  type PrimaryTabKey,
+} from '../../context/PrimaryPagerContext';
 
-export type PrimaryTabKey = 'home' | 'explore' | 'chat' | 'skills';
-
-const TAB_ORDER: PrimaryTabKey[] = ['home', 'explore', 'chat', 'skills'];
-
-const TAB_ROUTES: Record<PrimaryTabKey, string> = {
-  home: '/(tabs)',
-  explore: '/updates',
-  chat: '/messages',
-  skills: '/(tabs)/reels',
-};
+export type { PrimaryTabKey };
 
 interface SwipeTabWrapperProps {
   currentTab: PrimaryTabKey;
@@ -25,22 +23,38 @@ interface SwipeTabWrapperProps {
 }
 
 /**
- * Instagram-style smooth horizontal slide gesture between the 4 primary bottom
- * navbar tabs (Home <-> Explore <-> Chat <-> Skills).
- * Only captures clear horizontal single-finger drags so vertical feeds,
- * horizontal carousels, and pinch-to-zoom gestures remain conflict-free.
+ * When rendered inside PrimaryTabPager (the default for all 4 primary bottom tabs),
+ * this wrapper acts as a zero-overhead passthrough so the real side-by-side
+ * Animated.ScrollView drives smooth 60fps transitions between tabs.
+ * When disabled (e.g. during pinch-zoom on a photo or inside an active DM thread),
+ * it temporarily locks pager horizontal scrolling so inner gestures never conflict.
  */
 export function SwipeTabWrapper({
   currentTab,
   enabled = true,
   children,
 }: SwipeTabWrapperProps) {
+  const isInPager = useIsInsidePagerSlot();
+  const pager = usePrimaryPager();
   const { width } = useWindowDimensions();
   const translateX = useRef(new Animated.Value(0)).current;
   const navigatingRef = useRef(false);
 
-  const currentIdx = TAB_ORDER.indexOf(currentTab);
-  const canGoLeft = currentIdx < TAB_ORDER.length - 1;
+  useEffect(() => {
+    if (!isInPager || !pager) return;
+    const lockId = `tab:${currentTab}`;
+    if (!enabled) {
+      pager.setSwipeLock(lockId, true);
+    } else {
+      pager.setSwipeLock(lockId, false);
+    }
+    return () => {
+      pager.setSwipeLock(lockId, false);
+    };
+  }, [isInPager, pager, currentTab, enabled]);
+
+  const currentIdx = PRIMARY_TABS.indexOf(currentTab);
+  const canGoLeft = currentIdx < PRIMARY_TABS.length - 1;
   const canGoRight = currentIdx > 0;
 
   const panResponder = useMemo(
@@ -48,16 +62,14 @@ export function SwipeTabWrapper({
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
         onMoveShouldSetPanResponder: (_evt, gesture) => {
-          if (!enabled || navigatingRef.current) return false;
+          if (isInPager || !enabled || navigatingRef.current) return false;
           if (gesture.numberActiveTouches !== 1) return false;
           const absDx = Math.abs(gesture.dx);
           const absDy = Math.abs(gesture.dy);
-          // Require clear horizontal intent from near-edge or strong swipe so inner carousels work normally
           return absDx > 26 && absDx > absDy * 1.9;
         },
         onPanResponderMove: (_evt, gesture) => {
           let dx = gesture.dx;
-          // Rubber-band edge resistance if no tab in that direction
           if ((dx < 0 && !canGoLeft) || (dx > 0 && !canGoRight)) {
             dx *= 0.22;
           } else {
@@ -67,13 +79,18 @@ export function SwipeTabWrapper({
         },
         onPanResponderRelease: (_evt, gesture) => {
           const threshold = Math.min(110, width * 0.24);
-          const velocityTrigger = Math.abs(gesture.vx) > 0.55 && Math.abs(gesture.dx) > 40;
-          const goNext = canGoLeft && (gesture.dx < -threshold || (gesture.vx < -0.55 && velocityTrigger));
-          const goPrev = canGoRight && (gesture.dx > threshold || (gesture.vx > 0.55 && velocityTrigger));
+          const velocityTrigger =
+            Math.abs(gesture.vx) > 0.55 && Math.abs(gesture.dx) > 40;
+          const goNext =
+            canGoLeft &&
+            (gesture.dx < -threshold || (gesture.vx < -0.55 && velocityTrigger));
+          const goPrev =
+            canGoRight &&
+            (gesture.dx > threshold || (gesture.vx > 0.55 && velocityTrigger));
 
           if (goNext || goPrev) {
             const targetIdx = goNext ? currentIdx + 1 : currentIdx - 1;
-            const targetTab = TAB_ORDER[targetIdx];
+            const targetTab = PRIMARY_TABS[targetIdx];
             navigatingRef.current = true;
             Animated.timing(translateX, {
               toValue: goNext ? -width * 0.28 : width * 0.28,
@@ -82,7 +99,7 @@ export function SwipeTabWrapper({
             }).start(() => {
               translateX.setValue(0);
               navigatingRef.current = false;
-              router.replace(TAB_ROUTES[targetTab]);
+              router.replace(PRIMARY_TAB_ROUTES[targetTab] as never);
             });
           } else {
             Animated.spring(translateX, {
@@ -102,8 +119,12 @@ export function SwipeTabWrapper({
           }).start();
         },
       }),
-    [canGoLeft, canGoRight, currentIdx, enabled, translateX, width]
+    [canGoLeft, canGoRight, currentIdx, enabled, isInPager, translateX, width]
   );
+
+  if (isInPager) {
+    return <>{children}</>;
+  }
 
   return (
     <Animated.View

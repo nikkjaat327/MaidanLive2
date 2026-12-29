@@ -238,14 +238,24 @@ export function EditProfileModal({
     const busy = target === 'avatar' ? uploadingAvatar : uploadingCover;
     if (busy || saving) return;
     setError(null);
+    const cropAspect: [number, number] = target === 'avatar' ? [1, 1] : [16, 9];
     const result =
       source === 'camera'
-        ? await captureMediaWithCamera({ allowVideos: false }).then((r) => ({
+        ? await captureMediaWithCamera({
+            allowVideos: false,
+            allowsEditing: true,
+            aspect: cropAspect,
+          }).then((r) => ({
             assets: r.asset ? [r.asset] : [],
             error: r.error,
             cancelled: r.cancelled,
           }))
-        : await pickMediaFromLibrary({ allowVideos: false, allowsMultiple: false });
+        : await pickMediaFromLibrary({
+            allowVideos: false,
+            allowsMultiple: false,
+            allowsEditing: true,
+            aspect: cropAspect,
+          });
 
     if (result.error) {
       setError(result.error);
@@ -982,7 +992,11 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   uploadOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(2,6,23,0.6)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -996,7 +1010,11 @@ const styles = StyleSheet.create({
     position: 'relative',
   },
   dpOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     borderRadius: 34,
     backgroundColor: 'rgba(2,6,23,0.6)',
     alignItems: 'center',

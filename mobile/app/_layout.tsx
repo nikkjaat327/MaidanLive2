@@ -3,14 +3,20 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
-import { ErrorBoundaryProps, Stack, router } from 'expo-router';
+import { ErrorBoundaryProps, Stack, router, usePathname } from 'expo-router';
 import { AuthProvider } from '../src/context/AuthContext';
 import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
-import { LanguageProvider } from '../src/context/LanguageContext';
+import { LanguageProvider, useLanguage } from '../src/context/LanguageContext';
 import { LocationProvider } from '../src/context/LocationContext';
 import { ToastProvider } from '../src/context/ToastContext';
+import { PreferencesProvider } from '../src/context/PreferencesContext';
+import {
+  isPrimaryPathname,
+  PrimaryPagerProvider,
+} from '../src/context/PrimaryPagerContext';
 import { NearMeModal } from '../src/components/location/NearMeModal';
 import { GlobalBottomBar } from '../src/components/layout/GlobalBottomBar';
+import { PrimaryTabPager } from '../src/components/layout/PrimaryTabPager';
 import { COLORS } from '../src/theme/colors';
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -92,6 +98,10 @@ const errorStyles = StyleSheet.create({
 
 function ThemedAppShell() {
   const { colors, isDark } = useTheme();
+  const { tr } = useLanguage();
+  const pathname = usePathname() || '/';
+  const isPrimaryRoute = isPrimaryPathname(pathname) !== null;
+
   const headerOpts = {
     headerShown: true,
     headerStyle: { backgroundColor: colors.headerBg },
@@ -103,7 +113,12 @@ function ThemedAppShell() {
   return (
     <View style={[shellStyles.root, { backgroundColor: colors.bg }]}>
       <StatusBar style={isDark ? 'light' : 'dark'} />
-      <View style={shellStyles.stackWrap}>
+
+      {/* Instagram-style side-by-side horizontal pager for Home <-> Explore <-> Chat <-> Skills */}
+      <PrimaryTabPager visible={isPrimaryRoute} />
+
+      {/* Stack router for Profile, Live, Tournaments, Match, Detail pages, Modals */}
+      <View style={isPrimaryRoute ? shellStyles.hiddenStack : shellStyles.stackWrap}>
         <Stack
           screenOptions={{
             headerShown: false,
@@ -112,109 +127,125 @@ function ThemedAppShell() {
           }}
         >
           <Stack.Screen name="(tabs)" />
-          <Stack.Screen name="match/[id]" options={{ ...headerOpts, title: 'Match' }} />
+          <Stack.Screen
+            name="match/[id]"
+            options={{ ...headerOpts, title: tr('Match', 'मैच') }}
+          />
           <Stack.Screen
             name="tournament/[id]"
-            options={{ ...headerOpts, title: 'Tournament' }}
+            options={{ ...headerOpts, title: tr('Tournament', 'टूर्नामेंट') }}
           />
           <Stack.Screen
             name="tournament/create"
-            options={{ ...headerOpts, title: 'Create Tournament' }}
+            options={{ ...headerOpts, title: tr('Create Tournament', 'टूर्नामेंट बनाएं') }}
           />
-          <Stack.Screen name="login" options={{ ...headerOpts, title: 'Sign In' }} />
+          <Stack.Screen
+            name="login"
+            options={{ ...headerOpts, title: tr('Sign In', 'साइन इन') }}
+          />
           <Stack.Screen
             name="register"
-            options={{ ...headerOpts, title: 'Create Account' }}
+            options={{ ...headerOpts, title: tr('Create Account', 'अकाउंट बनाएं') }}
           />
           <Stack.Screen
             name="replays"
-            options={{ ...headerOpts, title: 'Replays & Highlights' }}
+            options={{ ...headerOpts, title: tr('Replays & Highlights', 'रीप्ले और हाइलाइट्स') }}
           />
-          <Stack.Screen name="search" options={{ ...headerOpts, title: 'Search' }} />
+          <Stack.Screen
+            name="search"
+            options={{ ...headerOpts, title: tr('Search', 'खोजें') }}
+          />
           <Stack.Screen
             name="calendar"
-            options={{ ...headerOpts, title: 'Match Calendar' }}
+            options={{ ...headerOpts, title: tr('Match Calendar', 'मैच कैलेंडर') }}
           />
           <Stack.Screen
             name="leaderboards"
-            options={{ ...headerOpts, title: 'Leaderboards' }}
+            options={{ ...headerOpts, title: tr('Leaderboards', 'लीडरबोर्ड') }}
           />
-          <Stack.Screen name="teams/index" options={{ ...headerOpts, title: 'Teams' }} />
-          <Stack.Screen name="teams/[id]" options={{ ...headerOpts, title: 'Team' }} />
+          <Stack.Screen
+            name="teams/index"
+            options={{ ...headerOpts, title: tr('Teams', 'टीमें') }}
+          />
+          <Stack.Screen
+            name="teams/[id]"
+            options={{ ...headerOpts, title: tr('Team', 'टीम') }}
+          />
           <Stack.Screen
             name="teams/invite/[code]"
-            options={{ ...headerOpts, title: 'Team Invitation' }}
+            options={{ ...headerOpts, title: tr('Team Invitation', 'टीम आमंत्रण') }}
           />
           <Stack.Screen
             name="players/index"
-            options={{ ...headerOpts, title: 'Players' }}
+            options={{ ...headerOpts, title: tr('Players', 'खिलाड़ी') }}
           />
           <Stack.Screen
             name="players/[id]"
-            options={{ ...headerOpts, title: 'Player' }}
+            options={{ ...headerOpts, title: tr('Player', 'खिलाड़ी') }}
           />
           <Stack.Screen
             name="players/id/[identifier]"
-            options={{ ...headerOpts, title: 'Player Card' }}
+            options={{ ...headerOpts, title: tr('Player Card', 'प्लेयर कार्ड') }}
           />
           <Stack.Screen
             name="players/register"
-            options={{ ...headerOpts, title: 'Player Registration' }}
+            options={{ ...headerOpts, title: tr('Player Registration', 'खिलाड़ी पंजीकरण') }}
           />
           <Stack.Screen
             name="my-player-id"
-            options={{ ...headerOpts, title: 'My Player ID' }}
+            options={{ ...headerOpts, title: tr('My Player ID', 'मेरी प्लेयर आईडी') }}
           />
           <Stack.Screen
             name="verified-player/[id]"
-            options={{ ...headerOpts, title: 'Player Card' }}
+            options={{ ...headerOpts, title: tr('Player Card', 'प्लेयर कार्ड') }}
           />
           <Stack.Screen
             name="academies/index"
-            options={{ ...headerOpts, title: 'Sports Academies' }}
+            options={{ ...headerOpts, title: tr('Sports Academies', 'स्पोर्ट्स एकेडमी') }}
           />
           <Stack.Screen
             name="academies/[id]"
-            options={{ ...headerOpts, title: 'Academy' }}
+            options={{ ...headerOpts, title: tr('Academy', 'एकेडमी') }}
           />
           <Stack.Screen
             name="academies/register"
-            options={{ ...headerOpts, title: 'Register Academy' }}
+            options={{ ...headerOpts, title: tr('Register Academy', 'एकेडमी पंजीकृत करें') }}
           />
           <Stack.Screen
             name="my-academy"
-            options={{ ...headerOpts, title: 'My Academy' }}
+            options={{ ...headerOpts, title: tr('My Academy', 'मेरी एकेडमी') }}
           />
           <Stack.Screen
             name="following"
-            options={{ ...headerOpts, title: 'Following' }}
+            options={{ ...headerOpts, title: tr('Following', 'फ़ॉलोइंग') }}
           />
           <Stack.Screen
             name="updates/index"
-            options={{ ...headerOpts, headerShown: false, title: 'Explore' }}
+            options={{ ...headerOpts, headerShown: false, title: tr('Explore', 'एक्सप्लोर') }}
           />
           <Stack.Screen
             name="updates/[id]"
-            options={{ ...headerOpts, title: 'Post' }}
+            options={{ ...headerOpts, title: tr('Post', 'पोस्ट') }}
           />
           <Stack.Screen
             name="groups/invite/[code]"
-            options={{ ...headerOpts, title: 'Group Invitation' }}
+            options={{ ...headerOpts, title: tr('Group Invitation', 'ग्रुप आमंत्रण') }}
           />
           <Stack.Screen
             name="messages"
-            options={{ ...headerOpts, headerShown: false, title: 'Messages' }}
+            options={{ ...headerOpts, headerShown: false, title: tr('Messages', 'मैसेज') }}
           />
           <Stack.Screen
             name="notifications"
-            options={{ ...headerOpts, title: 'Notifications' }}
+            options={{ ...headerOpts, title: tr('Notifications', 'सूचनाएं') }}
           />
           <Stack.Screen
             name="users/[id]"
-            options={{ ...headerOpts, title: 'Profile' }}
+            options={{ ...headerOpts, title: tr('Profile', 'प्रोफ़ाइल') }}
           />
         </Stack>
       </View>
+
       <GlobalBottomBar />
       <NearMeModal />
     </View>
@@ -227,6 +258,9 @@ const shellStyles = StyleSheet.create({
   },
   stackWrap: {
     flex: 1,
+  },
+  hiddenStack: {
+    display: 'none',
   },
 });
 
@@ -250,9 +284,13 @@ export default function RootLayout() {
           <LanguageProvider>
             <LocationProvider>
               <ToastProvider>
-                <AuthProvider>
-                  <ThemedAppShell />
-                </AuthProvider>
+                <PreferencesProvider>
+                  <AuthProvider>
+                    <PrimaryPagerProvider>
+                      <ThemedAppShell />
+                    </PrimaryPagerProvider>
+                  </AuthProvider>
+                </PreferencesProvider>
               </ToastProvider>
             </LocationProvider>
           </LanguageProvider>

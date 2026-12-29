@@ -37,6 +37,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import {
   AchievementLevel,
   MyPlayerProfileData,
@@ -47,7 +48,9 @@ import {
 } from '../../src/services/playersApi';
 import { extractApiError } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
 
 const CORE_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball'] as const;
 
@@ -104,6 +107,9 @@ function draftKey(userId: string) {
 }
 
 export default function PlayerRegistrationScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
+  const { tr } = useLanguage();
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ step?: string; next?: string }>();
@@ -745,21 +751,24 @@ export default function PlayerRegistrationScreen() {
   if (!user) {
     return (
       <SafeAreaView style={styles.container} edges={['bottom']}>
-        <Stack.Screen options={{ title: 'Player Registration' }} />
+        <Stack.Screen options={{ title: tr('Player Registration', 'खिलाड़ी पंजीकरण') }} />
         <View style={styles.centerBox}>
           <View style={styles.guestIconWrap}>
             <UserPlus size={28} color={COLORS.brand} />
           </View>
-          <Text style={styles.guestTitle}>Sign in to Register as a Player</Text>
+          <Text style={styles.guestTitle}>{tr('Sign in to Register as a Player', 'खिलाड़ी के रूप में रजिस्टर करने के लिए साइन इन करें')}</Text>
           <Text style={styles.guestDesc}>
-            Create or sign in to your MaidanLive account to get your permanent Verified Player ID (MLP-XXXXXXX).
+            {tr(
+              'Create or sign in to your MaidanLive account to get your permanent Verified Player ID (MLP-XXXXXXX).',
+              'अपनी स्थायी वेरिफाइड प्लेयर ID (MLP-XXXXXXX) पाने के लिए साइन इन या खाता बनाएं।'
+            )}
           </Text>
           <View style={styles.guestActions}>
             <Pressable style={styles.primaryBtn} onPress={() => router.push('/login')}>
-              <Text style={styles.primaryBtnText}>Sign In</Text>
+              <Text style={styles.primaryBtnText}>{tr('Sign In', 'साइन इन')}</Text>
             </Pressable>
             <Pressable style={styles.secondaryBtn} onPress={() => router.push('/register')}>
-              <Text style={styles.secondaryBtnText}>Create Account</Text>
+              <Text style={styles.secondaryBtnText}>{tr('Create Account', 'खाता बनाएं')}</Text>
             </Pressable>
           </View>
         </View>
@@ -770,10 +779,10 @@ export default function PlayerRegistrationScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.container} edges={['bottom']}>
-        <Stack.Screen options={{ title: 'Player Registration' }} />
+        <Stack.Screen options={{ title: tr('Player Registration', 'खिलाड़ी पंजीकरण') }} />
         <View style={styles.centerBox}>
           <ActivityIndicator size="large" color={COLORS.brand} />
-          <Text style={styles.mutedText}>Loading registration profile…</Text>
+          <Text style={styles.mutedText}>{tr('Loading registration profile…', 'पंजीकरण प्रोफ़ाइल लोड हो रही है…')}</Text>
         </View>
       </SafeAreaView>
     );
@@ -782,14 +791,14 @@ export default function PlayerRegistrationScreen() {
   if (loadError && !existingProfile && !fullName) {
     return (
       <SafeAreaView style={styles.container} edges={['bottom']}>
-        <Stack.Screen options={{ title: 'Player Registration' }} />
+        <Stack.Screen options={{ title: tr('Player Registration', 'खिलाड़ी पंजीकरण') }} />
         <View style={styles.centerBox}>
           <AlertTriangle size={34} color={COLORS.brand} />
-          <Text style={styles.guestTitle}>Unable to load profile</Text>
+          <Text style={styles.guestTitle}>{tr('Unable to load profile', 'प्रोफ़ाइल लोड नहीं हो सकी')}</Text>
           <Text style={styles.guestDesc}>{loadError}</Text>
           <Pressable style={styles.primaryBtn} onPress={() => void loadData()}>
             <RefreshCw size={15} color={COLORS.white} />
-            <Text style={styles.primaryBtnText}>Retry</Text>
+            <Text style={styles.primaryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
           </Pressable>
         </View>
       </SafeAreaView>
@@ -800,7 +809,9 @@ export default function PlayerRegistrationScreen() {
     <SafeAreaView style={styles.container} edges={['bottom']}>
       <Stack.Screen
         options={{
-          title: existingProfile ? 'Manage Player ID' : 'Player Registration',
+          title: existingProfile
+            ? tr('Manage Player ID', 'प्लेयर ID प्रबंधित करें')
+            : tr('Player Registration', 'खिलाड़ी पंजीकरण'),
         }}
       />
       <KeyboardAvoidingView
@@ -815,10 +826,15 @@ export default function PlayerRegistrationScreen() {
           {/* Header Status Card */}
           <View style={styles.headerBlock}>
             <Text style={styles.pageTitle}>
-              {existingProfile ? 'Manage Player Registration' : 'Register as a Player'}
+              {existingProfile
+                ? tr('Manage Player Registration', 'खिलाड़ी पंजीकरण प्रबंधित करें')
+                : tr('Register as a Player', 'खिलाड़ी के रूप में रजिस्टर करें')}
             </Text>
             <Text style={styles.pageSub}>
-              Apply for your permanent Player ID and showcase your verified sports profile.
+              {tr(
+                'Apply for your permanent Player ID and showcase your verified sports profile.',
+                'अपनी स्थायी प्लेयर ID के लिए आवेदन करें और अपनी वेरिफाइड स्पोर्ट्स प्रोफ़ाइल दिखाएं।'
+              )}
             </Text>
 
             {existingProfile ? (
@@ -938,9 +954,9 @@ export default function PlayerRegistrationScreen() {
           >
             {(
               [
-                { id: 1 as const, label: '1. Basic Info' },
-                { id: 2 as const, label: '2. Sports' },
-                { id: 3 as const, label: '3. Verify & Submit' },
+                { id: 1 as const, label: tr('1. Basic Info', '1. बुनियादी जानकारी') },
+                { id: 2 as const, label: tr('2. Sports', '2. खेल') },
+                { id: 3 as const, label: tr('3. Verify & Submit', '3. वेरिफाई और सबमिट') },
               ] as const
             ).map((item) => {
               const active = step === item.id;
@@ -971,9 +987,18 @@ export default function PlayerRegistrationScreen() {
                   <Text style={styles.fieldLabel}>Profile Photo</Text>
                   <Text style={styles.hintText}>
                     {profilePhotoUrl
-                      ? 'Your current Player ID photo is active. To upload a new photo, use the MaidanLive web app.'
-                      : 'Optional. You can upload a profile photo anytime on the MaidanLive web app.'}
+                      ? 'Your Player ID photo is active. Upload a new one anytime and crop it to fit.'
+                      : 'Optional. Choose from gallery or camera — you can crop before uploading.'}
                   </Text>
+                  <ImageCropUploadButtons
+                    aspect={[1, 1]}
+                    target="PLAYER_AVATAR"
+                    compact
+                    onUploaded={async (uploaded) => {
+                      setProfilePhotoUrl(uploaded.url);
+                      setProfilePhotoFileId(uploaded.fileId || uploaded.id || null);
+                    }}
+                  />
                   {profilePhotoUrl ? (
                     <Pressable
                       onPress={() => void handleRemoveSavedPhoto()}
@@ -1710,7 +1735,7 @@ export default function PlayerRegistrationScreen() {
               }}
               style={[styles.backBtn, (savingStep || submitting) && { opacity: 0.6 }]}
             >
-              <Text style={styles.backBtnText}>← Back</Text>
+              <Text style={styles.backBtnText}>{tr('← Back', '← पीछे')}</Text>
             </Pressable>
           ) : null}
 
@@ -1726,7 +1751,7 @@ export default function PlayerRegistrationScreen() {
                 <Save size={15} color={COLORS.white} />
               )}
               <Text style={styles.primaryBtnText}>
-                {savingStep ? 'Saving…' : 'Save & Next →'}
+                {savingStep ? tr('Saving…', 'सेव हो रहा है…') : tr('Save & Next →', 'सेव करें और आगे बढ़ें →')}
               </Text>
             </Pressable>
           ) : (
@@ -1742,12 +1767,12 @@ export default function PlayerRegistrationScreen() {
               )}
               <Text style={styles.primaryBtnText}>
                 {submitting
-                  ? 'Submitting…'
+                  ? tr('Submitting…', 'सबमिट हो रहा है…')
                   : existingProfile
-                  ? 'Save & Update Profile'
+                  ? tr('Save & Update Profile', 'प्रोफ़ाइल सेव और अपडेट करें')
                   : policy.requirePlayerAdminApproval
-                  ? 'Submit for Review'
-                  : 'Create My Player ID'}
+                  ? tr('Submit for Review', 'समीक्षा के लिए सबमिट करें')
+                  : tr('Create My Player ID', 'मेरी प्लेयर ID बनाएं')}
               </Text>
             </Pressable>
           )}
@@ -1818,6 +1843,7 @@ function Field({
   hint?: string;
   children: React.ReactNode;
 }) {
+  const styles = useScreenStyles();
   return (
     <View style={{ gap: 5 }}>
       <Text style={styles.fieldLabel}>{label}</Text>
@@ -1836,6 +1862,7 @@ function ChipGroup({
   value: string;
   onSelect: (val: string) => void;
 }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.chipWrap}>
       {options.map((opt) => {
@@ -1865,6 +1892,8 @@ function CheckboxRow({
   onToggle: () => void;
   label: string;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <Pressable onPress={onToggle} style={styles.checkboxRow}>
       <View style={[styles.checkboxBox, checked && styles.checkboxBoxChecked]}>
@@ -1884,6 +1913,8 @@ function ChecklistRow({
   title: string;
   ready: boolean;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <View style={styles.checkRow}>
       <View style={styles.checkRowLeft}>
@@ -1902,7 +1933,12 @@ function ChecklistRow({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   scrollContent: { padding: 14, gap: 12, paddingBottom: 24 },
   centerBox: {
@@ -1981,7 +2017,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
   },
-  errorBannerText: { flex: 1, color: '#FECACA', fontSize: 12.5, lineHeight: 17 },
+  errorBannerText: { flex: 1, color: COLORS.live, fontSize: 12.5, lineHeight: 17 },
   successBanner: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1992,7 +2028,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     padding: 12,
   },
-  successBannerText: { flex: 1, color: '#A7F3D0', fontSize: 12.5, lineHeight: 17 },
+  successBannerText: { flex: 1, color: COLORS.emerald, fontSize: 12.5, lineHeight: 17 },
 
   draftBanner: {
     backgroundColor: 'rgba(245,158,11,0.16)',

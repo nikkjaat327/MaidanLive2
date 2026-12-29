@@ -24,6 +24,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import {
   PublicVerifiedPlayer,
   RosterPlayerItem,
@@ -31,6 +32,7 @@ import {
 } from '../../src/services/playersApi';
 import { extractApiError } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { SPORT_KEYS, formatCompactCount } from '../../src/utils/formatters';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 
@@ -44,6 +46,9 @@ const AVAILABILITY_OPTIONS = [
 ];
 
 export default function PlayersScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
+  const { tr } = useLanguage();
   const { user } = useAuth();
   const [activeTab, setActiveTab] = useState<PlayersTab>('all');
   const [search, setSearch] = useState('');
@@ -174,17 +179,20 @@ export default function PlayersScreen() {
         <View style={styles.heroCard}>
           <View style={styles.eyebrowRow}>
             <UserCheck size={13} color={COLORS.emerald} />
-            <Text style={styles.eyebrow}>ATHLETES & PROFILES</Text>
+            <Text style={styles.eyebrow}>{tr('ATHLETES & PROFILES', 'खिलाड़ी और प्रोफ़ाइल')}</Text>
           </View>
-          <Text style={styles.heroTitle}>Players Directory</Text>
+          <Text style={styles.heroTitle}>{tr('Players Directory', 'खिलाड़ी डायरेक्टरी')}</Text>
           <Text style={styles.heroDesc}>
-            Discover verified athletes, unique Player IDs, and registered squad players.
+            {tr(
+              'Discover verified athletes, unique Player IDs, and registered squad players.',
+              'वेरिफाइड खिलाड़ी, यूनिक प्लेयर आईडी और रजिस्टर्ड स्क्वाड खिलाड़ी खोजें।'
+            )}
           </Text>
 
           <View style={styles.statsRow}>
-            <StatTile value={formatCompactCount(allCount)} label="Profiles" />
-            <StatTile value={formatCompactCount(verifiedCount)} label="Verified" />
-            <StatTile value={formatCompactCount(rosterPlayers.length)} label="Roster" />
+            <StatTile value={formatCompactCount(allCount)} label={tr('Profiles', 'प्रोफ़ाइल')} />
+            <StatTile value={formatCompactCount(verifiedCount)} label={tr('Verified', 'वेरिफाइड')} />
+            <StatTile value={formatCompactCount(rosterPlayers.length)} label={tr('Roster', 'रोस्टर')} />
           </View>
         </View>
 
@@ -210,12 +218,12 @@ export default function PlayersScreen() {
               </View>
               <Text style={styles.myIdSub}>
                 {mySummary.uniquePlayerId
-                  ? `Player ID: ${mySummary.uniquePlayerId} · View Card`
-                  : `Status: ${mySummary.approvalStatus || 'Submitted'} · Manage`}
+                  ? tr(`Player ID: ${mySummary.uniquePlayerId} · View Card`, `प्लेयर ID: ${mySummary.uniquePlayerId} · कार्ड देखें`)
+                  : tr(`Status: ${mySummary.approvalStatus || 'Submitted'} · Manage`, `स्थिति: ${mySummary.approvalStatus || 'सबमिट'} · प्रबंधित करें`)}
               </Text>
             </View>
             <View style={styles.youChip}>
-              <Text style={styles.youChipText}>YOU</Text>
+              <Text style={styles.youChipText}>{tr('YOU', 'आप')}</Text>
             </View>
           </Pressable>
         ) : user && summaryQuery.isSuccess ? (
@@ -224,13 +232,16 @@ export default function PlayersScreen() {
             style={styles.myIdCard}
           >
             <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={styles.myIdName}>Get Your Verified Player ID</Text>
+              <Text style={styles.myIdName}>{tr('Get Your Verified Player ID', 'अपनी वेरिफाइड प्लेयर ID बनाएं')}</Text>
               <Text style={styles.myIdSub}>
-                Register now for your permanent MLP-XXXXXXX profile.
+                {tr(
+                  'Register now for your permanent MLP-XXXXXXX profile.',
+                  'अपनी स्थायी MLP-XXXXXXX प्रोफ़ाइल के लिए अभी रजिस्टर करें।'
+                )}
               </Text>
             </View>
             <View style={styles.youChip}>
-              <Text style={styles.youChipText}>REGISTER</Text>
+              <Text style={styles.youChipText}>{tr('REGISTER', 'रजिस्टर')}</Text>
             </View>
           </Pressable>
         ) : null}
@@ -242,7 +253,7 @@ export default function PlayersScreen() {
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Search players, ID, sport or city..."
+              placeholder={tr('Search players, ID, sport or city...', 'खिलाड़ी, ID, खेल या शहर खोजें...')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
               returnKeyType="search"
@@ -288,7 +299,7 @@ export default function PlayersScreen() {
                 !sportFilter && styles.sportChipTextActive,
               ]}
             >
-              All Sports
+              {tr('All Sports', 'सभी खेल')}
             </Text>
           </Pressable>
           {SPORT_KEYS.map((sp) => {
@@ -316,9 +327,9 @@ export default function PlayersScreen() {
         <View style={styles.tabsRow}>
           {(
             [
-              { id: 'all', label: 'All Profiles' },
-              { id: 'verified', label: 'Verified' },
-              { id: 'rosters', label: 'Squad Rosters' },
+              { id: 'all', label: tr('All Profiles', 'सभी प्रोफ़ाइल') },
+              { id: 'verified', label: tr('Verified', 'वेरिफाइड') },
+              { id: 'rosters', label: tr('Squad Rosters', 'स्क्वाड रोस्टर') },
             ] as const
           ).map((t) => {
             const active = activeTab === t.id;
@@ -364,27 +375,30 @@ export default function PlayersScreen() {
         {isLoading ? (
           <View style={styles.stateBox}>
             <ActivityIndicator size="small" color={COLORS.brand} />
-            <Text style={styles.mutedText}>Loading players...</Text>
+            <Text style={styles.mutedText}>{tr('Loading players...', 'खिलाड़ी लोड हो रहे हैं...')}</Text>
           </View>
         ) : errorMsg ? (
           <View style={styles.stateBox}>
             <Users size={26} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>Could not load players</Text>
+            <Text style={styles.emptyTitle}>{tr('Could not load players', 'खिलाड़ी लोड नहीं हो सके')}</Text>
             <Text style={styles.mutedText}>{errorMsg}</Text>
             <Pressable
               onPress={() => void onRefresh()}
               style={styles.primaryBtn}
             >
-              <Text style={styles.primaryBtnText}>Retry</Text>
+              <Text style={styles.primaryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
             </Pressable>
           </View>
         ) : activeTab === 'rosters' ? (
           rosterPlayers.length === 0 ? (
             <View style={styles.stateBox}>
               <Users size={26} color={COLORS.textMuted} />
-              <Text style={styles.emptyTitle}>No roster players found</Text>
+              <Text style={styles.emptyTitle}>{tr('No roster players found', 'कोई रोस्टर खिलाड़ी नहीं मिला')}</Text>
               <Text style={styles.mutedText}>
-                Try clearing your search or selecting another sport.
+                {tr(
+                  'Try clearing your search or selecting another sport.',
+                  'खोज साफ़ करें या दूसरा खेल चुनें।'
+                )}
               </Text>
             </View>
           ) : (
@@ -399,11 +413,14 @@ export default function PlayersScreen() {
             <ShieldCheck size={26} color={COLORS.textMuted} />
             <Text style={styles.emptyTitle}>
               {activeTab === 'verified'
-                ? 'No verified players match your filters'
-                : 'No player profiles found'}
+                ? tr('No verified players match your filters', 'फ़िल्टर से कोई वेरिफाइड खिलाड़ी नहीं मिला')
+                : tr('No player profiles found', 'कोई खिलाड़ी प्रोफ़ाइल नहीं मिली')}
             </Text>
             <Text style={styles.mutedText}>
-              Try switching tabs or clearing your search and filters.
+              {tr(
+                'Try switching tabs or clearing your search and filters.',
+                'टैब बदलें या अपनी खोज और फ़िल्टर साफ़ करें।'
+              )}
             </Text>
           </View>
         ) : (
@@ -426,13 +443,13 @@ export default function PlayersScreen() {
           <Pressable style={StyleSheet.absoluteFill} onPress={() => setFilterOpen(false)} />
           <View style={styles.modalSheet}>
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Filter Players</Text>
+              <Text style={styles.modalTitle}>{tr('Filter Players', 'खिलाड़ी फ़िल्टर करें')}</Text>
               <Pressable onPress={() => setFilterOpen(false)} hitSlop={10}>
                 <X size={20} color={COLORS.textSecondary} />
               </Pressable>
             </View>
             <ScrollView contentContainerStyle={styles.modalBody}>
-              <Text style={styles.groupLabel}>Availability</Text>
+              <Text style={styles.groupLabel}>{tr('Availability', 'उपलब्धता')}</Text>
               <View style={styles.chipGrid}>
                 {AVAILABILITY_OPTIONS.map((opt) => (
                   <Pressable
@@ -457,7 +474,7 @@ export default function PlayersScreen() {
 
               {knownCities.length > 0 ? (
                 <>
-                  <Text style={styles.groupLabel}>City</Text>
+                  <Text style={styles.groupLabel}>{tr('City', 'शहर')}</Text>
                   <View style={styles.chipGrid}>
                     <Pressable
                       onPress={() => setCityFilter('')}
@@ -469,7 +486,7 @@ export default function PlayersScreen() {
                           !cityFilter && styles.selectChipTextActive,
                         ]}
                       >
-                        All Cities
+                        {tr('All Cities', 'सभी शहर')}
                       </Text>
                     </Pressable>
                     {knownCities.map((c) => (
@@ -503,13 +520,13 @@ export default function PlayersScreen() {
                 }}
                 style={styles.secondaryBtn}
               >
-                <Text style={styles.secondaryBtnText}>Reset</Text>
+                <Text style={styles.secondaryBtnText}>{tr('Reset', 'रीसेट')}</Text>
               </Pressable>
               <Pressable
                 onPress={() => setFilterOpen(false)}
                 style={[styles.primaryBtn, { flex: 1, marginTop: 0 }]}
               >
-                <Text style={styles.primaryBtnText}>Apply</Text>
+                <Text style={styles.primaryBtnText}>{tr('Apply', 'लागू करें')}</Text>
               </Pressable>
             </View>
           </View>
@@ -520,6 +537,8 @@ export default function PlayersScreen() {
 }
 
 function DirectoryPlayerCard({ player }: { player: PublicVerifiedPlayer }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const location =
     player.privacySettings?.showCity === false
       ? ''
@@ -588,6 +607,8 @@ function DirectoryPlayerCard({ player }: { player: PublicVerifiedPlayer }) {
 }
 
 function RosterCard({ player }: { player: RosterPlayerItem }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const teamName =
     typeof player.teamId === 'object' && player.teamId ? player.teamId.name || '' : '';
   return (
@@ -623,6 +644,7 @@ function RosterCard({ player }: { player: RosterPlayerItem }) {
 }
 
 function StatTile({ value, label }: { value: string; label: string }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.statTile}>
       <Text style={styles.statVal}>{value}</Text>
@@ -631,7 +653,12 @@ function StatTile({ value, label }: { value: string; label: string }) {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   scrollContent: { padding: 16, paddingBottom: 32, gap: 12 },
   heroCard: {
@@ -645,13 +672,13 @@ const styles = StyleSheet.create({
   eyebrowRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
   eyebrow: { color: COLORS.emerald, fontSize: 10, fontWeight: '800', letterSpacing: 1 },
   heroTitle: { color: COLORS.white, fontSize: 24, fontWeight: '800' },
-  heroDesc: { color: COLORS.textSecondary, fontSize: 12, lineHeight: 17 },
+  heroDesc: { color: '#CBD5E1', fontSize: 12, lineHeight: 17 },
   statsRow: { flexDirection: 'row', gap: 8, marginTop: 4 },
   statTile: {
     flex: 1,
-    backgroundColor: 'rgba(255,255,255,0.05)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
     borderWidth: 1,
-    borderColor: COLORS.border,
+    borderColor: 'rgba(255,255,255,0.12)',
     borderRadius: 12,
     paddingVertical: 8,
     paddingHorizontal: 10,
@@ -662,19 +689,19 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontVariant: ['tabular-nums'],
   },
-  statLabel: { color: COLORS.textMuted, fontSize: 10, fontWeight: '600', marginTop: 1 },
+  statLabel: { color: '#94A3B8', fontSize: 10, fontWeight: '600', marginTop: 1 },
   myIdCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: 'rgba(16,185,129,0.1)',
+    backgroundColor: 'rgba(16,185,129,0.12)',
     borderWidth: 1,
     borderColor: 'rgba(16,185,129,0.3)',
     borderRadius: 14,
     padding: 11,
   },
-  myIdName: { color: COLORS.white, fontSize: 14, fontWeight: '800', flexShrink: 1 },
-  myIdSub: { color: '#6EE7B7', fontSize: 11, fontWeight: '700' },
+  myIdName: { color: COLORS.textPrimary, fontSize: 14, fontWeight: '800', flexShrink: 1 },
+  myIdSub: { color: COLORS.emerald, fontSize: 11, fontWeight: '700' },
   youChip: {
     paddingHorizontal: 8,
     paddingVertical: 4,
@@ -737,7 +764,7 @@ const styles = StyleSheet.create({
   },
   tabBtnActive: { borderBottomColor: COLORS.brand },
   tabText: { color: COLORS.textSecondary, fontSize: 12, fontWeight: '700' },
-  tabTextActive: { color: COLORS.white },
+  tabTextActive: { color: COLORS.textPrimary },
   activeChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   activeChip: {
     flexDirection: 'row',

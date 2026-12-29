@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -25,9 +25,12 @@ import { useAuth } from '../../../src/context/AuthContext';
 import { teamsApi } from '../../../src/services/teamsApi';
 import { extractApiError } from '../../../src/api/client';
 import { COLORS } from '../../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../../src/theme/themedPalette';
 import { TeamAvatar } from '../../../src/components/home/TeamAvatar';
 
 export default function TeamInvitePreviewScreen() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { code, qr } = useLocalSearchParams<{ code: string; qr?: string }>();
   const token = String(code || '').trim();
   const viaQr = qr === '1';
@@ -362,7 +365,12 @@ export default function TeamInvitePreviewScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   center: {
     flex: 1,

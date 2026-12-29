@@ -39,6 +39,7 @@ import { SPORT_KEYS, resolveStreamThumbnailUrl } from '../../src/utils/formatter
 import { SportGlyph } from '../../src/components/home/SportGlyph';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
+import { useIsInsidePagerSlot } from '../../src/context/PrimaryPagerContext';
 import {
   HeroMatchCard,
   MatchListRow,
@@ -73,7 +74,7 @@ const QUICK_NAV_ITEMS: Array<{
   { key: 'leaderboards', label: 'Leaderboard', labelHi: 'लीडरबोर्ड' },
 ];
 
-export default function HomeScreen() {
+export function HomeScreenContent() {
   const { width } = useWindowDimensions();
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
@@ -1038,3 +1039,9 @@ const styles = StyleSheet.create({
     flex: 1,
   },
 });
+
+export default function HomeScreenRoute() {
+  const inPager = useIsInsidePagerSlot();
+  if (!inPager) return null;
+  return <HomeScreenContent />;
+}

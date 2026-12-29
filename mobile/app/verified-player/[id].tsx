@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -43,6 +43,7 @@ import {
   Users,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import {
   PublicPlayerCardStats,
   playersApi,
@@ -50,6 +51,7 @@ import {
 import { reelsApi } from '../../src/services/reelsApi';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 
 type CardTabId =
@@ -132,11 +134,25 @@ function formatShortDate(raw?: string | null): string {
 }
 
 export default function VerifiedPlayerProfileScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { id } = useLocalSearchParams<{ id: string }>();
   const identifier = Array.isArray(id) ? id[0] : id || '';
   const { user } = useAuth();
 
   const [activeTab, setActiveTab] = useState<CardTabId>('overview');
+  const tabScrollRef = useRef<ScrollView>(null);
+  const tabScrollWidthRef = useRef(0);
+  const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
+
+  const scrollTabIntoView = useCallback((tabId: CardTabId) => {
+    const layout = tabLayoutsRef.current[tabId];
+    if (!layout || !tabScrollRef.current) return;
+    const viewport = tabScrollWidthRef.current || 320;
+    const targetX = Math.max(0, layout.x - viewport / 2 + layout.width / 2);
+    tabScrollRef.current.scrollTo({ x: targetX, animated: true });
+  }, []);
   const [careerFilter, setCareerFilter] = useState<string>('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [followStatus, setFollowStatus] = useState<'NONE' | 'PENDING' | 'ACCEPTED'>('NONE');
@@ -328,12 +344,12 @@ export default function VerifiedPlayerProfileScreen() {
   const isVerified = Boolean(player.hasVerificationBadge || player.isVerifiedPlayer);
 
   const tabs: Array<{ id: CardTabId; label: string }> = [
-    { id: 'overview', label: 'Overview' },
-    { id: 'stats', label: 'Stats' },
-    { id: 'matches', label: `Matches (${cardStats.matchHistory.length})` },
-    { id: 'tournaments', label: `Tournaments (${cardStats.tournaments.length})` },
-    { id: 'academies', label: `Academies (${linkedAcademies.length})` },
-    { id: 'achievements', label: `Awards (${verifiedAchievements.length})` },
+    { id: 'overview', label: tr('Overview', 'सारांश') },
+    { id: 'stats', label: tr('Stats', 'आँकड़े') },
+    { id: 'matches', label: `${tr('Matches', 'मैच')} (${cardStats.matchHistory.length})` },
+    { id: 'tournaments', label: `${tr('Tournaments', 'टूर्नामेंट')} (${cardStats.tournaments.length})` },
+    { id: 'academies', label: `${tr('Academies', 'एकेडमी')} (${linkedAcademies.length})` },
+    { id: 'achievements', label: `${tr('Awards', 'पुरस्कार')} (${verifiedAchievements.length})` },
   ];
 
   return (
@@ -548,10 +564,10 @@ export default function VerifiedPlayerProfileScreen() {
                 ]}
               >
                 {followStatus === 'ACCEPTED'
-                  ? 'Following'
+                  ? tr('Following', 'फ़ॉलोइंग')
                   : followStatus === 'PENDING'
-                  ? 'Requested'
-                  : 'Follow'}
+                  ? tr('Requested', 'अनुरोध भेजा')
+                  : tr('Follow', 'फ़ॉलो करें')}
                 {followersCount > 0 ? ` (${followersCount})` : ''}
               </Text>
             </Pressable>
@@ -559,22 +575,33 @@ export default function VerifiedPlayerProfileScreen() {
 
           <Pressable onPress={() => void handleShare()} style={styles.shareBtn}>
             <Share2 size={15} color={COLORS.textPrimary} />
-            <Text style={styles.shareBtnText}>Share</Text>
+            <Text style={styles.shareBtnText}>{tr('Share', 'शेयर')}</Text>
           </Pressable>
         </View>
 
-        {/* Tabs */}
+        {/* Tabs with smooth auto-scroll */}
         <ScrollView
+          ref={tabScrollRef}
           horizontal
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabRow}
+          onLayout={(e) => {
+            tabScrollWidthRef.current = e.nativeEvent.layout.width;
+          }}
         >
           {tabs.map((tab) => {
             const active = activeTab === tab.id;
             return (
               <Pressable
                 key={tab.id}
-                onPress={() => setActiveTab(tab.id)}
+                onLayout={(e) => {
+                  const { x, width } = e.nativeEvent.layout;
+                  tabLayoutsRef.current[tab.id] = { x, width };
+                }}
+                onPress={() => {
+                  setActiveTab(tab.id);
+                  scrollTabIntoView(tab.id);
+                }}
                 style={[styles.tabPill, active && styles.tabPillActive]}
               >
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>
@@ -592,7 +619,9 @@ export default function VerifiedPlayerProfileScreen() {
             <View style={styles.card}>
               <View style={styles.cardHeader}>
                 <User size={16} color={COLORS.brand} />
-                <Text style={styles.cardTitle}>Player Details</Text>
+                <Text style={styles.cardTitle}>
+                  {tr('Player Details', 'खिलाड़ी का विवरण')}
+                </Text>
               </View>
               <DetailRow
                 label="Playing Role"
@@ -1012,6 +1041,7 @@ function DetailRow({
   value: string;
   icon?: React.ReactNode;
 }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.detailRow}>
       <View style={styles.metaItem}>
@@ -1026,6 +1056,7 @@ function DetailRow({
 }
 
 function MiniStat({ label, value }: { label: string; value: number }) {
+  const styles = useScreenStyles();
   return (
     <View style={styles.miniStat}>
       <Text style={styles.miniStatVal}>{Number(value || 0).toLocaleString()}</Text>
@@ -1034,7 +1065,12 @@ function MiniStat({ label, value }: { label: string; value: number }) {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: { flex: 1, backgroundColor: COLORS.bg },
   scrollContent: { padding: 14, gap: 12, paddingBottom: 30 },
   centerBox: {
@@ -1075,10 +1111,14 @@ const styles = StyleSheet.create({
   },
   idBodyRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 13 },
   avatarFrame: {
-    borderRadius: 16,
-    borderWidth: 2,
-    borderColor: 'rgba(52,211,153,0.8)',
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    borderWidth: 2.5,
+    borderColor: 'rgba(52,211,153,0.85)',
     overflow: 'hidden',
+    alignItems: 'center',
+    justifyContent: 'center',
     backgroundColor: 'rgba(6,78,59,0.6)',
   },
   idCodePill: {

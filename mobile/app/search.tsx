@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -24,8 +24,10 @@ import {
   X,
 } from 'lucide-react-native';
 import { searchApi } from '../src/services/searchApi';
+import { useLanguage } from '../src/context/LanguageContext';
 import { extractApiError } from '../src/api/client';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 import { formatTournamentDateRange } from '../src/utils/formatters';
 import { TeamAvatar } from '../src/components/home/TeamAvatar';
 import { MatchListRow } from '../src/components/home/HomeCards';
@@ -42,15 +44,15 @@ type SearchTab =
 
 const RECENT_KEY = 'maidanlive_recent_searches_v1';
 
-const TABS: Array<{ key: SearchTab; label: string }> = [
-  { key: 'all', label: 'All' },
-  { key: 'matches', label: 'Matches' },
-  { key: 'tournaments', label: 'Events' },
-  { key: 'teams', label: 'Teams' },
-  { key: 'players', label: 'Players' },
-  { key: 'users', label: 'Users' },
-  { key: 'academies', label: 'Academies' },
-  { key: 'venues', label: 'Venues' },
+const TABS: Array<{ key: SearchTab; label: string; hi: string }> = [
+  { key: 'all', label: 'All', hi: 'सभी' },
+  { key: 'matches', label: 'Matches', hi: 'मैच' },
+  { key: 'tournaments', label: 'Events', hi: 'टूर्नामेंट' },
+  { key: 'teams', label: 'Teams', hi: 'टीमें' },
+  { key: 'players', label: 'Players', hi: 'खिलाड़ी' },
+  { key: 'users', label: 'Users', hi: 'यूज़र्स' },
+  { key: 'academies', label: 'Academies', hi: 'एकेडमी' },
+  { key: 'venues', label: 'Venues', hi: 'स्थान' },
 ];
 
 async function readRecent(): Promise<string[]> {
@@ -75,6 +77,9 @@ async function writeRecent(list: string[]): Promise<void> {
 }
 
 export default function SearchScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const [input, setInput] = useState('');
   const [debounced, setDebounced] = useState('');
   const [activeTab, setActiveTab] = useState<SearchTab>('all');
@@ -129,7 +134,7 @@ export default function SearchScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: 'Search' }} />
+      <Stack.Screen options={{ title: tr('Search', 'खोजें') }} />
       <View style={styles.container}>
         {/* Search Input */}
         <View style={styles.searchBlock}>
@@ -138,7 +143,7 @@ export default function SearchScreen() {
             <TextInput
               value={input}
               onChangeText={setInput}
-              placeholder="Search matches, tournaments, teams, players..."
+              placeholder={tr('Search matches, tournaments, teams, players...', 'मैच, टूर्नामेंट, टीमें, खिलाड़ी खोजें...')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
               autoFocus
@@ -166,7 +171,7 @@ export default function SearchScreen() {
                   style={[styles.tabBtn, active && styles.tabBtnActive]}
                 >
                   <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                    {tab.label}
+                    {tr(tab.label, tab.hi)}
                   </Text>
                 </Pressable>
               );
@@ -185,10 +190,10 @@ export default function SearchScreen() {
                   <View style={styles.recentHeader}>
                     <View style={styles.inlineRow}>
                       <Clock size={14} color={COLORS.textMuted} />
-                      <Text style={styles.sectionLabel}>Recent Searches</Text>
+                      <Text style={styles.sectionLabel}>{tr('Recent Searches', 'हालिया खोजें')}</Text>
                     </View>
                     <Pressable onPress={clearRecent} hitSlop={8}>
-                      <Text style={styles.clearLink}>Clear</Text>
+                      <Text style={styles.clearLink}>{tr('Clear', 'साफ़ करें')}</Text>
                     </Pressable>
                   </View>
                   <View style={styles.recentChips}>
@@ -207,31 +212,37 @@ export default function SearchScreen() {
 
               <View style={styles.hintBox}>
                 <SearchIcon size={24} color={COLORS.textMuted} />
-                <Text style={styles.hintTitle}>Search MaidanLive</Text>
+                <Text style={styles.hintTitle}>{tr('Search MaidanLive', 'MaidanLive पर खोजें')}</Text>
                 <Text style={styles.hintDesc}>
-                  Type at least 2 characters to search live matches, tournaments, teams, players, academies, and venues.
+                  {tr(
+                    'Type at least 2 characters to search live matches, tournaments, teams, players, academies, and venues.',
+                    'लाइव मैच, टूर्नामेंट, टीमें, खिलाड़ी, एकेडमी और स्थान खोजने के लिए कम से कम 2 अक्षर लिखें।'
+                  )}
                 </Text>
               </View>
             </View>
           ) : searchQuery.isPending && !results ? (
             <View style={styles.centerBox}>
               <ActivityIndicator size="small" color={COLORS.brand} />
-              <Text style={styles.hintDesc}>Searching for "{debounced}"...</Text>
+              <Text style={styles.hintDesc}>{tr(`Searching for "${debounced}"...`, `"${debounced}" खोजा जा रहा है...`)}</Text>
             </View>
           ) : searchQuery.isError ? (
             <View style={styles.centerBox}>
               <AlertCircle size={22} color={COLORS.live} />
-              <Text style={styles.hintTitle}>Search failed</Text>
+              <Text style={styles.hintTitle}>{tr('Search failed', 'खोज विफल रही')}</Text>
               <Text style={styles.hintDesc}>
-                {extractApiError(searchQuery.error, 'Please try again.')}
+                {extractApiError(searchQuery.error, tr('Please try again.', 'कृपया पुनः प्रयास करें।'))}
               </Text>
             </View>
           ) : totalCount === 0 ? (
             <View style={styles.centerBox}>
               <SearchIcon size={24} color={COLORS.textMuted} />
-              <Text style={styles.hintTitle}>No results for "{debounced}"</Text>
+              <Text style={styles.hintTitle}>{tr(`No results for "${debounced}"`, `"${debounced}" के लिए कोई परिणाम नहीं`)}</Text>
               <Text style={styles.hintDesc}>
-                Try another team name, player handle, city, or tournament.
+                {tr(
+                  'Try another team name, player handle, city, or tournament.',
+                  'कोई दूसरा टीम नाम, खिलाड़ी हैंडल, शहर या टूर्नामेंट आज़माएं।'
+                )}
               </Text>
             </View>
           ) : (
@@ -239,7 +250,7 @@ export default function SearchScreen() {
               {results?.matches && results.matches.length > 0 ? (
                 <View style={styles.group}>
                   <Text style={styles.groupTitle}>
-                    Matches ({results.matches.length})
+                    {tr('Matches', 'मैच')} ({results.matches.length})
                   </Text>
                   {results.matches.map((m) => (
                     <MatchListRow
@@ -254,7 +265,7 @@ export default function SearchScreen() {
               {results?.tournaments && results.tournaments.length > 0 ? (
                 <View style={styles.group}>
                   <Text style={styles.groupTitle}>
-                    Tournaments ({results.tournaments.length})
+                    {tr('Tournaments', 'टूर्नामेंट')} ({results.tournaments.length})
                   </Text>
                   {results.tournaments.map((t) => (
                     <Pressable
@@ -397,7 +408,12 @@ export default function SearchScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

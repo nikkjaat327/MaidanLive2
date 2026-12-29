@@ -1,7 +1,9 @@
+import { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Layers } from 'lucide-react-native';
 import { COLORS } from '../theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../theme/themedPalette';
 
 interface ComingNextScreenProps {
   title: string;
@@ -14,6 +16,8 @@ export function ComingNextScreen({
   pageNumber,
   description,
 }: ComingNextScreenProps) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
       <View style={styles.card}>
@@ -28,7 +32,12 @@ export function ComingNextScreen({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

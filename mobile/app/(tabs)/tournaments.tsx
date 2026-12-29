@@ -30,6 +30,8 @@ import { tournamentsApi } from '../../src/services/tournamentsApi';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { TournamentData } from '../../src/types/models';
 import { COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
+import { useLanguage } from '../../src/context/LanguageContext';
 import { formatTournamentDateRange } from '../../src/utils/formatters';
 import { SportGlyph } from '../../src/components/home/SportGlyph';
 
@@ -39,6 +41,9 @@ type RegFilter = 'ALL' | 'OPEN' | 'CLOSED';
 const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
 
 export default function TournamentsScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const [statusTab, setStatusTab] = useState<StatusTab>('ALL');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [regFilter, setRegFilter] = useState<RegFilter>('ALL');
@@ -126,7 +131,7 @@ export default function TournamentsScreen() {
               <SportGlyph sport={item.sportType} size={14} />
               <Text style={styles.sportText}>{item.sportType}</Text>
               {item.registrationOpen && !isCompleted ? (
-                <Text style={styles.regOpenTag}>REG OPEN</Text>
+                <Text style={styles.regOpenTag}>{tr('REG OPEN', 'पंजीकरण खुला')}</Text>
               ) : null}
             </View>
             <Text style={styles.cardName} numberOfLines={2}>
@@ -179,8 +184,8 @@ export default function TournamentsScreen() {
     <SafeAreaView style={styles.container} edges={['top']}>
       {/* Header */}
       <View style={styles.header}>
-        <Text style={styles.eyebrow}>COMPETITIONS</Text>
-        <Text style={styles.title}>Tournaments</Text>
+        <Text style={styles.eyebrow}>{tr('COMPETITIONS', 'प्रतियोगिताएं')}</Text>
+        <Text style={styles.title}>{tr('Tournaments', 'टूर्नामेंट')}</Text>
       </View>
 
       {/* Controls */}
@@ -191,10 +196,10 @@ export default function TournamentsScreen() {
           contentContainerStyle={styles.tabsRow}
         >
           {([
-            { key: 'ALL', label: `All (${counts.ALL})` },
-            { key: 'ONGOING', label: `Ongoing (${counts.ONGOING})` },
-            { key: 'UPCOMING', label: `Upcoming (${counts.UPCOMING})` },
-            { key: 'COMPLETED', label: `Completed (${counts.COMPLETED})` },
+            { key: 'ALL', label: `${tr('All', 'सभी')} (${counts.ALL})` },
+            { key: 'ONGOING', label: `${tr('Ongoing', 'चल रहे')} (${counts.ONGOING})` },
+            { key: 'UPCOMING', label: `${tr('Upcoming', 'आगामी')} (${counts.UPCOMING})` },
+            { key: 'COMPLETED', label: `${tr('Completed', 'पूर्ण')} (${counts.COMPLETED})` },
           ] as const).map((tab) => {
             const active = statusTab === tab.key;
             return (
@@ -217,7 +222,10 @@ export default function TournamentsScreen() {
             <TextInput
               value={search}
               onChangeText={setSearch}
-              placeholder="Search tournament, organizer, city..."
+              placeholder={tr(
+                'Search tournament, organizer, city...',
+                'टूर्नामेंट, आयोजक, शहर खोजें...'
+              )}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
               returnKeyType="search"
@@ -259,7 +267,7 @@ export default function TournamentsScreen() {
                 style={[styles.sportChip, active && styles.sportChipActive]}
               >
                 <Text style={[styles.sportChipText, active && styles.sportChipTextActive]}>
-                  {sp === 'ALL' ? 'All Sports' : sp}
+                  {sp === 'ALL' ? tr('All Sports', 'सभी खेल') : sp}
                 </Text>
               </Pressable>
             );
@@ -271,19 +279,23 @@ export default function TournamentsScreen() {
       {isLoading ? (
         <View style={styles.centerBox}>
           <ActivityIndicator size="small" color={COLORS.brand} />
-          <Text style={styles.centerText}>Loading tournaments...</Text>
+          <Text style={styles.centerText}>
+            {tr('Loading tournaments...', 'टूर्नामेंट लोड हो रहे हैं...')}
+          </Text>
         </View>
       ) : errorMessage ? (
         <View style={styles.centerBox}>
           <AlertCircle size={24} color={COLORS.live} />
-          <Text style={styles.emptyTitle}>Couldn't load tournaments</Text>
+          <Text style={styles.emptyTitle}>
+            {tr("Couldn't load tournaments", 'टूर्नामेंट लोड नहीं हो सके')}
+          </Text>
           <Text style={styles.centerText}>{errorMessage}</Text>
           <Pressable
             onPress={() => void tournamentsQuery.refetch()}
             style={styles.retryBtn}
           >
             <RefreshCw size={14} color={COLORS.white} />
-            <Text style={styles.retryBtnText}>Retry</Text>
+            <Text style={styles.retryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
           </Pressable>
         </View>
       ) : (
@@ -379,7 +391,12 @@ export default function TournamentsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

@@ -23,10 +23,12 @@ import {
   X,
 } from 'lucide-react-native';
 import { homeApi } from '../src/services/homeApi';
+import { useLanguage } from '../src/context/LanguageContext';
 import { extractApiError } from '../src/api/client';
 import { getSocketClient, retainFeedRoom } from '../src/socket/client';
 import { LiveStreamData } from '../src/types/models';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 import {
   SPORT_KEYS,
   formatMatchTime,
@@ -51,13 +53,13 @@ import { TeamAvatar } from '../src/components/home/TeamAvatar';
 
 type DateRangeTab = 'all' | 'today' | 'tomorrow' | 'weekend' | 'upcoming' | 'custom';
 
-const DATE_TABS: { id: DateRangeTab; label: string }[] = [
-  { id: 'all', label: 'All Dates' },
-  { id: 'today', label: 'Today' },
-  { id: 'tomorrow', label: 'Tomorrow' },
-  { id: 'weekend', label: 'This Weekend' },
-  { id: 'upcoming', label: 'Upcoming' },
-  { id: 'custom', label: 'Pick Date' },
+const DATE_TABS: { id: DateRangeTab; label: string; hi: string }[] = [
+  { id: 'all', label: 'All Dates', hi: 'सभी तारीखें' },
+  { id: 'today', label: 'Today', hi: 'आज' },
+  { id: 'tomorrow', label: 'Tomorrow', hi: 'कल' },
+  { id: 'weekend', label: 'This Weekend', hi: 'वीकेंड' },
+  { id: 'upcoming', label: 'Upcoming', hi: 'आगामी' },
+  { id: 'custom', label: 'Pick Date', hi: 'तारीख चुनें' },
 ];
 
 function toLocalDateKey(d: Date): string {
@@ -84,6 +86,9 @@ function buildQuickDates(days = 14): { key: string; weekday: string; day: string
 }
 
 export default function CalendarScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const [dateTab, setDateTab] = useState<DateRangeTab>('all');
   const [customDate, setCustomDate] = useState(() => toLocalDateKey(new Date()));
   const [sportFilter, setSportFilter] = useState('');
@@ -258,7 +263,10 @@ export default function CalendarScreen() {
       {/* Controls Header */}
       <View style={styles.topControls}>
         <Text style={styles.subtitle}>
-          Browse live, upcoming, and completed matches by day, sport, or tournament.
+          {tr(
+            'Browse live, upcoming, and completed matches by day, sport, or tournament.',
+            'दिन, खेल या टूर्नामेंट के अनुसार लाइव, आगामी और समाप्त मैच देखें।'
+          )}
         </Text>
 
         {/* Date Tabs */}
@@ -278,7 +286,7 @@ export default function CalendarScreen() {
                 accessibilityState={{ selected: active }}
               >
                 <Text style={[styles.dateTabText, active && styles.dateTabTextActive]}>
-                  {tab.label}
+                  {tr(tab.label, tab.hi)}
                 </Text>
               </Pressable>
             );
@@ -345,7 +353,7 @@ export default function CalendarScreen() {
                 activeFilterCount > 0 && styles.filterBtnTextActive,
               ]}
             >
-              Filters{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+              {tr('Filters', 'फ़िल्टर')}{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
             </Text>
           </Pressable>
 
@@ -373,7 +381,7 @@ export default function CalendarScreen() {
 
           {hasActiveFilters ? (
             <Pressable onPress={resetAllFilters} hitSlop={8}>
-              <Text style={styles.resetText}>Reset</Text>
+              <Text style={styles.resetText}>{tr('Reset', 'रीसेट')}</Text>
             </Pressable>
           ) : null}
         </View>
@@ -385,7 +393,7 @@ export default function CalendarScreen() {
           >
             <RefreshCw size={12} color={COLORS.amber} />
             <Text style={styles.retryInlineText}>
-              Could not load tournaments. Tap to retry.
+              {tr('Could not load tournaments. Tap to retry.', 'टूर्नामेंट लोड नहीं हो सके। फिर कोशिश करने के लिए टैप करें।')}
             </Text>
           </Pressable>
         ) : null}
@@ -396,7 +404,7 @@ export default function CalendarScreen() {
         <View style={styles.errorBanner}>
           <Text style={styles.errorBannerText}>{errorMsg}</Text>
           <Pressable onPress={() => void onRefresh()}>
-            <Text style={styles.errorRetry}>Retry</Text>
+            <Text style={styles.errorRetry}>{tr('Retry', 'पुनः प्रयास')}</Text>
           </Pressable>
         </View>
       ) : null}
@@ -404,34 +412,37 @@ export default function CalendarScreen() {
       {loading ? (
         <View style={styles.center}>
           <ActivityIndicator size="small" color={COLORS.brand} />
-          <Text style={styles.mutedText}>Loading match schedule...</Text>
+          <Text style={styles.mutedText}>{tr('Loading match schedule...', 'मैच शेड्यूल लोड हो रहा है...')}</Text>
         </View>
       ) : errorMsg && streams.length === 0 ? (
         <View style={styles.center}>
           <CalendarIcon size={28} color={COLORS.textMuted} />
-          <Text style={styles.emptyTitle}>Could not load schedule</Text>
+          <Text style={styles.emptyTitle}>{tr('Could not load schedule', 'शेड्यूल लोड नहीं हो सका')}</Text>
           <Text style={styles.mutedText}>{errorMsg}</Text>
           <Pressable onPress={() => void onRefresh()} style={styles.primaryBtn}>
-            <Text style={styles.primaryBtnText}>Retry</Text>
+            <Text style={styles.primaryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
           </Pressable>
         </View>
       ) : filteredStreams.length === 0 ? (
         <View style={styles.center}>
           <CalendarIcon size={28} color={COLORS.textMuted} />
-          <Text style={styles.emptyTitle}>No matches match your schedule filters</Text>
+          <Text style={styles.emptyTitle}>{tr('No matches match your schedule filters', 'आपके फ़िल्टर से कोई मैच नहीं मिला')}</Text>
           <Text style={styles.mutedText}>
-            Try switching the date range or clearing the sport, tournament, or status filters.
+            {tr(
+              'Try switching the date range or clearing the sport, tournament, or status filters.',
+              'तारीख बदलकर देखें या खेल, टूर्नामेंट या स्टेटस फ़िल्टर साफ़ करें।'
+            )}
           </Text>
           {hasActiveFilters ? (
             <Pressable onPress={resetAllFilters} style={styles.primaryBtn}>
-              <Text style={styles.primaryBtnText}>Reset Filters</Text>
+              <Text style={styles.primaryBtnText}>{tr('Reset Filters', 'फ़िल्टर रीसेट करें')}</Text>
             </Pressable>
           ) : (
             <Pressable
               onPress={() => router.push('/(tabs)/live')}
               style={styles.primaryBtn}
             >
-              <Text style={styles.primaryBtnText}>Browse Live Matches</Text>
+              <Text style={styles.primaryBtnText}>{tr('Browse Live Matches', 'लाइव मैच देखें')}</Text>
             </Pressable>
           )}
         </View>
@@ -573,6 +584,8 @@ function CalendarMatchCard({
   status: StandardMatchStatus;
   onPress: () => void;
 }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const stStyle = getMatchStatusStyle(status);
   const score = getHeroScoreParts(stream);
   const dateLabel = formatMatchTime(stream.matchDate || stream.startedAt || stream.createdAt);
@@ -668,6 +681,8 @@ function CalendarMatchCard({
 }
 
 function ActiveFilterChip({ label, onClear }: { label: string; onClear: () => void }) {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   return (
     <Pressable onPress={onClear} style={styles.activeChip}>
       <Text style={styles.activeChipText} numberOfLines={1}>
@@ -687,6 +702,7 @@ function SelectChip({
   selected: boolean;
   onPress: () => void;
 }) {
+  const styles = useScreenStyles();
   return (
     <Pressable
       onPress={onPress}
@@ -702,7 +718,12 @@ function SelectChip({
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.bg,

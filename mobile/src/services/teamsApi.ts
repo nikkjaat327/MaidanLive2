@@ -177,10 +177,64 @@ export const teamsApi = {
     city?: string;
     captainName?: string;
     bio?: string;
-  }): Promise<{ team: { id: string; name: string; sportType: string } }> {
+    logoUrl?: string;
+  }): Promise<{ team: { id: string; name: string; sportType: string; logoUrl?: string } }> {
     const { data } = await customerApi.post<{
-      team: { id: string; name: string; sportType: string };
+      team: { id: string; name: string; sportType: string; logoUrl?: string };
     }>('/teams/my', payload);
+    return data;
+  },
+
+  async updateTeamDetails(
+    teamId: string,
+    payload: {
+      name?: string;
+      shortName?: string;
+      city?: string;
+      bio?: string;
+      logoUrl?: string;
+      sportType?: string;
+    }
+  ): Promise<{ ok: boolean; team: TeamItem }> {
+    const { data } = await customerApi.patch<{ ok: boolean; team: TeamItem }>(
+      `/teams/${encodeURIComponent(teamId)}/details`,
+      payload
+    );
+    return data;
+  },
+
+  async addSquadPlayer(
+    teamId: string,
+    payload: {
+      name: string;
+      position?: string;
+      jerseyNumber?: number | null;
+      avatarUrl?: string;
+      avatarPublicId?: string;
+    }
+  ): Promise<{ player: TeamPlayerItem }> {
+    const { data } = await customerApi.post<{ player: TeamPlayerItem }>(
+      `/teams/${encodeURIComponent(teamId)}/squad-players`,
+      payload
+    );
+    return data;
+  },
+
+  async updateSquadPlayer(
+    teamId: string,
+    playerId: string,
+    payload: {
+      name?: string;
+      position?: string;
+      jerseyNumber?: number | null;
+      avatarUrl?: string;
+      avatarPublicId?: string;
+    }
+  ): Promise<{ player: TeamPlayerItem }> {
+    const { data } = await customerApi.patch<{ player: TeamPlayerItem }>(
+      `/teams/${encodeURIComponent(teamId)}/squad-players/${encodeURIComponent(playerId)}`,
+      payload
+    );
     return data;
   },
 

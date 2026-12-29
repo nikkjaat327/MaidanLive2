@@ -1,6 +1,7 @@
 import { type ComponentRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -40,7 +41,9 @@ import {
   XCircle,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
-import { extractApiError, getStoredToken } from '../src/api/client';
+import { useLanguage } from '../src/context/LanguageContext';
+import { ImageCropUploadButtons } from '../src/components/common/ImageCropUploadButton';
+import { extractApiError, getStoredToken, resolveApiMediaUrl } from '../src/api/client';
 import {
   academiesApi,
   type AcademyApprovalStatus,
@@ -56,6 +59,7 @@ import {
 import { getSocketClient } from '../src/socket/client';
 import { TeamAvatar } from '../src/components/home/TeamAvatar';
 import { COLORS } from '../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 
 type DashboardTab = 'academies' | 'connections' | 'enquiries';
 type EnquiryFilter = 'ALL' | 'TRIALS' | 'GENERAL';
@@ -145,6 +149,9 @@ function formatThreadTime(iso?: string | null): string {
 }
 
 export default function MyAcademyDashboardScreen() {
+  const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
+  const styles = useScreenStyles();
   const { user, loading: authLoading } = useAuth();
   const params = useLocalSearchParams<{
     tab?: string;
@@ -673,20 +680,20 @@ export default function MyAcademyDashboardScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['bottom']}>
-      <Stack.Screen options={{ title: 'My Academy' }} />
+      <Stack.Screen options={{ title: tr('My Academy', 'मेरी एकेडमी') }} />
 
       {/* Top Header Strip */}
       <View style={styles.topHeader}>
         <View style={{ flex: 1 }}>
-          <Text style={styles.eyebrow}>OWNER DASHBOARD</Text>
-          <Text style={styles.headerTitle}>My Academy</Text>
+          <Text style={styles.eyebrow}>{tr('OWNER DASHBOARD', 'ओनर डैशबोर्ड')}</Text>
+          <Text style={styles.headerTitle}>{tr('My Academy', 'मेरी एकेडमी')}</Text>
         </View>
         <Pressable
           onPress={() => router.push('/academies/register')}
           style={styles.addBtn}
         >
           <Plus size={15} color={COLORS.white} />
-          <Text style={styles.addBtnText}>Register</Text>
+          <Text style={styles.addBtnText}>{tr('Register', 'रजिस्टर')}</Text>
         </Pressable>
       </View>
 
@@ -697,7 +704,7 @@ export default function MyAcademyDashboardScreen() {
           style={[styles.tabBtn, tab === 'academies' && styles.tabBtnActive]}
         >
           <Text style={[styles.tabText, tab === 'academies' && styles.tabTextActive]}>
-            Academies ({academies.length})
+            {tr('Academies', 'एकेडमी')} ({academies.length})
           </Text>
         </Pressable>
         <Pressable
@@ -705,7 +712,7 @@ export default function MyAcademyDashboardScreen() {
           style={[styles.tabBtn, tab === 'connections' && styles.tabBtnActive]}
         >
           <Text style={[styles.tabText, tab === 'connections' && styles.tabTextActive]}>
-            Roster
+            {tr('Roster', 'रोस्टर')}
           </Text>
           {pendingConnCount > 0 ? (
             <View style={styles.tabBadge}>
@@ -718,7 +725,7 @@ export default function MyAcademyDashboardScreen() {
           style={[styles.tabBtn, tab === 'enquiries' && styles.tabBtnActive]}
         >
           <Text style={[styles.tabText, tab === 'enquiries' && styles.tabTextActive]}>
-            Enquiries
+            {tr('Enquiries', 'पूछताछ')}
           </Text>
           {totalUnread > 0 ? (
             <View style={styles.tabBadge}>
@@ -792,6 +799,13 @@ export default function MyAcademyDashboardScreen() {
                 const toggling = togglingAdmissionId === ac.id;
                 return (
                   <View key={ac.id} style={styles.card}>
+                    {ac.coverImageUrl ? (
+                      <Image
+                        source={{ uri: resolveApiMediaUrl(ac.coverImageUrl) }}
+                        style={{ width: '100%', height: 112, borderRadius: 12 }}
+                        resizeMode="cover"
+                      />
+                    ) : null}
                     <View style={styles.acHeaderRow}>
                       <TeamAvatar name={ac.name} logoUrl={ac.logoUrl} size={48} />
                       <View style={{ flex: 1, gap: 3 }}>
@@ -805,6 +819,51 @@ export default function MyAcademyDashboardScreen() {
                           </Text>
                         </View>
                       </View>
+                    </View>
+
+                    <View style={{ gap: 6 }}>
+                      <ImageCropUploadButtons
+                        label={tr('Cover Photo (16:9)', 'कवर फ़ोटो (16:9)')}
+                        aspect={[16, 9]}
+                        target="ACADEMY_IMAGE"
+                        compact
+                        onUploaded={async (uploaded) => {
+                          try {
+                            setError(null);
+                            await academiesApi.updateCover(ac.id, uploaded.url);
+                            setAcademies((prev) =>
+                              prev.map((item) =>
+                                item.id === ac.id ? { ...item, coverImageUrl: uploaded.url } : item
+                              )
+                            );
+                            setSuccess(tr('Academy cover updated!', 'एकेडमी कवर अपडेट हो गया!'));
+                          } catch (err) {
+                            setError(extractApiError(err, tr('Could not update cover photo.', 'कवर फ़ोटो अपडेट नहीं हो सकी।')));
+                          }
+                        }}
+                      />
+                      <ImageCropUploadButtons
+                        label={tr('Logo Photo (1:1)', 'लोगो फ़ोटो (1:1)')}
+                        aspect={[1, 1]}
+                        target="ACADEMY_IMAGE"
+                        compact
+                        onUploaded={async (uploaded) => {
+                          try {
+                            setError(null);
+                            const res = await academiesApi.updateAcademy(ac.id, { logoUrl: uploaded.url });
+                            setAcademies((prev) =>
+                              prev.map((item) => (item.id === ac.id ? res.academy : item))
+                            );
+                            setSuccess(
+                              res.pendingReverificationTriggered
+                                ? tr('Logo submitted for review.', 'लोगो समीक्षा के लिए भेजा गया।')
+                                : tr('Academy logo updated!', 'एकेडमी लोगो अपडेट हो गया!')
+                            );
+                          } catch (err) {
+                            setError(extractApiError(err, tr('Could not update logo.', 'लोगो अपडेट नहीं हो सका।')));
+                          }
+                        }}
+                      />
                     </View>
 
                     <View style={styles.badgeRow}>
@@ -1827,7 +1886,12 @@ export default function MyAcademyDashboardScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
   center: {
     flex: 1,
     backgroundColor: COLORS.bg,
