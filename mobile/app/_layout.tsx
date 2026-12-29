@@ -5,6 +5,8 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { ErrorBoundaryProps, Stack, router } from 'expo-router';
 import { AuthProvider } from '../src/context/AuthContext';
+import { ThemeProvider, useTheme } from '../src/context/ThemeContext';
+import { GlobalBottomBar } from '../src/components/layout/GlobalBottomBar';
 import { COLORS } from '../src/theme/colors';
 
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
@@ -34,20 +36,20 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 const errorStyles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.bg,
+    backgroundColor: COLORS.lightBg,
     alignItems: 'center',
     justifyContent: 'center',
     padding: 24,
     gap: 12,
   },
   title: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 20,
     fontWeight: '800',
     textAlign: 'center',
   },
   message: {
-    color: COLORS.textSecondary,
+    color: COLORS.lightMuted,
     fontSize: 13,
     textAlign: 'center',
     lineHeight: 19,
@@ -70,17 +72,156 @@ const errorStyles = StyleSheet.create({
     fontWeight: '700',
   },
   secondaryBtn: {
-    backgroundColor: COLORS.surfaceElevated,
+    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.borderStrong,
+    borderColor: COLORS.lightBorder,
     paddingHorizontal: 18,
     paddingVertical: 11,
     borderRadius: 10,
   },
   secondaryText: {
-    color: COLORS.textPrimary,
+    color: COLORS.lightText,
     fontSize: 14,
     fontWeight: '600',
+  },
+});
+
+function ThemedAppShell() {
+  const { colors, isDark } = useTheme();
+  const headerOpts = {
+    headerShown: true,
+    headerStyle: { backgroundColor: colors.headerBg },
+    headerTintColor: colors.text,
+    headerTitleStyle: { color: colors.text, fontWeight: '800' as const },
+    headerShadowVisible: false,
+  };
+
+  return (
+    <View style={[shellStyles.root, { backgroundColor: colors.bg }]}>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <View style={shellStyles.stackWrap}>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.bg },
+            animation: 'slide_from_right',
+          }}
+        >
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="match/[id]" options={{ ...headerOpts, title: 'Match' }} />
+          <Stack.Screen
+            name="tournament/[id]"
+            options={{ ...headerOpts, title: 'Tournament' }}
+          />
+          <Stack.Screen
+            name="tournament/create"
+            options={{ ...headerOpts, title: 'Create Tournament' }}
+          />
+          <Stack.Screen name="login" options={{ ...headerOpts, title: 'Sign In' }} />
+          <Stack.Screen
+            name="register"
+            options={{ ...headerOpts, title: 'Create Account' }}
+          />
+          <Stack.Screen
+            name="replays"
+            options={{ ...headerOpts, title: 'Replays & Highlights' }}
+          />
+          <Stack.Screen name="search" options={{ ...headerOpts, title: 'Search' }} />
+          <Stack.Screen
+            name="calendar"
+            options={{ ...headerOpts, title: 'Match Calendar' }}
+          />
+          <Stack.Screen
+            name="leaderboards"
+            options={{ ...headerOpts, title: 'Leaderboards' }}
+          />
+          <Stack.Screen name="teams/index" options={{ ...headerOpts, title: 'Teams' }} />
+          <Stack.Screen name="teams/[id]" options={{ ...headerOpts, title: 'Team' }} />
+          <Stack.Screen
+            name="teams/invite/[code]"
+            options={{ ...headerOpts, title: 'Team Invitation' }}
+          />
+          <Stack.Screen
+            name="players/index"
+            options={{ ...headerOpts, title: 'Players' }}
+          />
+          <Stack.Screen
+            name="players/[id]"
+            options={{ ...headerOpts, title: 'Player' }}
+          />
+          <Stack.Screen
+            name="players/id/[identifier]"
+            options={{ ...headerOpts, title: 'Player Card' }}
+          />
+          <Stack.Screen
+            name="players/register"
+            options={{ ...headerOpts, title: 'Player Registration' }}
+          />
+          <Stack.Screen
+            name="my-player-id"
+            options={{ ...headerOpts, title: 'My Player ID' }}
+          />
+          <Stack.Screen
+            name="verified-player/[id]"
+            options={{ ...headerOpts, title: 'Player Card' }}
+          />
+          <Stack.Screen
+            name="academies/index"
+            options={{ ...headerOpts, title: 'Sports Academies' }}
+          />
+          <Stack.Screen
+            name="academies/[id]"
+            options={{ ...headerOpts, title: 'Academy' }}
+          />
+          <Stack.Screen
+            name="academies/register"
+            options={{ ...headerOpts, title: 'Register Academy' }}
+          />
+          <Stack.Screen
+            name="my-academy"
+            options={{ ...headerOpts, title: 'My Academy' }}
+          />
+          <Stack.Screen
+            name="following"
+            options={{ ...headerOpts, title: 'Following' }}
+          />
+          <Stack.Screen
+            name="updates/index"
+            options={{ ...headerOpts, headerShown: false, title: 'Explore' }}
+          />
+          <Stack.Screen
+            name="updates/[id]"
+            options={{ ...headerOpts, title: 'Post' }}
+          />
+          <Stack.Screen
+            name="groups/invite/[code]"
+            options={{ ...headerOpts, title: 'Group Invitation' }}
+          />
+          <Stack.Screen
+            name="messages"
+            options={{ ...headerOpts, headerShown: false, title: 'Messages' }}
+          />
+          <Stack.Screen
+            name="notifications"
+            options={{ ...headerOpts, title: 'Notifications' }}
+          />
+          <Stack.Screen
+            name="users/[id]"
+            options={{ ...headerOpts, title: 'Profile' }}
+          />
+        </Stack>
+      </View>
+      <GlobalBottomBar />
+    </View>
+  );
+}
+
+const shellStyles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
+  stackWrap: {
+    flex: 1,
   },
 });
 
@@ -100,298 +241,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
-        <AuthProvider>
-          <StatusBar style="light" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: COLORS.bg },
-              animation: 'slide_from_right',
-            }}
-          >
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen
-              name="match/[id]"
-              options={{
-                headerShown: true,
-                title: 'Match',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="tournament/[id]"
-              options={{
-                headerShown: true,
-                title: 'Tournament',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="login"
-              options={{
-                headerShown: true,
-                title: 'Sign In',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="register"
-              options={{
-                headerShown: true,
-                title: 'Create Account',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="replays"
-              options={{
-                headerShown: true,
-                title: 'Replays & Highlights',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="search"
-              options={{
-                headerShown: true,
-                title: 'Search',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="calendar"
-              options={{
-                headerShown: true,
-                title: 'Match Calendar',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="leaderboards"
-              options={{
-                headerShown: true,
-                title: 'Leaderboards',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="teams/index"
-              options={{
-                headerShown: true,
-                title: 'Teams',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="teams/[id]"
-              options={{
-                headerShown: true,
-                title: 'Team',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="teams/invite/[code]"
-              options={{
-                headerShown: true,
-                title: 'Team Invitation',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="players/index"
-              options={{
-                headerShown: true,
-                title: 'Players',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="players/[id]"
-              options={{
-                headerShown: true,
-                title: 'Player',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="players/id/[identifier]"
-              options={{
-                headerShown: true,
-                title: 'Player Card',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="players/register"
-              options={{
-                headerShown: true,
-                title: 'Player Registration',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="my-player-id"
-              options={{
-                headerShown: true,
-                title: 'My Player ID',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="verified-player/[id]"
-              options={{
-                headerShown: true,
-                title: 'Player Card',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="academies/index"
-              options={{
-                headerShown: true,
-                title: 'Sports Academies',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="academies/[id]"
-              options={{
-                headerShown: true,
-                title: 'Academy',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="academies/register"
-              options={{
-                headerShown: true,
-                title: 'Register Academy',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="my-academy"
-              options={{
-                headerShown: true,
-                title: 'My Academy',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="following"
-              options={{
-                headerShown: true,
-                title: 'Following',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="updates/index"
-              options={{
-                headerShown: true,
-                title: 'Community Updates',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="updates/[id]"
-              options={{
-                headerShown: true,
-                title: 'Update',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="groups/invite/[code]"
-              options={{
-                headerShown: true,
-                title: 'Group Invitation',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="messages"
-              options={{
-                headerShown: true,
-                title: 'Messages',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="notifications"
-              options={{
-                headerShown: true,
-                title: 'Notifications',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-            <Stack.Screen
-              name="users/[id]"
-              options={{
-                headerShown: true,
-                title: 'Profile',
-                headerStyle: { backgroundColor: COLORS.surface },
-                headerTintColor: COLORS.textPrimary,
-                headerShadowVisible: false,
-              }}
-            />
-          </Stack>
-        </AuthProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <ThemedAppShell />
+          </AuthProvider>
+        </ThemeProvider>
       </QueryClientProvider>
     </SafeAreaProvider>
   );

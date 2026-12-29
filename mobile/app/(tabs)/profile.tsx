@@ -53,6 +53,10 @@ import {
   Users,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import {
+  ACCENT_PRESETS,
+  useTheme,
+} from '../../src/context/ThemeContext';
 import { authApi } from '../../src/services/authApi';
 import {
   communityApi,
@@ -107,6 +111,8 @@ const ALERT_PREF_ROWS: Array<{ key: keyof NotificationPreferences; label: string
 
 export default function ProfileTabScreen() {
   const { user, loading, logout, refreshProfile, setUser } = useAuth();
+  const { mode, isDark, setMode, accentKey, setAccentKey, accent, colors } =
+    useTheme();
 
   const [refreshing, setRefreshing] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -292,7 +298,10 @@ export default function ProfileTabScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.bg }]}
+      edges={['top']}
+    >
       <ScrollView
         showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
@@ -752,17 +761,89 @@ export default function ProfileTabScreen() {
                       <View
                         style={[
                           styles.settingIconBox,
-                          { backgroundColor: COLORS.brandOrangeSoft },
+                          { backgroundColor: colors.brandSoft },
                         ]}
                       >
-                        <Sun size={18} color={COLORS.brand} />
+                        <Sun size={18} color={colors.brand} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={styles.settingTitle}>Theme</Text>
-                        <Text style={styles.settingSub}>
-                          Light Arena (Web Match)
+                        <Text style={[styles.settingTitle, { color: colors.text }]}>
+                          Theme Mode
+                        </Text>
+                        <Text style={[styles.settingSub, { color: colors.muted }]}>
+                          {isDark ? 'Dark Arena' : 'Light Arena (Web Match)'}
                         </Text>
                       </View>
+                    </View>
+                    <Pressable
+                      onPress={() => setMode(isDark ? 'light' : 'dark')}
+                      style={[
+                        styles.langToggle,
+                        { backgroundColor: colors.surfaceMuted },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.langChip,
+                          !isDark && {
+                            backgroundColor: colors.brand,
+                            color: '#FFFFFF',
+                          },
+                        ]}
+                      >
+                        Light
+                      </Text>
+                      <Text
+                        style={[
+                          styles.langChip,
+                          isDark && {
+                            backgroundColor: colors.brand,
+                            color: '#FFFFFF',
+                          },
+                        ]}
+                      >
+                        Dark
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  <View
+                    style={{
+                      paddingVertical: 10,
+                      paddingHorizontal: 14,
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderBottomColor: COLORS.lightBorderSoft,
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={[styles.settingTitle, { color: colors.text }]}>
+                      Accent Color ({accent.label})
+                    </Text>
+                    <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                      {ACCENT_PRESETS.map((preset) => {
+                        const selected = preset.key === accentKey;
+                        return (
+                          <Pressable
+                            key={preset.key}
+                            onPress={() => setAccentKey(preset.key)}
+                            style={{
+                              width: 34,
+                              height: 34,
+                              borderRadius: 17,
+                              backgroundColor: preset.brand,
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              borderWidth: selected ? 2.5 : 0,
+                              borderColor: isDark ? '#FFFFFF' : '#0B162B',
+                            }}
+                            accessibilityLabel={`Set theme color ${preset.label}`}
+                          >
+                            {selected ? (
+                              <Check size={16} color="#FFFFFF" strokeWidth={3} />
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
                     </View>
                   </View>
 

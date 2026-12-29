@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BadgeCheck,
@@ -55,6 +55,7 @@ function isTeamVerified(team: TeamItem): boolean {
 export default function TeamsScreen() {
   const { user, setUser } = useAuth();
   const qc = useQueryClient();
+  const { create: createParam } = useLocalSearchParams<{ create?: string }>();
 
   const [activeTab, setActiveTab] = useState<TeamsTab>('all');
   const [search, setSearch] = useState('');
@@ -65,6 +66,16 @@ export default function TeamsScreen() {
 
   const [filterModalOpen, setFilterModalOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
+
+  useEffect(() => {
+    if (createParam === '1') {
+      if (user) {
+        setCreateModalOpen(true);
+      } else {
+        router.push('/login');
+      }
+    }
+  }, [createParam, user]);
   const [creatingTeam, setCreatingTeam] = useState(false);
   const [busyFollowId, setBusyFollowId] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);

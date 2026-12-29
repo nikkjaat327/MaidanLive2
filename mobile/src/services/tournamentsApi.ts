@@ -1,5 +1,14 @@
-import { getViewerApi, publicApi } from '../api/client';
+import { customerApi, getViewerApi, publicApi } from '../api/client';
 import { LiveStreamData, TournamentData } from '../types/models';
+
+export interface TournamentCreationConfig {
+  feeEnabled: boolean;
+  feeAmount: number;
+  currency: string;
+  instructions?: string;
+  upiId?: string;
+  requiresApproval?: boolean;
+}
 
 export interface TournamentTeamItem {
   id?: string;
@@ -94,5 +103,36 @@ export const tournamentsApi = {
       pointsTable: Array.isArray(data?.pointsTable) ? data.pointsTable : [],
       venue: data?.venue || null,
     };
+  },
+
+  async getCreationConfig(): Promise<TournamentCreationConfig> {
+    const { data } = await publicApi.get<TournamentCreationConfig>(
+      '/v1/tournaments/creation-config'
+    );
+    return {
+      feeEnabled: Boolean(data?.feeEnabled),
+      feeAmount: Number(data?.feeAmount || 0),
+      currency: data?.currency || 'INR',
+      instructions: data?.instructions,
+      upiId: data?.upiId,
+      requiresApproval: data?.requiresApproval !== false,
+    };
+  },
+
+  async applyForTournament(
+    payload: Record<string, unknown>
+  ): Promise<{ tournament: TournamentData; message: string }> {
+    const { data } = await customerApi.post<{
+      tournament: TournamentData;
+      message: string;
+    }>('/v1/tournaments/apply', payload);
+    return data;
+  },
+
+  async listMyApplications(): Promise<TournamentData[]> {
+    const { data } = await customerApi.get<{ applications: TournamentData[] }>(
+      '/v1/tournaments/my-applications'
+    );
+    return dedupeById(Array.isArray(data?.applications) ? data.applications : []);
   },
 };

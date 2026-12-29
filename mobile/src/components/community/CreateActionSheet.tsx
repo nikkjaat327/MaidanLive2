@@ -23,7 +23,7 @@ import {
   X,
   Zap,
 } from 'lucide-react-native';
-import { COLORS } from '../../theme/colors';
+import { useTheme } from '../../context/ThemeContext';
 
 export type CreateSheetAction =
   | 'quick_story'
@@ -48,23 +48,24 @@ export function CreateActionSheet({
   onSelect,
 }: CreateActionSheetProps) {
   const insets = useSafeAreaInsets();
-  const translateY = useRef(new Animated.Value(480)).current;
+  const { colors, isDark } = useTheme();
+  const translateY = useRef(new Animated.Value(520)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     if (open) {
-      translateY.setValue(480);
+      translateY.setValue(520);
       backdropOpacity.setValue(0);
       Animated.parallel([
         Animated.timing(backdropOpacity, {
           toValue: 1,
-          duration: 200,
+          duration: 190,
           easing: Easing.out(Easing.cubic),
           useNativeDriver: true,
         }),
         Animated.timing(translateY, {
           toValue: 0,
-          duration: 260,
+          duration: 240,
           easing: Easing.bezier(0.22, 1, 0.36, 1),
           useNativeDriver: true,
         }),
@@ -76,12 +77,12 @@ export function CreateActionSheet({
     Animated.parallel([
       Animated.timing(backdropOpacity, {
         toValue: 0,
-        duration: 160,
+        duration: 150,
         useNativeDriver: true,
       }),
       Animated.timing(translateY, {
-        toValue: 480,
-        duration: 190,
+        toValue: 520,
+        duration: 180,
         easing: Easing.in(Easing.cubic),
         useNativeDriver: true,
       }),
@@ -93,6 +94,11 @@ export function CreateActionSheet({
     onSelect(action);
   };
 
+  const cardSurface = (lightBg: string, lightBorder: string, darkBg: string, darkBorder: string) => ({
+    backgroundColor: isDark ? darkBg : lightBg,
+    borderColor: isDark ? darkBorder : lightBorder,
+  });
+
   return (
     <Modal
       visible={open}
@@ -102,7 +108,12 @@ export function CreateActionSheet({
       onRequestClose={handleClose}
     >
       <View style={styles.root}>
-        <Animated.View style={[styles.backdrop, { opacity: backdropOpacity }]}>
+        <Animated.View
+          style={[
+            styles.backdrop,
+            { backgroundColor: colors.overlay, opacity: backdropOpacity },
+          ]}
+        >
           <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
         </Animated.View>
 
@@ -110,13 +121,20 @@ export function CreateActionSheet({
           style={[
             styles.sheet,
             {
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
               paddingBottom: Math.max(16, insets.bottom + 12),
               transform: [{ translateY }],
             },
           ]}
         >
           <View style={styles.dragPillWrap}>
-            <View style={styles.dragPill} />
+            <View
+              style={[
+                styles.dragPill,
+                { backgroundColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1' },
+              ]}
+            />
           </View>
 
           <ScrollView
@@ -126,18 +144,18 @@ export function CreateActionSheet({
             {/* Header */}
             <View style={styles.header}>
               <View style={{ flex: 1 }}>
-                <Text style={styles.title}>Create</Text>
-                <Text style={styles.subtitle}>
+                <Text style={[styles.title, { color: colors.text }]}>Create</Text>
+                <Text style={[styles.subtitle, { color: colors.muted }]}>
                   Share, organize and grow your sports community
                 </Text>
               </View>
               <Pressable
                 onPress={handleClose}
-                style={styles.closeBtn}
+                style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
                 hitSlop={8}
                 accessibilityLabel="Close create sheet"
               >
-                <X size={18} color="#475569" />
+                <X size={18} color={colors.icon} />
               </Pressable>
             </View>
 
@@ -146,20 +164,34 @@ export function CreateActionSheet({
               onPress={() => handlePick('quick_story')}
               style={({ pressed }) => [
                 styles.cardFull,
-                styles.huddleCard,
+                {
+                  backgroundColor: colors.brandSoft,
+                  borderColor: colors.brandBorder,
+                },
                 pressed && styles.pressed,
               ]}
             >
-              <View style={[styles.iconBox, { backgroundColor: '#FFEDD5' }]}>
-                <CirclePlus size={20} color={COLORS.brandOrangeDark} />
+              <View
+                style={[
+                  styles.iconBox,
+                  {
+                    backgroundColor: isDark
+                      ? 'rgba(255,255,255,0.08)'
+                      : 'rgba(255,255,255,0.85)',
+                  },
+                ]}
+              >
+                <CirclePlus size={21} color={colors.brand} />
               </View>
               <View style={styles.cardCopy}>
-                <Text style={styles.cardTitle}>Add Huddle (Story)</Text>
-                <Text style={styles.cardSub}>
-                  Share a 24h photo, short video or text story
+                <Text style={[styles.cardTitle, { color: colors.text }]}>
+                  Add Huddle (Story)
+                </Text>
+                <Text style={[styles.cardSub, { color: colors.textBody }]}>
+                  Share a 24h photo, short video or text story with editor
                 </Text>
               </View>
-              <ChevronRight size={17} color={COLORS.brandOrangeDark} />
+              <ChevronRight size={17} color={colors.brand} />
             </Pressable>
 
             {/* 2x2 Action Grid */}
@@ -168,80 +200,120 @@ export function CreateActionSheet({
                 onPress={() => handlePick('create_post')}
                 style={({ pressed }) => [
                   styles.cardHalf,
-                  { backgroundColor: '#F0F9FF', borderColor: '#BAE6FD' },
+                  cardSurface('#F0F9FF', '#BAE6FD', '#132238', 'rgba(56,189,248,0.28)'),
                   pressed && styles.pressed,
                 ]}
               >
-                <View style={[styles.iconBoxSm, { backgroundColor: '#E0F2FE' }]}>
-                  <ImageIcon size={18} color="#0369A1" />
+                <View
+                  style={[
+                    styles.iconBoxSm,
+                    { backgroundColor: isDark ? 'rgba(56,189,248,0.18)' : '#E0F2FE' },
+                  ]}
+                >
+                  <ImageIcon size={18} color={isDark ? '#7DD3FC' : '#0369A1'} />
                 </View>
                 <View style={styles.cardCopy}>
-                  <Text style={styles.cardTitleSm}>Create Post</Text>
-                  <Text style={styles.cardSubSm} numberOfLines={2}>
-                    Share photos, updates or announcements
+                  <Text style={[styles.cardTitleSm, { color: colors.text }]}>
+                    Create Post
+                  </Text>
+                  <Text
+                    style={[styles.cardSubSm, { color: colors.muted }]}
+                    numberOfLines={2}
+                  >
+                    Photos, filters & updates
                   </Text>
                 </View>
-                <ChevronRight size={15} color="#0284C7" />
+                <ChevronRight size={15} color={isDark ? '#7DD3FC' : '#0284C7'} />
               </Pressable>
 
               <Pressable
                 onPress={() => handlePick('add_skill_drill')}
                 style={({ pressed }) => [
                   styles.cardHalf,
-                  { backgroundColor: '#EEF2FF', borderColor: '#C7D2FE' },
+                  cardSurface('#EEF2FF', '#C7D2FE', '#1B1C38', 'rgba(129,140,248,0.28)'),
                   pressed && styles.pressed,
                 ]}
               >
-                <View style={[styles.iconBoxSm, { backgroundColor: '#E0E7FF' }]}>
-                  <BookOpen size={18} color="#4338CA" />
+                <View
+                  style={[
+                    styles.iconBoxSm,
+                    { backgroundColor: isDark ? 'rgba(129,140,248,0.18)' : '#E0E7FF' },
+                  ]}
+                >
+                  <BookOpen size={18} color={isDark ? '#A5B4FC' : '#4338CA'} />
                 </View>
                 <View style={styles.cardCopy}>
-                  <Text style={styles.cardTitleSm}>Add Skill Drill</Text>
-                  <Text style={styles.cardSubSm} numberOfLines={2}>
-                    Share a training drill, match clip or tip
+                  <Text style={[styles.cardTitleSm, { color: colors.text }]}>
+                    Add Skill Drill
+                  </Text>
+                  <Text
+                    style={[styles.cardSubSm, { color: colors.muted }]}
+                    numberOfLines={2}
+                  >
+                    Training drill or match clip
                   </Text>
                 </View>
-                <ChevronRight size={15} color="#4F46E5" />
+                <ChevronRight size={15} color={isDark ? '#A5B4FC' : '#4F46E5'} />
               </Pressable>
 
               <Pressable
                 onPress={() => handlePick('create_tournament')}
                 style={({ pressed }) => [
                   styles.cardHalf,
-                  { backgroundColor: '#FFFBEB', borderColor: '#FDE68A' },
+                  cardSurface('#FFFBEB', '#FDE68A', '#262015', 'rgba(251,191,36,0.28)'),
                   pressed && styles.pressed,
                 ]}
               >
-                <View style={[styles.iconBoxSm, { backgroundColor: '#FEF3C7' }]}>
-                  <Trophy size={18} color="#B45309" />
+                <View
+                  style={[
+                    styles.iconBoxSm,
+                    { backgroundColor: isDark ? 'rgba(251,191,36,0.18)' : '#FEF3C7' },
+                  ]}
+                >
+                  <Trophy size={18} color={isDark ? '#FCD34D' : '#B45309'} />
                 </View>
                 <View style={styles.cardCopy}>
-                  <Text style={styles.cardTitleSm}>Create Tournament</Text>
-                  <Text style={styles.cardSubSm} numberOfLines={2}>
-                    Organize teams, schedule & prizes
+                  <Text style={[styles.cardTitleSm, { color: colors.text }]}>
+                    Create Tournament
+                  </Text>
+                  <Text
+                    style={[styles.cardSubSm, { color: colors.muted }]}
+                    numberOfLines={2}
+                  >
+                    Teams, schedule & prizes
                   </Text>
                 </View>
-                <ChevronRight size={15} color="#D97706" />
+                <ChevronRight size={15} color={isDark ? '#FCD34D' : '#D97706'} />
               </Pressable>
 
               <Pressable
                 onPress={() => handlePick('create_team')}
                 style={({ pressed }) => [
                   styles.cardHalf,
-                  { backgroundColor: '#ECFDF5', borderColor: '#A7F3D0' },
+                  cardSurface('#ECFDF5', '#A7F3D0', '#122620', 'rgba(52,211,153,0.28)'),
                   pressed && styles.pressed,
                 ]}
               >
-                <View style={[styles.iconBoxSm, { backgroundColor: '#D1FAE5' }]}>
-                  <Users size={18} color="#047857" />
+                <View
+                  style={[
+                    styles.iconBoxSm,
+                    { backgroundColor: isDark ? 'rgba(52,211,153,0.18)' : '#D1FAE5' },
+                  ]}
+                >
+                  <Users size={18} color={isDark ? '#6EE7B7' : '#047857'} />
                 </View>
                 <View style={styles.cardCopy}>
-                  <Text style={styles.cardTitleSm}>Create Team</Text>
-                  <Text style={styles.cardSubSm} numberOfLines={2}>
-                    Build your team and manage roster
+                  <Text style={[styles.cardTitleSm, { color: colors.text }]}>
+                    Create Team
+                  </Text>
+                  <Text
+                    style={[styles.cardSubSm, { color: colors.muted }]}
+                    numberOfLines={2}
+                  >
+                    Build your team & roster
                   </Text>
                 </View>
-                <ChevronRight size={15} color="#059669" />
+                <ChevronRight size={15} color={isDark ? '#6EE7B7' : '#059669'} />
               </Pressable>
             </View>
 
@@ -250,56 +322,97 @@ export function CreateActionSheet({
               onPress={() => handlePick('add_academy')}
               style={({ pressed }) => [
                 styles.cardFull,
-                styles.academyCard,
+                cardSurface('#FFF7ED', '#FED7AA', '#281B14', 'rgba(251,146,60,0.28)'),
                 pressed && styles.pressed,
               ]}
             >
-              <View style={[styles.iconBox, { backgroundColor: '#FFEDD5' }]}>
-                <Building2 size={20} color={COLORS.brandOrangeDark} />
+              <View
+                style={[
+                  styles.iconBox,
+                  { backgroundColor: isDark ? 'rgba(251,146,60,0.18)' : '#FFEDD5' },
+                ]}
+              >
+                <Building2 size={20} color={colors.brand} />
               </View>
               <View style={styles.cardCopy}>
-                <Text style={styles.cardTitle}>Add Academy</Text>
-                <Text style={styles.cardSub}>
+                <Text style={[styles.cardTitle, { color: colors.text }]}>
+                  Add Academy
+                </Text>
+                <Text style={[styles.cardSub, { color: colors.textBody }]}>
                   Register your sports academy or coaching center
                 </Text>
               </View>
-              <ChevronRight size={17} color={COLORS.brandOrangeDark} />
+              <ChevronRight size={17} color={colors.brand} />
             </Pressable>
 
             {/* Quick Create Strip */}
-            <View style={styles.quickWrap}>
+            <View
+              style={[
+                styles.quickWrap,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: colors.inputBg,
+                },
+              ]}
+            >
               <View style={styles.quickHeader}>
-                <Zap size={14} color={COLORS.brand} fill={COLORS.brand} />
-                <Text style={styles.quickTitle}>Quick Create</Text>
+                <Zap size={14} color={colors.brand} fill={colors.brand} />
+                <Text style={[styles.quickTitle, { color: colors.text }]}>
+                  Quick Create
+                </Text>
               </View>
               <View style={styles.quickRow}>
                 <Pressable
                   onPress={() => handlePick('quick_story')}
-                  style={({ pressed }) => [styles.quickBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.quickBtn,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && styles.pressed,
+                  ]}
                 >
-                  <CirclePlus size={14} color="#334155" />
-                  <Text style={styles.quickBtnText}>Story</Text>
+                  <CirclePlus size={14} color={colors.icon} />
+                  <Text style={[styles.quickBtnText, { color: colors.text }]}>
+                    Story
+                  </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => handlePick('quick_reel')}
-                  style={({ pressed }) => [styles.quickBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.quickBtn,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && styles.pressed,
+                  ]}
                 >
                   <PlaySquare size={14} color="#E11D48" />
-                  <Text style={styles.quickBtnText}>Reel</Text>
+                  <Text style={[styles.quickBtnText, { color: colors.text }]}>
+                    Reel
+                  </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => handlePick('quick_photo')}
-                  style={({ pressed }) => [styles.quickBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.quickBtn,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && styles.pressed,
+                  ]}
                 >
                   <ImageIcon size={14} color="#059669" />
-                  <Text style={styles.quickBtnText}>Photo</Text>
+                  <Text style={[styles.quickBtnText, { color: colors.text }]}>
+                    Photo
+                  </Text>
                 </Pressable>
                 <Pressable
                   onPress={() => handlePick('quick_text')}
-                  style={({ pressed }) => [styles.quickBtn, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    styles.quickBtn,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && styles.pressed,
+                  ]}
                 >
                   <Type size={14} color="#9333EA" />
-                  <Text style={styles.quickBtnText}>Text</Text>
+                  <Text style={[styles.quickBtnText, { color: colors.text }]}>
+                    Text
+                  </Text>
                 </Pressable>
               </View>
             </View>
@@ -317,15 +430,12 @@ const styles = StyleSheet.create({
   },
   backdrop: {
     ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(2, 6, 23, 0.62)',
   },
   sheet: {
-    backgroundColor: COLORS.white,
     borderTopLeftRadius: 26,
     borderTopRightRadius: 26,
     borderWidth: 1,
     borderBottomWidth: 0,
-    borderColor: COLORS.lightBorder,
     maxHeight: '88%',
     shadowColor: '#020617',
     shadowOffset: { width: 0, height: -8 },
@@ -342,7 +452,6 @@ const styles = StyleSheet.create({
     width: 40,
     height: 4,
     borderRadius: 2,
-    backgroundColor: '#CBD5E1',
   },
   sheetContent: {
     paddingHorizontal: 16,
@@ -356,13 +465,11 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   title: {
-    color: COLORS.lightText,
     fontSize: 22,
     fontWeight: '800',
     letterSpacing: -0.4,
   },
   subtitle: {
-    color: COLORS.lightMuted,
     fontSize: 12.5,
     marginTop: 2,
   },
@@ -370,7 +477,6 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -382,14 +488,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     paddingHorizontal: 13,
     paddingVertical: 13,
-  },
-  huddleCard: {
-    backgroundColor: '#FFF7ED',
-    borderColor: '#FED7AA',
-  },
-  academyCard: {
-    backgroundColor: '#FFF7ED',
-    borderColor: '#FED7AA',
   },
   grid: {
     flexDirection: 'row',
@@ -427,30 +525,24 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   cardTitle: {
-    color: COLORS.lightText,
     fontSize: 14,
     fontWeight: '800',
   },
   cardSub: {
-    color: '#475569',
     fontSize: 11.5,
     lineHeight: 15,
   },
   cardTitleSm: {
-    color: COLORS.lightText,
     fontSize: 12.5,
     fontWeight: '800',
   },
   cardSubSm: {
-    color: '#475569',
     fontSize: 10.5,
     lineHeight: 14,
   },
   quickWrap: {
     borderRadius: 16,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    backgroundColor: '#F8FAFC',
     padding: 12,
     gap: 10,
     marginTop: 2,
@@ -461,7 +553,6 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   quickTitle: {
-    color: COLORS.lightText,
     fontSize: 12.5,
     fontWeight: '800',
   },
@@ -474,8 +565,6 @@ const styles = StyleSheet.create({
     minHeight: 40,
     borderRadius: 11,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    backgroundColor: COLORS.white,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
@@ -483,7 +572,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   quickBtnText: {
-    color: '#1E293B',
     fontSize: 12,
     fontWeight: '700',
   },

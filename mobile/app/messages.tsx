@@ -41,6 +41,8 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
+import { useTheme } from '../src/context/ThemeContext';
+import { SwipeTabWrapper } from '../src/components/layout/SwipeTabWrapper';
 import {
   extractApiError,
   getStoredToken,
@@ -139,6 +141,7 @@ function getSharedLabel(msg: DirectMessageItem): string {
 
 export default function MessagesScreen() {
   const { user, loading: authLoading } = useAuth();
+  const { colors } = useTheme();
   const params = useLocalSearchParams<{
     conversationId?: string;
     userId?: string;
@@ -744,19 +747,55 @@ export default function MessagesScreen() {
   ];
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      <Stack.Screen options={{ title: 'Messages' }} />
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.bg }]}
+      edges={['top']}
+    >
+      <Stack.Screen options={{ headerShown: false, title: 'Messages' }} />
+      <SwipeTabWrapper currentTab="chat">
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            paddingHorizontal: 14,
+            paddingTop: 10,
+            paddingBottom: 6,
+            backgroundColor: colors.headerBg,
+          }}
+        >
+          <Text
+            style={{
+              color: colors.text,
+              fontSize: 22,
+              fontWeight: '800',
+              letterSpacing: -0.4,
+            }}
+          >
+            Chat
+          </Text>
+        </View>
 
       {/* Top Search & Actions */}
-      <View style={styles.topControls}>
-        <View style={styles.searchWrap}>
-          <Search size={15} color={COLORS.textMuted} />
+      <View
+        style={[
+          styles.topControls,
+          { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
+        ]}
+      >
+        <View
+          style={[
+            styles.searchWrap,
+            { backgroundColor: colors.inputBg, borderColor: colors.border },
+          ]}
+        >
+          <Search size={15} color={colors.muted} />
           <TextInput
             value={searchQuery}
             onChangeText={setSearchQuery}
             placeholder="Search chats..."
-            placeholderTextColor={COLORS.textMuted}
-            style={styles.searchInput}
+            placeholderTextColor={colors.muted}
+            style={[styles.searchInput, { color: colors.text }]}
           />
         </View>
         <Pressable
@@ -765,9 +804,9 @@ export default function MessagesScreen() {
             setUserResults([]);
             setNewDmOpen(true);
           }}
-          style={styles.iconBtnPrimary}
+          style={[styles.iconBtnPrimary, { backgroundColor: colors.brand }]}
         >
-          <Plus size={18} color={COLORS.white} />
+          <Plus size={18} color="#FFFFFF" />
         </Pressable>
         <Pressable
           onPress={() => {
@@ -939,6 +978,7 @@ export default function MessagesScreen() {
           })
         )}
       </ScrollView>
+      </SwipeTabWrapper>
 
       {/* Active Chat Modal */}
       <Modal

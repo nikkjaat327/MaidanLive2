@@ -1,0 +1,1246 @@
+import { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Image,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Camera,
+  Check,
+  ImagePlus,
+  MapPin,
+  Minus,
+  Plus,
+  RotateCw,
+  Trash2,
+  Type,
+  Video,
+  X,
+} from 'lucide-react-native';
+import { useTheme } from '../../context/ThemeContext';
+import {
+  captureMediaWithCamera,
+  pickMediaFromLibrary,
+} from '../../utils/mediaPicker';
+import {
+  COMMUNITY_SPORT_OPTIONS,
+  POST_CATEGORY_OPTIONS,
+  communityApi,
+  type SocialMediaItem,
+  type SocialPostCategory,
+  type SocialPostData,
+} from '../../services/communityApi';
+import { extractApiError, resolveApiMediaUrl } from '../../api/client';
+
+type StudioStep = 'select' | 'edit' | 'publish';
+type AspectKey = 'original' | '1:1' | '4:5' | '16:9';
+
+interface PendingMediaDraft {
+  id: string;
+  uri: string;
+  name?: string;
+  mimeType?: string;
+  type: 'image' | 'video';
+  durationSeconds?: number | null;
+  filterKey: string;
+  brightness: number;
+  warmth: number;
+  rotation: number;
+  existing?: SocialMediaItem;
+}
+
+const POST_FILTERS: Array<{ key: string; label: string; tint: string }> = [
+  { key: 'normal', label: 'Original', tint: 'transparent' },
+  { key: 'vibrant', label: 'Vibrant', tint: 'rgba(255,107,0,0.08)' },
+  { key: 'warm', label: 'Warm', tint: 'rgba(245,158,11,0.18)' },
+  { key: 'cool', label: 'Cool', tint: 'rgba(56,189,248,0.16)' },
+  { key: 'cinema', label: 'Cinema', tint: 'rgba(15,23,42,0.22)' },
+  { key: 'golden', label: 'Golden', tint: 'rgba(251,191,36,0.20)' },
+  { key: 'fade', label: 'Soft Fade', tint: 'rgba(226,232,240,0.22)' },
+  { key: 'bw', label: 'B&W', tint: 'rgba(15,23,42,0.45)' },
+];
+
+const ASPECT_OPTIONS: Array<{ key: AspectKey; label: string; ratio?: number }> = [
+  { key: 'original', label: 'Full' },
+  { key: '1:1', label: '1:1', ratio: 1 },
+  { key: '4:5', label: '4:5', ratio: 0.8 },
+  { key: '16:9', label: '16:9', ratio: 16 / 9 },
+];
+
+const QUICK_HASHTAGS = [
+  '#MaidanLive',
+  '#Cricket',
+  '#Kabaddi',
+  '#Football',
+  '#Tournament',
+  '#Training',
+];
+
+export function PostStudioModal({
+  open,
+  editingPost,
+  initialMode = 'default',
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  editingPost?: SocialPostData | null;
+  initialMode?: 'default' | 'photo' | 'text';
+  onClose: () => void;
+  onSaved: (post: SocialPostData, mode: 'create' | 'edit') => void;
+}) {
+  const { colors, isDark } = useTheme();
+  const [step, setStep] = useState<StudioStep>('select');
+  const [drafts, setDrafts] = useState<PendingMediaDraft[]>([]);
+  const [activeIdx, setActiveIdx] = useState(0);
+  const [aspectKey, setAspectKey] = useState<AspectKey>('original');
+
+  const [category, setCategory] = useState<SocialPostCategory>('SPORTS_POST');
+  const [sport, setSport] = useState('Cricket');
+  const [caption, setCaption] = useState('');
+  const [location, setLocation] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setError(null);
+    setAspectKey('original');
+    setActiveIdx(0);
+    if (editingPost) {
+      setCategory(editingPost.category || 'SPORTS_POST');
+      setSport(editingPost.sportType || 'Cricket');
+      setCaption(editingPost.caption || '');
+      setLocation(editingPost.location || '');
+      const existingDrafts: PendingMediaDraft[] = (editingPost.mediaItems || [])
+        .filter((m) => m.type === 'image' || m.type === 'video')
+        .map((m, idx) => ({
+          id: `existing-${idx}-${m.url}`,
+          uri: resolveApiMediaUrl(m.url) || m.url,
+          type: m.type === 'video' ? 'video' : 'image',
+          filterKey: 'normal',
+          brightness: 0,
+          warmth: 0,
+          rotation: 0,
+          existing: m,
+        }));
+      setDrafts(existingDrafts);
+      setStep('publish');
+    } else {
+      setCategory('SPORTS_POST');
+      setSport('Cricket');
+      setCaption('');
+      setLocation('');
+      setDrafts([]);
+      setStep(initialMode === 'text' ? 'publish' : 'select');
+    }
+  }, [open, editingPost, initialMode]);
+
+  const activeDraft = drafts[activeIdx] || null;
+
+  const updateActiveDraft = (patch: Partial<PendingMediaDraft>) => {
+    setDrafts((prev) =>
+      prev.map((d, i) => (i === activeIdx ? { ...d, ...patch } : d))
+    );
+  };
+
+  const handlePickGallery = async () => {
+    setError(null);
+    const res = await pickMediaFromLibrary({ allowsMultiple: true, mediaType: 'all' });
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    if (res.canceled || res.assets.length === 0) return;
+    const added: PendingMediaDraft[] = res.assets.slice(0, 10).map((a, idx) => ({
+      id: `local-${Date.now()}-${idx}`,
+      uri: a.uri,
+      name: a.fileName,
+      mimeType: a.mimeType,
+      type: a.type === 'video' ? 'video' : 'image',
+      durationSeconds: a.durationSeconds,
+      filterKey: 'normal',
+      brightness: 0,
+      warmth: 0,
+      rotation: 0,
+    }));
+    setDrafts((prev) => [...prev, ...added].slice(0, 10));
+    setActiveIdx(0);
+    setStep('edit');
+  };
+
+  const handleCaptureCamera = async () => {
+    setError(null);
+    const res = await captureMediaWithCamera({ mediaType: 'all' });
+    if (res.error) {
+      setError(res.error);
+      return;
+    }
+    if (res.canceled || res.assets.length === 0) return;
+    const a = res.assets[0];
+    const item: PendingMediaDraft = {
+      id: `cam-${Date.now()}`,
+      uri: a.uri,
+      name: a.fileName,
+      mimeType: a.mimeType,
+      type: a.type === 'video' ? 'video' : 'image',
+      durationSeconds: a.durationSeconds,
+      filterKey: 'normal',
+      brightness: 0,
+      warmth: 0,
+      rotation: 0,
+    };
+    setDrafts((prev) => [...prev, item].slice(0, 10));
+    setActiveIdx(drafts.length);
+    setStep('edit');
+  };
+
+  const removeDraft = (index: number) => {
+    setDrafts((prev) => {
+      const next = prev.filter((_, i) => i !== index);
+      if (next.length === 0) setStep('select');
+      setActiveIdx((curr) => Math.max(0, Math.min(curr, next.length - 1)));
+      return next;
+    });
+  };
+
+  const handlePublish = async () => {
+    setError(null);
+    if (!caption.trim() && drafts.length === 0) {
+      setError('Add a photo/video or write a caption before publishing.');
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const finalMedia: SocialMediaItem[] = [];
+      for (const d of drafts) {
+        if (d.existing) {
+          finalMedia.push(d.existing);
+        } else {
+          const uploaded = await communityApi.uploadMedia({
+            uri: d.uri,
+            name: d.name,
+            mimeType: d.mimeType,
+            context: 'post',
+            durationSeconds: d.durationSeconds,
+          });
+          finalMedia.push({
+            type: uploaded.type,
+            url: uploaded.url,
+            publicId: uploaded.publicId,
+            resourceType: uploaded.resourceType,
+            thumbnailUrl: uploaded.thumbnailUrl,
+            durationSeconds: uploaded.durationSeconds,
+            width: uploaded.width,
+            height: uploaded.height,
+          });
+        }
+      }
+
+      if (editingPost) {
+        const updated = await communityApi.updatePost(editingPost.id, {
+          category,
+          sportType: sport,
+          caption: caption.trim(),
+          location: location.trim(),
+          mediaItems: finalMedia,
+        });
+        onSaved(updated, 'edit');
+      } else {
+        const created = await communityApi.createPost({
+          category,
+          sportType: sport,
+          caption: caption.trim(),
+          location: location.trim(),
+          mediaItems: finalMedia,
+        });
+        onSaved(created, 'create');
+      }
+      onClose();
+    } catch (err) {
+      setError(extractApiError(err, 'Could not save post. Please try again.'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const activeFilter =
+    POST_FILTERS.find((f) => f.key === activeDraft?.filterKey) || POST_FILTERS[0];
+  const selectedAspect =
+    ASPECT_OPTIONS.find((a) => a.key === aspectKey) || ASPECT_OPTIONS[0];
+
+  return (
+    <Modal visible={open} animationType="slide" onRequestClose={onClose}>
+      <SafeAreaView
+        style={[
+          styles.root,
+          { backgroundColor: step === 'edit' ? '#070B14' : colors.bg },
+        ]}
+      >
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1 }}
+        >
+          {/* Top Bar */}
+          <View
+            style={[
+              styles.topBar,
+              {
+                borderBottomColor:
+                  step === 'edit' ? 'rgba(255,255,255,0.12)' : colors.border,
+              },
+            ]}
+          >
+            <Pressable
+              onPress={() => {
+                if (step === 'select') onClose();
+                else if (step === 'edit') setStep('select');
+                else if (drafts.length > 0 && !editingPost) setStep('edit');
+                else onClose();
+              }}
+              style={styles.navIconBtn}
+              hitSlop={8}
+            >
+              {step === 'select' || editingPost ? (
+                <X size={22} color={step === 'edit' ? '#FFFFFF' : colors.text} />
+              ) : (
+                <ArrowLeft
+                  size={22}
+                  color={step === 'edit' ? '#FFFFFF' : colors.text}
+                />
+              )}
+            </Pressable>
+
+            <View style={{ alignItems: 'center' }}>
+              <Text
+                style={[
+                  styles.topTitle,
+                  { color: step === 'edit' ? '#FFFFFF' : colors.text },
+                ]}
+              >
+                {editingPost
+                  ? 'Edit Post'
+                  : step === 'select'
+                    ? 'New Post (1/3)'
+                    : step === 'edit'
+                      ? 'Edit Media (2/3)'
+                      : 'Post Details (3/3)'}
+              </Text>
+              {!editingPost ? (
+                <View style={styles.stepDots}>
+                  {(['select', 'edit', 'publish'] as const).map((s) => (
+                    <View
+                      key={s}
+                      style={[
+                        styles.stepDot,
+                        {
+                          backgroundColor:
+                            step === s
+                              ? colors.brand
+                              : step === 'edit'
+                                ? 'rgba(255,255,255,0.28)'
+                                : colors.borderStrong,
+                          width: step === s ? 20 : 6,
+                        },
+                      ]}
+                    />
+                  ))}
+                </View>
+              ) : null}
+            </View>
+
+            {step === 'edit' ? (
+              <Pressable
+                onPress={() => setStep('publish')}
+                style={[styles.nextPill, { backgroundColor: colors.brand }]}
+              >
+                <Text style={styles.nextPillText}>Next</Text>
+                <ArrowRight size={14} color="#FFFFFF" />
+              </Pressable>
+            ) : (
+              <View style={{ width: 64 }} />
+            )}
+          </View>
+
+          {error ? (
+            <View
+              style={[
+                styles.errorBanner,
+                { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder },
+              ]}
+            >
+              <Text style={[styles.errorText, { color: colors.dangerText }]}>
+                {error}
+              </Text>
+            </View>
+          ) : null}
+
+          {/* ─────────── STEP 1: SELECT MEDIA ─────────── */}
+          {step === 'select' ? (
+            <ScrollView contentContainerStyle={styles.selectContent}>
+              <Text style={[styles.selectHeroTitle, { color: colors.text }]}>
+                Create a Post
+              </Text>
+              <Text style={[styles.selectHeroSub, { color: colors.muted }]}>
+                Step 1: Choose up to 10 photos or videos from your gallery or camera. Next you can edit aspect ratio, filters & lighting before publishing.
+              </Text>
+
+              <Pressable
+                onPress={() => void handlePickGallery()}
+                style={({ pressed }) => [
+                  styles.pickCard,
+                  {
+                    backgroundColor: colors.brandSoft,
+                    borderColor: colors.brandBorder,
+                  },
+                  pressed && { opacity: 0.88 },
+                ]}
+              >
+                <View style={[styles.pickIconBox, { backgroundColor: colors.brand }]}>
+                  <ImagePlus size={26} color="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.pickTitle, { color: colors.text }]}>
+                    Choose from Gallery
+                  </Text>
+                  <Text style={[styles.pickSub, { color: colors.muted }]}>
+                    Select multiple photos or short match clips
+                  </Text>
+                </View>
+                <ArrowRight size={18} color={colors.brand} />
+              </Pressable>
+
+              <Pressable
+                onPress={() => void handleCaptureCamera()}
+                style={({ pressed }) => [
+                  styles.pickCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  pressed && { opacity: 0.88 },
+                ]}
+              >
+                <View
+                  style={[
+                    styles.pickIconBox,
+                    { backgroundColor: isDark ? '#1E293B' : '#0F172A' },
+                  ]}
+                >
+                  <Camera size={24} color="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.pickTitle, { color: colors.text }]}>
+                    Capture with Camera
+                  </Text>
+                  <Text style={[styles.pickSub, { color: colors.muted }]}>
+                    Take a fresh photo or clip straight from the ground
+                  </Text>
+                </View>
+                <ArrowRight size={18} color={colors.muted} />
+              </Pressable>
+
+              <Pressable
+                onPress={() => setStep('publish')}
+                style={({ pressed }) => [
+                  styles.pickCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                  pressed && { opacity: 0.88 },
+                ]}
+              >
+                <View style={[styles.pickIconBox, { backgroundColor: '#7C3AED' }]}>
+                  <Type size={24} color="#FFFFFF" />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.pickTitle, { color: colors.text }]}>
+                    Text Update Only
+                  </Text>
+                  <Text style={[styles.pickSub, { color: colors.muted }]}>
+                    Post announcements, match updates or results without media
+                  </Text>
+                </View>
+                <ArrowRight size={18} color={colors.muted} />
+              </Pressable>
+            </ScrollView>
+          ) : null}
+
+          {/* ─────────── STEP 2: EDITING STUDIO ─────────── */}
+          {step === 'edit' && activeDraft ? (
+            <View style={{ flex: 1 }}>
+              <View style={styles.editStageWrap}>
+                <View
+                  style={[
+                    styles.editCanvas,
+                    selectedAspect.ratio
+                      ? { aspectRatio: selectedAspect.ratio }
+                      : { flex: 1, width: '100%' },
+                  ]}
+                >
+                  <View
+                    style={[
+                      StyleSheet.absoluteFill,
+                      { transform: [{ rotate: `${activeDraft.rotation}deg` }] },
+                    ]}
+                  >
+                    <Image
+                      source={{ uri: activeDraft.uri }}
+                      style={StyleSheet.absoluteFill}
+                      resizeMode={selectedAspect.ratio ? 'cover' : 'contain'}
+                    />
+                  </View>
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      StyleSheet.absoluteFill,
+                      { backgroundColor: activeFilter.tint },
+                    ]}
+                  />
+                  {activeDraft.brightness !== 0 ? (
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        StyleSheet.absoluteFill,
+                        {
+                          backgroundColor:
+                            activeDraft.brightness > 0
+                              ? `rgba(255,255,255,${Math.min(0.4, activeDraft.brightness / 100)})`
+                              : `rgba(0,0,0,${Math.min(0.48, Math.abs(activeDraft.brightness) / 100)})`,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                  {activeDraft.warmth !== 0 ? (
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        StyleSheet.absoluteFill,
+                        {
+                          backgroundColor:
+                            activeDraft.warmth > 0
+                              ? `rgba(255,160,60,${Math.min(0.3, activeDraft.warmth / 120)})`
+                              : `rgba(56,189,248,${Math.min(0.3, Math.abs(activeDraft.warmth) / 120)})`,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                  {activeDraft.type === 'video' ? (
+                    <View style={styles.videoTag}>
+                      <Video size={13} color="#FFFFFF" />
+                      <Text style={styles.videoTagText}>Video</Text>
+                    </View>
+                  ) : null}
+                  <Pressable
+                    onPress={() =>
+                      updateActiveDraft({
+                        rotation: (activeDraft.rotation + 90) % 360,
+                      })
+                    }
+                    style={styles.rotateFab}
+                  >
+                    <RotateCw size={16} color="#FFFFFF" />
+                  </Pressable>
+                </View>
+              </View>
+
+              <View style={styles.editorSheet}>
+                {/* Multi-media queue strip */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.thumbRow}
+                >
+                  {drafts.map((d, idx) => (
+                    <Pressable
+                      key={d.id}
+                      onPress={() => setActiveIdx(idx)}
+                      style={[
+                        styles.thumbItem,
+                        idx === activeIdx && {
+                          borderColor: colors.brand,
+                          borderWidth: 2,
+                        },
+                      ]}
+                    >
+                      <Image source={{ uri: d.uri }} style={StyleSheet.absoluteFill} />
+                      <Pressable
+                        onPress={() => removeDraft(idx)}
+                        style={styles.thumbDel}
+                        hitSlop={6}
+                      >
+                        <Trash2 size={10} color="#FFFFFF" />
+                      </Pressable>
+                    </Pressable>
+                  ))}
+                  {drafts.length < 10 ? (
+                    <Pressable
+                      onPress={() => void handlePickGallery()}
+                      style={styles.addMoreThumb}
+                    >
+                      <Plus size={18} color="#FFFFFF" />
+                    </Pressable>
+                  ) : null}
+                </ScrollView>
+
+                {/* Aspect Ratio Pills */}
+                <View style={styles.aspectRow}>
+                  {ASPECT_OPTIONS.map((a) => {
+                    const active = aspectKey === a.key;
+                    return (
+                      <Pressable
+                        key={a.key}
+                        onPress={() => setAspectKey(a.key)}
+                        style={[
+                          styles.aspectChip,
+                          active && {
+                            backgroundColor: colors.brand,
+                            borderColor: colors.brand,
+                          },
+                        ]}
+                      >
+                        <Text style={styles.aspectChipText}>{a.label}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+
+                {/* Filter Strip */}
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 10 }}
+                >
+                  {POST_FILTERS.map((f) => {
+                    const active = activeDraft.filterKey === f.key;
+                    return (
+                      <Pressable
+                        key={f.key}
+                        onPress={() => updateActiveDraft({ filterKey: f.key })}
+                        style={styles.filterItem}
+                      >
+                        <View
+                          style={[
+                            styles.filterSwatch,
+                            active && { borderColor: colors.brand, borderWidth: 2 },
+                          ]}
+                        >
+                          <Image
+                            source={{ uri: activeDraft.uri }}
+                            style={StyleSheet.absoluteFill}
+                            resizeMode="cover"
+                          />
+                          <View
+                            style={[
+                              StyleSheet.absoluteFill,
+                              { backgroundColor: f.tint },
+                            ]}
+                          />
+                        </View>
+                        <Text
+                          style={[
+                            styles.filterLabel,
+                            active && { color: colors.brand },
+                          ]}
+                        >
+                          {f.label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+
+                {/* Brightness & Warmth Quick Adjust */}
+                <View style={styles.quickAdjustRow}>
+                  <View style={styles.quickAdjustBox}>
+                    <Text style={styles.adjustLbl}>Light</Text>
+                    <Pressable
+                      onPress={() =>
+                        updateActiveDraft({
+                          brightness: Math.max(-40, activeDraft.brightness - 10),
+                        })
+                      }
+                      style={styles.stepBtn}
+                    >
+                      <Minus size={13} color="#FFFFFF" />
+                    </Pressable>
+                    <Text style={styles.stepVal}>{activeDraft.brightness}</Text>
+                    <Pressable
+                      onPress={() =>
+                        updateActiveDraft({
+                          brightness: Math.min(40, activeDraft.brightness + 10),
+                        })
+                      }
+                      style={styles.stepBtn}
+                    >
+                      <Plus size={13} color="#FFFFFF" />
+                    </Pressable>
+                  </View>
+
+                  <View style={styles.quickAdjustBox}>
+                    <Text style={styles.adjustLbl}>Warmth</Text>
+                    <Pressable
+                      onPress={() =>
+                        updateActiveDraft({
+                          warmth: Math.max(-40, activeDraft.warmth - 10),
+                        })
+                      }
+                      style={styles.stepBtn}
+                    >
+                      <Minus size={13} color="#FFFFFF" />
+                    </Pressable>
+                    <Text style={styles.stepVal}>{activeDraft.warmth}</Text>
+                    <Pressable
+                      onPress={() =>
+                        updateActiveDraft({
+                          warmth: Math.min(40, activeDraft.warmth + 10),
+                        })
+                      }
+                      style={styles.stepBtn}
+                    >
+                      <Plus size={13} color="#FFFFFF" />
+                    </Pressable>
+                  </View>
+                </View>
+              </View>
+            </View>
+          ) : null}
+
+          {/* ─────────── STEP 3: CAPTION & PUBLISH ─────────── */}
+          {step === 'publish' ? (
+            <ScrollView contentContainerStyle={styles.publishContent}>
+              {drafts.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 8 }}
+                >
+                  {drafts.map((d, idx) => (
+                    <View
+                      key={d.id}
+                      style={[
+                        styles.pubThumb,
+                        { borderColor: colors.border },
+                      ]}
+                    >
+                      <Image
+                        source={{ uri: d.uri }}
+                        style={StyleSheet.absoluteFill}
+                        resizeMode="cover"
+                      />
+                      <Pressable
+                        onPress={() => removeDraft(idx)}
+                        style={styles.thumbDel}
+                      >
+                        <Trash2 size={11} color="#FFFFFF" />
+                      </Pressable>
+                    </View>
+                  ))}
+                  {!editingPost && drafts.length < 10 ? (
+                    <Pressable
+                      onPress={() => void handlePickGallery()}
+                      style={[
+                        styles.pubThumbAdd,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <Plus size={20} color={colors.brand} />
+                    </Pressable>
+                  ) : null}
+                </ScrollView>
+              ) : null}
+
+              <Text style={[styles.fieldLabel, { color: colors.text }]}>Caption</Text>
+              <TextInput
+                value={caption}
+                onChangeText={setCaption}
+                placeholder="Write a caption, match result or announcement..."
+                placeholderTextColor={colors.muted}
+                multiline
+                style={[
+                  styles.captionInput,
+                  {
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                    color: colors.text,
+                  },
+                ]}
+              />
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 6 }}
+              >
+                {QUICK_HASHTAGS.map((tag) => (
+                  <Pressable
+                    key={tag}
+                    onPress={() =>
+                      setCaption((prev) =>
+                        prev.includes(tag) ? prev : `${prev.trim()} ${tag}`.trim()
+                      )
+                    }
+                    style={[
+                      styles.hashChip,
+                      {
+                        backgroundColor: colors.brandSoft,
+                        borderColor: colors.brandBorder,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.hashChipText, { color: colors.brand }]}>
+                      {tag}
+                    </Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+
+              <Text style={[styles.fieldLabel, { color: colors.text }]}>Category</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                {POST_CATEGORY_OPTIONS.map((opt) => {
+                  const active = category === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      onPress={() => setCategory(opt.value)}
+                      style={[
+                        styles.pubChip,
+                        {
+                          backgroundColor: active ? colors.brand : colors.surface,
+                          borderColor: active ? colors.brand : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.pubChipText,
+                          { color: active ? '#FFFFFF' : colors.textBody },
+                        ]}
+                      >
+                        {opt.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={[styles.fieldLabel, { color: colors.text }]}>Sport</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={{ gap: 8 }}
+              >
+                {COMMUNITY_SPORT_OPTIONS.map((sp) => {
+                  const active = sport === sp;
+                  return (
+                    <Pressable
+                      key={sp}
+                      onPress={() => setSport(sp)}
+                      style={[
+                        styles.pubChip,
+                        {
+                          backgroundColor: active ? colors.brand : colors.surface,
+                          borderColor: active ? colors.brand : colors.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.pubChipText,
+                          { color: active ? '#FFFFFF' : colors.textBody },
+                        ]}
+                      >
+                        {sp}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={[styles.fieldLabel, { color: colors.text }]}>
+                Location (Optional)
+              </Text>
+              <View
+                style={[
+                  styles.locBox,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <MapPin size={16} color={colors.muted} />
+                <TextInput
+                  value={location}
+                  onChangeText={setLocation}
+                  placeholder="Ground name, village or city"
+                  placeholderTextColor={colors.muted}
+                  style={[styles.locInput, { color: colors.text }]}
+                />
+              </View>
+
+              <Pressable
+                disabled={submitting}
+                onPress={() => void handlePublish()}
+                style={[
+                  styles.publishBtn,
+                  { backgroundColor: colors.brand },
+                  submitting && { opacity: 0.7 },
+                ]}
+              >
+                {submitting ? (
+                  <ActivityIndicator color="#FFFFFF" size="small" />
+                ) : (
+                  <>
+                    <Check size={18} color="#FFFFFF" />
+                    <Text style={styles.publishBtnText}>
+                      {editingPost ? 'Save Changes' : 'Publish Post'}
+                    </Text>
+                  </>
+                )}
+              </Pressable>
+            </ScrollView>
+          ) : null}
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: { flex: 1 },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  navIconBtn: {
+    width: 40,
+    height: 36,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  topTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  stepDots: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    marginTop: 4,
+  },
+  stepDot: {
+    height: 5,
+    borderRadius: 3,
+  },
+  nextPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  nextPillText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  errorBanner: {
+    margin: 14,
+    marginBottom: 0,
+    padding: 10,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  errorText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  selectContent: {
+    padding: 18,
+    gap: 14,
+  },
+  selectHeroTitle: {
+    fontSize: 22,
+    fontWeight: '800',
+    letterSpacing: -0.3,
+  },
+  selectHeroSub: {
+    fontSize: 13.5,
+    lineHeight: 20,
+    marginBottom: 4,
+  },
+  pickCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 16,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  pickIconBox: {
+    width: 52,
+    height: 52,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pickTitle: {
+    fontSize: 15.5,
+    fontWeight: '800',
+  },
+  pickSub: {
+    fontSize: 12.5,
+    marginTop: 2,
+  },
+  editStageWrap: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 12,
+  },
+  editCanvas: {
+    width: '100%',
+    maxHeight: '100%',
+    borderRadius: 16,
+    overflow: 'hidden',
+    backgroundColor: '#0B1220',
+    position: 'relative',
+  },
+  videoTag: {
+    position: 'absolute',
+    top: 10,
+    left: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: 'rgba(0,0,0,0.62)',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  videoTagText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  rotateFab: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(15,23,42,0.66)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorSheet: {
+    backgroundColor: '#0F172A',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 16,
+    gap: 12,
+    borderTopWidth: 1,
+    borderTopColor: 'rgba(255,255,255,0.1)',
+  },
+  thumbRow: {
+    gap: 8,
+  },
+  thumbItem: {
+    width: 50,
+    height: 50,
+    borderRadius: 10,
+    overflow: 'hidden',
+    position: 'relative',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.2)',
+  },
+  thumbDel: {
+    position: 'absolute',
+    top: 3,
+    right: 3,
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: 'rgba(0,0,0,0.68)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  addMoreThumb: {
+    width: 50,
+    height: 50,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aspectRow: {
+    flexDirection: 'row',
+    gap: 8,
+  },
+  aspectChip: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    alignItems: 'center',
+  },
+  aspectChipText: {
+    color: '#FFFFFF',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  filterItem: {
+    alignItems: 'center',
+    gap: 4,
+  },
+  filterSwatch: {
+    width: 52,
+    height: 52,
+    borderRadius: 10,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.18)',
+  },
+  filterLabel: {
+    color: '#CBD5E1',
+    fontSize: 11,
+    fontWeight: '700',
+  },
+  quickAdjustRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  quickAdjustBox: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  adjustLbl: {
+    color: '#E2E8F0',
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  stepBtn: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stepVal: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    minWidth: 22,
+    textAlign: 'center',
+  },
+  publishContent: {
+    padding: 16,
+    gap: 13,
+  },
+  pubThumb: {
+    width: 78,
+    height: 78,
+    borderRadius: 12,
+    overflow: 'hidden',
+    borderWidth: 1,
+    position: 'relative',
+  },
+  pubThumbAdd: {
+    width: 78,
+    height: 78,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fieldLabel: {
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  captionInput: {
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 12,
+    minHeight: 104,
+    textAlignVertical: 'top',
+    fontSize: 14,
+  },
+  hashChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  hashChipText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  pubChip: {
+    paddingHorizontal: 13,
+    paddingVertical: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  pubChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  locBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 46,
+  },
+  locInput: {
+    flex: 1,
+    fontSize: 14,
+  },
+  publishBtn: {
+    marginTop: 8,
+    height: 50,
+    borderRadius: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  publishBtnText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+});

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
+  LayoutChangeEvent,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -25,15 +26,16 @@ import {
   Search,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { useTheme } from '../../src/context/ThemeContext';
 import { homeApi } from '../../src/services/homeApi';
 import { notificationsApi } from '../../src/services/notificationsApi';
 import { extractApiError } from '../../src/api/client';
 import { getSocketClient, retainFeedRoom } from '../../src/socket/client';
 import { LiveStreamData, ReelItem, SportKey } from '../../src/types/models';
-import { COLORS } from '../../src/theme/colors';
 import { SPORT_KEYS, resolveStreamThumbnailUrl } from '../../src/utils/formatters';
 import { SportGlyph } from '../../src/components/home/SportGlyph';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
 import {
   HeroMatchCard,
   MatchListRow,
@@ -43,16 +45,75 @@ import {
   SponsorCard,
   TournamentRailCard,
 } from '../../src/components/home/HomeCards';
+import {
+  type HomeSectionKey,
+  InlineAcademiesSection,
+  InlineLeaderboardSection,
+  InlineLiveSection,
+  InlinePlayersSection,
+  InlineTeamsSection,
+  InlineTournamentsSection,
+} from '../../src/components/home/HomeInlineSections';
+
+const QUICK_NAV_ITEMS: Array<{
+  key: HomeSectionKey;
+  label: string;
+  showLiveDot?: boolean;
+}> = [
+  { key: 'for-you', label: 'For You' },
+  { key: 'live', label: 'Live Now', showLiveDot: true },
+  { key: 'tournaments', label: 'Tournaments' },
+  { key: 'teams', label: 'Teams' },
+  { key: 'players', label: 'Players' },
+  { key: 'academies', label: 'Academy' },
+  { key: 'leaderboards', label: 'Leaderboard' },
+];
 
 export default function HomeScreen() {
   const { width } = useWindowDimensions();
   const { user } = useAuth();
+  const { colors, isDark } = useTheme();
   const heroWidth = Math.max(280, width - 32);
 
+  const [activeSection, setActiveSection] = useState<HomeSectionKey>('for-you');
   const [selectedSport, setSelectedSport] = useState<'ALL' | SportKey>('ALL');
   const [heroIndex, setHeroIndex] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
+
+  const mainScrollRef = useRef<ScrollView | null>(null);
+  const quickNavScrollRef = useRef<ScrollView | null>(null);
+  const pillLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
   const trackedSponsorsRef = useRef<Set<string>>(new Set());
+
+  const scrollPillIntoView = useCallback(
+    (key: HomeSectionKey, animated = true) => {
+      const layout = pillLayoutsRef.current[key];
+      const scroller = quickNavScrollRef.current;
+      if (!layout || !scroller) return;
+      const targetX = Math.max(0, layout.x - width / 2 + layout.width / 2);
+      scroller.scrollTo({ x: targetX, animated });
+    },
+    [width]
+  );
+
+  const handleSelectSection = useCallback(
+    (key: HomeSectionKey) => {
+      setActiveSection(key);
+      // Smoothly auto-scroll the selected pill into the center of the quick nav bar
+      requestAnimationFrame(() => scrollPillIntoView(key, true));
+      // Smoothly scroll main content back to the top of the newly rendered section
+      mainScrollRef.current?.scrollTo({ y: 0, animated: true });
+    },
+    [scrollPillIntoView]
+  );
+
+  const handlePillLayout = (key: HomeSectionKey, e: LayoutChangeEvent) => {
+    const { x, width: pillW } = e.nativeEvent.layout;
+    pillLayoutsRef.current[key] = { x, width: pillW };
+    if (key === activeSection) {
+      scrollPillIntoView(key, false);
+    }
+  };
 
   const notificationsQuery = useQuery({
     queryKey: ['notifications', 'unreadCount', user?.id || 'guest'],
@@ -105,15 +166,10 @@ export default function HomeScreen() {
     let hasConnectedOnce = socket.connected;
 
     const handleConnect = () => {
-      if (hasConnectedOnce) {
-        void streamsRefetchRef.current();
-      }
+      if (hasConnectedOnce) void streamsRefetchRef.current();
       hasConnectedOnce = true;
     };
-
-    const handleFeedUpdate = () => {
-      void streamsRefetchRef.current();
-    };
+    const handleFeedUpdate = () => void streamsRefetchRef.current();
 
     socket.on('connect', handleConnect);
     socket.on('stream:updated', handleFeedUpdate);
@@ -165,17 +221,14 @@ export default function HomeScreen() {
     () => streams.filter((s) => s.status === 'LIVE' && filterBySport(s)),
     [streams, filterBySport]
   );
-
   const upcoming = useMemo(
     () => streams.filter((s) => s.status === 'UPCOMING' && filterBySport(s)),
     [streams, filterBySport]
   );
-
   const completed = useMemo(
     () => streams.filter((s) => s.status === 'ENDED' && filterBySport(s)).slice(0, 6),
     [streams, filterBySport]
   );
-
   const todaysMatches = useMemo(() => {
     const todayStr = new Date().toDateString();
     return streams
@@ -236,414 +289,511 @@ export default function HomeScreen() {
       ? extractApiError(streamsQuery.error, 'Unable to load broadcasts from server.')
       : null;
 
-  const openMatch = (id: string) => {
-    router.push(`/match/${id}`);
-  };
-
-  const openTournament = (id: string) => {
-    router.push(`/tournament/${id}`);
-  };
-
-  const quickNavItems = [
-    { key: 'for-you', label: 'For You', active: true, onPress: () => {} },
-    {
-      key: 'live',
-      label: 'Live Now',
-      showLiveDot: totalLiveCount > 0,
-      onPress: () => router.push('/(tabs)/live'),
-    },
-    {
-      key: 'tournaments',
-      label: 'Tournaments',
-      onPress: () => router.push('/(tabs)/tournaments'),
-    },
-    {
-      key: 'teams',
-      label: 'Teams',
-      onPress: () => router.push('/teams'),
-    },
-    {
-      key: 'players',
-      label: 'Players',
-      onPress: () => router.push('/players'),
-    },
-    {
-      key: 'academies',
-      label: 'Academy',
-      onPress: () => router.push('/academies'),
-    },
-    {
-      key: 'leaderboards',
-      label: 'Leaderboard',
-      onPress: () => router.push('/leaderboards'),
-    },
-  ];
+  const openMatch = (id: string) => router.push(`/match/${id}`);
+  const openTournament = (id: string) => router.push(`/tournament/${id}`);
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
-      {/* Website-parity Top Header */}
-      <View style={styles.header}>
-        <Pressable
-          onPress={() => setSelectedSport('ALL')}
-          style={styles.brandRow}
-          accessibilityLabel="MaidanLive Home"
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.bg }]}
+      edges={['top']}
+    >
+      <SwipeTabWrapper currentTab="home">
+        {/* Website-parity Top Header */}
+        <View
+          style={[
+            styles.header,
+            { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
+          ]}
         >
-          <View style={styles.brandLogoMark}>
-            <Radio size={15} color={COLORS.white} />
-          </View>
-          <Text style={styles.brandText}>
-            Maidan<Text style={styles.brandAccent}>Live</Text>
-          </Text>
-        </Pressable>
-
-        <View style={styles.headerActions}>
           <Pressable
-            onPress={() => router.push('/search')}
-            style={styles.iconBtn}
-            hitSlop={6}
-            accessibilityLabel="Near Me / Location"
+            onPress={() => {
+              setSelectedSport('ALL');
+              handleSelectSection('for-you');
+            }}
+            style={styles.brandRow}
+            accessibilityLabel="MaidanLive Home"
           >
-            <MapPin size={17} color="#334155" />
+            <View style={[styles.brandLogoMark, { backgroundColor: colors.brand }]}>
+              <Radio size={15} color="#FFFFFF" />
+            </View>
+            <Text style={[styles.brandText, { color: colors.text }]}>
+              Maidan<Text style={{ color: colors.brand }}>Live</Text>
+            </Text>
           </Pressable>
-          <Pressable
-            onPress={() => router.push('/search')}
-            style={styles.iconBtn}
-            hitSlop={6}
-            accessibilityLabel="Search MaidanLive"
-          >
-            <Search size={17} color="#334155" />
-          </Pressable>
-          {user ? (
-            <>
-              <Pressable
-                onPress={() => router.push('/notifications')}
-                style={styles.iconBtn}
-                hitSlop={6}
-                accessibilityLabel="Notifications"
-              >
-                <Bell size={17} color="#334155" />
-                {unreadNotifCount > 0 ? (
-                  <View style={styles.notifBadge}>
-                    <Text style={styles.notifBadgeText}>
-                      {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
-                    </Text>
-                  </View>
-                ) : null}
-              </Pressable>
-              <Pressable
-                onPress={() => router.push('/(tabs)/profile')}
-                style={styles.avatarBtn}
-                hitSlop={6}
-                accessibilityLabel="Account Profile"
-              >
-                <TeamAvatar name={user.name} logoUrl={user.avatarUrl} size={32} />
-              </Pressable>
-            </>
-          ) : (
-            <Pressable
-              onPress={() => router.push('/login')}
-              style={styles.signInBtn}
-              hitSlop={6}
-              accessibilityLabel="Sign In"
-            >
-              <LogIn size={14} color={COLORS.white} />
-              <Text style={styles.signInBtnText}>Sign In</Text>
-            </Pressable>
-          )}
-        </View>
-      </View>
 
-      {/* Horizontal Quick Navigation Pills (matches CustomerQuickNavBar.tsx) */}
-      <View style={styles.quickNavWrap}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.quickNavContent}
-        >
-          {quickNavItems.map((item) => (
+          <View style={styles.headerActions}>
             <Pressable
-              key={item.key}
-              onPress={item.onPress}
-              style={({ pressed }) => [
-                styles.quickPill,
-                item.active ? styles.quickPillActive : styles.quickPillInactive,
-                pressed && { opacity: 0.85 },
+              onPress={() => router.push('/search')}
+              style={[
+                styles.iconBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border },
               ]}
+              hitSlop={6}
+              accessibilityLabel="Near Me / Location"
             >
-              <Text
-                style={[
-                  styles.quickPillText,
-                  item.active
-                    ? styles.quickPillTextActive
-                    : styles.quickPillTextInactive,
-                ]}
+              <MapPin size={17} color={colors.icon} />
+            </Pressable>
+            <Pressable
+              onPress={() => router.push('/search')}
+              style={[
+                styles.iconBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+              hitSlop={6}
+              accessibilityLabel="Search MaidanLive"
+            >
+              <Search size={17} color={colors.icon} />
+            </Pressable>
+            {user ? (
+              <>
+                <Pressable
+                  onPress={() => router.push('/notifications')}
+                  style={[
+                    styles.iconBtn,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                  hitSlop={6}
+                  accessibilityLabel="Notifications"
+                >
+                  <Bell size={17} color={colors.icon} />
+                  {unreadNotifCount > 0 ? (
+                    <View
+                      style={[
+                        styles.notifBadge,
+                        { backgroundColor: colors.live, borderColor: colors.headerBg },
+                      ]}
+                    >
+                      <Text style={styles.notifBadgeText}>
+                        {unreadNotifCount > 99 ? '99+' : unreadNotifCount}
+                      </Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+                <Pressable
+                  onPress={() => router.push('/(tabs)/profile')}
+                  style={[styles.avatarBtn, { borderColor: colors.brandBorder }]}
+                  hitSlop={6}
+                  accessibilityLabel="Account Profile"
+                >
+                  <TeamAvatar name={user.name} logoUrl={user.avatarUrl} size={32} />
+                </Pressable>
+              </>
+            ) : (
+              <Pressable
+                onPress={() => router.push('/login')}
+                style={[styles.signInBtn, { backgroundColor: colors.brand }]}
+                hitSlop={6}
+                accessibilityLabel="Sign In"
               >
-                {item.label}
-              </Text>
-              {item.showLiveDot ? (
+                <LogIn size={14} color="#FFFFFF" />
+                <Text style={styles.signInBtnText}>Sign In</Text>
+              </Pressable>
+            )}
+          </View>
+        </View>
+
+        {/* Always-Visible Horizontal Quick Nav Bar with Auto-Scroll */}
+        <View
+          style={[
+            styles.quickNavWrap,
+            { backgroundColor: colors.bg, borderBottomColor: colors.border },
+          ]}
+        >
+          <ScrollView
+            ref={quickNavScrollRef}
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.quickNavContent}
+          >
+            {QUICK_NAV_ITEMS.map((item) => {
+              const isActive = activeSection === item.key;
+              return (
+                <Pressable
+                  key={item.key}
+                  onLayout={(e) => handlePillLayout(item.key, e)}
+                  onPress={() => handleSelectSection(item.key)}
+                  style={({ pressed }) => [
+                    styles.quickPill,
+                    isActive
+                      ? {
+                          backgroundColor: colors.brand,
+                          borderColor: colors.brand,
+                          shadowColor: colors.brand,
+                          shadowOffset: { width: 0, height: 3 },
+                          shadowOpacity: 0.24,
+                          shadowRadius: 6,
+                          elevation: 3,
+                        }
+                      : {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                        },
+                    pressed && { opacity: 0.86 },
+                  ]}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isActive }}
+                >
+                  <Text
+                    style={[
+                      styles.quickPillText,
+                      { color: isActive ? '#FFFFFF' : colors.textBody },
+                    ]}
+                  >
+                    {item.label}
+                  </Text>
+                  {item.showLiveDot && totalLiveCount > 0 ? (
+                    <View
+                      style={[
+                        styles.quickLiveDot,
+                        { backgroundColor: isActive ? '#FFFFFF' : colors.live },
+                      ]}
+                    />
+                  ) : null}
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        {/* Inline Active View — Renders RIGHT HERE on the Home Page */}
+        <ScrollView
+          ref={mainScrollRef}
+          showsVerticalScrollIndicator={false}
+          contentContainerStyle={styles.scrollContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              tintColor={colors.brand}
+              colors={[colors.brand]}
+              progressBackgroundColor={colors.surface}
+            />
+          }
+        >
+          {activeSection === 'for-you' ? (
+            <>
+              {/* Featured Hero Carousel */}
+              {isLoading ? (
                 <View
                   style={[
-                    styles.quickLiveDot,
-                    item.active && { backgroundColor: COLORS.white },
+                    styles.heroSkeleton,
+                    {
+                      width: heroWidth,
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
                   ]}
-                />
-              ) : null}
-            </Pressable>
-          ))}
-        </ScrollView>
-      </View>
-
-      <ScrollView
-        showsVerticalScrollIndicator={false}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={COLORS.brand}
-            colors={[COLORS.brand]}
-            progressBackgroundColor={COLORS.surface}
-          />
-        }
-      >
-        {/* Featured Hero Carousel */}
-        {isLoading ? (
-          <View style={[styles.heroSkeleton, { width: heroWidth }]}>
-            <ActivityIndicator size="small" color={COLORS.brand} />
-            <Text style={styles.skeletonLabel}>Loading live arena...</Text>
-          </View>
-        ) : heroSlides.length > 0 ? (
-          <View>
-            <FlatList
-              data={heroSlides}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.id}
-              snapToInterval={heroWidth + 12}
-              decelerationRate="fast"
-              contentContainerStyle={styles.heroListContent}
-              ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
-              onMomentumScrollEnd={handleHeroScroll}
-              renderItem={({ item }) => (
-                <HeroMatchCard
-                  stream={item}
-                  width={heroWidth}
-                  onPress={() => openMatch(item.id)}
-                />
-              )}
-            />
-            {heroSlides.length > 1 ? (
-              <View style={styles.dotsRow}>
-                {heroSlides.map((slide, idx) => (
-                  <View
-                    key={slide.id}
-                    style={[styles.dot, idx === heroIndex && styles.dotActive]}
-                  />
-                ))}
-              </View>
-            ) : null}
-          </View>
-        ) : null}
-
-        {/* Sport Filter Shortcuts */}
-        <View style={styles.sportRow}>
-          {SPORT_KEYS.map((sp) => {
-            const active = selectedSport === sp;
-            return (
-              <Pressable
-                key={sp}
-                onPress={() => setSelectedSport(active ? 'ALL' : sp)}
-                style={styles.sportItem}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-              >
-                <View style={[styles.sportIconBox, active && styles.sportIconBoxActive]}>
-                  <SportGlyph sport={sp} size={26} />
+                >
+                  <ActivityIndicator size="small" color={colors.brand} />
+                  <Text style={[styles.skeletonLabel, { color: colors.muted }]}>
+                    Loading live arena...
+                  </Text>
                 </View>
-                <Text style={[styles.sportLabel, active && styles.sportLabelActive]}>
-                  {sp}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+              ) : heroSlides.length > 0 ? (
+                <View>
+                  <FlatList
+                    data={heroSlides}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyExtractor={(item) => item.id}
+                    snapToInterval={heroWidth + 12}
+                    decelerationRate="fast"
+                    contentContainerStyle={styles.heroListContent}
+                    ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
+                    onMomentumScrollEnd={handleHeroScroll}
+                    renderItem={({ item }) => (
+                      <HeroMatchCard
+                        stream={item}
+                        width={heroWidth}
+                        onPress={() => openMatch(item.id)}
+                      />
+                    )}
+                  />
+                  {heroSlides.length > 1 ? (
+                    <View style={styles.dotsRow}>
+                      {heroSlides.map((slide, idx) => (
+                        <View
+                          key={slide.id}
+                          style={[
+                            styles.dot,
+                            {
+                              backgroundColor:
+                                idx === heroIndex
+                                  ? colors.brand
+                                  : isDark
+                                    ? 'rgba(255,255,255,0.22)'
+                                    : '#CBD5E1',
+                              width: idx === heroIndex ? 18 : 6,
+                            },
+                          ]}
+                        />
+                      ))}
+                    </View>
+                  ) : null}
+                </View>
+              ) : null}
 
-        {/* Error Banner */}
-        {errorMessage ? (
-          <View style={styles.errorBanner}>
-            <AlertCircle size={18} color={COLORS.live} />
-            <Text style={styles.errorText}>{errorMessage}</Text>
-            <Pressable onPress={() => void streamsQuery.refetch()} style={styles.retryBtn}>
-              <RefreshCw size={14} color={COLORS.white} />
-              <Text style={styles.retryBtnText}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : null}
+              {/* Sport Filter Shortcuts */}
+              <View style={styles.sportRow}>
+                {SPORT_KEYS.map((sp) => {
+                  const active = selectedSport === sp;
+                  return (
+                    <Pressable
+                      key={sp}
+                      onPress={() => setSelectedSport(active ? 'ALL' : sp)}
+                      style={styles.sportItem}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: active }}
+                    >
+                      <View
+                        style={[
+                          styles.sportIconBox,
+                          {
+                            backgroundColor: active ? colors.brandSoft : colors.surface,
+                            borderColor: active ? colors.brand : colors.border,
+                          },
+                        ]}
+                      >
+                        <SportGlyph sport={sp} size={26} />
+                      </View>
+                      <Text
+                        style={[
+                          styles.sportLabel,
+                          {
+                            color: active ? colors.brand : colors.textBody,
+                            fontWeight: active ? '700' : '600',
+                          },
+                        ]}
+                      >
+                        {sp}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-        {/* Live Now */}
-        <View style={styles.section}>
-          <SectionHeader
-            title="Live Now"
-            count={liveNow.length}
-            actionLabel="See all"
-            onAction={() => router.push('/(tabs)/live')}
-          />
-          {isLoading ? (
-            <ActivityIndicator color={COLORS.brand} style={styles.sectionSpinner} />
-          ) : liveNow.length > 0 ? (
-            <FlatList
-              data={liveNow}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.railContent}
-              ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
-              renderItem={({ item }) => (
-                <MatchRailCard stream={item} onPress={() => openMatch(item.id)} />
-              )}
-            />
+              {/* Error Banner */}
+              {errorMessage ? (
+                <View
+                  style={[
+                    styles.errorBanner,
+                    {
+                      backgroundColor: colors.dangerBg,
+                      borderColor: colors.dangerBorder,
+                    },
+                  ]}
+                >
+                  <AlertCircle size={18} color={colors.live} />
+                  <Text style={[styles.errorText, { color: colors.text }]}>
+                    {errorMessage}
+                  </Text>
+                  <Pressable
+                    onPress={() => void streamsQuery.refetch()}
+                    style={[styles.retryBtn, { backgroundColor: colors.live }]}
+                  >
+                    <RefreshCw size={14} color="#FFFFFF" />
+                    <Text style={styles.retryBtnText}>Retry</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {/* Live Now */}
+              <View>
+                <SectionHeader
+                  title="Live Now"
+                  count={liveNow.length}
+                  actionLabel="See all"
+                  onAction={() => handleSelectSection('live')}
+                />
+                {isLoading ? (
+                  <ActivityIndicator color={colors.brand} style={styles.sectionSpinner} />
+                ) : liveNow.length > 0 ? (
+                  <FlatList
+                    data={liveNow}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.railContent}
+                    ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
+                    renderItem={({ item }) => (
+                      <MatchRailCard stream={item} onPress={() => openMatch(item.id)} />
+                    )}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.emptyBox,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <Radio size={18} color={colors.muted} />
+                    <Text style={[styles.emptyText, { color: colors.muted }]}>
+                      {selectedSport === 'ALL'
+                        ? 'No live matches right now. Pull down to refresh.'
+                        : `No live ${selectedSport} matches right now.`}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Upcoming Matches */}
+              {upcoming.length > 0 ? (
+                <View>
+                  <SectionHeader
+                    title="Upcoming Matches"
+                    count={upcoming.length}
+                    actionLabel="See all"
+                    onAction={() => handleSelectSection('live')}
+                  />
+                  <FlatList
+                    data={upcoming}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.railContent}
+                    ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
+                    renderItem={({ item }) => (
+                      <MatchRailCard stream={item} onPress={() => openMatch(item.id)} />
+                    )}
+                  />
+                </View>
+              ) : null}
+
+              {/* Reels For You */}
+              <View>
+                <SectionHeader
+                  title="Reels For You"
+                  count={reelsList.length}
+                  actionLabel="Watch"
+                  onAction={() => router.replace('/(tabs)/reels')}
+                />
+                {reelsQuery.isPending && reelsList.length === 0 ? (
+                  <ActivityIndicator color={colors.brand} style={styles.sectionSpinner} />
+                ) : reelsList.length > 0 ? (
+                  <FlatList
+                    data={reelsList}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.railContent}
+                    ItemSeparatorComponent={() => <View style={{ width: 10 }} />}
+                    renderItem={({ item }) => (
+                      <ReelRailCard
+                        reel={item}
+                        onPress={() => router.replace('/(tabs)/reels')}
+                      />
+                    )}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.emptyBox,
+                      { backgroundColor: colors.surface, borderColor: colors.border },
+                    ]}
+                  >
+                    <Text style={[styles.emptyText, { color: colors.muted }]}>
+                      {reelsQuery.isError
+                        ? 'Could not load reels right now.'
+                        : 'No reels published yet for this sport.'}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              {/* Upcoming Tournaments */}
+              {upcomingTournaments.length > 0 ? (
+                <View>
+                  <SectionHeader
+                    title="Tournaments"
+                    count={upcomingTournaments.length}
+                    actionLabel="All events"
+                    onAction={() => handleSelectSection('tournaments')}
+                  />
+                  <FlatList
+                    data={upcomingTournaments}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.railContent}
+                    ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
+                    renderItem={({ item }) => (
+                      <TournamentRailCard
+                        tournament={item}
+                        onPress={() => openTournament(item.id)}
+                      />
+                    )}
+                  />
+                </View>
+              ) : null}
+
+              {/* Today's Matches */}
+              {todaysMatches.length > 0 ? (
+                <View>
+                  <SectionHeader title="Today's Matches" count={todaysMatches.length} />
+                  <View style={styles.verticalList}>
+                    {todaysMatches.map((m) => (
+                      <MatchListRow
+                        key={m.id}
+                        stream={m}
+                        onPress={() => openMatch(m.id)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Recent Results */}
+              {completed.length > 0 ? (
+                <View>
+                  <SectionHeader title="Recent Results" count={completed.length} />
+                  <View style={styles.verticalList}>
+                    {completed.map((m) => (
+                      <MatchListRow
+                        key={m.id}
+                        stream={m}
+                        onPress={() => openMatch(m.id)}
+                      />
+                    ))}
+                  </View>
+                </View>
+              ) : null}
+
+              {/* Sponsors */}
+              {sponsors.length > 0 ? (
+                <View>
+                  <SectionHeader title="Official Partners" />
+                  <FlatList
+                    data={sponsors}
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    keyExtractor={(item) => item.id}
+                    contentContainerStyle={styles.railContent}
+                    ItemSeparatorComponent={() => <View style={{ width: 10 }} />}
+                    renderItem={({ item }) => (
+                      <SponsorCard
+                        sponsor={item}
+                        onClick={() => void homeApi.trackSponsorClick(item.id)}
+                      />
+                    )}
+                  />
+                </View>
+              ) : null}
+            </>
+          ) : activeSection === 'live' ? (
+            <InlineLiveSection streams={streams} />
+          ) : activeSection === 'tournaments' ? (
+            <InlineTournamentsSection />
+          ) : activeSection === 'teams' ? (
+            <InlineTeamsSection />
+          ) : activeSection === 'players' ? (
+            <InlinePlayersSection />
+          ) : activeSection === 'academies' ? (
+            <InlineAcademiesSection />
           ) : (
-            <View style={styles.emptyBox}>
-              <Radio size={18} color={COLORS.textMuted} />
-              <Text style={styles.emptyText}>
-                {selectedSport === 'ALL'
-                  ? 'No live matches right now. Pull down to refresh.'
-                  : `No live ${selectedSport} matches right now.`}
-              </Text>
-            </View>
+            <InlineLeaderboardSection />
           )}
-        </View>
-
-        {/* Upcoming Matches */}
-        {upcoming.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader
-              title="Upcoming Matches"
-              count={upcoming.length}
-              actionLabel="Live tab"
-              onAction={() => router.push('/(tabs)/live')}
-            />
-            <FlatList
-              data={upcoming}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.railContent}
-              ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
-              renderItem={({ item }) => (
-                <MatchRailCard stream={item} onPress={() => openMatch(item.id)} />
-              )}
-            />
-          </View>
-        ) : null}
-
-        {/* Reels For You */}
-        <View style={styles.section}>
-          <SectionHeader
-            title="Reels For You"
-            count={reelsList.length}
-            actionLabel="Watch"
-            onAction={() => router.push('/(tabs)/reels')}
-          />
-          {reelsQuery.isPending && reelsList.length === 0 ? (
-            <ActivityIndicator color={COLORS.brand} style={styles.sectionSpinner} />
-          ) : reelsList.length > 0 ? (
-            <FlatList
-              data={reelsList}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.railContent}
-              ItemSeparatorComponent={() => <View style={{ width: 10 }} />}
-              renderItem={({ item }) => (
-                <ReelRailCard
-                  reel={item}
-                  onPress={() => router.push('/(tabs)/reels')}
-                />
-              )}
-            />
-          ) : (
-            <View style={styles.emptyBox}>
-              <Text style={styles.emptyText}>
-                {reelsQuery.isError
-                  ? 'Could not load reels right now.'
-                  : 'No reels published yet for this sport.'}
-              </Text>
-            </View>
-          )}
-        </View>
-
-        {/* Upcoming Tournaments */}
-        {upcomingTournaments.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader
-              title="Tournaments"
-              count={upcomingTournaments.length}
-              actionLabel="All events"
-              onAction={() => router.push('/(tabs)/tournaments')}
-            />
-            <FlatList
-              data={upcomingTournaments}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.railContent}
-              ItemSeparatorComponent={() => <View style={{ width: 12 }} />}
-              renderItem={({ item }) => (
-                <TournamentRailCard
-                  tournament={item}
-                  onPress={() => openTournament(item.id)}
-                />
-              )}
-            />
-          </View>
-        ) : null}
-
-        {/* Today's Matches */}
-        {todaysMatches.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader title="Today's Matches" count={todaysMatches.length} />
-            <View style={styles.verticalList}>
-              {todaysMatches.map((m) => (
-                <MatchListRow key={m.id} stream={m} onPress={() => openMatch(m.id)} />
-              ))}
-            </View>
-          </View>
-        ) : null}
-
-        {/* Recent Results */}
-        {completed.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader title="Recent Results" count={completed.length} />
-            <View style={styles.verticalList}>
-              {completed.map((m) => (
-                <MatchListRow key={m.id} stream={m} onPress={() => openMatch(m.id)} />
-              ))}
-            </View>
-          </View>
-        ) : null}
-
-        {/* Sponsors */}
-        {sponsors.length > 0 ? (
-          <View style={styles.section}>
-            <SectionHeader title="Official Partners" />
-            <FlatList
-              data={sponsors}
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              keyExtractor={(item) => item.id}
-              contentContainerStyle={styles.railContent}
-              ItemSeparatorComponent={() => <View style={{ width: 10 }} />}
-              renderItem={({ item }) => (
-                <SponsorCard
-                  sponsor={item}
-                  onClick={() => void homeApi.trackSponsorClick(item.id)}
-                />
-              )}
-            />
-          </View>
-        ) : null}
-      </ScrollView>
+        </ScrollView>
+      </SwipeTabWrapper>
     </SafeAreaView>
   );
 }
@@ -651,7 +801,6 @@ export default function HomeScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.lightBg,
   },
   header: {
     flexDirection: 'row',
@@ -660,8 +809,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: COLORS.lightBorder,
-    backgroundColor: COLORS.white,
   },
   brandRow: {
     flexDirection: 'row',
@@ -672,41 +819,13 @@ const styles = StyleSheet.create({
     width: 28,
     height: 28,
     borderRadius: 8,
-    backgroundColor: COLORS.brand,
     alignItems: 'center',
     justifyContent: 'center',
   },
   brandText: {
-    color: COLORS.lightText,
     fontSize: 19,
     fontWeight: '800',
     letterSpacing: -0.4,
-  },
-  brandAccent: {
-    color: COLORS.brand,
-  },
-  liveCountBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: COLORS.liveSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.4)',
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.live,
-  },
-  liveCountText: {
-    color: COLORS.live,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.5,
   },
   headerActions: {
     flexDirection: 'row',
@@ -717,9 +836,7 @@ const styles = StyleSheet.create({
     width: 34,
     height: 34,
     borderRadius: 10,
-    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
     position: 'relative',
@@ -731,15 +848,13 @@ const styles = StyleSheet.create({
     minWidth: 16,
     height: 16,
     borderRadius: 8,
-    backgroundColor: COLORS.live,
     borderWidth: 1.5,
-    borderColor: COLORS.white,
     paddingHorizontal: 3,
     alignItems: 'center',
     justifyContent: 'center',
   },
   notifBadgeText: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 9,
     fontWeight: '800',
   },
@@ -747,7 +862,6 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     overflow: 'hidden',
     borderWidth: 1.5,
-    borderColor: COLORS.brandOrangeBorder,
   },
   signInBtn: {
     flexDirection: 'row',
@@ -756,17 +870,14 @@ const styles = StyleSheet.create({
     height: 34,
     paddingHorizontal: 11,
     borderRadius: 10,
-    backgroundColor: COLORS.brand,
   },
   signInBtnText: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
   quickNavWrap: {
-    backgroundColor: COLORS.lightBg,
     borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.lightBorder,
     paddingVertical: 10,
   },
   quickNavContent: {
@@ -784,57 +895,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
   },
-  quickPillActive: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
-    shadowColor: '#FF6B00',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.22,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  quickPillInactive: {
-    backgroundColor: COLORS.white,
-    borderColor: COLORS.lightBorder,
-  },
   quickPillText: {
     fontSize: 12.5,
     fontWeight: '700',
-  },
-  quickPillTextActive: {
-    color: COLORS.white,
-  },
-  quickPillTextInactive: {
-    color: '#1E293B',
   },
   quickLiveDot: {
     width: 7,
     height: 7,
     borderRadius: 3.5,
-    backgroundColor: COLORS.live,
-  },
-  searchIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  clearFilterBtn: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: COLORS.brandOrangeSoft,
-    borderWidth: 1,
-    borderColor: COLORS.brandOrangeBorder,
-  },
-  clearFilterText: {
-    color: COLORS.brand,
-    fontSize: 12,
-    fontWeight: '600',
   },
   scrollContent: {
     paddingTop: 14,
@@ -845,15 +913,12 @@ const styles = StyleSheet.create({
     height: 196,
     marginHorizontal: 16,
     borderRadius: 18,
-    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
   skeletonLabel: {
-    color: COLORS.textSecondary,
     fontSize: 13,
   },
   heroListContent: {
@@ -866,14 +931,8 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   dot: {
-    width: 6,
     height: 6,
     borderRadius: 3,
-    backgroundColor: COLORS.borderStrong,
-  },
-  dotActive: {
-    width: 18,
-    backgroundColor: COLORS.brand,
   },
   sportRow: {
     flexDirection: 'row',
@@ -890,38 +949,23 @@ const styles = StyleSheet.create({
     width: 56,
     height: 56,
     borderRadius: 16,
-    backgroundColor: COLORS.white,
     borderWidth: 1,
-    borderColor: COLORS.lightBorder,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sportIconBoxActive: {
-    backgroundColor: COLORS.brandOrangeSoft,
-    borderColor: COLORS.brand,
-  },
   sportLabel: {
-    color: '#475569',
     fontSize: 12,
-    fontWeight: '600',
-  },
-  sportLabelActive: {
-    color: COLORS.brand,
-    fontWeight: '700',
   },
   errorBanner: {
     marginHorizontal: 16,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: COLORS.liveSoft,
     borderWidth: 1,
-    borderColor: 'rgba(239,68,68,0.4)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
   errorText: {
-    color: COLORS.textPrimary,
     fontSize: 13,
     flex: 1,
   },
@@ -929,18 +973,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    backgroundColor: COLORS.live,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
   },
   retryBtnText: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
-  },
-  section: {
-    gap: 0,
   },
   sectionSpinner: {
     marginVertical: 18,
@@ -957,15 +997,12 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     paddingHorizontal: 16,
     borderRadius: 14,
-    backgroundColor: COLORS.surface,
     borderWidth: 1,
-    borderColor: COLORS.border,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
   emptyText: {
-    color: COLORS.textSecondary,
     fontSize: 13,
     flex: 1,
   },

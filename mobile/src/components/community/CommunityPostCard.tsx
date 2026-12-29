@@ -1,10 +1,16 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  Animated,
   Image,
   Linking,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {
@@ -16,9 +22,10 @@ import {
   Heart,
   MapPin,
   MessageCircle,
+  MoreHorizontal,
   Pencil,
   Play,
-  Share2,
+  Send,
   Trash2,
   Trophy,
   UserCheck,
@@ -27,10 +34,11 @@ import {
 import { resolveApiMediaUrl } from '../../api/client';
 import {
   POST_CATEGORY_LABELS,
+  type SocialMediaItem,
   type SocialPostData,
 } from '../../services/communityApi';
 import { TeamAvatar } from '../home/TeamAvatar';
-import { COLORS } from '../../theme/colors';
+import { useTheme } from '../../context/ThemeContext';
 
 function isSafeHttpUrl(raw?: string | null): boolean {
   if (!raw) return false;
@@ -52,6 +60,280 @@ export function formatRelativeTime(iso?: string | null): string {
   return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
 }
 
+function getTouchDistance(
+  t0: { pageX: number; pageY: number },
+  t1: { pageX: number; pageY: number }
+): number {
+  const dx = t0.pageX - t1.pageX;
+  const dy = t0.pageY - t1.pageY;
+  return Math.sqrt(dx * dx + dy * dy);
+}
+
+/**
+ * Instagram-style media tile with:
+ * - Full image display (natural aspect ratio clamped nicely between 0.8 and 1.91)
+ * - Working double-tap to like with animated heart burst
+ * - Working two-finger pinch-to-zoom that springs back on release
+ */
+function ZoomablePostMedia({
+  item,
+  width,
+  aspectRatio,
+  onDoubleTapLike,
+  onPressVideo,
+  onZoomChange,
+}: {
+  item: SocialMediaItem;
+  width: number;
+  aspectRatio: number;
+  onDoubleTapLike: () => void;
+  onPressVideo: () => void;
+  onZoomChange?: (zooming: boolean) => void;
+}) {
+  const { colors } = useTheme();
+  const [resolvedRatio, setResolvedRatio] = useState(aspectRatio);
+  const [isZooming, setIsZooming] = useState(false);
+
+  const scale = useRef(new Animated.Value(1)).current;
+  const translateX = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(0)).current;
+  const heartScale = useRef(new Animated.Value(0)).current;
+  const heartOpacity = useRef(new Animated.Value(0)).current;
+
+  const initialPinchDistRef = useRef<number | null>(null);
+  const initialMidRef = useRef<{ x: number; y: number } | null>(null);
+  const lastTapRef = useRef<number>(0);
+
+  const uri = resolveApiMediaUrl(item.url) || item.url;
+  const thumbUri = resolveApiMediaUrl(item.thumbnailUrl) || item.thumbnailUrl;
+
+  // Detect natural image dimensions so the ENTIRE image shows cleanly without awkward cropping
+  useEffect(() => {
+    if (item.type === 'image') {
+      if (item.width && item.height && item.width > 0 && item.height > 0) {
+        const ratio = Math.max(0.75, Math.min(1.91, item.width / item.height));
+        setResolvedRatio(ratio);
+        return;
+      }
+      if (uri) {
+        let active = true;
+        Image.getSize(
+          uri,
+          (w, h) => {
+            if (!active || !w || !h) return;
+            const ratio = Math.max(0.75, Math.min(1.91, w / h));
+            setResolvedRatio(ratio);
+          },
+          () => {
+            // Keep default aspect ratio
+          }
+        );
+        return () => {
+          active = false;
+        };
+      }
+    }
+  }, [item.type, item.width, item.height, uri]);
+
+  const height = Math.round(width / Math.max(0.75, Math.min(1.91, resolvedRatio)));
+
+  const triggerHeartBurst = useCallback(() => {
+    heartScale.setValue(0.35);
+    heartOpacity.setValue(1);
+    Animated.sequence([
+      Animated.parallel([
+        Animated.spring(heartScale, {
+          toValue: 1.15,
+          friction: 4,
+          tension: 120,
+          useNativeDriver: true,
+        }),
+        Animated.timing(heartOpacity, {
+          toValue: 1,
+          duration: 120,
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.delay(240),
+      Animated.parallel([
+        Animated.timing(heartScale, {
+          toValue: 1.38,
+          duration: 240,
+          useNativeDriver: true,
+        }),
+        Animated.timing(heartOpacity, {
+          toValue: 0,
+          duration: 240,
+          useNativeDriver: true,
+        }),
+      ]),
+    ]).start();
+  }, [heartOpacity, heartScale]);
+
+  const handleTap = useCallback(() => {
+    const now = Date.now();
+    if (now - lastTapRef.current < 280) {
+      lastTapRef.current = 0;
+      triggerHeartBurst();
+      onDoubleTapLike();
+    } else {
+      lastTapRef.current = now;
+      if (item.type === 'video') {
+        setTimeout(() => {
+          if (lastTapRef.current !== 0 && Date.now() - lastTapRef.current >= 270) {
+            lastTapRef.current = 0;
+            onPressVideo();
+          }
+        }, 290);
+      }
+    }
+  }, [item.type, onDoubleTapLike, onPressVideo, triggerHeartBurst]);
+
+  const resetZoom = useCallback(() => {
+    initialPinchDistRef.current = null;
+    initialMidRef.current = null;
+    setIsZooming(false);
+    onZoomChange?.(false);
+    Animated.parallel([
+      Animated.spring(scale, {
+        toValue: 1,
+        friction: 7,
+        tension: 100,
+        useNativeDriver: true,
+      }),
+      Animated.spring(translateX, {
+        toValue: 0,
+        friction: 7,
+        tension: 100,
+        useNativeDriver: true,
+      }),
+      Animated.spring(translateY, {
+        toValue: 0,
+        friction: 7,
+        tension: 100,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [onZoomChange, scale, translateX, translateY]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: (evt) => evt.nativeEvent.touches.length >= 2,
+        onMoveShouldSetPanResponder: (evt) => evt.nativeEvent.touches.length >= 2,
+        onPanResponderGrant: (evt) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            initialPinchDistRef.current = getTouchDistance(touches[0], touches[1]);
+            initialMidRef.current = {
+              x: (touches[0].pageX + touches[1].pageX) / 2,
+              y: (touches[0].pageY + touches[1].pageY) / 2,
+            };
+            setIsZooming(true);
+            onZoomChange?.(true);
+          }
+        },
+        onPanResponderMove: (evt) => {
+          const touches = evt.nativeEvent.touches;
+          if (touches.length >= 2) {
+            const dist = getTouchDistance(touches[0], touches[1]);
+            const mid = {
+              x: (touches[0].pageX + touches[1].pageX) / 2,
+              y: (touches[0].pageY + touches[1].pageY) / 2,
+            };
+            if (!initialPinchDistRef.current) {
+              initialPinchDistRef.current = dist;
+              initialMidRef.current = mid;
+              setIsZooming(true);
+              onZoomChange?.(true);
+              return;
+            }
+            const nextScale = Math.max(
+              1,
+              Math.min(3.5, dist / Math.max(10, initialPinchDistRef.current))
+            );
+            scale.setValue(nextScale);
+            if (initialMidRef.current) {
+              translateX.setValue((mid.x - initialMidRef.current.x) * 0.9);
+              translateY.setValue((mid.y - initialMidRef.current.y) * 0.9);
+            }
+          }
+        },
+        onPanResponderRelease: () => resetZoom(),
+        onPanResponderTerminate: () => resetZoom(),
+      }),
+    [onZoomChange, resetZoom, scale, translateX, translateY]
+  );
+
+  return (
+    <View
+      style={[
+        styles.mediaContainer,
+        {
+          width,
+          height,
+          backgroundColor: colors.surfaceMuted,
+          zIndex: isZooming ? 50 : 1,
+        },
+      ]}
+      {...panResponder.panHandlers}
+    >
+      <Pressable onPress={handleTap} style={StyleSheet.absoluteFill}>
+        <Animated.View
+          style={[
+            StyleSheet.absoluteFill,
+            {
+              transform: [{ translateX }, { translateY }, { scale }],
+            },
+          ]}
+        >
+          {item.type === 'video' ? (
+            <>
+              {thumbUri ? (
+                <Image
+                  source={{ uri: thumbUri }}
+                  style={styles.fullMedia}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View style={[styles.fullMedia, { backgroundColor: '#0F172A' }]} />
+              )}
+              <View style={styles.videoOverlay}>
+                <View
+                  style={[styles.playCircle, { backgroundColor: colors.brand }]}
+                >
+                  <Play size={24} color="#FFFFFF" fill="#FFFFFF" />
+                </View>
+                <Text style={styles.videoHint}>Tap to play · Double tap to like</Text>
+              </View>
+            </>
+          ) : (
+            <Image
+              source={{ uri }}
+              style={styles.fullMedia}
+              resizeMode="contain"
+            />
+          )}
+        </Animated.View>
+
+        {/* Double-Tap Heart Burst Overlay */}
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.heartBurstWrap,
+            {
+              opacity: heartOpacity,
+              transform: [{ scale: heartScale }],
+            },
+          ]}
+        >
+          <Heart size={88} color="#FFFFFF" fill="#EF4444" strokeWidth={1.6} />
+        </Animated.View>
+      </Pressable>
+    </View>
+  );
+}
+
 export function CommunityPostCard({
   post,
   currentUserId,
@@ -68,6 +350,7 @@ export function CommunityPostCard({
   onHide,
   onReport,
   onOpenEntity,
+  onZoomChange,
 }: {
   post: SocialPostData;
   currentUserId?: string;
@@ -84,18 +367,25 @@ export function CommunityPostCard({
   onHide?: (post: SocialPostData) => void;
   onReport?: (post: SocialPostData) => void;
   onOpenEntity?: (route: string) => void;
+  onZoomChange?: (zooming: boolean) => void;
 }) {
+  const { width } = useWindowDimensions();
+  const { colors, isDark } = useTheme();
+  const [slideIdx, setSlideIdx] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+
   const isOwner = Boolean(currentUserId && post.authorUserId === currentUserId);
   const authorName = post.author?.name || 'Community Member';
   const categoryLabel =
     POST_CATEGORY_LABELS[post.category] || post.category.replace(/_/g, ' ');
   const media = post.mediaItems || [];
-  const metaLine = [
-    post.author?.username ? `@${post.author.username}` : '',
-    formatRelativeTime(post.createdAt),
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  const postMediaWidth = Math.max(280, width);
+
+  const handleDoubleTapLike = useCallback(() => {
+    if (!post.likedByMe) {
+      onToggleLike(post.id);
+    }
+  }, [onToggleLike, post.id, post.likedByMe]);
 
   const openExternalVideo = (rawUrl?: string) => {
     const resolved = resolveApiMediaUrl(rawUrl || '') || rawUrl || '';
@@ -104,9 +394,24 @@ export function CommunityPostCard({
     }
   };
 
+  const handleCarouselScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const idx = Math.round(e.nativeEvent.contentOffset.x / postMediaWidth);
+    setSlideIdx(Math.max(0, Math.min(media.length - 1, idx)));
+  };
+
+  const subMeta = [post.location, post.sportType].filter(Boolean).join(' · ');
+
   return (
-    <View style={styles.card}>
-      {/* Author header */}
+    <View
+      style={[
+        styles.card,
+        {
+          backgroundColor: colors.surface,
+          borderBottomColor: colors.border,
+        },
+      ]}
+    >
+      {/* Instagram-style Author Header */}
       <View style={styles.headerRow}>
         <Pressable
           onPress={() => {
@@ -114,326 +419,402 @@ export function CommunityPostCard({
           }}
           style={styles.authorLeft}
         >
-          <TeamAvatar
-            name={authorName}
-            logoUrl={post.author?.avatarUrl}
-            size={40}
-          />
-          <View style={{ flex: 1, gap: 1 }}>
-            <Text style={styles.authorName} numberOfLines={1}>
-              {authorName}
-            </Text>
-            <Text style={styles.authorMeta} numberOfLines={1}>
-              {metaLine}
-            </Text>
-          </View>
-        </Pressable>
-
-        {!isOwner && post.author && onFollowAuthor ? (
-          <Pressable
-            onPress={() => onFollowAuthor(post.authorUserId)}
+          <View
             style={[
-              styles.followBtn,
-              post.author.isFollowedByMe && styles.followingBtn,
+              styles.avatarRing,
+              { borderColor: colors.brand },
             ]}
           >
-            <Text
+            <TeamAvatar
+              name={authorName}
+              logoUrl={post.author?.avatarUrl}
+              size={34}
+            />
+          </View>
+          <View style={{ flex: 1 }}>
+            <View style={styles.authorNameRow}>
+              <Text
+                style={[styles.authorName, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {authorName}
+              </Text>
+              <BadgeCheck size={14} color={colors.brand} />
+              <Text style={[styles.timeText, { color: colors.muted }]}>
+                · {formatRelativeTime(post.createdAt)}
+              </Text>
+            </View>
+            <View style={styles.authorSubRow}>
+              {subMeta ? (
+                <Text
+                  style={[styles.authorMeta, { color: colors.muted }]}
+                  numberOfLines={1}
+                >
+                  {subMeta}
+                </Text>
+              ) : (
+                <Text
+                  style={[styles.authorMeta, { color: colors.muted }]}
+                  numberOfLines={1}
+                >
+                  {categoryLabel}
+                </Text>
+              )}
+            </View>
+          </View>
+        </Pressable>
+
+        <View style={styles.headerRight}>
+          {!isOwner && post.author && onFollowAuthor ? (
+            <Pressable
+              onPress={() => onFollowAuthor(post.authorUserId)}
               style={[
-                styles.followBtnText,
-                post.author.isFollowedByMe && styles.followingBtnText,
+                styles.followBtn,
+                post.author.isFollowedByMe
+                  ? {
+                      backgroundColor: colors.surfaceMuted,
+                      borderColor: colors.border,
+                      borderWidth: 1,
+                    }
+                  : { backgroundColor: colors.brandSoft },
               ]}
             >
-              {post.author.isFollowedByMe ? 'Following' : 'Follow'}
-            </Text>
-          </Pressable>
-        ) : null}
-      </View>
-
-      {/* Badges & location */}
-      <View style={styles.tagRow}>
-        <View style={styles.categoryBadge}>
-          <Text style={styles.categoryBadgeText}>{categoryLabel}</Text>
-        </View>
-        {post.sportType ? (
-          <View style={styles.sportBadge}>
-            <Text style={styles.sportBadgeText}>{post.sportType}</Text>
-          </View>
-        ) : null}
-        {post.approvalStatus === 'PENDING' ? (
-          <View style={styles.pendingBadge}>
-            <Text style={styles.pendingBadgeText}>Pending Review</Text>
-          </View>
-        ) : null}
-        {post.location ? (
-          <View style={styles.locWrap}>
-            <MapPin size={11} color={COLORS.textMuted} />
-            <Text style={styles.locText} numberOfLines={1}>
-              {post.location}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-
-      {/* Caption */}
-      {post.caption ? (
-        <Pressable
-          disabled={isDetailView || !onOpenDetail}
-          onPress={() => onOpenDetail?.(post)}
-        >
-          <Text
-            style={styles.caption}
-            numberOfLines={isDetailView ? undefined : 5}
-          >
-            {post.caption}
-          </Text>
-          {!isDetailView && post.caption.length > 210 && onOpenDetail ? (
-            <Text style={styles.readMore}>View full update</Text>
-          ) : null}
-        </Pressable>
-      ) : null}
-
-      {/* Linked Entity Chips */}
-      {post.linkedTournament && onOpenEntity ? (
-        <Pressable
-          onPress={() => onOpenEntity(`/tournament/${post.linkedTournament!.id}`)}
-          style={styles.entityCard}
-        >
-          <Trophy size={15} color={COLORS.brand} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.entityEyebrow}>LINKED TOURNAMENT</Text>
-            <Text style={styles.entityTitle} numberOfLines={1}>
-              {post.linkedTournament.name}
-            </Text>
-          </View>
-        </Pressable>
-      ) : null}
-
-      {post.linkedAcademy && onOpenEntity ? (
-        <Pressable
-          onPress={() => onOpenEntity(`/academies/${post.linkedAcademy!.id}`)}
-          style={styles.entityCard}
-        >
-          <Building2 size={15} color={COLORS.emerald} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.entityEyebrow}>LINKED ACADEMY</Text>
-            <Text style={styles.entityTitle} numberOfLines={1}>
-              {post.linkedAcademy.name}
-              {post.linkedAcademy.city ? ` · ${post.linkedAcademy.city}` : ''}
-            </Text>
-          </View>
-        </Pressable>
-      ) : null}
-
-      {post.linkedTeam && onOpenEntity ? (
-        <Pressable
-          onPress={() => onOpenEntity(`/teams/${post.linkedTeam!.id}`)}
-          style={styles.entityCard}
-        >
-          <Users size={15} color={COLORS.brand} />
-          <View style={{ flex: 1 }}>
-            <Text style={styles.entityEyebrow}>LINKED TEAM</Text>
-            <Text style={styles.entityTitle} numberOfLines={1}>
-              {post.linkedTeam.name}
-              {post.linkedTeam.city ? ` · ${post.linkedTeam.city}` : ''}
-            </Text>
-          </View>
-        </Pressable>
-      ) : null}
-
-      {post.linkedPlayer && onOpenEntity ? (
-        <Pressable
-          onPress={() => onOpenEntity(`/players/${post.linkedPlayer!.id}`)}
-          style={styles.entityCard}
-        >
-          {post.linkedPlayer.isVerified ? (
-            <BadgeCheck size={15} color={COLORS.emerald} />
-          ) : (
-            <UserCheck size={15} color={COLORS.brand} />
-          )}
-          <View style={{ flex: 1 }}>
-            <Text style={styles.entityEyebrow}>LINKED PLAYER</Text>
-            <Text style={styles.entityTitle} numberOfLines={1}>
-              {post.linkedPlayer.name}
-              {post.linkedPlayer.sportType ? ` · ${post.linkedPlayer.sportType}` : ''}
-            </Text>
-          </View>
-        </Pressable>
-      ) : null}
-
-      {/* Media Gallery */}
-      {media.length === 1 ? (
-        media[0].type === 'video' ? (
-          <Pressable
-            onPress={() => openExternalVideo(media[0].url)}
-            style={styles.videoBox}
-          >
-            {media[0].thumbnailUrl ? (
-              <Image
-                source={{
-                  uri:
-                    resolveApiMediaUrl(media[0].thumbnailUrl) ||
-                    media[0].thumbnailUrl,
-                }}
-                style={styles.mediaSingle}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={[styles.mediaSingle, styles.videoPlaceholder]} />
-            )}
-            <View style={styles.videoOverlay}>
-              <View style={styles.playCircle}>
-                <Play size={22} color={COLORS.white} />
-              </View>
-              <Text style={styles.videoHint}>Tap to open video clip</Text>
-            </View>
-          </Pressable>
-        ) : media[0].type === 'image' ? (
-          <Image
-            source={{
-              uri: resolveApiMediaUrl(media[0].url) || media[0].url,
-            }}
-            style={styles.mediaSingle}
-            resizeMode="cover"
-          />
-        ) : null
-      ) : media.length > 1 ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.mediaStrip}
-        >
-          {media.map((m, idx) =>
-            m.type === 'video' ? (
-              <Pressable
-                key={`${m.url}-${idx}`}
-                onPress={() => openExternalVideo(m.url)}
-                style={styles.mediaStripVideo}
+              <Text
+                style={[
+                  styles.followBtnText,
+                  {
+                    color: post.author.isFollowedByMe
+                      ? colors.textBody
+                      : colors.brand,
+                  },
+                ]}
               >
-                {m.thumbnailUrl ? (
-                  <Image
-                    source={{
-                      uri:
-                        resolveApiMediaUrl(m.thumbnailUrl) || m.thumbnailUrl,
-                    }}
-                    style={styles.mediaStripItem}
-                    resizeMode="cover"
-                  />
-                ) : (
-                  <View
-                    style={[styles.mediaStripItem, styles.videoPlaceholder]}
-                  />
-                )}
-                <View style={styles.videoOverlay}>
-                  <View style={styles.playCircle}>
-                    <Play size={18} color={COLORS.white} />
-                  </View>
-                </View>
-              </Pressable>
-            ) : (
-              <Image
-                key={`${m.url}-${idx}`}
-                source={{ uri: resolveApiMediaUrl(m.url) || m.url }}
-                style={styles.mediaStripItem}
-                resizeMode="cover"
-              />
-            )
-          )}
-        </ScrollView>
+                {post.author.isFollowedByMe ? 'Following' : 'Follow'}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            onPress={() => setMenuOpen((v) => !v)}
+            style={styles.moreBtn}
+            hitSlop={8}
+            accessibilityLabel="Post options"
+          >
+            <MoreHorizontal size={20} color={colors.icon} />
+          </Pressable>
+        </View>
+      </View>
+
+      {/* Inline Post Options Dropdown */}
+      {menuOpen ? (
+        <View
+          style={[
+            styles.menuBar,
+            {
+              backgroundColor: colors.surfaceMuted,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          {isOwner && onEdit ? (
+            <Pressable
+              onPress={() => {
+                setMenuOpen(false);
+                onEdit(post);
+              }}
+              style={styles.menuItem}
+            >
+              <Pencil size={15} color={colors.textBody} />
+              <Text style={[styles.menuItemText, { color: colors.text }]}>Edit</Text>
+            </Pressable>
+          ) : null}
+          {isOwner && onDelete ? (
+            <Pressable
+              onPress={() => {
+                setMenuOpen(false);
+                onDelete(post);
+              }}
+              style={styles.menuItem}
+            >
+              <Trash2 size={15} color={colors.live} />
+              <Text style={[styles.menuItemText, { color: colors.live }]}>Delete</Text>
+            </Pressable>
+          ) : null}
+          {!isOwner && onHide ? (
+            <Pressable
+              onPress={() => {
+                setMenuOpen(false);
+                onHide(post);
+              }}
+              style={styles.menuItem}
+            >
+              <EyeOff size={15} color={colors.textBody} />
+              <Text style={[styles.menuItemText, { color: colors.text }]}>Hide</Text>
+            </Pressable>
+          ) : null}
+          {!isOwner && onReport ? (
+            <Pressable
+              onPress={() => {
+                setMenuOpen(false);
+                onReport(post);
+              }}
+              style={styles.menuItem}
+            >
+              <Flag size={15} color={colors.live} />
+              <Text style={[styles.menuItemText, { color: colors.live }]}>Report</Text>
+            </Pressable>
+          ) : null}
+        </View>
       ) : null}
 
-      {/* Engagement Actions */}
+      {/* Full-Bleed Instagram Media (Full Image + Double Tap Like + Pinch Zoom) */}
+      {media.length === 1 ? (
+        <ZoomablePostMedia
+          item={media[0]}
+          width={postMediaWidth}
+          aspectRatio={1}
+          onDoubleTapLike={handleDoubleTapLike}
+          onPressVideo={() => openExternalVideo(media[0].url)}
+          onZoomChange={onZoomChange}
+        />
+      ) : media.length > 1 ? (
+        <View style={styles.carouselWrap}>
+          <ScrollView
+            horizontal
+            pagingEnabled
+            showsHorizontalScrollIndicator={false}
+            onMomentumScrollEnd={handleCarouselScroll}
+          >
+            {media.map((m, idx) => (
+              <ZoomablePostMedia
+                key={`${m.url}-${idx}`}
+                item={m}
+                width={postMediaWidth}
+                aspectRatio={1}
+                onDoubleTapLike={handleDoubleTapLike}
+                onPressVideo={() => openExternalVideo(m.url)}
+                onZoomChange={onZoomChange}
+              />
+            ))}
+          </ScrollView>
+          <View style={styles.counterBadge}>
+            <Text style={styles.counterBadgeText}>
+              {slideIdx + 1}/{media.length}
+            </Text>
+          </View>
+        </View>
+      ) : null}
+
+      {/* Instagram-style Action Bar */}
       <View style={styles.actionsRow}>
         <View style={styles.actionsLeft}>
           <Pressable
             onPress={() => onToggleLike(post.id)}
-            style={styles.actionBtn}
+            style={styles.iconHit}
             hitSlop={6}
+            accessibilityLabel={post.likedByMe ? 'Unlike post' : 'Like post'}
           >
             <Heart
-              size={18}
-              color={post.likedByMe ? COLORS.live : COLORS.textSecondary}
-              fill={post.likedByMe ? COLORS.live : 'transparent'}
+              size={24}
+              color={post.likedByMe ? '#EF4444' : colors.text}
+              fill={post.likedByMe ? '#EF4444' : 'transparent'}
+              strokeWidth={1.9}
             />
-            <Text
-              style={[
-                styles.actionText,
-                post.likedByMe && { color: COLORS.live },
-              ]}
-            >
-              {post.likesCount}
-            </Text>
           </Pressable>
-
           <Pressable
             onPress={() => onOpenComments(post)}
-            style={styles.actionBtn}
+            style={styles.iconHit}
             hitSlop={6}
+            accessibilityLabel="Comments"
           >
-            <MessageCircle size={18} color={COLORS.textSecondary} />
-            <Text style={styles.actionText}>{post.commentsCount}</Text>
+            <MessageCircle size={23} color={colors.text} strokeWidth={1.9} />
           </Pressable>
-
           <Pressable
             onPress={() => onShare(post)}
-            style={styles.actionBtn}
+            style={styles.iconHit}
             hitSlop={6}
+            accessibilityLabel="Share post"
           >
-            <Share2 size={17} color={COLORS.textSecondary} />
-            <Text style={styles.actionText}>{post.sharesCount}</Text>
+            <Send size={22} color={colors.text} strokeWidth={1.9} />
           </Pressable>
         </View>
 
-        <View style={styles.actionsRight}>
-          <Pressable
-            onPress={() => onToggleBookmark(post.id)}
-            style={styles.iconAction}
-            hitSlop={6}
+        {/* Carousel Dots in Center */}
+        {media.length > 1 ? (
+          <View style={styles.dotsRow}>
+            {media.map((m, idx) => (
+              <View
+                key={`dot-${m.url}-${idx}`}
+                style={[
+                  styles.dot,
+                  {
+                    backgroundColor:
+                      idx === slideIdx
+                        ? colors.brand
+                        : isDark
+                          ? 'rgba(255,255,255,0.28)'
+                          : '#CBD5E1',
+                  },
+                ]}
+              />
+            ))}
+          </View>
+        ) : (
+          <View />
+        )}
+
+        <Pressable
+          onPress={() => onToggleBookmark(post.id)}
+          style={styles.iconHit}
+          hitSlop={6}
+          accessibilityLabel={post.bookmarkedByMe ? 'Remove bookmark' : 'Save post'}
+        >
+          <Bookmark
+            size={23}
+            color={post.bookmarkedByMe ? colors.brand : colors.text}
+            fill={post.bookmarkedByMe ? colors.brand : 'transparent'}
+            strokeWidth={1.9}
+          />
+        </Pressable>
+      </View>
+
+      {/* Post Details & Caption */}
+      <View style={styles.footerBody}>
+        <Text style={[styles.likesText, { color: colors.text }]}>
+          {post.likesCount.toLocaleString('en-IN')}{' '}
+          {post.likesCount === 1 ? 'like' : 'likes'}
+        </Text>
+
+        {/* Pending Approval Pill if applicable */}
+        {post.approvalStatus === 'PENDING' ? (
+          <View
+            style={[styles.pendingBadge, { backgroundColor: colors.amberSoft }]}
           >
-            <Bookmark
-              size={18}
-              color={post.bookmarkedByMe ? COLORS.brand : COLORS.textSecondary}
-              fill={post.bookmarkedByMe ? COLORS.brand : 'transparent'}
-            />
+            <Text style={[styles.pendingBadgeText, { color: colors.amber }]}>
+              Pending Admin Review
+            </Text>
+          </View>
+        ) : null}
+
+        {/* Caption with Bold Author Name (Instagram style) */}
+        {post.caption ? (
+          <Pressable
+            disabled={isDetailView || !onOpenDetail}
+            onPress={() => onOpenDetail?.(post)}
+          >
+            <Text
+              style={[styles.caption, { color: colors.text }]}
+              numberOfLines={isDetailView ? undefined : 3}
+            >
+              <Text style={styles.captionAuthor}>{authorName} </Text>
+              {post.caption}
+            </Text>
+            {!isDetailView && post.caption.length > 140 && onOpenDetail ? (
+              <Text style={[styles.moreText, { color: colors.muted }]}>more</Text>
+            ) : null}
           </Pressable>
+        ) : null}
 
-          {isOwner && onEdit ? (
-            <Pressable
-              onPress={() => onEdit(post)}
-              style={styles.iconAction}
-              hitSlop={6}
+        {/* Linked Entity Pills */}
+        {post.linkedTournament && onOpenEntity ? (
+          <Pressable
+            onPress={() =>
+              onOpenEntity(`/tournament/${post.linkedTournament!.id}`)
+            }
+            style={[
+              styles.entityCard,
+              { backgroundColor: colors.inputBg, borderColor: colors.border },
+            ]}
+          >
+            <Trophy size={14} color={colors.brand} />
+            <Text
+              style={[styles.entityTitle, { color: colors.text }]}
+              numberOfLines={1}
             >
-              <Pencil size={16} color={COLORS.textMuted} />
-            </Pressable>
-          ) : null}
+              {post.linkedTournament.name}
+            </Text>
+          </Pressable>
+        ) : null}
+        {post.linkedAcademy && onOpenEntity ? (
+          <Pressable
+            onPress={() => onOpenEntity(`/academies/${post.linkedAcademy!.id}`)}
+            style={[
+              styles.entityCard,
+              { backgroundColor: colors.inputBg, borderColor: colors.border },
+            ]}
+          >
+            <Building2 size={14} color={colors.emerald} />
+            <Text
+              style={[styles.entityTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {post.linkedAcademy.name}
+            </Text>
+          </Pressable>
+        ) : null}
+        {post.linkedTeam && onOpenEntity ? (
+          <Pressable
+            onPress={() => onOpenEntity(`/teams/${post.linkedTeam!.id}`)}
+            style={[
+              styles.entityCard,
+              { backgroundColor: colors.inputBg, borderColor: colors.border },
+            ]}
+          >
+            <Users size={14} color={colors.brand} />
+            <Text
+              style={[styles.entityTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {post.linkedTeam.name}
+            </Text>
+          </Pressable>
+        ) : null}
+        {post.linkedPlayer && onOpenEntity ? (
+          <Pressable
+            onPress={() => onOpenEntity(`/players/${post.linkedPlayer!.id}`)}
+            style={[
+              styles.entityCard,
+              { backgroundColor: colors.inputBg, borderColor: colors.border },
+            ]}
+          >
+            <UserCheck size={14} color={colors.emerald} />
+            <Text
+              style={[styles.entityTitle, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {post.linkedPlayer.name}
+            </Text>
+          </Pressable>
+        ) : null}
 
-          {isOwner && onDelete ? (
-            <Pressable
-              onPress={() => onDelete(post)}
-              style={styles.iconAction}
-              hitSlop={6}
-            >
-              <Trash2 size={16} color={COLORS.live} />
-            </Pressable>
-          ) : null}
+        {/* Comments Preview Link */}
+        {post.commentsCount > 0 ? (
+          <Pressable onPress={() => onOpenComments(post)}>
+            <Text style={[styles.viewComments, { color: colors.muted }]}>
+              View all {post.commentsCount} comments
+            </Text>
+          </Pressable>
+        ) : null}
 
-          {!isOwner && onHide ? (
-            <Pressable
-              onPress={() => onHide(post)}
-              style={styles.iconAction}
-              hitSlop={6}
-            >
-              <EyeOff size={16} color={COLORS.textMuted} />
-            </Pressable>
-          ) : null}
-
-          {!isOwner && onReport ? (
-            <Pressable
-              onPress={() => onReport(post)}
-              style={styles.iconAction}
-              hitSlop={6}
-            >
-              <Flag size={16} color={COLORS.textMuted} />
-            </Pressable>
+        {/* Category + Location tag line */}
+        <View style={styles.metaBottomRow}>
+          <View
+            style={[styles.categoryChip, { backgroundColor: colors.brandSoft }]}
+          >
+            <Text style={[styles.categoryChipText, { color: colors.brand }]}>
+              {categoryLabel}
+            </Text>
+          </View>
+          {post.location ? (
+            <View style={styles.locInline}>
+              <MapPin size={11} color={colors.muted} />
+              <Text
+                style={[styles.locInlineText, { color: colors.muted }]}
+                numberOfLines={1}
+              >
+                {post.location}
+              </Text>
+            </View>
           ) : null}
         </View>
       </View>
@@ -443,18 +824,16 @@ export function CommunityPostCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 16,
-    padding: 14,
-    gap: 10,
+    borderBottomWidth: 1,
+    paddingBottom: 14,
   },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    gap: 8,
   },
   authorLeft: {
     flex: 1,
@@ -462,167 +841,117 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 10,
   },
+  avatarRing: {
+    padding: 2,
+    borderRadius: 21,
+    borderWidth: 1.8,
+  },
+  authorNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   authorName: {
-    color: COLORS.textPrimary,
-    fontSize: 14.5,
+    fontSize: 13.5,
     fontWeight: '800',
+    flexShrink: 1,
+  },
+  timeText: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  authorSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
   },
   authorMeta: {
-    color: COLORS.textMuted,
     fontSize: 11.5,
   },
-  followBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 9,
-    backgroundColor: COLORS.brand,
-  },
-  followingBtn: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  followBtnText: {
-    color: COLORS.white,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  followingBtnText: {
-    color: COLORS.textSecondary,
-  },
-  tagRow: {
+  headerRight: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     gap: 6,
   },
-  categoryBadge: {
-    backgroundColor: COLORS.brandSoft,
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  followBtn: {
+    paddingHorizontal: 11,
+    paddingVertical: 5,
+    borderRadius: 8,
   },
-  categoryBadgeText: {
-    color: COLORS.brand,
-    fontSize: 10.5,
-    fontWeight: '800',
-  },
-  sportBadge: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  sportBadgeText: {
-    color: COLORS.textSecondary,
-    fontSize: 10.5,
-    fontWeight: '700',
-  },
-  pendingBadge: {
-    backgroundColor: 'rgba(245,158,11,0.16)',
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-  },
-  pendingBadgeText: {
-    color: COLORS.amber,
-    fontSize: 10.5,
-    fontWeight: '800',
-  },
-  locWrap: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    flexShrink: 1,
-  },
-  locText: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-  },
-  caption: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    lineHeight: 20,
-  },
-  readMore: {
-    color: COLORS.brand,
+  followBtnText: {
     fontSize: 12,
     fontWeight: '700',
-    marginTop: 4,
   },
-  entityCard: {
+  moreBtn: {
+    padding: 4,
+  },
+  menuBar: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginHorizontal: 12,
+    marginBottom: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  menuItem: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 11,
-    paddingHorizontal: 11,
-    paddingVertical: 9,
+    gap: 6,
   },
-  entityEyebrow: {
-    color: COLORS.textMuted,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  entityTitle: {
-    color: COLORS.textPrimary,
+  menuItemText: {
     fontSize: 13,
     fontWeight: '700',
   },
-  mediaSingle: {
-    width: '100%',
-    height: 220,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  mediaStrip: {
-    gap: 8,
-  },
-  mediaStripItem: {
-    width: 240,
-    height: 190,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  mediaStripVideo: {
+  carouselWrap: {
     position: 'relative',
-    borderRadius: 12,
-    overflow: 'hidden',
   },
-  videoBox: {
-    position: 'relative',
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-  videoPlaceholder: {
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  videoOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(0,0,0,0.42)',
+  mediaContainer: {
+    overflow: 'visible',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 6,
+  },
+  fullMedia: {
+    width: '100%',
+    height: '100%',
+  },
+  heartBurstWrap: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  counterBadge: {
+    position: 'absolute',
+    top: 12,
+    right: 12,
+    backgroundColor: 'rgba(15,23,42,0.72)',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  counterBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+  videoOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: 'rgba(0,0,0,0.34)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
   },
   playCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: COLORS.brand,
+    width: 54,
+    height: 54,
+    borderRadius: 27,
     alignItems: 'center',
     justifyContent: 'center',
   },
   videoHint: {
-    color: COLORS.white,
+    color: '#FFFFFF',
     fontSize: 12,
     fontWeight: '700',
   },
@@ -630,32 +959,101 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.border,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 6,
   },
   actionsLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 16,
   },
-  actionsRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+  iconHit: {
+    padding: 2,
   },
-  actionBtn: {
+  dotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingVertical: 4,
   },
-  actionText: {
-    color: COLORS.textSecondary,
-    fontSize: 12.5,
+  dot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+  },
+  footerBody: {
+    paddingHorizontal: 12,
+    gap: 5,
+  },
+  likesText: {
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+  pendingBadge: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  pendingBadgeText: {
+    fontSize: 11,
     fontWeight: '700',
   },
-  iconAction: {
-    padding: 4,
+  caption: {
+    fontSize: 13.5,
+    lineHeight: 19,
+  },
+  captionAuthor: {
+    fontWeight: '800',
+  },
+  moreText: {
+    fontSize: 13,
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  entityCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    marginTop: 2,
+  },
+  entityTitle: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    flex: 1,
+  },
+  viewComments: {
+    fontSize: 13,
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  metaBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 3,
+  },
+  categoryChip: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  categoryChipText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  locInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    flexShrink: 1,
+  },
+  locInlineText: {
+    fontSize: 11.5,
   },
 });

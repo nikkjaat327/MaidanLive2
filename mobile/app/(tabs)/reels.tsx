@@ -38,6 +38,7 @@ import { COLORS } from '../../src/theme/colors';
 import { formatCompactCount } from '../../src/utils/formatters';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { ReelCommentsSheet } from '../../src/components/reels/ReelCommentsSheet';
+import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
 
 type FeedMode = 'for-you' | 'verified' | 'following';
 const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
@@ -317,6 +318,7 @@ export default function ReelsScreen() {
 
   return (
     <SafeAreaView style={styles.container} edges={['top']}>
+      <SwipeTabWrapper currentTab="skills">
       {/* Top Overlay Header */}
       <View style={styles.topBar}>
         <View style={styles.modeTabs}>
@@ -496,6 +498,7 @@ export default function ReelsScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+      </SwipeTabWrapper>
     </SafeAreaView>
   );
 }

@@ -45,6 +45,7 @@ import {
   pickMediaFromLibrary,
 } from '../../src/utils/mediaPicker';
 import { useAuth } from '../../src/context/AuthContext';
+import { useTheme } from '../../src/context/ThemeContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import {
   COMMUNITY_SPORT_OPTIONS,
@@ -64,6 +65,9 @@ import {
   CommunityPostCard,
   formatRelativeTime,
 } from '../../src/components/community/CommunityPostCard';
+import { HuddleStudioModal } from '../../src/components/community/HuddleStudioModal';
+import { PostStudioModal } from '../../src/components/community/PostStudioModal';
+import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { COLORS } from '../../src/theme/colors';
 
@@ -84,6 +88,7 @@ function getHuddleBgColor(bgStyle?: string): string {
 
 export default function UpdatesScreen() {
   const { user } = useAuth();
+  const { colors, isDark } = useTheme();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ huddle?: string; create?: string }>();
   const scope = user?.id || 'guest';
@@ -96,6 +101,8 @@ export default function UpdatesScreen() {
   const [hiddenPostIds, setHiddenPostIds] = useState<string[]>([]);
   const [pendingNewPosts, setPendingNewPosts] = useState<SocialPostData[]>([]);
   const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [isZoomingPost, setIsZoomingPost] = useState(false);
+  const [postInitialMode, setPostInitialMode] = useState<'default' | 'photo' | 'text'>('default');
 
   // Huddles state
   const [viewerGroupIdx, setViewerGroupIdx] = useState<number | null>(null);
@@ -437,14 +444,17 @@ export default function UpdatesScreen() {
       return;
     }
     if (params.create === 'huddle') {
-      setHuddleMode('image');
-      setHuddleUploadError(null);
       setCreateHuddleOpen(true);
     } else if (params.create === 'text') {
-      setHuddleMode('text');
-      setHuddleUploadError(null);
-      setCreateHuddleOpen(true);
-    } else if (params.create === 'post' || params.create === 'photo') {
+      setEditingPost(null);
+      setPostInitialMode('text');
+      setPostModalOpen(true);
+    } else if (params.create === 'photo') {
+      setEditingPost(null);
+      setPostInitialMode('photo');
+      setPostModalOpen(true);
+    } else if (params.create === 'post') {
+      setPostInitialMode('default');
       openCreatePost();
     }
   }, [params.create, user, openCreatePost]);
@@ -929,124 +939,197 @@ export default function UpdatesScreen() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['bottom']}>
-      <Stack.Screen options={{ title: 'Community Updates' }} />
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.bg }]}
+      edges={['top']}
+    >
+      <Stack.Screen options={{ headerShown: false, title: 'Explore' }} />
 
-      {/* Top Action Strip */}
-      <View style={styles.topBar}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabStrip}
-        >
-          {tabs
-            .filter((t) => !t.authOnly || Boolean(user))
-            .map((item) => {
-              const active = tab === item.id;
-              return (
-                <Pressable
-                  key={item.id}
-                  onPress={() => setTab(item.id)}
-                  style={[styles.tabChip, active && styles.tabChipActive]}
-                >
-                  <Text
-                    style={[styles.tabChipText, active && styles.tabChipTextActive]}
-                  >
-                    {item.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-        </ScrollView>
-        <Pressable
-          onPress={() => setFilterOpen(true)}
+      <SwipeTabWrapper currentTab="explore" enabled={!isZoomingPost}>
+        {/* Instagram-style Explore Header */}
+        <View
           style={[
-            styles.iconTopBtn,
-            activeFilterCount > 0 && { borderColor: COLORS.brand },
+            styles.topBar,
+            { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
           ]}
         >
-          <SlidersHorizontal size={16} color={COLORS.textPrimary} />
-        </Pressable>
-        <Pressable onPress={openCreatePost} style={styles.newPostBtn}>
-          <Plus size={16} color={COLORS.white} />
-        </Pressable>
-      </View>
-
-      {pendingNewPosts.length > 0 ? (
-        <Pressable onPress={applyPendingPosts} style={styles.newUpdatesPill}>
-          <ArrowUp size={13} color={COLORS.white} />
-          <Text style={styles.newUpdatesText}>
-            {pendingNewPosts.length === 1
-              ? '1 new update'
-              : `${pendingNewPosts.length} new updates`}
+          <Text
+            style={{
+              color: colors.text,
+              fontSize: 20,
+              fontWeight: '800',
+              letterSpacing: -0.4,
+              marginRight: 6,
+            }}
+          >
+            Explore
           </Text>
-        </Pressable>
-      ) : null}
-
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={postsQuery.isRefetching && !postsQuery.isLoading}
-            onRefresh={() => void onRefresh()}
-            tintColor={COLORS.brand}
-            colors={[COLORS.brand]}
-            progressBackgroundColor={COLORS.surface}
-          />
-        }
-      >
-        {/* 24h Huddles Strip */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.huddleStrip}
-        >
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabStrip}
+          >
+            {tabs
+              .filter((t) => !t.authOnly || Boolean(user))
+              .map((item) => {
+                const active = tab === item.id;
+                return (
+                  <Pressable
+                    key={item.id}
+                    onPress={() => setTab(item.id)}
+                    style={[
+                      styles.tabChip,
+                      {
+                        backgroundColor: active ? colors.brand : colors.surfaceMuted,
+                        borderColor: active ? colors.brand : colors.border,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.tabChipText,
+                        { color: active ? '#FFFFFF' : colors.textBody },
+                      ]}
+                    >
+                      {item.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+          </ScrollView>
+          <Pressable
+            onPress={() => setFilterOpen(true)}
+            style={[
+              styles.iconTopBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor: activeFilterCount > 0 ? colors.brand : colors.border,
+              },
+            ]}
+          >
+            <SlidersHorizontal size={16} color={colors.text} />
+          </Pressable>
           <Pressable
             onPress={() => {
-              if (!user) {
-                router.push('/login');
-                return;
-              }
-              setCreateHuddleOpen(true);
+              setPostInitialMode('default');
+              openCreatePost();
             }}
-            style={styles.huddleTile}
+            style={[styles.newPostBtn, { backgroundColor: colors.brand }]}
           >
-            <View style={styles.addHuddleRing}>
-              <Plus size={22} color={COLORS.brand} />
-            </View>
-            <Text style={styles.huddleLabel} numberOfLines={1}>
-              Add Huddle
+            <Plus size={16} color="#FFFFFF" />
+          </Pressable>
+        </View>
+
+        {pendingNewPosts.length > 0 ? (
+          <Pressable
+            onPress={applyPendingPosts}
+            style={[styles.newUpdatesPill, { backgroundColor: colors.brand }]}
+          >
+            <ArrowUp size={13} color="#FFFFFF" />
+            <Text style={styles.newUpdatesText}>
+              {pendingNewPosts.length === 1
+                ? '1 new update'
+                : `${pendingNewPosts.length} new updates`}
             </Text>
           </Pressable>
+        ) : null}
 
-          {huddleGroups.map((g, idx) => (
+        <ScrollView
+          scrollEnabled={!isZoomingPost}
+          contentContainerStyle={[
+            styles.scrollContent,
+            { paddingHorizontal: 0, gap: 0, backgroundColor: colors.bg },
+          ]}
+          refreshControl={
+            <RefreshControl
+              refreshing={postsQuery.isRefetching && !postsQuery.isLoading}
+              onRefresh={() => void onRefresh()}
+              tintColor={colors.brand}
+              colors={[colors.brand]}
+              progressBackgroundColor={colors.surface}
+            />
+          }
+        >
+          {/* 24h Huddles Strip */}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={[
+              styles.huddleStrip,
+              {
+                backgroundColor: colors.surface,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.border,
+                paddingHorizontal: 12,
+                paddingVertical: 12,
+              },
+            ]}
+          >
             <Pressable
-              key={g.author.id || idx}
               onPress={() => {
-                setStandaloneGroup(null);
-                setViewerItemIdx(0);
-                setViewerGroupIdx(idx);
+                if (!user) {
+                  router.push('/login');
+                  return;
+                }
+                setCreateHuddleOpen(true);
               }}
               style={styles.huddleTile}
             >
               <View
                 style={[
-                  styles.huddleRing,
-                  g.hasUnseen ? styles.huddleRingUnseen : styles.huddleRingSeen,
+                  styles.addHuddleRing,
+                  {
+                    backgroundColor: colors.brandSoft,
+                    borderColor: colors.brand,
+                  },
                 ]}
               >
-                <TeamAvatar
-                  name={g.author.name}
-                  logoUrl={g.author.avatarUrl}
-                  size={50}
-                />
+                <Plus size={22} color={colors.brand} />
               </View>
-              <Text style={styles.huddleLabel} numberOfLines={1}>
-                {g.isOwn ? 'You' : g.author.name}
+              <Text
+                style={[styles.huddleLabel, { color: colors.textBody }]}
+                numberOfLines={1}
+              >
+                Your Huddle
               </Text>
             </Pressable>
-          ))}
-        </ScrollView>
+
+            {huddleGroups.map((g, idx) => (
+              <Pressable
+                key={g.author.id || idx}
+                onPress={() => {
+                  setStandaloneGroup(null);
+                  setViewerItemIdx(0);
+                  setViewerGroupIdx(idx);
+                }}
+                style={styles.huddleTile}
+              >
+                <View
+                  style={[
+                    styles.huddleRing,
+                    g.hasUnseen
+                      ? { borderColor: colors.brand, borderWidth: 2.5 }
+                      : {
+                          borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
+                          borderWidth: 1.5,
+                        },
+                  ]}
+                >
+                  <TeamAvatar
+                    name={g.author.name}
+                    logoUrl={g.author.avatarUrl}
+                    size={54}
+                  />
+                </View>
+                <Text
+                  style={[styles.huddleLabel, { color: colors.textBody }]}
+                  numberOfLines={1}
+                >
+                  {g.isOwn ? 'You' : g.author.name}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
 
         {banner ? (
           <Pressable
@@ -1145,6 +1228,7 @@ export default function UpdatesScreen() {
                   setReportDetails('');
                 }}
                 onOpenEntity={handleOpenEntity}
+                onZoomChange={setIsZoomingPost}
               />
             ))}
 
@@ -1154,19 +1238,28 @@ export default function UpdatesScreen() {
                 onPress={() => void postsQuery.fetchNextPage()}
                 style={[
                   styles.secondaryBtn,
+                  {
+                    marginHorizontal: 14,
+                    marginVertical: 14,
+                    backgroundColor: colors.surface,
+                    borderColor: colors.border,
+                  },
                   postsQuery.isFetchingNextPage && { opacity: 0.6 },
                 ]}
               >
                 {postsQuery.isFetchingNextPage ? (
-                  <ActivityIndicator size="small" color={COLORS.textPrimary} />
+                  <ActivityIndicator size="small" color={colors.text} />
                 ) : (
-                  <Text style={styles.secondaryBtnText}>Load More Updates</Text>
+                  <Text style={[styles.secondaryBtnText, { color: colors.text }]}>
+                    Load More Updates
+                  </Text>
                 )}
               </Pressable>
             ) : null}
           </>
         )}
       </ScrollView>
+      </SwipeTabWrapper>
 
       {/* Filter Modal */}
       <Modal
@@ -1301,415 +1394,37 @@ export default function UpdatesScreen() {
         </View>
       </Modal>
 
-      {/* Create / Edit Post Modal */}
-      <Modal
-        visible={postModalOpen}
-        animationType="slide"
-        onRequestClose={() => setPostModalOpen(false)}
-      >
-        <SafeAreaView style={styles.modalScreen} edges={['top', 'bottom']}>
-          <KeyboardAvoidingView
-            style={{ flex: 1 }}
-            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          >
-            <View style={styles.modalHeader}>
-              <Text style={styles.dialogTitle}>
-                {editingPost ? 'Edit Update' : 'Share an Update'}
-              </Text>
-              <Pressable onPress={() => setPostModalOpen(false)} hitSlop={8}>
-                <X size={20} color={COLORS.textPrimary} />
-              </Pressable>
-            </View>
-            <ScrollView contentContainerStyle={styles.modalBody}>
-              <Text style={styles.fieldLabel}>Category</Text>
-              <View style={styles.chipRow}>
-                {POST_CATEGORY_OPTIONS.map((c) => {
-                  const active = postCategory === c.value;
-                  return (
-                    <Pressable
-                      key={c.value}
-                      onPress={() => setPostCategory(c.value)}
-                      style={[styles.filterChip, active && styles.filterChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          active && { color: COLORS.white },
-                        ]}
-                      >
-                        {c.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+      {/* Multi-Step Post Studio (Select -> Edit -> Publish) */}
+      <PostStudioModal
+        open={postModalOpen}
+        editingPost={editingPost}
+        initialMode={postInitialMode}
+        onClose={() => {
+          setPostModalOpen(false);
+          setEditingPost(null);
+        }}
+        onSaved={(saved, mode) => {
+          if (mode === 'edit') {
+            updatePostsCache((prev) =>
+              prev.map((p) => (p.id === saved.id ? saved : p))
+            );
+            showNotice('ok', 'Post updated.');
+          } else {
+            prependPost(saved);
+            showNotice('ok', 'Post published!');
+          }
+        }}
+      />
 
-              <Text style={styles.fieldLabel}>Sport</Text>
-              <View style={styles.chipRow}>
-                {COMMUNITY_SPORT_OPTIONS.map((sp) => {
-                  const active = postSport === sp;
-                  return (
-                    <Pressable
-                      key={sp}
-                      onPress={() => setPostSport(sp)}
-                      style={[styles.filterChip, active && styles.filterChipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.filterChipText,
-                          active && { color: COLORS.white },
-                        ]}
-                      >
-                        {sp}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-
-              <Text style={styles.fieldLabel}>Caption *</Text>
-              <TextInput
-                value={postCaption}
-                onChangeText={setPostCaption}
-                placeholder="Share match highlights, squad updates, or announcements..."
-                placeholderTextColor={COLORS.textMuted}
-                style={[styles.input, { minHeight: 110, textAlignVertical: 'top' }]}
-                multiline
-                maxLength={1500}
-              />
-
-              <Text style={styles.fieldLabel}>Location (Optional)</Text>
-              <TextInput
-                value={postLocation}
-                onChangeText={setPostLocation}
-                placeholder="e.g. Jaipur, Rajasthan"
-                placeholderTextColor={COLORS.textMuted}
-                style={styles.input}
-                maxLength={100}
-              />
-
-              <Text style={styles.fieldLabel}>Upload Photo / Video</Text>
-              <View style={styles.uploadActionRow}>
-                <Pressable
-                  disabled={postUploading}
-                  onPress={() => void handleUploadPostMedia('library')}
-                  style={[styles.uploadPickerBtn, postUploading && { opacity: 0.6 }]}
-                >
-                  <ImagePlus size={18} color={COLORS.brand} />
-                  <Text style={styles.uploadPickerText}>Gallery</Text>
-                </Pressable>
-                <Pressable
-                  disabled={postUploading}
-                  onPress={() => void handleUploadPostMedia('camera')}
-                  style={[styles.uploadPickerBtn, postUploading && { opacity: 0.6 }]}
-                >
-                  <Camera size={18} color={COLORS.brand} />
-                  <Text style={styles.uploadPickerText}>Camera</Text>
-                </Pressable>
-              </View>
-
-              {postUploading ? (
-                <View style={styles.uploadStatusRow}>
-                  <ActivityIndicator size="small" color={COLORS.brand} />
-                  <Text style={styles.helperText}>Uploading media to server...</Text>
-                </View>
-              ) : null}
-
-              {postUploadError ? (
-                <Text style={styles.uploadErrorText}>{postUploadError}</Text>
-              ) : null}
-
-              {postUploadedMedia.length > 0 ? (
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.previewStrip}
-                >
-                  {postUploadedMedia.map((m, idx) => {
-                    const thumb = resolveApiMediaUrl(m.thumbnailUrl || m.url) || m.url;
-                    return (
-                      <View key={`${m.url}-${idx}`} style={styles.previewTile}>
-                        <Image
-                          source={{ uri: thumb }}
-                          style={styles.previewImage}
-                          resizeMode="cover"
-                        />
-                        {m.type === 'video' ? (
-                          <View style={styles.previewVideoBadge}>
-                            <Video size={12} color={COLORS.white} />
-                            <Text style={styles.previewVideoText}>VIDEO</Text>
-                          </View>
-                        ) : null}
-                        <Pressable
-                          onPress={() =>
-                            setPostUploadedMedia((prev) =>
-                              prev.filter((_, i) => i !== idx)
-                            )
-                          }
-                          style={styles.previewRemoveBtn}
-                          hitSlop={6}
-                        >
-                          <X size={13} color={COLORS.white} />
-                        </Pressable>
-                      </View>
-                    );
-                  })}
-                </ScrollView>
-              ) : null}
-
-              <Text style={styles.fieldLabel}>Or paste Image URL (Optional)</Text>
-              <TextInput
-                value={postImageUrls}
-                onChangeText={setPostImageUrls}
-                placeholder="https://..."
-                placeholderTextColor={COLORS.textMuted}
-                style={[styles.input, { minHeight: 54, textAlignVertical: 'top' }]}
-                multiline
-                autoCapitalize="none"
-              />
-
-              <Pressable
-                disabled={postBusy || postUploading}
-                onPress={() => void handleSavePost()}
-                style={[styles.primaryBtn, (postBusy || postUploading) && { opacity: 0.6 }]}
-              >
-                {postBusy ? (
-                  <ActivityIndicator size="small" color={COLORS.white} />
-                ) : (
-                  <Text style={styles.primaryBtnText}>
-                    {editingPost ? 'Save Changes' : 'Publish Update'}
-                  </Text>
-                )}
-              </Pressable>
-            </ScrollView>
-          </KeyboardAvoidingView>
-        </SafeAreaView>
-      </Modal>
-
-      {/* Create 24h Huddle Modal */}
-      <Modal
-        visible={createHuddleOpen}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setCreateHuddleOpen(false)}
-      >
-        <View style={styles.overlay}>
-          <View style={styles.dialogCard}>
-            <View style={styles.dialogHeader}>
-              <Text style={styles.dialogTitle}>New 24h Huddle</Text>
-              <Pressable onPress={() => setCreateHuddleOpen(false)} hitSlop={8}>
-                <X size={20} color={COLORS.textPrimary} />
-              </Pressable>
-            </View>
-
-            <View style={styles.chipRow}>
-              <Pressable
-                onPress={() => {
-                  setHuddleMode('text');
-                  setHuddleUploadError(null);
-                }}
-                style={[
-                  styles.filterChip,
-                  huddleMode === 'text' && styles.filterChipActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    huddleMode === 'text' && { color: COLORS.white },
-                  ]}
-                >
-                  Text Story
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  setHuddleMode('image');
-                  setHuddleUploadError(null);
-                }}
-                style={[
-                  styles.filterChip,
-                  (huddleMode === 'image' || huddleMode === 'video') &&
-                    styles.filterChipActive,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.filterChipText,
-                    (huddleMode === 'image' || huddleMode === 'video') && {
-                      color: COLORS.white,
-                    },
-                  ]}
-                >
-                  Photo / Video
-                </Text>
-              </Pressable>
-            </View>
-
-            {huddleMode === 'text' ? (
-              <>
-                <TextInput
-                  value={huddleText}
-                  onChangeText={setHuddleText}
-                  placeholder="Write your 24h story update..."
-                  placeholderTextColor={COLORS.textMuted}
-                  style={[styles.input, { minHeight: 88, textAlignVertical: 'top' }]}
-                  multiline
-                  maxLength={240}
-                />
-                <View style={styles.chipRow}>
-                  {HUDDLE_BG_STYLES.map((bg) => (
-                    <Pressable
-                      key={bg.key}
-                      onPress={() => setHuddleBg(bg.key)}
-                      style={[
-                        styles.bgDot,
-                        { backgroundColor: bg.color },
-                        huddleBg === bg.key && styles.bgDotActive,
-                      ]}
-                    />
-                  ))}
-                </View>
-              </>
-            ) : (
-              <>
-                <View style={styles.uploadActionRow}>
-                  <Pressable
-                    disabled={huddleUploading}
-                    onPress={() => void handleUploadHuddleMedia('library')}
-                    style={[styles.uploadPickerBtn, huddleUploading && { opacity: 0.6 }]}
-                  >
-                    <ImagePlus size={18} color={COLORS.brand} />
-                    <Text style={styles.uploadPickerText}>Gallery</Text>
-                  </Pressable>
-                  <Pressable
-                    disabled={huddleUploading}
-                    onPress={() => void handleUploadHuddleMedia('camera')}
-                    style={[styles.uploadPickerBtn, huddleUploading && { opacity: 0.6 }]}
-                  >
-                    <Camera size={18} color={COLORS.brand} />
-                    <Text style={styles.uploadPickerText}>Camera</Text>
-                  </Pressable>
-                </View>
-
-                {huddleUploading ? (
-                  <View style={styles.uploadStatusRow}>
-                    <ActivityIndicator size="small" color={COLORS.brand} />
-                    <Text style={styles.helperText}>Uploading story media...</Text>
-                  </View>
-                ) : null}
-
-                {huddleUploadError ? (
-                  <Text style={styles.uploadErrorText}>{huddleUploadError}</Text>
-                ) : null}
-
-                {huddleUploadedMedia ? (
-                  <View style={styles.huddlePreviewCard}>
-                    <Image
-                      source={{
-                        uri:
-                          resolveApiMediaUrl(
-                            huddleUploadedMedia.thumbnailUrl ||
-                              huddleUploadedMedia.url
-                          ) || huddleUploadedMedia.url,
-                      }}
-                      style={styles.huddlePreviewImage}
-                      resizeMode="cover"
-                    />
-                    {huddleUploadedMedia.type === 'video' ? (
-                      <View style={styles.previewVideoBadge}>
-                        <Video size={12} color={COLORS.white} />
-                        <Text style={styles.previewVideoText}>VIDEO</Text>
-                      </View>
-                    ) : null}
-                    <Pressable
-                      onPress={() => setHuddleUploadedMedia(null)}
-                      style={styles.previewRemoveBtn}
-                      hitSlop={6}
-                    >
-                      <X size={14} color={COLORS.white} />
-                    </Pressable>
-                  </View>
-                ) : (
-                  <TextInput
-                    value={huddleImageUrl}
-                    onChangeText={setHuddleImageUrl}
-                    placeholder="Or paste https:// image URL"
-                    placeholderTextColor={COLORS.textMuted}
-                    style={styles.input}
-                    autoCapitalize="none"
-                  />
-                )}
-
-                <TextInput
-                  value={huddleCaption}
-                  onChangeText={setHuddleCaption}
-                  placeholder="Optional caption..."
-                  placeholderTextColor={COLORS.textMuted}
-                  style={styles.input}
-                  maxLength={180}
-                />
-              </>
-            )}
-
-            <View style={styles.chipRow}>
-              {COMMUNITY_SPORT_OPTIONS.map((sp) => (
-                <Pressable
-                  key={sp}
-                  onPress={() => setHuddleSport(sp)}
-                  style={[
-                    styles.filterChip,
-                    huddleSport === sp && styles.filterChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      huddleSport === sp && { color: COLORS.white },
-                    ]}
-                  >
-                    {sp}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <View style={styles.chipRow}>
-              {(['public', 'followers'] as const).map((pv) => (
-                <Pressable
-                  key={pv}
-                  onPress={() => setHuddlePrivacy(pv)}
-                  style={[
-                    styles.filterChip,
-                    huddlePrivacy === pv && styles.filterChipActive,
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.filterChipText,
-                      huddlePrivacy === pv && { color: COLORS.white },
-                    ]}
-                  >
-                    {pv === 'public' ? 'Public' : 'Followers'}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-
-            <Pressable
-              disabled={huddleBusy || huddleUploading}
-              onPress={() => void handleCreateHuddle()}
-              style={[styles.primaryBtn, (huddleBusy || huddleUploading) && { opacity: 0.6 }]}
-            >
-              {huddleBusy ? (
-                <ActivityIndicator size="small" color={COLORS.white} />
-              ) : (
-                <Text style={styles.primaryBtnText}>Publish Huddle</Text>
-              )}
-            </Pressable>
-          </View>
-        </View>
-      </Modal>
+      {/* Multi-Step Huddle Studio (Select -> Edit -> Share) */}
+      <HuddleStudioModal
+        open={createHuddleOpen}
+        onClose={() => setCreateHuddleOpen(false)}
+        onCreated={() => {
+          void huddlesQuery.refetch();
+          showNotice('ok', 'Huddle shared!');
+        }}
+      />
 
       {/* Huddle Viewer Modal */}
       <Modal
