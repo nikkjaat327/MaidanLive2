@@ -113,12 +113,24 @@ export function PrimaryPagerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSwipeLock = useCallback((lockId: string, locked: boolean) => {
+    const prevEmpty = swipeLocksRef.current.size === 0;
     if (locked) {
       swipeLocksRef.current.add(lockId);
     } else {
       swipeLocksRef.current.delete(lockId);
     }
-    setScrollEnabled(swipeLocksRef.current.size === 0);
+    const nextEmpty = swipeLocksRef.current.size === 0;
+    if (prevEmpty !== nextEmpty) {
+      const scroller = scrollRef.current as
+        | (ScrollViewHandle & { setNativeProps?: (props: { scrollEnabled: boolean }) => void })
+        | null;
+      try {
+        scroller?.setNativeProps?.({ scrollEnabled: nextEmpty });
+      } catch {
+        // Fallback to React state below
+      }
+      setScrollEnabled(nextEmpty);
+    }
   }, []);
 
   const setActiveIndexSilent = useCallback((idx: number) => {

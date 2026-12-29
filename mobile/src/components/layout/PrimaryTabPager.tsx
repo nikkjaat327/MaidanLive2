@@ -10,7 +10,6 @@ import {
 import { usePathname } from 'expo-router';
 import { useTheme } from '../../context/ThemeContext';
 import {
-  getPrimaryTabIndex,
   isPrimaryPathname,
   PagerSlotProvider,
   PRIMARY_TABS,
@@ -33,18 +32,21 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
   const { colors } = useTheme();
   const pager = usePrimaryPager();
 
-  const lastRouteTabRef = useRef<string | null>(null);
+  const pagerRef = useRef(pager);
+  pagerRef.current = pager;
+  const lastPathnameRef = useRef<string | null>(null);
+  const initialAlignedRef = useRef(false);
   const [visited, setVisited] = useState<Set<number>>(() => new Set([0, 1]));
 
   const pageWidth = Math.max(1, width);
 
   useEffect(() => {
-    pager?.setPageWidth(pageWidth);
-  }, [pageWidth, pager]);
+    pagerRef.current?.setPageWidth(pageWidth);
+  }, [pageWidth]);
 
   useEffect(() => {
-    pager?.setIsPagerVisible(visible);
-  }, [visible, pager]);
+    pagerRef.current?.setIsPagerVisible(visible);
+  }, [visible]);
 
   // Keep adjacent tabs mounted so swiping immediately shows real neighbor content
   const activeIdx = pager?.activeIndex ?? 0;
@@ -62,48 +64,81 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
     });
   }, [activeIdx]);
 
-  // Sync pager when navigating via deep link, Back button, or from a pushed detail screen
+  // Sync pager ONLY when pathname actually changes or an explicit pending tab is set.
+  // Never depend on `pager` object identity (which changes every time activeIndex updates!).
   useEffect(() => {
-    if (!pager) return;
+    const p = pagerRef.current;
+    if (!p) return;
     const matchedTab = isPrimaryPathname(pathname);
     if (!matchedTab) {
-      lastRouteTabRef.current = null;
+      lastPathnameRef.current = null;
       return;
     }
-    const pending = pager.pendingTabRef.current;
+    const pending = p.pendingTabRef.current;
     if (pending) {
-      pager.pendingTabRef.current = null;
-      lastRouteTabRef.current = pending;
-      pager.goToTab(pending, false);
+      p.pendingTabRef.current = null;
+      lastPathnameRef.current = pathname;
+      p.goToTab(pending, false);
       return;
     }
-    if (lastRouteTabRef.current !== matchedTab) {
-      lastRouteTabRef.current = matchedTab;
-      pager.goToTab(matchedTab, false);
+    // Only navigate on initial mount or when entering from a different route path
+    if (lastPathnameRef.current === null && !initialAlignedRef.current) {
+      initialAlignedRef.current = true;
+      lastPathnameRef.current = pathname;
+      p.goToTab(matchedTab, false);
+      return;
     }
-  }, [pathname, pager]);
+    if (lastPathnameRef.current !== pathname) {
+      const prevWasNonPrimary = lastPathnameRef.current === null;
+      lastPathnameRef.current = pathname;
+      // If returning via Back button from a non-primary stack screen (e.g. Profile),
+      // stay on whichever tab the user was last viewing instead of snapping back to Home.
+      if (prevWasNonPrimary) {
+        p.goToTab(PRIMARY_TABS[p.activeIndex] || matchedTab, false);
+      } else {
+        p.goToTab(matchedTab, false);
+      }
+    }
+  }, [pathname]);
 
   // Re-align scroll position when screen width changes (rotation / resize)
   useEffect(() => {
-    if (!pager) return;
-    const targetX = pager.activeIndex * pageWidth;
-    pager.scrollX.setValue(targetX);
-    pager.goToTab(PRIMARY_TABS[pager.activeIndex] || 'home', false);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const p = pagerRef.current;
+    if (!p) return;
+    const targetX = p.activeIndex * pageWidth;
+    p.scrollX.setValue(targetX);
+    p.goToTab(PRIMARY_TABS[p.activeIndex] || 'home', false);
   }, [pageWidth]);
 
   const handleMomentumEnd = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
-      if (!pager) return;
+      const p = pagerRef.current;
+      if (!p) return;
       const offsetX = e.nativeEvent.contentOffset.x;
       const nextIdx = Math.round(offsetX / pageWidth);
       const clamped = Math.max(0, Math.min(PRIMARY_TABS.length - 1, nextIdx));
-      if (clamped !== pager.activeIndex) {
-        pager.setActiveIndexSilent(clamped);
-        lastRouteTabRef.current = PRIMARY_TABS[clamped];
+      p.scrollX.setValue(clamped * pageWidth);
+      if (clamped !== p.activeIndex) {
+        p.setActiveIndexSilent(clamped);
       }
     },
-    [pageWidth, pager]
+    [pageWidth]
+  );
+
+  const handleScrollEndDrag = useCallback(
+    (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const p = pagerRef.current;
+      if (!p) return;
+      const vx = Math.abs(e.nativeEvent.velocity?.x ?? 0);
+      if (vx > 0.15) return; // momentum will handle it
+      const offsetX = e.nativeEvent.contentOffset.x;
+      const nextIdx = Math.round(offsetX / pageWidth);
+      const clamped = Math.max(0, Math.min(PRIMARY_TABS.length - 1, nextIdx));
+      if (clamped !== p.activeIndex) {
+        p.setActiveIndexSilent(clamped);
+      }
+    },
+    [pageWidth]
   );
 
   if (!pager) return null;
@@ -152,14 +187,11 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
         scrollEnabled={visible && pager.scrollEnabled}
         scrollEventThrottle={16}
         keyboardShouldPersistTaps="handled"
-        contentOffset={{
-          x: getPrimaryTabIndex(pager.activeTab) * pageWidth,
-          y: 0,
-        }}
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { x: pager.scrollX } } }],
           { useNativeDriver: false }
         )}
+        onScrollEndDrag={handleScrollEndDrag}
         onMomentumScrollEnd={handleMomentumEnd}
         style={styles.scroller}
       >

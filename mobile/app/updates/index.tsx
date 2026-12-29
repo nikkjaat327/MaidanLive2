@@ -81,6 +81,8 @@ import {
   type ShareToChatPayload,
 } from '../../src/components/community/ShareToChatModal';
 import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
+import { IndependentHorizontalScroll } from '../../src/components/common/IndependentHorizontalScroll';
+import { scrollTabIntoSmartView } from '../../src/utils/smartTabScroll';
 import { useIsInsidePagerSlot } from '../../src/context/PrimaryPagerContext';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { COLORS } from '../../src/theme/colors';
@@ -115,6 +117,8 @@ export function UpdatesScreenContent() {
 
   const [tab, setTab] = useState<FeedTab>('all');
   const tabScrollRef = useRef<ScrollView | null>(null);
+  const tabViewportWidthRef = useRef(0);
+  const tabContentWidthRef = useRef(0);
   const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
   const handledCreateParamRef = useRef<string | null>(null);
   const [mediaFilter, setMediaFilter] = useState<MediaFilter>('all');
@@ -182,14 +186,21 @@ export function UpdatesScreenContent() {
     [toast]
   );
 
+  const visibleTabKeysRef = useRef<FeedTab[]>(['all', 'following', 'tournaments', 'academies', 'teams', 'saved']);
+
   const handleSelectTopTab = useCallback((nextTab: FeedTab) => {
     setTab(nextTab);
-    const layout = tabLayoutsRef.current[nextTab];
-    if (nextTab === 'all') {
-      tabScrollRef.current?.scrollTo({ x: 0, animated: true });
-    } else if (layout) {
-      tabScrollRef.current?.scrollTo({ x: Math.max(0, layout.x - 36), animated: true });
-    }
+    requestAnimationFrame(() => {
+      scrollTabIntoSmartView(
+        tabScrollRef,
+        tabViewportWidthRef.current,
+        tabContentWidthRef.current,
+        tabLayoutsRef.current,
+        visibleTabKeysRef.current,
+        nextTab,
+        true
+      );
+    });
   }, []);
 
   const category =
@@ -1120,6 +1131,7 @@ export function UpdatesScreenContent() {
   };
 
   const visibleTabs = tabs.filter((t) => !t.authOnly || Boolean(user));
+  visibleTabKeysRef.current = visibleTabs.map((t) => t.id);
 
   return (
     <SafeAreaView
@@ -1134,12 +1146,17 @@ export function UpdatesScreenContent() {
             { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
           ]}
         >
-          <ScrollView
+          <IndependentHorizontalScroll
             ref={tabScrollRef}
-            horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.tabStrip}
             style={{ flex: 1 }}
+            onLayout={(e) => {
+              tabViewportWidthRef.current = e.nativeEvent.layout.width;
+            }}
+            onContentSizeChange={(w) => {
+              tabContentWidthRef.current = w;
+            }}
           >
             {visibleTabs.map((item) => {
               const active = tab === item.id;
@@ -1172,7 +1189,7 @@ export function UpdatesScreenContent() {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </IndependentHorizontalScroll>
           <Pressable
             onPress={() => setFilterOpen(true)}
             style={[
@@ -1219,8 +1236,7 @@ export function UpdatesScreenContent() {
           }
         >
           {/* 24h Story Strip (matching attached screenshot & webapp HuddleStrip) */}
-          <ScrollView
-            horizontal
+          <IndependentHorizontalScroll
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={[
               styles.huddleStrip,
@@ -1318,7 +1334,7 @@ export function UpdatesScreenContent() {
                 </Pressable>
               ))
             )}
-          </ScrollView>
+          </IndependentHorizontalScroll>
 
         {postsQuery.isLoading ? (
           <View style={styles.loadingBox}>

@@ -43,6 +43,11 @@ import { SPORT_KEYS, resolveStreamThumbnailUrl } from '../../src/utils/formatter
 import { SportGlyph } from '../../src/components/home/SportGlyph';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
+import {
+  IndependentHorizontalFlatList,
+  IndependentHorizontalScroll,
+} from '../../src/components/common/IndependentHorizontalScroll';
+import { scrollTabIntoSmartView } from '../../src/utils/smartTabScroll';
 import { useIsInsidePagerSlot } from '../../src/context/PrimaryPagerContext';
 import {
   HeroMatchCard,
@@ -93,16 +98,22 @@ export function HomeScreenContent() {
 
   const mainScrollRef = useRef<ScrollView | null>(null);
   const quickNavScrollRef = useRef<ScrollView | null>(null);
+  const quickNavViewportRef = useRef(0);
+  const quickNavContentWidthRef = useRef(0);
   const pillLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
   const trackedSponsorsRef = useRef<Set<string>>(new Set());
 
   const scrollPillIntoView = useCallback(
     (key: HomeSectionKey, animated = true) => {
-      const layout = pillLayoutsRef.current[key];
-      const scroller = quickNavScrollRef.current;
-      if (!layout || !scroller) return;
-      const targetX = Math.max(0, layout.x - width / 2 + layout.width / 2);
-      scroller.scrollTo({ x: targetX, animated });
+      scrollTabIntoSmartView(
+        quickNavScrollRef,
+        quickNavViewportRef.current || width,
+        quickNavContentWidthRef.current,
+        pillLayoutsRef.current,
+        QUICK_NAV_ITEMS.map((i) => i.key),
+        key,
+        animated
+      );
     },
     [width]
   );
@@ -452,11 +463,16 @@ export function HomeScreenContent() {
             { backgroundColor: colors.bg, borderBottomColor: colors.border },
           ]}
         >
-          <ScrollView
+          <IndependentHorizontalScroll
             ref={quickNavScrollRef}
-            horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.quickNavContent}
+            onLayout={(e) => {
+              quickNavViewportRef.current = e.nativeEvent.layout.width;
+            }}
+            onContentSizeChange={(w) => {
+              quickNavContentWidthRef.current = w;
+            }}
           >
             {QUICK_NAV_ITEMS.map((item) => {
               const isActive = activeSection === item.key;
@@ -505,7 +521,7 @@ export function HomeScreenContent() {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </IndependentHorizontalScroll>
         </View>
 
         {/* Inline Active View — Renders RIGHT HERE on the Home Page */}
@@ -544,9 +560,8 @@ export function HomeScreenContent() {
                 </View>
               ) : heroSlides.length > 0 ? (
                 <View>
-                  <FlatList
+                  <IndependentHorizontalFlatList
                     data={heroSlides}
-                    horizontal
                     showsHorizontalScrollIndicator={false}
                     keyExtractor={(item) => item.id}
                     snapToInterval={heroWidth + 12}
@@ -626,8 +641,7 @@ export function HomeScreenContent() {
               </View>
 
               {/* Personal Quick Actions Strip */}
-              <ScrollView
-                horizontal
+              <IndependentHorizontalScroll
                 showsHorizontalScrollIndicator={false}
                 contentContainerStyle={styles.quickActionsContent}
               >
@@ -683,7 +697,7 @@ export function HomeScreenContent() {
                     {tr('Following', 'फ़ॉलोइंग')}
                   </Text>
                 </Pressable>
-              </ScrollView>
+              </IndependentHorizontalScroll>
 
               {/* Error Banner */}
               {errorMessage ? (
@@ -721,9 +735,8 @@ export function HomeScreenContent() {
                 {isLoading ? (
                   <ActivityIndicator color={colors.brand} style={styles.sectionSpinner} />
                 ) : liveNow.length > 0 ? (
-                  <FlatList
+                  <IndependentHorizontalFlatList
                     data={liveNow}
-                    horizontal
                     showsHorizontalScrollIndicator={false}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.railContent}
@@ -758,9 +771,8 @@ export function HomeScreenContent() {
                     actionLabel="See all"
                     onAction={() => handleSelectSection('live')}
                   />
-                  <FlatList
+                  <IndependentHorizontalFlatList
                     data={upcoming}
-                    horizontal
                     showsHorizontalScrollIndicator={false}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.railContent}
@@ -783,9 +795,8 @@ export function HomeScreenContent() {
                 {reelsQuery.isPending && reelsList.length === 0 ? (
                   <ActivityIndicator color={colors.brand} style={styles.sectionSpinner} />
                 ) : reelsList.length > 0 ? (
-                  <FlatList
+                  <IndependentHorizontalFlatList
                     data={reelsList}
-                    horizontal
                     showsHorizontalScrollIndicator={false}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.railContent}
@@ -829,9 +840,8 @@ export function HomeScreenContent() {
                     actionLabel={tr('All events', 'सभी')}
                     onAction={() => handleSelectSection('tournaments')}
                   />
-                  <FlatList
+                  <IndependentHorizontalFlatList
                     data={upcomingTournaments}
-                    horizontal
                     showsHorizontalScrollIndicator={false}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.railContent}
@@ -882,9 +892,8 @@ export function HomeScreenContent() {
               {sponsors.length > 0 ? (
                 <View>
                   <SectionHeader title="Official Partners" />
-                  <FlatList
+                  <IndependentHorizontalFlatList
                     data={sponsors}
-                    horizontal
                     showsHorizontalScrollIndicator={false}
                     keyExtractor={(item) => item.id}
                     contentContainerStyle={styles.railContent}

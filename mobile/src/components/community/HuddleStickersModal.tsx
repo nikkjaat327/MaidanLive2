@@ -34,19 +34,29 @@ const QUICK_EMOJIS = [
   '🔥', '🏏', '⚽', '🏐', '🤼', '🏆', '🥇', '💪', '⚡', '🎯', '🙌', '👏', '❤️', '🚀', '💯', '🎉',
 ];
 
+export type HuddleStickerDrawerTab = DrawerTab;
+
 export function HuddleStickersModal({
   visible,
+  initialTab,
   onClose,
   onAddMention,
   onAddSticker,
 }: {
   visible: boolean;
+  initialTab?: DrawerTab;
   onClose: () => void;
   onAddMention: (mention: HuddleMentionEntity) => void;
   onAddSticker: (sticker: HuddleStickerItem) => void;
 }) {
   const { colors } = useTheme();
-  const [tab, setTab] = useState<DrawerTab>('mentions');
+  const [tab, setTab] = useState<DrawerTab>(initialTab || 'mentions');
+
+  useEffect(() => {
+    if (visible) {
+      setTab(initialTab || 'mentions');
+    }
+  }, [visible, initialTab]);
 
   // Mentions state
   const [query, setQuery] = useState('');

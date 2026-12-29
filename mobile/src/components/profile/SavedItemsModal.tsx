@@ -12,11 +12,14 @@ import {
 } from 'react-native';
 import { router } from 'expo-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ResizeMode, Video } from 'expo-av';
 import {
   Bookmark,
   Building2,
   Film,
   Grid3x3,
+  Layers,
+  Play,
   Trophy,
   Users,
   X,
@@ -24,6 +27,8 @@ import {
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { resolveApiMediaUrl } from '../../api/client';
+import { scrollTabIntoSmartView } from '../../utils/smartTabScroll';
 import { communityApi, type SocialPostData } from '../../services/communityApi';
 import { academiesApi, type AcademyData } from '../../services/academiesApi';
 import { teamsApi } from '../../services/teamsApi';
@@ -37,13 +42,54 @@ type SavedFilterTab =
   | 'academies'
   | 'teams';
 
-function getPostThumbUrl(post: SocialPostData): string {
-  const first = post.mediaItems?.[0];
-  if (!first) return '';
-  if (first.type === 'video') {
-    return first.thumbnailUrl || first.url || '';
+const VIDEO_EXT_RE = /\.(mp4|mov|webm|m4v|mkv|avi|m3u8)(\?|#|$)/i;
+
+function extractYouTubeId(url: string): string | null {
+  const m = (url || '').match(
+    /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/
+  );
+  return m?.[1] || null;
+}
+
+interface PostPreviewMedia {
+  thumbUrl: string;
+  videoUrl: string;
+  isVideo: boolean;
+  mediaCount: number;
+}
+
+function getPostPreview(post: SocialPostData): PostPreviewMedia {
+  const items = post.mediaItems || [];
+  const first = items[0];
+  if (!first) {
+    return { thumbUrl: '', videoUrl: '', isVideo: false, mediaCount: 0 };
   }
-  return first.url || first.thumbnailUrl || '';
+  const rawUrl = resolveApiMediaUrl(first.url || '');
+  const rawThumb = resolveApiMediaUrl(first.thumbnailUrl || '');
+  const isVideo = first.type === 'video' || VIDEO_EXT_RE.test(rawUrl);
+
+  if (isVideo) {
+    if (rawThumb && !VIDEO_EXT_RE.test(rawThumb)) {
+      return { thumbUrl: rawThumb, videoUrl: rawUrl, isVideo: true, mediaCount: items.length };
+    }
+    const ytId = extractYouTubeId(rawUrl);
+    if (ytId) {
+      return {
+        thumbUrl: `https://img.youtube.com/vi/${ytId}/hqdefault.jpg`,
+        videoUrl: rawUrl,
+        isVideo: true,
+        mediaCount: items.length,
+      };
+    }
+    return { thumbUrl: '', videoUrl: rawUrl, isVideo: true, mediaCount: items.length };
+  }
+
+  return {
+    thumbUrl: rawThumb || rawUrl,
+    videoUrl: '',
+    isVideo: false,
+    mediaCount: items.length,
+  };
 }
 
 function isClipPost(post: SocialPostData): boolean {
@@ -76,14 +122,28 @@ export function SavedItemsModal({
 
   const tabScrollRef = useRef<ScrollView>(null);
   const tabScrollWidthRef = useRef(0);
+  const tabContentWidthRef = useRef(0);
   const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
 
+  const ORDERED_TAB_IDS: SavedFilterTab[] = [
+    'all',
+    'posts',
+    'clips',
+    'tournaments',
+    'academies',
+    'teams',
+  ];
+
   const scrollTabIntoView = useCallback((tabId: SavedFilterTab) => {
-    const layout = tabLayoutsRef.current[tabId];
-    if (!layout || !tabScrollRef.current) return;
-    const viewport = tabScrollWidthRef.current || 320;
-    const targetX = Math.max(0, layout.x - viewport / 2 + layout.width / 2);
-    tabScrollRef.current.scrollTo({ x: targetX, animated: true });
+    scrollTabIntoSmartView(
+      tabScrollRef,
+      tabScrollWidthRef.current || 320,
+      tabContentWidthRef.current,
+      tabLayoutsRef.current,
+      ORDERED_TAB_IDS,
+      tabId,
+      true
+    );
   }, []);
 
   useEffect(() => {
@@ -306,75 +366,92 @@ export function SavedItemsModal({
             </Pressable>
           </View>
 
-          {/* Auto-scrolling Category Tabs */}
-          <ScrollView
-            ref={tabScrollRef}
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={[
-              styles.tabsBar,
-              { borderBottomColor: colors.border },
+          {/* Auto-scrolling Category Filter Tabs */}
+          <View
+            style={[
+              styles.tabsOuter,
+              { borderBottomColor: colors.border, backgroundColor: colors.surface },
             ]}
-            onLayout={(e) => {
-              tabScrollWidthRef.current = e.nativeEvent.layout.width;
-            }}
           >
-            {tabs.map((tab) => {
-              const active = activeTab === tab.id;
-              const Icon = tab.icon;
-              return (
-                <Pressable
-                  key={tab.id}
-                  onLayout={(e) => {
-                    const { x, width: w } = e.nativeEvent.layout;
-                    tabLayoutsRef.current[tab.id] = { x, width: w };
-                  }}
-                  onPress={() => {
-                    setActiveTab(tab.id);
-                    scrollTabIntoView(tab.id);
-                  }}
-                  style={[
-                    styles.tabChip,
-                    {
-                      backgroundColor: active ? colors.brand : colors.surfaceMuted,
-                      borderColor: active ? colors.brand : colors.border,
-                    },
-                  ]}
-                >
-                  <Icon size={13} color={active ? '#FFFFFF' : colors.textBody} />
-                  <Text
-                    style={[
-                      styles.tabChipText,
-                      { color: active ? '#FFFFFF' : colors.textBody },
+            <ScrollView
+              ref={tabScrollRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.tabsBar}
+              onLayout={(e) => {
+                tabScrollWidthRef.current = e.nativeEvent.layout.width;
+              }}
+              onContentSizeChange={(w) => {
+                tabContentWidthRef.current = w;
+              }}
+            >
+              {tabs.map((tab) => {
+                const active = activeTab === tab.id;
+                const Icon = tab.icon;
+                return (
+                  <Pressable
+                    key={tab.id}
+                    onLayout={(e) => {
+                      const { x, width: w } = e.nativeEvent.layout;
+                      tabLayoutsRef.current[tab.id] = { x, width: w };
+                    }}
+                    onPress={() => {
+                      setActiveTab(tab.id);
+                      scrollTabIntoView(tab.id);
+                    }}
+                    style={({ pressed }) => [
+                      styles.tabChip,
+                      {
+                        backgroundColor: active
+                          ? colors.brand
+                          : isDark
+                            ? 'rgba(255,255,255,0.06)'
+                            : '#F1F5F9',
+                        borderColor: active ? colors.brand : colors.border,
+                      },
+                      pressed && { opacity: 0.85 },
                     ]}
                   >
-                    {tab.label}
-                  </Text>
-                  {tab.count > 0 ? (
+                    <Icon
+                      size={14}
+                      color={active ? '#FFFFFF' : colors.textBody}
+                      strokeWidth={active ? 2.4 : 2}
+                    />
+                    <Text
+                      style={[
+                        styles.tabChipText,
+                        { color: active ? '#FFFFFF' : colors.text },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {tab.label}
+                    </Text>
                     <View
                       style={[
                         styles.tabBadge,
                         {
                           backgroundColor: active
-                            ? 'rgba(255,255,255,0.25)'
-                            : colors.surface,
+                            ? 'rgba(255,255,255,0.24)'
+                            : isDark
+                              ? 'rgba(255,255,255,0.10)'
+                              : '#E2E8F0',
                         },
                       ]}
                     >
                       <Text
                         style={[
                           styles.tabBadgeText,
-                          { color: active ? '#FFFFFF' : colors.muted },
+                          { color: active ? '#FFFFFF' : colors.textBody },
                         ]}
                       >
                         {tab.count}
                       </Text>
                     </View>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
+          </View>
 
           {/* Content */}
           <ScrollView
@@ -432,8 +509,8 @@ export function SavedItemsModal({
                     ) : null}
                     <View style={styles.grid}>
                       {displayedPosts.map((post) => {
-                        const thumb = getPostThumbUrl(post);
-                        const clip = isClipPost(post);
+                        const preview = getPostPreview(post);
+                        const clip = preview.isVideo || isClipPost(post);
                         const busy = busyId === `post:${post.id}`;
                         return (
                           <Pressable
@@ -453,11 +530,20 @@ export function SavedItemsModal({
                               },
                             ]}
                           >
-                            {thumb ? (
+                            {preview.thumbUrl ? (
                               <Image
-                                source={{ uri: thumb }}
+                                source={{ uri: preview.thumbUrl }}
                                 style={styles.gridImg}
                                 resizeMode="cover"
+                              />
+                            ) : preview.isVideo && preview.videoUrl ? (
+                              <Video
+                                source={{ uri: preview.videoUrl }}
+                                style={styles.gridImg}
+                                resizeMode={ResizeMode.COVER}
+                                shouldPlay={false}
+                                isMuted
+                                positionMillis={250}
                               />
                             ) : (
                               <View
@@ -482,7 +568,11 @@ export function SavedItemsModal({
                             )}
                             {clip ? (
                               <View style={styles.clipPill}>
-                                <Film size={11} color="#FFFFFF" />
+                                <Play size={10} color="#FFFFFF" fill="#FFFFFF" />
+                              </View>
+                            ) : preview.mediaCount > 1 ? (
+                              <View style={styles.clipPill}>
+                                <Layers size={10} color="#FFFFFF" />
                               </View>
                             ) : null}
                             <Pressable
@@ -717,36 +807,44 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabsBar: {
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    gap: 8,
+  tabsOuter: {
+    flexGrow: 0,
+    flexShrink: 0,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  tabsBar: {
+    paddingHorizontal: 14,
+    paddingVertical: 11,
+    gap: 8,
+    alignItems: 'center',
+  },
   tabChip: {
+    height: 36,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 13,
     borderRadius: 999,
     borderWidth: 1,
   },
   tabChipText: {
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: '700',
+    lineHeight: 16,
   },
   tabBadge: {
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    paddingHorizontal: 5,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 6,
     alignItems: 'center',
     justifyContent: 'center',
   },
   tabBadgeText: {
-    fontSize: 10,
+    fontSize: 10.5,
     fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   body: {
     padding: 16,

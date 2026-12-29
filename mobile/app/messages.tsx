@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Audio } from 'expo-av';
+import { IndependentHorizontalScroll } from '../src/components/common/IndependentHorizontalScroll';
 import {
   Archive,
   ArrowLeft,
@@ -1314,8 +1315,7 @@ export function MessagesScreenContent() {
         </View>
 
         {/* Tabs */}
-        <ScrollView
-          horizontal
+        <IndependentHorizontalScroll
           showsHorizontalScrollIndicator={false}
           style={[
             styles.tabBarScroll,
@@ -1358,7 +1358,7 @@ export function MessagesScreenContent() {
               </Pressable>
             );
           })}
-        </ScrollView>
+        </IndependentHorizontalScroll>
 
         {/* Conversations List (WhatsApp style!) */}
         <ScrollView

@@ -4,6 +4,19 @@ import type {
   HuddleStickerItem,
 } from '../services/communityApi';
 
+export interface SavedHuddleDraftTextLayer {
+  id: string;
+  text: string;
+  color: string;
+  fontStyle: 'classic' | 'serif' | 'boldItalic' | 'mono' | 'condensed';
+  bgStyle: 'none' | 'solid' | 'translucent' | 'warm' | 'neon';
+  align: 'left' | 'center' | 'right';
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+}
+
 export interface SavedHuddleDraft {
   id: string;
   savedAt: string;
@@ -16,7 +29,12 @@ export interface SavedHuddleDraft {
   overlayText?: string;
   sport?: string;
   privacy?: 'public' | 'followers' | 'team_only';
-  shape?: 'rect' | 'rounded' | 'circle';
+  shape?: 'rect' | 'rounded' | 'circle' | 'pill';
+  filterKey?: string;
+  effectKey?: string;
+  adjust?: Record<string, number>;
+  textLayers?: SavedHuddleDraftTextLayer[];
+  hideMentionsForOthers?: boolean;
   entityMentions?: HuddleMentionEntity[];
   interactiveStickers?: HuddleStickerItem[];
 }

@@ -3,13 +3,13 @@ import {
   ActivityIndicator,
   Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
+import { IndependentHorizontalScroll } from '../common/IndependentHorizontalScroll';
 import { router } from 'expo-router';
 import {
   Award,
@@ -93,8 +93,7 @@ export function InlineLiveSection({ streams }: { streams: LiveStreamData[] }) {
         </Pressable>
       </View>
 
-      <ScrollView
-        horizontal
+      <IndependentHorizontalScroll
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipRow}
       >
@@ -142,7 +141,7 @@ export function InlineLiveSection({ streams }: { streams: LiveStreamData[] }) {
             </Pressable>
           );
         })}
-      </ScrollView>
+      </IndependentHorizontalScroll>
 
       {filtered.length > 0 ? (
         <View style={styles.list}>
@@ -238,8 +237,7 @@ export function InlineTournamentsSection() {
         />
       </View>
 
-      <ScrollView
-        horizontal
+      <IndependentHorizontalScroll
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipRow}
       >
@@ -265,7 +263,7 @@ export function InlineTournamentsSection() {
             </Pressable>
           );
         })}
-      </ScrollView>
+      </IndependentHorizontalScroll>
 
       {q.isPending ? (
         <ActivityIndicator color={colors.brand} style={{ marginVertical: 24 }} />
@@ -434,8 +432,7 @@ export function InlineTeamsSection() {
         />
       </View>
 
-      <ScrollView
-        horizontal
+      <IndependentHorizontalScroll
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipRow}
       >
@@ -461,7 +458,7 @@ export function InlineTeamsSection() {
             </Pressable>
           );
         })}
-      </ScrollView>
+      </IndependentHorizontalScroll>
 
       {q.isPending ? (
         <ActivityIndicator color={colors.brand} style={{ marginVertical: 24 }} />
@@ -592,8 +589,7 @@ export function InlinePlayersSection() {
         />
       </View>
 
-      <ScrollView
-        horizontal
+      <IndependentHorizontalScroll
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipRow}
       >
@@ -619,7 +615,7 @@ export function InlinePlayersSection() {
             </Pressable>
           );
         })}
-      </ScrollView>
+      </IndependentHorizontalScroll>
 
       {q.isPending ? (
         <ActivityIndicator color={colors.brand} style={{ marginVertical: 24 }} />
@@ -894,8 +890,7 @@ export function InlineLeaderboardSection() {
         </Pressable>
       </View>
 
-      <ScrollView
-        horizontal
+      <IndependentHorizontalScroll
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.chipRow}
       >
@@ -921,7 +916,7 @@ export function InlineLeaderboardSection() {
             </Pressable>
           );
         })}
-      </ScrollView>
+      </IndependentHorizontalScroll>
 
       {q.isPending ? (
         <ActivityIndicator color={colors.brand} style={{ marginVertical: 24 }} />
