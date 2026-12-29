@@ -10,15 +10,19 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import * as Clipboard from 'expo-clipboard';
 import {
   Archive,
   Camera,
   Check,
+  Copy,
   Eraser,
   ExternalLink,
   ImagePlus,
+  Link2,
   LogOut,
   Pin,
+  RefreshCw,
   Search,
   Shield,
   Trash2,
@@ -97,6 +101,7 @@ export function ChatInfoModal({
   const [inviteResults, setInviteResults] = useState<DiscoverUserItem[]>([]);
   const [inviteSearching, setInviteSearching] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [resettingInvite, setResettingInvite] = useState(false);
 
   useEffect(() => {
     if (visible && conversation?.group) {
@@ -693,6 +698,89 @@ export function ChatInfoModal({
                     ) : null}
                   </View>
                 ))}
+              </View>
+            ) : null}
+
+            {/* Group Invite Link Copy & Admin Reset */}
+            {isTeam && conversation.group?.inviteToken ? (
+              <View
+                style={[
+                  styles.sectionCard,
+                  { backgroundColor: colors.bg, borderColor: colors.border, padding: 12, gap: 10 },
+                ]}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+                  <Link2 size={16} color={colors.brand} />
+                  <Text style={{ color: colors.text, fontSize: 13.5, fontWeight: '800' }}>
+                    {tr('Invite Link', 'इनवाइट लिंक')}
+                  </Text>
+                </View>
+                <Text style={{ color: colors.muted, fontSize: 12 }} numberOfLines={1}>
+                  {`${(process.env.EXPO_PUBLIC_SOCKET_URL || 'https://maidanlive.com').replace(/\/+$/, '')}/groups/invite/${conversation.group.inviteToken}`}
+                </Text>
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <Pressable
+                    onPress={async () => {
+                      const base = (process.env.EXPO_PUBLIC_SOCKET_URL || 'https://maidanlive.com').replace(/\/+$/, '');
+                      const url = `${base}/groups/invite/${conversation.group?.inviteToken || ''}`;
+                      await Clipboard.setStringAsync(url);
+                      showToast(tr('Invite link copied!', 'लिंक कॉपी हो गया!'), 'ok', 2500);
+                    }}
+                    style={{
+                      flex: 1,
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                      paddingVertical: 9,
+                      borderRadius: 10,
+                      backgroundColor: colors.brand,
+                    }}
+                  >
+                    <Copy size={14} color="#FFFFFF" />
+                    <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' }}>
+                      {tr('Copy Link', 'लिंक कॉपी करें')}
+                    </Text>
+                  </Pressable>
+                  {myRole === 'ADMIN' ? (
+                    <Pressable
+                      disabled={resettingInvite}
+                      onPress={async () => {
+                        setResettingInvite(true);
+                        try {
+                          const nextToken = await messagesApi.resetGroupInviteLink(conversation.id);
+                          if (nextToken && conversation.group) {
+                            onUpdated({
+                              ...conversation,
+                              group: { ...conversation.group, inviteToken: nextToken },
+                            });
+                          }
+                          showToast(tr('Invite link reset!', 'नया लिंक बन गया!'), 'ok', 2500);
+                        } catch (err) {
+                          showToast(extractApiError(err, 'Could not reset invite link.'), 'err', 3200);
+                        } finally {
+                          setResettingInvite(false);
+                        }
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 5,
+                        paddingHorizontal: 14,
+                        paddingVertical: 9,
+                        borderRadius: 10,
+                        borderWidth: 1,
+                        borderColor: colors.borderStrong,
+                      }}
+                    >
+                      <RefreshCw size={14} color={colors.text} />
+                      <Text style={{ color: colors.text, fontSize: 12.5, fontWeight: '700' }}>
+                        {tr('Reset', 'रीसेट')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
               </View>
             ) : null}
 

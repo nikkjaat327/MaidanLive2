@@ -60,6 +60,8 @@ export default function LiveMatchDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [playerActive, setPlayerActive] = useState(false);
+  const [seekSeconds, setSeekSeconds] = useState<number | undefined>(undefined);
+  const scrollRef = useRef<ScrollView | null>(null);
 
   const [liveStreamOverride, setLiveStreamOverride] = useState<LiveStreamData | null>(null);
   const [liveScoreOverride, setLiveScoreOverride] = useState<LiveScoreData | null>(null);
@@ -309,6 +311,7 @@ export default function LiveMatchDetailScreen() {
       />
 
       <ScrollView
+        ref={scrollRef}
         style={styles.container}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
@@ -324,12 +327,17 @@ export default function LiveMatchDetailScreen() {
         {/* Stream Video Player / Preview Banner */}
         {watchUrl && playerActive ? (
           <InAppVideoPlayer
+            key={seekSeconds != null ? `seek-${seekSeconds}` : 'live'}
             url={watchUrl}
             posterUrl={thumb || undefined}
             title={headerTitle}
             autoPlay
+            startSeconds={seekSeconds}
             height={230}
-            onClose={() => setPlayerActive(false)}
+            onClose={() => {
+              setPlayerActive(false);
+              setSeekSeconds(undefined);
+            }}
           />
         ) : (
           <View style={styles.videoBox}>
@@ -432,7 +440,19 @@ export default function LiveMatchDetailScreen() {
             teamB={lineupPlayers.teamB}
           />
         ) : activeTab === 'highlights' ? (
-          <HighlightsSection highlights={highlights} stream={activeStream} />
+          <HighlightsSection
+            highlights={highlights}
+            stream={activeStream}
+            onJumpHighlight={
+              watchUrl
+                ? (seconds) => {
+                    setSeekSeconds(seconds);
+                    setPlayerActive(true);
+                    scrollRef.current?.scrollTo({ y: 0, animated: true });
+                  }
+                : undefined
+            }
+          />
         ) : (
           <MatchInfoSection stream={activeStream} sponsors={publicSponsors} />
         )}

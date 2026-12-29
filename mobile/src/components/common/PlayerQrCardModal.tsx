@@ -1,5 +1,6 @@
-import { useState, useMemo } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   Modal,
   Platform,
   Pressable,
@@ -9,10 +10,13 @@ import {
   View,
 } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
+import * as FileSystem from 'expo-file-system';
+import * as MediaLibrary from 'expo-media-library';
 import Svg, { Rect } from 'react-native-svg';
-import { BadgeCheck, Check, Copy, Share2, Shield, X } from 'lucide-react-native';
+import { BadgeCheck, Check, Copy, Download, Share2, Shield, X } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+import { useToast } from '../../context/ToastContext';
 
 /* =========================================================================
  * Compact ISO/IEC 18004 QR Code Generator (Byte Mode, ECC Level L, V1–V5)
@@ -339,7 +343,10 @@ export function PlayerQrCardModal({
 }) {
   const { colors } = useTheme();
   const { tr } = useLanguage();
+  const toast = useToast();
+  const svgRef = useRef<Svg | null>(null);
   const [copied, setCopied] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const qrValue = (shareUrl || '').trim() || `MLP:${uniquePlayerId || playerName}`;
   const matrix = useMemo(() => encodeQrMatrix(qrValue), [qrValue]);
@@ -373,6 +380,53 @@ export function PlayerQrCardModal({
       });
     } catch {
       // Dismissed
+    }
+  };
+
+  const handleSavePng = async () => {
+    if (saving) return;
+    if (Platform.OS === 'web') {
+      toast.showToast(
+        tr('QR download works in the mobile app.', 'QR डाउनलोड मोबाइल ऐप में उपलब्ध है।'),
+        'info'
+      );
+      return;
+    }
+    const instance = svgRef.current as (Svg & { toDataURL?: (cb: (data: string) => void) => void }) | null;
+    if (!instance?.toDataURL) {
+      toast.showToast(tr('Unable to export QR image.', 'QR इमेज एक्सपोर्ट नहीं हो सकी।'), 'err');
+      return;
+    }
+    setSaving(true);
+    try {
+      const perm = await MediaLibrary.requestPermissionsAsync();
+      if (perm.status !== 'granted') {
+        toast.showToast(
+          tr('Gallery permission required to save QR.', 'QR सेव करने के लिए गैलरी अनुमति दें।'),
+          'err'
+        );
+        setSaving(false);
+        return;
+      }
+      const base64 = await new Promise<string>((resolve) => {
+        instance.toDataURL?.((data: string) => resolve(data || ''));
+      });
+      if (!base64) {
+        throw new Error('empty_qr_data');
+      }
+      const safeName = (uniquePlayerId || playerName || 'maidanlive')
+        .replace(/[^A-Za-z0-9_-]/g, '_')
+        .slice(0, 32);
+      const fileUri = `${FileSystem.cacheDirectory}qr_${safeName}_${Date.now()}.png`;
+      await FileSystem.writeAsStringAsync(fileUri, base64, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      await MediaLibrary.saveToLibraryAsync(fileUri);
+      toast.showToast(tr('QR saved to gallery.', 'QR गैलरी में सेव हो गया।'), 'ok');
+    } catch {
+      toast.showToast(tr('Failed to save QR image.', 'QR इमेज सेव नहीं हो सकी।'), 'err');
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -412,7 +466,14 @@ export function PlayerQrCardModal({
           </View>
 
           <View style={styles.qrFrame}>
-            <Svg width={svgSize} height={svgSize} viewBox={`0 0 ${svgSize} ${svgSize}`}>
+            <Svg
+              ref={(node) => {
+                svgRef.current = node;
+              }}
+              width={svgSize}
+              height={svgSize}
+              viewBox={`0 0 ${svgSize} ${svgSize}`}
+            >
               <Rect x={0} y={0} width={svgSize} height={svgSize} fill="#FFFFFF" rx={8} />
               {matrix.map((row, r) =>
                 row.map((dark, c) =>
@@ -444,7 +505,7 @@ export function PlayerQrCardModal({
             )}
           </Text>
 
-          <View style={{ flexDirection: 'row', gap: 10, width: '100%' }}>
+          <View style={{ flexDirection: 'row', gap: 8, width: '100%' }}>
             {uniquePlayerId ? (
               <Pressable
                 onPress={() => void handleCopyId()}
@@ -459,21 +520,49 @@ export function PlayerQrCardModal({
                 ]}
               >
                 {copied ? (
-                  <Check size={15} color={colors.emerald} />
+                  <Check size={14} color={colors.emerald} />
                 ) : (
-                  <Copy size={15} color={colors.text} />
+                  <Copy size={14} color={colors.text} />
                 )}
-                <Text style={[styles.shareText, { color: copied ? colors.emerald : colors.text }]}>
+                <Text
+                  style={[styles.shareText, { fontSize: 12.5, color: copied ? colors.emerald : colors.text }]}
+                  numberOfLines={1}
+                >
                   {copied ? tr('Copied', 'कॉपी हुआ') : tr('Copy ID', 'ID कॉपी')}
                 </Text>
               </Pressable>
             ) : null}
             <Pressable
+              onPress={() => void handleSavePng()}
+              disabled={saving}
+              style={[
+                styles.shareBtn,
+                {
+                  flex: 1,
+                  backgroundColor: colors.surfaceMuted,
+                  borderWidth: 1,
+                  borderColor: colors.borderStrong,
+                  opacity: saving ? 0.65 : 1,
+                },
+              ]}
+            >
+              {saving ? (
+                <ActivityIndicator size="small" color={colors.text} />
+              ) : (
+                <Download size={14} color={colors.text} />
+              )}
+              <Text style={[styles.shareText, { fontSize: 12.5, color: colors.text }]} numberOfLines={1}>
+                {tr('Save PNG', 'सेव करें')}
+              </Text>
+            </Pressable>
+            <Pressable
               onPress={() => void handleShare()}
               style={[styles.shareBtn, { flex: 1, backgroundColor: colors.brand }]}
             >
-              <Share2 size={15} color="#FFFFFF" />
-              <Text style={styles.shareText}>{tr('Share', 'शेयर करें')}</Text>
+              <Share2 size={14} color="#FFFFFF" />
+              <Text style={[styles.shareText, { fontSize: 12.5 }]} numberOfLines={1}>
+                {tr('Share', 'शेयर')}
+              </Text>
             </Pressable>
           </View>
         </Pressable>

@@ -52,6 +52,10 @@ import {
   type NotificationData,
   type NotificationPreferences,
 } from '../src/services/notificationsApi';
+import {
+  registerExpoPushToken,
+  unregisterExpoPushToken,
+} from '../src/services/pushService';
 
 const DEFAULT_PREFS: NotificationPreferences = {
   matchStart: true,
@@ -652,6 +656,17 @@ export default function NotificationsScreen() {
 
       saveQueueRef.current = saveQueueRef.current
         .then(async () => {
+          let pushNote: string | null = null;
+          if (key === 'browserPushEnabled') {
+            if (nextValue) {
+              const pushRes = await registerExpoPushToken();
+              if (!pushRes.ok && pushRes.reason) {
+                pushNote = pushRes.reason;
+              }
+            } else {
+              await unregisterExpoPushToken().catch(() => {});
+            }
+          }
           const payloadToSave = { ...prefsRef.current, [key]: nextValue };
           const saved = await notificationsApi.updatePreferences(payloadToSave);
           const merged = { ...DEFAULT_PREFS, ...saved };
@@ -663,15 +678,19 @@ export default function NotificationsScreen() {
               notificationPreferences: saved as unknown as Partial<Record<string, boolean>>,
             });
           }
-          toast.showToast(
-            key === 'browserPushEnabled'
-              ? nextValue
-                ? tr('Push notifications enabled.', 'पुश नोटिफिकेशन चालू किए गए।')
-                : tr('Push notifications disabled.', 'पुश नोटिफिकेशन बंद किए गए।')
-              : tr('Alert preference saved.', 'अलर्ट प्राथमिकता सहेजी गई।'),
-            'ok',
-            4000
-          );
+          if (pushNote) {
+            toast.showToast(pushNote, 'info', 4000);
+          } else {
+            toast.showToast(
+              key === 'browserPushEnabled'
+                ? nextValue
+                  ? tr('Push notifications enabled.', 'पुश नोटिफिकेशन चालू किए गए।')
+                  : tr('Push notifications disabled.', 'पुश नोटिफिकेशन बंद किए गए।')
+                : tr('Alert preference saved.', 'अलर्ट प्राथमिकता सहेजी गई।'),
+              'ok',
+              4000
+            );
+          }
         })
         .catch((err) => {
           const reverted: NotificationPreferences = {

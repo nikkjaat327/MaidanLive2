@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
-  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -14,16 +13,20 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useInfiniteQuery } from '@tanstack/react-query';
+import { ResizeMode, Video } from 'expo-av';
 import {
   AlertCircle,
   Film,
   Heart,
   MessageCircle,
+  Pause,
   Play,
   RefreshCw,
   Share2,
   ShieldCheck,
   SlidersHorizontal,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react-native';
 import { reelsApi } from '../../src/services/reelsApi';
@@ -63,6 +66,8 @@ export function ReelsScreenContent() {
       { likedByMe?: boolean; likesCount?: number; commentsCount?: number; sharesCount?: number }
     >
   >({});
+  const [muted, setMuted] = useState(false);
+  const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
 
   const viewedIdsRef = useRef<Set<string>>(new Set());
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -216,8 +221,15 @@ export function ReelsScreenContent() {
       ? extractApiError(feedQuery.error, 'Could not load reels.')
       : null;
 
-  const renderReel = ({ item }: { item: ReelItem }) => {
+  const renderReel = ({ item, index }: { item: ReelItem; index: number }) => {
     const thumb = resolveApiMediaUrl(item.thumbnailUrl);
+    const videoUrl = resolveApiMediaUrl(item.playbackUrl || item.dataSaverUrl);
+    const isDirectVideo =
+      Boolean(videoUrl) &&
+      /^https?:\/\//i.test(videoUrl) &&
+      !/youtube\.com|youtu\.be/i.test(videoUrl);
+    const isActiveSlide = index === activeIndex && !activeVideo;
+    const isPaused = Boolean(pausedMap[item.id]);
     const cardHeight = stageHeight > 0 ? stageHeight : 560;
     const authorLabel = item.author?.username
       ? `@${item.author.username}`
@@ -225,28 +237,95 @@ export function ReelsScreenContent() {
 
     return (
       <View style={[styles.reelSlide, { height: cardHeight }]}>
-        {thumb ? (
+        {isDirectVideo && isActiveSlide ? (
+          <Video
+            source={{ uri: videoUrl }}
+            posterSource={thumb ? { uri: thumb } : undefined}
+            usePoster={Boolean(thumb)}
+            style={StyleSheet.absoluteFill}
+            resizeMode={ResizeMode.COVER}
+            isLooping
+            isMuted={muted}
+            shouldPlay={!isPaused}
+          />
+        ) : thumb ? (
           <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.fallbackBg]}>
             <Film size={44} color={COLORS.textMuted} />
           </View>
         )}
-        <View style={styles.reelScrim} />
+        <View style={styles.reelScrim} pointerEvents="none" />
 
-        {/* Center Play Trigger */}
+        {/* Tap to Pause/Play inline direct video, or open modal for YouTube */}
         <Pressable
-          onPress={() => handleOpenVideo(item)}
+          onPress={() => {
+            if (isDirectVideo) {
+              setPausedMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+            } else {
+              handleOpenVideo(item);
+            }
+          }}
           style={styles.playOverlayBtn}
-          accessibilityLabel="Play reel video"
+          accessibilityLabel={isDirectVideo ? 'Toggle playback' : 'Play reel video'}
         >
-          <View style={styles.playCircle}>
-            <Play size={28} color={COLORS.white} fill={COLORS.white} style={{ marginLeft: 3 }} />
-          </View>
-          <View style={styles.playCaptionRow}>
-            <Text style={styles.playCaption}>{tr('Watch video', 'वीडियो देखें')}</Text>
-          </View>
+          {!isDirectVideo || isPaused ? (
+            <View style={styles.playCircle}>
+              <Play size={28} color={COLORS.white} fill={COLORS.white} style={{ marginLeft: 3 }} />
+            </View>
+          ) : null}
         </Pressable>
+
+        {/* Mute Toggle for Inline Direct Video */}
+        {isDirectVideo ? (
+          <Pressable
+            onPress={() => setMuted((m) => !m)}
+            style={{
+              position: 'absolute',
+              top: 72,
+              right: 16,
+              width: 36,
+              height: 36,
+              borderRadius: 18,
+              backgroundColor: 'rgba(15,23,42,0.6)',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 6,
+            }}
+            hitSlop={8}
+            accessibilityLabel={muted ? 'Unmute reel' : 'Mute reel'}
+          >
+            {muted ? (
+              <VolumeX size={18} color={COLORS.white} />
+            ) : (
+              <Volume2 size={18} color={COLORS.white} />
+            )}
+          </Pressable>
+        ) : null}
+
+        {/* Small Pause status indicator when paused inline */}
+        {isDirectVideo && isPaused ? (
+          <View
+            pointerEvents="none"
+            style={{
+              position: 'absolute',
+              top: 72,
+              left: 16,
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 5,
+              paddingHorizontal: 10,
+              paddingVertical: 5,
+              borderRadius: 99,
+              backgroundColor: 'rgba(15,23,42,0.6)',
+            }}
+          >
+            <Pause size={12} color={COLORS.white} />
+            <Text style={{ color: COLORS.white, fontSize: 11, fontWeight: '700' }}>
+              Paused
+            </Text>
+          </View>
+        ) : null}
 
         {/* Bottom Info + Right Action Rail */}
         <View style={styles.bottomRow}>

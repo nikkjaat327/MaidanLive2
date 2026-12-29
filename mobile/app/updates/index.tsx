@@ -32,11 +32,14 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Eye,
   Flag,
   ImagePlus,
+  Pause,
   Play,
   Plus,
   Send,
+  Share2,
   SlidersHorizontal,
   Trash2,
   Video,
@@ -52,6 +55,7 @@ import { useLanguage } from '../../src/context/LanguageContext';
 import { useToast } from '../../src/context/ToastContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { VideoPlayerModal } from '../../src/components/common/InAppVideoPlayer';
+import { HuddleViewersModal } from '../../src/components/community/HuddleViewersModal';
 import {
   COMMUNITY_SPORT_OPTIONS,
   POST_CATEGORY_OPTIONS,
@@ -464,7 +468,15 @@ export function UpdatesScreenContent() {
     activeGroup?.items?.[viewerItemIdx] || null;
 
   const [huddleVideoUrl, setHuddleVideoUrl] = useState<string | null>(null);
+  const [huddlePaused, setHuddlePaused] = useState(false);
+  const [huddleHolding, setHuddleHolding] = useState(false);
+  const [huddleViewersOpen, setHuddleViewersOpen] = useState(false);
+  const [huddleStickerReply, setHuddleStickerReply] = useState('');
+  const [huddleStickerReplyBusy, setHuddleStickerReplyBusy] = useState(false);
+  const [huddleVoteBusyId, setHuddleVoteBusyId] = useState<string | null>(null);
+  const [huddleProgressPct, setHuddleProgressPct] = useState(0);
   const huddleDragY = useRef(new Animated.Value(0)).current;
+  const huddleElapsedRef = useRef(0);
 
   const closeHuddleViewer = useCallback(() => {
     huddleDragY.setValue(0);
@@ -472,6 +484,11 @@ export function UpdatesScreenContent() {
     setStandaloneGroup(null);
     setViewerItemIdx(0);
     setHuddleVideoUrl(null);
+    setHuddlePaused(false);
+    setHuddleHolding(false);
+    setHuddleViewersOpen(false);
+    setHuddleProgressPct(0);
+    huddleElapsedRef.current = 0;
   }, [huddleDragY]);
 
   const advanceHuddle = useCallback(() => {
@@ -530,11 +547,43 @@ export function UpdatesScreenContent() {
     })
   ).current;
 
-  // Mark huddle as viewed
+  // Mark huddle as viewed & reset auto-advance progress
   useEffect(() => {
-    if (!activeHuddle || !user) return;
-    void communityApi.viewHuddle(activeHuddle.id).catch(() => {});
+    if (!activeHuddle) return;
+    huddleElapsedRef.current = 0;
+    setHuddleProgressPct(0);
+    if (user) {
+      void communityApi.viewHuddle(activeHuddle.id).catch(() => {});
+    }
   }, [activeHuddle?.id, user]);
+
+  // Smooth auto-advance timer (pauses while holding, manually paused, or any sheet open)
+  const huddleShouldPause =
+    huddlePaused ||
+    huddleHolding ||
+    huddleViewersOpen ||
+    Boolean(huddleVideoUrl) ||
+    Boolean(sharePostState);
+
+  useEffect(() => {
+    if (!activeGroup || !activeHuddle || huddleShouldPause) return;
+    const durationMs =
+      activeHuddle.mediaType === 'video'
+        ? Math.min(15000, Math.max(6000, (activeHuddle.durationSeconds || 8) * 1000))
+        : 6000;
+    const stepMs = 80;
+    const timer = setInterval(() => {
+      huddleElapsedRef.current += stepMs;
+      const pct = Math.min(100, (huddleElapsedRef.current / durationMs) * 100);
+      setHuddleProgressPct(pct);
+      if (huddleElapsedRef.current >= durationMs) {
+        clearInterval(timer);
+        huddleElapsedRef.current = 0;
+        advanceHuddle();
+      }
+    }, stepMs);
+    return () => clearInterval(timer);
+  }, [activeGroup, activeHuddle, huddleShouldPause, advanceHuddle]);
 
   const onRefresh = useCallback(async () => {
     setPendingNewPosts([]);
@@ -1605,14 +1654,58 @@ export function UpdatesScreenContent() {
                     </Text>
                   </View>
                 </View>
-                <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
+                  <Pressable
+                    onPress={() => setHuddlePaused((p) => !p)}
+                    hitSlop={8}
+                    accessibilityLabel={huddlePaused ? 'Resume huddle' : 'Pause huddle'}
+                  >
+                    {huddlePaused ? (
+                      <Play size={18} color={COLORS.white} />
+                    ) : (
+                      <Pause size={18} color={COLORS.white} />
+                    )}
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setHuddlePaused(true);
+                      setSharePostState({
+                        postId: '',
+                        payload: {
+                          messageType: 'shared_huddle',
+                          title: `${activeGroup.author.name}'s Huddle`,
+                          subtitle: activeHuddle.caption || activeHuddle.textCard?.text || activeHuddle.sportType,
+                          textFallback: activeHuddle.caption || activeHuddle.textCard?.text || 'Check out this Huddle on MaidanLive!',
+                          sharedPayload: {
+                            huddleId: activeHuddle.id,
+                            authorName: activeGroup.author.name,
+                            mediaUrl: activeHuddle.mediaUrl,
+                            mediaType: activeHuddle.mediaType,
+                          },
+                        },
+                      });
+                    }}
+                    hitSlop={8}
+                    accessibilityLabel="Share huddle"
+                  >
+                    <Share2 size={18} color={COLORS.white} />
+                  </Pressable>
                   {user && activeHuddle.authorUserId === user.id ? (
-                    <Pressable
-                      onPress={() => void handleDeleteHuddle(activeHuddle.id)}
-                      hitSlop={8}
-                    >
-                      <Trash2 size={19} color={COLORS.live} />
-                    </Pressable>
+                    <>
+                      <Pressable
+                        onPress={() => setHuddleViewersOpen(true)}
+                        hitSlop={8}
+                        accessibilityLabel="View huddle viewers"
+                      >
+                        <Eye size={19} color={COLORS.white} />
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void handleDeleteHuddle(activeHuddle.id)}
+                        hitSlop={8}
+                      >
+                        <Trash2 size={19} color={COLORS.live} />
+                      </Pressable>
+                    </>
                   ) : null}
                   <Pressable onPress={closeHuddleViewer} hitSlop={8}>
                     <X size={22} color={COLORS.white} />
@@ -1622,17 +1715,67 @@ export function UpdatesScreenContent() {
 
               <View style={styles.huddleProgressRow}>
                 {activeGroup.items.map((it, idx) => (
-                  <View
-                    key={it.id}
-                    style={[
-                      styles.huddleProgressSeg,
-                      idx <= viewerItemIdx && { backgroundColor: COLORS.brand },
-                    ]}
-                  />
+                  <View key={it.id} style={styles.huddleProgressSeg}>
+                    <View
+                      style={{
+                        height: '100%',
+                        borderRadius: 99,
+                        backgroundColor: COLORS.brand,
+                        width:
+                          idx < viewerItemIdx
+                            ? '100%'
+                            : idx === viewerItemIdx
+                              ? `${huddleProgressPct}%`
+                              : '0%',
+                      }}
+                    />
+                  </View>
                 ))}
               </View>
 
-              <View style={styles.huddleStage}>
+              <Pressable
+                onPressIn={() => setHuddleHolding(true)}
+                onPressOut={() => setHuddleHolding(false)}
+                style={styles.huddleStage}
+              >
+                {activeHuddle.reshareMetadata?.authorName ? (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 10,
+                      left: 12,
+                      zIndex: 8,
+                      paddingHorizontal: 10,
+                      paddingVertical: 5,
+                      borderRadius: 99,
+                      backgroundColor: 'rgba(15,23,42,0.72)',
+                    }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                      Reshared from @{activeHuddle.reshareMetadata.authorName}
+                    </Text>
+                  </View>
+                ) : null}
+
+                {huddlePaused || huddleHolding ? (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      top: 10,
+                      right: 12,
+                      zIndex: 8,
+                      paddingHorizontal: 9,
+                      paddingVertical: 4,
+                      borderRadius: 99,
+                      backgroundColor: 'rgba(0,0,0,0.6)',
+                    }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 10.5, fontWeight: '800' }}>
+                      PAUSED
+                    </Text>
+                  </View>
+                ) : null}
+
                 {activeHuddle.mediaType === 'text' ? (
                   <View
                     style={[
@@ -1690,6 +1833,207 @@ export function UpdatesScreenContent() {
                   />
                 )}
 
+                {/* Interactive Sticker Overlays (Polls & Question Boxes) */}
+                {(activeHuddle.interactiveStickers || []).length > 0 ? (
+                  <View
+                    style={{
+                      position: 'absolute',
+                      bottom: 58,
+                      left: 16,
+                      right: 16,
+                      gap: 8,
+                      zIndex: 9,
+                    }}
+                  >
+                    {(activeHuddle.interactiveStickers || []).slice(0, 2).map((stk) =>
+                      stk.type === 'poll' && Array.isArray(stk.options) ? (
+                        <View
+                          key={stk.id}
+                          style={{
+                            backgroundColor: 'rgba(15,23,42,0.88)',
+                            borderRadius: 16,
+                            padding: 12,
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,255,255,0.16)',
+                            gap: 8,
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' }}>
+                            {stk.question || stk.label || 'Poll'}
+                          </Text>
+                          {stk.options.map((opt) => (
+                            <Pressable
+                              key={opt.id}
+                              disabled={huddleVoteBusyId === opt.id}
+                              onPress={async () => {
+                                if (!user) {
+                                  router.push('/login');
+                                  return;
+                                }
+                                setHuddleVoteBusyId(opt.id);
+                                try {
+                                  await communityApi.voteHuddleSticker(
+                                    activeHuddle.id,
+                                    stk.id,
+                                    opt.id
+                                  );
+                                  showNotice('ok', 'Vote submitted!');
+                                  void huddlesQuery.refetch();
+                                } catch (err) {
+                                  showNotice('err', extractApiError(err, 'Could not vote.'));
+                                } finally {
+                                  setHuddleVoteBusyId(null);
+                                }
+                              }}
+                              style={{
+                                backgroundColor:
+                                  stk.myVoteOptionId === opt.id
+                                    ? COLORS.brand
+                                    : 'rgba(255,255,255,0.14)',
+                                borderRadius: 10,
+                                paddingHorizontal: 12,
+                                paddingVertical: 8,
+                                flexDirection: 'row',
+                                justifyContent: 'space-between',
+                              }}
+                            >
+                              <Text style={{ color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' }}>
+                                {opt.text}
+                              </Text>
+                              {typeof opt.votes === 'number' ? (
+                                <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                                  {opt.votes}
+                                </Text>
+                              ) : null}
+                            </Pressable>
+                          ))}
+                        </View>
+                      ) : stk.type === 'question' ? (
+                        <View
+                          key={stk.id}
+                          style={{
+                            backgroundColor: 'rgba(15,23,42,0.88)',
+                            borderRadius: 16,
+                            padding: 12,
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,255,255,0.16)',
+                            gap: 8,
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 13.5, fontWeight: '800' }}>
+                            {stk.question || stk.label || 'Ask a question'}
+                          </Text>
+                          <View style={{ flexDirection: 'row', gap: 6 }}>
+                            <TextInput
+                              value={huddleStickerReply}
+                              onChangeText={setHuddleStickerReply}
+                              placeholder="Type your reply..."
+                              placeholderTextColor="rgba(255,255,255,0.55)"
+                              style={{
+                                flex: 1,
+                                color: '#FFFFFF',
+                                backgroundColor: 'rgba(255,255,255,0.12)',
+                                borderRadius: 10,
+                                paddingHorizontal: 10,
+                                paddingVertical: 7,
+                                fontSize: 12.5,
+                              }}
+                            />
+                            <Pressable
+                              disabled={huddleStickerReplyBusy || !huddleStickerReply.trim()}
+                              onPress={async () => {
+                                if (!user) {
+                                  router.push('/login');
+                                  return;
+                                }
+                                setHuddleStickerReplyBusy(true);
+                                try {
+                                  await communityApi.replyHuddleSticker(
+                                    activeHuddle.id,
+                                    stk.id,
+                                    huddleStickerReply.trim()
+                                  );
+                                  setHuddleStickerReply('');
+                                  showNotice('ok', 'Reply sent!');
+                                } catch (err) {
+                                  showNotice('err', extractApiError(err, 'Could not send reply.'));
+                                } finally {
+                                  setHuddleStickerReplyBusy(false);
+                                }
+                              }}
+                              style={{
+                                backgroundColor: COLORS.brand,
+                                borderRadius: 10,
+                                paddingHorizontal: 12,
+                                justifyContent: 'center',
+                              }}
+                            >
+                              <Send size={14} color="#FFFFFF" />
+                            </Pressable>
+                          </View>
+                        </View>
+                      ) : stk.label ? (
+                        <View
+                          key={stk.id}
+                          style={{
+                            alignSelf: 'center',
+                            backgroundColor: 'rgba(15,23,42,0.78)',
+                            borderRadius: 12,
+                            paddingHorizontal: 12,
+                            paddingVertical: 6,
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '800' }}>
+                            {stk.label}
+                          </Text>
+                        </View>
+                      ) : null
+                    )}
+                  </View>
+                ) : null}
+
+                {/* Interactive @Mention Entity Tags */}
+                {(activeHuddle.entityMentions || []).length > 0 ? (
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    style={{ position: 'absolute', bottom: 10, left: 12, right: 12, zIndex: 9 }}
+                    contentContainerStyle={{ gap: 6 }}
+                  >
+                    {(activeHuddle.entityMentions || []).map((m, i) => (
+                      <Pressable
+                        key={`${m.entityType}-${m.entityId}-${i}`}
+                        onPress={() => {
+                          closeHuddleViewer();
+                          if (m.entityType === 'user') {
+                            router.push(`/users/${encodeURIComponent(m.entityId)}` as never);
+                          } else if (m.entityType === 'player') {
+                            router.push(`/verified-player/${encodeURIComponent(m.entityId)}` as never);
+                          } else if (m.entityType === 'team') {
+                            router.push(`/teams/${encodeURIComponent(m.entityId)}` as never);
+                          } else if (m.entityType === 'academy') {
+                            router.push(`/academies/${encodeURIComponent(m.entityId)}` as never);
+                          } else if (m.entityType === 'tournament') {
+                            router.push(`/tournament/${encodeURIComponent(m.entityId)}` as never);
+                          }
+                        }}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 5,
+                          borderRadius: 99,
+                          backgroundColor: 'rgba(15,23,42,0.82)',
+                          borderWidth: 1,
+                          borderColor: 'rgba(255,107,0,0.55)',
+                        }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                          @{m.name}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                ) : null}
+
                 {/* Prev / Next tap controls */}
                 {viewerItemIdx > 0 ? (
                   <Pressable
@@ -1705,7 +2049,7 @@ export function UpdatesScreenContent() {
                 >
                   <ChevronRight size={22} color={COLORS.white} />
                 </Pressable>
-              </View>
+              </Pressable>
 
               {activeHuddle.caption && activeHuddle.mediaType !== 'text' ? (
                 <View style={styles.huddleCaptionBar}>
@@ -1718,6 +2062,13 @@ export function UpdatesScreenContent() {
           ) : null}
         </SafeAreaView>
       </Modal>
+
+      <HuddleViewersModal
+        visible={huddleViewersOpen}
+        huddleId={activeHuddle?.id || null}
+        viewsCount={activeHuddle?.viewsCount || 0}
+        onClose={() => setHuddleViewersOpen(false)}
+      />
 
       <VideoPlayerModal
         visible={Boolean(huddleVideoUrl)}

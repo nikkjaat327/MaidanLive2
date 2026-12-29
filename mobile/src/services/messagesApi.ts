@@ -350,6 +350,13 @@ export const messagesApi = {
     );
   },
 
+  async resetGroupInviteLink(conversationId: string): Promise<string> {
+    const { data } = await customerApi.post<{ inviteToken: string }>(
+      `/messages/conversations/${encodeURIComponent(conversationId)}/group/invite-link/reset`
+    );
+    return String(data?.inviteToken || '');
+  },
+
   async searchUsers(q: string): Promise<DiscoverUserItem[]> {
     const { data } = await customerApi.get<{ users?: DiscoverUserItem[] }>(
       '/community/discover',

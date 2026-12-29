@@ -71,6 +71,7 @@ import {
 } from '../src/components/chat/MuteDurationModal';
 import { ForwardMessageModal } from '../src/components/chat/ForwardMessageModal';
 import { VoiceMessageBubble } from '../src/components/chat/VoiceMessageBubble';
+import { SwipeToReplyBubble } from '../src/components/chat/SwipeToReplyBubble';
 import { triggerLightHaptic, triggerMediumHaptic } from '../src/utils/haptics';
 import {
   FullscreenMediaViewer,
@@ -1693,12 +1694,16 @@ export function MessagesScreenContent() {
                           </Text>
                         </View>
                       ) : null}
-                      <View
-                        style={[
-                          styles.msgWrap,
-                          mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' },
-                        ]}
+                      <SwipeToReplyBubble
+                        onReply={() => setReplyTarget(msg)}
+                        iconColor={colors.brand}
                       >
+                        <View
+                          style={[
+                            styles.msgWrap,
+                            mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' },
+                          ]}
+                        >
                         <Pressable
                           onLongPress={() => {
                             triggerMediumHaptic();
@@ -1870,7 +1875,8 @@ export function MessagesScreenContent() {
                             ))}
                           </View>
                         ) : null}
-                      </View>
+                        </View>
+                      </SwipeToReplyBubble>
                     </View>
                   );
                 })

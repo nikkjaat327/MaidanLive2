@@ -41,7 +41,16 @@ import {
   COMMUNITY_SPORT_OPTIONS,
   communityApi,
   type HuddleItem,
+  type HuddleMentionEntity,
+  type HuddleStickerItem,
 } from '../../services/communityApi';
+import { HuddleStickersModal } from './HuddleStickersModal';
+import {
+  deleteHuddleDraft,
+  loadHuddleDrafts,
+  saveHuddleDraft,
+  type SavedHuddleDraft,
+} from '../../utils/huddleDrafts';
 import { extractApiError } from '../../api/client';
 
 type StudioStep = 'select' | 'edit' | 'publish';
@@ -212,6 +221,11 @@ export function HuddleStudioModal({
   const [privacy, setPrivacy] = useState<'public' | 'followers' | 'team_only'>('public');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [stickersOpen, setStickersOpen] = useState(false);
+  const [entityMentions, setEntityMentions] = useState<HuddleMentionEntity[]>([]);
+  const [interactiveStickers, setInteractiveStickers] = useState<HuddleStickerItem[]>([]);
+  const [mediaShape, setMediaShape] = useState<'rect' | 'rounded' | 'circle'>('rounded');
+  const [drafts, setDrafts] = useState<SavedHuddleDraft[]>([]);
 
   useEffect(() => {
     if (open) {
@@ -239,6 +253,11 @@ export function HuddleStudioModal({
       setSport('Cricket');
       setPrivacy('public');
       setError(null);
+      setEntityMentions([]);
+      setInteractiveStickers([]);
+      setMediaShape('rounded');
+      setStickersOpen(false);
+      void loadHuddleDrafts().then(setDrafts);
     }
   }, [open]);
 
@@ -351,6 +370,9 @@ export function HuddleStudioModal({
           textCard: { text: textCardBody.trim(), bgStyle: textBgKey },
           sportType: sport,
           privacy,
+          entityMentions: entityMentions.length ? entityMentions : undefined,
+          interactiveStickers: interactiveStickers.length ? interactiveStickers : undefined,
+          showMentionedPeople: true,
         });
         onCreated(created);
         onClose();
@@ -370,6 +392,9 @@ export function HuddleStudioModal({
         caption: combinedCaption,
         sportType: sport,
         privacy,
+        entityMentions: entityMentions.length ? entityMentions : undefined,
+        interactiveStickers: interactiveStickers.length ? interactiveStickers : undefined,
+        showMentionedPeople: true,
       });
       onCreated(created);
       onClose();
@@ -591,6 +616,70 @@ export function HuddleStudioModal({
                 </View>
                 <ArrowRight size={18} color={colors.muted} />
               </Pressable>
+
+              {drafts.length > 0 ? (
+                <View style={{ marginTop: 18, gap: 8 }}>
+                  <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.muted }}>
+                    SAVED DRAFTS ({drafts.length})
+                  </Text>
+                  {drafts.map((d) => (
+                    <View
+                      key={d.id}
+                      style={[
+                        styles.pickCard,
+                        {
+                          backgroundColor: colors.surface,
+                          borderColor: colors.border,
+                          paddingVertical: 10,
+                        },
+                      ]}
+                    >
+                      <Pressable
+                        onPress={() => {
+                          setMode(d.mode);
+                          if (d.mode === 'text') {
+                            setTextCardBody(d.textCardBody || '');
+                            setTextBgKey(d.textBgKey || 'orange');
+                          } else if (d.uri) {
+                            setPicked({
+                              uri: d.uri,
+                              mediaType: d.mediaType || 'image',
+                              name: `draft-${d.id}.jpg`,
+                              mimeType: d.mediaType === 'video' ? 'video/mp4' : 'image/jpeg',
+                            });
+                          }
+                          setCaption(d.caption || '');
+                          setOverlayText(d.overlayText || '');
+                          setSport(d.sport || 'Cricket');
+                          setPrivacy(d.privacy || 'public');
+                          setMediaShape(d.shape || 'rounded');
+                          setEntityMentions(d.entityMentions || []);
+                          setInteractiveStickers(d.interactiveStickers || []);
+                          setStep('edit');
+                        }}
+                        style={{ flex: 1 }}
+                      >
+                        <Text style={[styles.pickTitle, { color: colors.text, fontSize: 13.5 }]} numberOfLines={1}>
+                          {d.mode === 'text'
+                            ? d.textCardBody || 'Text Huddle Draft'
+                            : d.caption || 'Media Huddle Draft'}
+                        </Text>
+                        <Text style={[styles.pickSub, { color: colors.muted }]}>
+                          {d.sport || 'Sports'} · Tap to continue editing
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          void deleteHuddleDraft(d.id).then(setDrafts);
+                        }}
+                        hitSlop={8}
+                      >
+                        <X size={16} color={colors.muted} />
+                      </Pressable>
+                    </View>
+                  ))}
+                </View>
+              ) : null}
             </ScrollView>
           ) : null}
 
@@ -602,7 +691,17 @@ export function HuddleStudioModal({
                 <View
                   style={[
                     styles.storyCanvas,
-                    { backgroundColor: mode === 'text' ? cardBgColor : '#0B1220' },
+                    {
+                      backgroundColor: mode === 'text' ? cardBgColor : '#0B1220',
+                      borderRadius:
+                        mode === 'media'
+                          ? mediaShape === 'circle'
+                            ? 160
+                            : mediaShape === 'rect'
+                              ? 4
+                              : 18
+                          : 18,
+                    },
                   ]}
                 >
                   {mode === 'media' && picked ? (
@@ -724,33 +823,115 @@ export function HuddleStudioModal({
                     </View>
                   ) : null}
 
-                  {/* Canvas Quick Controls */}
-                  {mode === 'media' ? (
-                    <View style={styles.canvasQuickBtns}>
-                      <Pressable
-                        onPress={() => setRotation((r) => (r + 90) % 360)}
-                        style={styles.canvasBtn}
-                      >
-                        <RotateCw size={17} color="#FFFFFF" />
-                      </Pressable>
-                      <Pressable
-                        onPress={() => {
-                          if (zoomed) {
-                            setZoomScale(1);
-                            setPanOffset({ x: 0, y: 0 });
-                          } else {
-                            setZoomScale(1.4);
+                  {/* Live Added Stickers & Mention Tags Preview */}
+                  {(entityMentions.length > 0 || interactiveStickers.length > 0) ? (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        bottom: 54,
+                        left: 10,
+                        right: 10,
+                        flexDirection: 'row',
+                        flexWrap: 'wrap',
+                        gap: 6,
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {entityMentions.map((m, idx) => (
+                        <Pressable
+                          key={`${m.entityType}-${m.entityId}-${idx}`}
+                          onPress={() =>
+                            setEntityMentions((prev) => prev.filter((_, i) => i !== idx))
                           }
-                        }}
-                        style={[
-                          styles.canvasBtn,
-                          zoomed && { backgroundColor: colors.brand },
-                        ]}
-                      >
-                        <ZoomIn size={17} color="#FFFFFF" />
-                      </Pressable>
+                          style={{
+                            paddingHorizontal: 9,
+                            paddingVertical: 4,
+                            borderRadius: 99,
+                            backgroundColor: 'rgba(15,23,42,0.82)',
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,107,0,0.65)',
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '700' }}>
+                            @{m.name} ×
+                          </Text>
+                        </Pressable>
+                      ))}
+                      {interactiveStickers.map((stk) => (
+                        <Pressable
+                          key={stk.id}
+                          onPress={() =>
+                            setInteractiveStickers((prev) => prev.filter((s) => s.id !== stk.id))
+                          }
+                          style={{
+                            paddingHorizontal: 9,
+                            paddingVertical: 4,
+                            borderRadius: 10,
+                            backgroundColor: 'rgba(15,23,42,0.85)',
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,255,255,0.28)',
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                            {stk.type === 'poll'
+                              ? `📊 ${stk.question}`
+                              : stk.type === 'question'
+                                ? `❓ ${stk.question}`
+                                : stk.label || 'Sticker'}{' '}
+                            ×
+                          </Text>
+                        </Pressable>
+                      ))}
                     </View>
                   ) : null}
+
+                  {/* Canvas Quick Controls */}
+                  <View style={styles.canvasQuickBtns}>
+                    <Pressable
+                      onPress={() => setStickersOpen(true)}
+                      style={[styles.canvasBtn, { backgroundColor: colors.brand }]}
+                    >
+                      <Sparkles size={16} color="#FFFFFF" />
+                    </Pressable>
+                    {mode === 'media' ? (
+                      <>
+                        <Pressable
+                          onPress={() =>
+                            setMediaShape((sh) =>
+                              sh === 'rect' ? 'rounded' : sh === 'rounded' ? 'circle' : 'rect'
+                            )
+                          }
+                          style={styles.canvasBtn}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>
+                            {mediaShape === 'circle' ? '●' : mediaShape === 'rounded' ? '▢' : '□'}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => setRotation((r) => (r + 90) % 360)}
+                          style={styles.canvasBtn}
+                        >
+                          <RotateCw size={17} color="#FFFFFF" />
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            if (zoomed) {
+                              setZoomScale(1);
+                              setPanOffset({ x: 0, y: 0 });
+                            } else {
+                              setZoomScale(1.4);
+                            }
+                          }}
+                          style={[
+                            styles.canvasBtn,
+                            zoomed && { backgroundColor: colors.brand },
+                          ]}
+                        >
+                          <ZoomIn size={17} color="#FFFFFF" />
+                        </Pressable>
+                      </>
+                    ) : null}
+                  </View>
                 </View>
               </View>
 
@@ -1245,10 +1426,59 @@ export function HuddleStudioModal({
                   </>
                 )}
               </Pressable>
+
+              <Pressable
+                disabled={submitting}
+                onPress={async () => {
+                  const next = await saveHuddleDraft({
+                    id: `draft_${Date.now()}`,
+                    savedAt: new Date().toISOString(),
+                    mode,
+                    uri: picked?.uri,
+                    mediaType: picked?.mediaType,
+                    textCardBody,
+                    textBgKey,
+                    caption,
+                    overlayText,
+                    sport,
+                    privacy,
+                    shape: mediaShape,
+                    entityMentions,
+                    interactiveStickers,
+                  });
+                  setDrafts(next);
+                  onClose();
+                }}
+                style={{
+                  marginTop: 10,
+                  paddingVertical: 12,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: colors.borderStrong,
+                  alignItems: 'center',
+                }}
+              >
+                <Text style={{ color: colors.text, fontSize: 13.5, fontWeight: '700' }}>
+                  Save as Draft
+                </Text>
+              </Pressable>
             </ScrollView>
           ) : null}
         </KeyboardAvoidingView>
       </SafeAreaView>
+
+      <HuddleStickersModal
+        visible={stickersOpen}
+        onClose={() => setStickersOpen(false)}
+        onAddMention={(m) =>
+          setEntityMentions((prev) =>
+            prev.some((x) => x.entityType === m.entityType && x.entityId === m.entityId)
+              ? prev
+              : [...prev, m]
+          )
+        }
+        onAddSticker={(s) => setInteractiveStickers((prev) => [...prev, s])}
+      />
     </Modal>
   );
 }

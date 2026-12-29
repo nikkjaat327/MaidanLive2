@@ -389,9 +389,11 @@ export function SquadsSection({
 export function HighlightsSection({
   highlights,
   stream,
+  onJumpHighlight,
 }: {
   highlights: MatchHighlightData[];
   stream: LiveStreamData;
+  onJumpHighlight?: (seconds: number) => void;
 }) {
   const { COLORS } = useThemedColors();
   const styles = useScreenStyles();
@@ -411,15 +413,24 @@ export function HighlightsSection({
     <View style={styles.listGap}>
       {highlights.map((hl, idx) => {
         const jumpUrl = resolveYouTubeWatchUrl(stream, true, hl.videoTimestampSeconds);
+        const seconds =
+          typeof hl.videoTimestampSeconds === 'number' && Number.isFinite(hl.videoTimestampSeconds)
+            ? Math.max(0, Math.floor(hl.videoTimestampSeconds))
+            : null;
+        const canJumpInApp = Boolean(onJumpHighlight && seconds !== null);
         return (
           <Pressable
             key={hl.id || hl._id || `hl-${idx}`}
             onPress={() => {
+              if (canJumpInApp && seconds !== null) {
+                onJumpHighlight?.(seconds);
+                return;
+              }
               if (/^https?:\/\//i.test(jumpUrl)) {
                 void Linking.openURL(jumpUrl).catch(() => {});
               }
             }}
-            disabled={!jumpUrl}
+            disabled={!canJumpInApp && !jumpUrl}
             style={styles.highlightCard}
           >
             <View style={styles.hlTimeBadge}>
@@ -431,7 +442,11 @@ export function HighlightsSection({
               <Text style={styles.hlDesc}>{hl.description || 'Key match moment'}</Text>
               {hl.playerName ? <Text style={styles.eventMeta}>{hl.playerName}</Text> : null}
             </View>
-            {jumpUrl ? <ExternalLink size={15} color={COLORS.textMuted} /> : null}
+            {canJumpInApp ? (
+              <Play size={15} color={COLORS.brand} fill={COLORS.brand} />
+            ) : jumpUrl ? (
+              <ExternalLink size={15} color={COLORS.textMuted} />
+            ) : null}
           </Pressable>
         );
       })}

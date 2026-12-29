@@ -3,6 +3,11 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Audio, type AVPlaybackStatus } from 'expo-av';
 import { Pause, Play } from 'lucide-react-native';
 
+const WAVEFORM_BARS = [
+  0.28, 0.55, 0.38, 0.85, 0.62, 0.96, 0.45, 0.72, 0.9, 0.52,
+  0.34, 0.78, 0.94, 0.6, 0.42, 0.8, 0.56, 0.3, 0.68, 0.48,
+];
+
 function formatSecs(sec: number): string {
   const safe = Math.max(0, Math.round(sec));
   const m = Math.floor(safe / 60);
@@ -104,13 +109,23 @@ export function VoiceMessageBubble({
         )}
       </Pressable>
       <View style={styles.body}>
-        <View style={styles.track}>
-          <View
-            style={[
-              styles.fill,
-              { width: `${Math.max(4, Math.round(progress * 100))}%`, backgroundColor: accentColor },
-            ]}
-          />
+        <View style={styles.waveform}>
+          {WAVEFORM_BARS.map((amp, idx) => {
+            const barFrac = (idx + 1) / WAVEFORM_BARS.length;
+            const active = playing || positionSec > 0 ? barFrac <= progress : false;
+            return (
+              <View
+                key={idx}
+                style={[
+                  styles.bar,
+                  {
+                    height: Math.max(5, Math.round(amp * 22)),
+                    backgroundColor: active ? accentColor : 'rgba(148,163,184,0.45)',
+                  },
+                ]}
+              />
+            );
+          })}
         </View>
         <View style={styles.metaRow}>
           <Text style={[styles.label, { color: textColor }]}>Voice note</Text>
@@ -128,7 +143,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    minWidth: 190,
+    minWidth: 205,
     paddingVertical: 2,
   },
   playBtn: {
@@ -142,15 +157,16 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 5,
   },
-  track: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(148,163,184,0.35)',
-    overflow: 'hidden',
+  waveform: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2.5,
+    height: 24,
   },
-  fill: {
-    height: '100%',
+  bar: {
+    flex: 1,
     borderRadius: 2,
+    minWidth: 2.5,
   },
   metaRow: {
     flexDirection: 'row',
@@ -158,7 +174,7 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   label: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '700',
   },
   time: {

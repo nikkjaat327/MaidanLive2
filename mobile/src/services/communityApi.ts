@@ -122,6 +122,36 @@ export interface SocialCommentData {
   createdAt: string;
 }
 
+export interface HuddleMentionEntity {
+  entityType: 'user' | 'player' | 'team' | 'academy' | 'tournament';
+  entityId: string;
+  name: string;
+  username?: string;
+  avatarUrl?: string;
+  sportType?: string;
+  isVerified?: boolean;
+}
+
+export interface HuddleStickerItem {
+  id: string;
+  type: 'poll' | 'question' | 'emoji' | 'live_score' | 'player_stats' | 'academy';
+  label?: string;
+  question?: string;
+  options?: Array<{ id: string; text: string; votes?: number }>;
+  myVoteOptionId?: string | null;
+  x?: number;
+  y?: number;
+  meta?: Record<string, unknown>;
+}
+
+export interface HuddleViewerItem {
+  id: string;
+  name: string;
+  username: string;
+  avatarUrl?: string;
+  viewedAt?: string;
+}
+
 export interface HuddleItem {
   id: string;
   authorUserId: string;
@@ -135,6 +165,15 @@ export interface HuddleItem {
   privacy: 'public' | 'followers' | 'team_only';
   viewsCount: number;
   viewedByMe?: boolean;
+  entityMentions?: HuddleMentionEntity[];
+  mentionedUsers?: Array<{ id: string; name: string; username: string; avatarUrl?: string }>;
+  interactiveStickers?: HuddleStickerItem[];
+  reshareMetadata?: {
+    sourceType?: string;
+    sourceId?: string;
+    authorName?: string;
+    title?: string;
+  } | null;
   createdAt: string;
   expiresAt: string;
 }
@@ -436,6 +475,9 @@ export const communityApi = {
     textCard?: { text: string; bgStyle: string };
     sportType?: string;
     privacy?: 'public' | 'followers' | 'team_only';
+    entityMentions?: HuddleMentionEntity[];
+    interactiveStickers?: HuddleStickerItem[];
+    showMentionedPeople?: boolean;
   }): Promise<HuddleItem> {
     const { data } = await customerApi.post<{ huddle: HuddleItem }>(
       '/community/huddles',
@@ -449,6 +491,69 @@ export const communityApi = {
       `/community/huddles/${encodeURIComponent(huddleId)}/view`
     );
     return { viewsCount: Number(data?.viewsCount || 0) };
+  },
+
+  async listHuddleViewers(huddleId: string): Promise<HuddleViewerItem[]> {
+    const { data } = await customerApi.get<{ viewers?: HuddleViewerItem[] }>(
+      `/community/huddles/${encodeURIComponent(huddleId)}/viewers`
+    );
+    return Array.isArray(data?.viewers) ? data.viewers : [];
+  },
+
+  async searchHuddleMentions(
+    q: string,
+    type: 'all' | 'players' | 'users' | 'teams' | 'academies' | 'tournaments' = 'all'
+  ): Promise<
+    Array<{
+      key: string;
+      entityType: 'user' | 'player' | 'team' | 'academy' | 'tournament';
+      entityId: string;
+      name: string;
+      username?: string;
+      subtitle: string;
+      sportType: string;
+      avatarUrl: string;
+      isVerified: boolean;
+    }>
+  > {
+    const { data } = await customerApi.get<{
+      results?: Array<{
+        key: string;
+        entityType: 'user' | 'player' | 'team' | 'academy' | 'tournament';
+        entityId: string;
+        name: string;
+        username?: string;
+        subtitle: string;
+        sportType: string;
+        avatarUrl: string;
+        isVerified: boolean;
+      }>;
+    }>('/community/huddles/mention-search', { params: { q: q.trim(), type } });
+    return Array.isArray(data?.results) ? data.results : [];
+  },
+
+  async voteHuddleSticker(
+    huddleId: string,
+    stickerId: string,
+    optionId: string
+  ): Promise<unknown> {
+    const { data } = await customerApi.post(
+      `/community/huddles/${encodeURIComponent(huddleId)}/stickers/${encodeURIComponent(stickerId)}/vote`,
+      { optionId }
+    );
+    return data;
+  },
+
+  async replyHuddleSticker(
+    huddleId: string,
+    stickerId: string,
+    text: string
+  ): Promise<unknown> {
+    const { data } = await customerApi.post(
+      `/community/huddles/${encodeURIComponent(huddleId)}/stickers/${encodeURIComponent(stickerId)}/reply`,
+      { text }
+    );
+    return data;
   },
 
   async deleteHuddle(huddleId: string): Promise<void> {

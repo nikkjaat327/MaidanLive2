@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   KeyboardAvoidingView,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   ScrollView,
@@ -53,6 +55,8 @@ interface PendingMediaDraft {
   mimeType?: string;
   type: 'image' | 'video';
   durationSeconds?: number | null;
+  trimStartSec?: number;
+  trimEndSec?: number;
   filterKey: string;
   brightness: number;
   warmth: number;
@@ -148,6 +152,73 @@ export function PostStudioModal({
   }, [open, editingPost, initialMode]);
 
   const activeDraft = drafts[activeIdx] || null;
+  const [zoomScale, setZoomScale] = useState(1);
+  const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
+  const zoomScaleRef = useRef(1);
+  const panOffsetRef = useRef({ x: 0, y: 0 });
+  const pinchStartDistRef = useRef<number | null>(null);
+  const pinchStartScaleRef = useRef(1);
+  const panStartRef = useRef({ x: 0, y: 0 });
+
+  useEffect(() => {
+    zoomScaleRef.current = zoomScale;
+  }, [zoomScale]);
+
+  useEffect(() => {
+    panOffsetRef.current = panOffset;
+  }, [panOffset]);
+
+  useEffect(() => {
+    setZoomScale(1);
+    setPanOffset({ x: 0, y: 0 });
+  }, [activeIdx]);
+
+  const cropPanResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, gs) =>
+        Math.abs(gs.dx) > 2 || Math.abs(gs.dy) > 2 || gs.numberActiveTouches >= 2,
+      onPanResponderGrant: (evt) => {
+        const touches = evt.nativeEvent.touches;
+        if (touches.length >= 2) {
+          pinchStartDistRef.current = Math.hypot(
+            touches[0].pageX - touches[1].pageX,
+            touches[0].pageY - touches[1].pageY
+          );
+          pinchStartScaleRef.current = zoomScaleRef.current;
+        } else {
+          pinchStartDistRef.current = null;
+          panStartRef.current = { ...panOffsetRef.current };
+        }
+      },
+      onPanResponderMove: (evt, gs) => {
+        const touches = evt.nativeEvent.touches;
+        if (touches.length >= 2) {
+          const dist = Math.hypot(
+            touches[0].pageX - touches[1].pageX,
+            touches[0].pageY - touches[1].pageY
+          );
+          if (pinchStartDistRef.current === null) {
+            pinchStartDistRef.current = dist;
+            pinchStartScaleRef.current = zoomScaleRef.current;
+            return;
+          }
+          const next = Math.min(4, Math.max(1, pinchStartScaleRef.current * (dist / Math.max(10, pinchStartDistRef.current))));
+          setZoomScale(next);
+          if (next <= 1.02) setPanOffset({ x: 0, y: 0 });
+        } else if (zoomScaleRef.current > 1.02) {
+          const maxPan = (zoomScaleRef.current - 1) * 160;
+          setPanOffset({
+            x: Math.max(-maxPan, Math.min(maxPan, panStartRef.current.x + gs.dx)),
+            y: Math.max(-maxPan, Math.min(maxPan, panStartRef.current.y + gs.dy)),
+          });
+        }
+      },
+      onPanResponderRelease: () => {
+        pinchStartDistRef.current = null;
+      },
+    })
+  ).current;
 
   const updateActiveDraft = (patch: Partial<PendingMediaDraft>) => {
     setDrafts((prev) =>
@@ -228,12 +299,16 @@ export function PostStudioModal({
         if (d.existing) {
           finalMedia.push(d.existing);
         } else {
+          const trimmedDuration =
+            d.type === 'video' && d.durationSeconds
+              ? Math.max(1, (d.trimEndSec ?? d.durationSeconds) - (d.trimStartSec ?? 0))
+              : d.durationSeconds;
           const uploaded = await communityApi.uploadMedia({
             uri: d.uri,
             name: d.name,
             mimeType: d.mimeType,
             context: 'post',
-            durationSeconds: d.durationSeconds,
+            durationSeconds: trimmedDuration,
           });
           finalMedia.push({
             type: uploaded.type,
@@ -241,7 +316,7 @@ export function PostStudioModal({
             publicId: uploaded.publicId,
             resourceType: uploaded.resourceType,
             thumbnailUrl: uploaded.thumbnailUrl,
-            durationSeconds: uploaded.durationSeconds,
+            durationSeconds: trimmedDuration ?? uploaded.durationSeconds,
             width: uploaded.width,
             height: uploaded.height,
           });
@@ -484,10 +559,18 @@ export function PostStudioModal({
                       : { flex: 1, width: '100%' },
                   ]}
                 >
-                  <View
+                  <Animated.View
+                    {...cropPanResponder.panHandlers}
                     style={[
                       StyleSheet.absoluteFill,
-                      { transform: [{ rotate: `${activeDraft.rotation}deg` }] },
+                      {
+                        transform: [
+                          { translateX: panOffset.x },
+                          { translateY: panOffset.y },
+                          { rotate: `${activeDraft.rotation}deg` },
+                          { scale: zoomScale },
+                        ],
+                      },
                     ]}
                   >
                     <Image
@@ -495,7 +578,7 @@ export function PostStudioModal({
                       style={StyleSheet.absoluteFill}
                       resizeMode={selectedAspect.ratio ? 'cover' : 'contain'}
                     />
-                  </View>
+                  </Animated.View>
                   <View
                     pointerEvents="none"
                     style={[
@@ -610,6 +693,75 @@ export function PostStudioModal({
                     );
                   })}
                 </View>
+
+                {/* Video Trim Controls (when editing a video draft) */}
+                {activeDraft.type === 'video' ? (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      backgroundColor: 'rgba(255,255,255,0.08)',
+                      borderRadius: 10,
+                      paddingHorizontal: 10,
+                      paddingVertical: 7,
+                      marginBottom: 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
+                        Start {Math.round(activeDraft.trimStartSec ?? 0)}s
+                      </Text>
+                      <Pressable
+                        onPress={() =>
+                          updateActiveDraft({
+                            trimStartSec: Math.max(0, (activeDraft.trimStartSec ?? 0) - 1),
+                          })
+                        }
+                        style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>-1</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          const total = Math.max(2, Math.round(activeDraft.durationSeconds || 30));
+                          const end = activeDraft.trimEndSec ?? total;
+                          updateActiveDraft({
+                            trimStartSec: Math.min(end - 1, (activeDraft.trimStartSec ?? 0) + 1),
+                          });
+                        }}
+                        style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>+1</Text>
+                      </Pressable>
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
+                        End {Math.round(activeDraft.trimEndSec ?? (activeDraft.durationSeconds || 30))}s
+                      </Text>
+                      <Pressable
+                        onPress={() => {
+                          const start = activeDraft.trimStartSec ?? 0;
+                          const currEnd = activeDraft.trimEndSec ?? Math.round(activeDraft.durationSeconds || 30);
+                          updateActiveDraft({ trimEndSec: Math.max(start + 1, currEnd - 1) });
+                        }}
+                        style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>-1</Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => {
+                          const total = Math.max(2, Math.round(activeDraft.durationSeconds || 30));
+                          const currEnd = activeDraft.trimEndSec ?? total;
+                          updateActiveDraft({ trimEndSec: Math.min(total, currEnd + 1) });
+                        }}
+                        style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
+                      >
+                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>+1</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
 
                 {/* Filter Strip */}
                 <ScrollView

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
@@ -41,10 +41,18 @@ export function isYouTubeUrl(url: string): boolean {
   return Boolean(extractYouTubeId(url));
 }
 
-export function buildYouTubeEmbedUrl(url: string, autoplay = true): string | null {
+export function buildYouTubeEmbedUrl(
+  url: string,
+  autoplay = true,
+  startSeconds?: number
+): string | null {
   const id = extractYouTubeId(url);
   if (!id) return null;
-  return `https://www.youtube.com/embed/${id}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&modestbranding=1&fs=1`;
+  const start =
+    typeof startSeconds === 'number' && Number.isFinite(startSeconds) && startSeconds > 0
+      ? `&start=${Math.floor(startSeconds)}`
+      : '';
+  return `https://www.youtube.com/embed/${id}?autoplay=${autoplay ? 1 : 0}&playsinline=1&rel=0&modestbranding=1&fs=1${start}`;
 }
 
 export interface InAppVideoPlayerProps {
@@ -55,6 +63,7 @@ export interface InAppVideoPlayerProps {
   height?: number;
   loop?: boolean;
   showFullscreenButton?: boolean;
+  startSeconds?: number;
   onClose?: () => void;
 }
 
@@ -66,6 +75,7 @@ export function InAppVideoPlayer({
   height = 220,
   loop = false,
   showFullscreenButton = true,
+  startSeconds,
   onClose,
 }: InAppVideoPlayerProps) {
   const videoRef = useRef<Video | null>(null);
@@ -75,8 +85,24 @@ export function InAppVideoPlayer({
   const [failed, setFailed] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
 
-  const embedUrl = useMemo(() => buildYouTubeEmbedUrl(url, playing || autoPlay), [url, playing, autoPlay]);
+  const normalizedStart =
+    typeof startSeconds === 'number' && Number.isFinite(startSeconds) && startSeconds > 0
+      ? Math.floor(startSeconds)
+      : undefined;
+
+  const embedUrl = useMemo(
+    () => buildYouTubeEmbedUrl(url, playing || autoPlay, normalizedStart),
+    [url, playing, autoPlay, normalizedStart]
+  );
   const isWeb = Platform.OS === 'web';
+
+  useEffect(() => {
+    if (embedUrl || normalizedStart === undefined) return;
+    void videoRef.current
+      ?.setPositionAsync(normalizedStart * 1000)
+      .then(() => videoRef.current?.playAsync())
+      .catch(() => {});
+  }, [embedUrl, normalizedStart]);
 
   const renderInner = (isModal = false) => {
     const boxStyle = isModal ? styles.modalVideoStage : [styles.stage, { height }];
@@ -162,6 +188,7 @@ export function InAppVideoPlayer({
           shouldPlay={playing}
           isLooping={loop}
           isMuted={muted}
+          positionMillis={normalizedStart ? normalizedStart * 1000 : undefined}
           useNativeControls={isModal}
           posterSource={posterUrl ? { uri: posterUrl } : undefined}
           usePoster={Boolean(posterUrl)}

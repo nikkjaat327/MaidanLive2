@@ -19,12 +19,16 @@ import { router } from 'expo-router';
 import {
   AlertCircle,
   Bell,
+  CalendarDays,
   LogIn,
   MapPin,
   Navigation,
   Radio,
   RefreshCw,
   Search,
+  Shield,
+  UserCheck,
+  Users,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
 import { useTheme } from '../../src/context/ThemeContext';
@@ -247,17 +251,34 @@ export function HomeScreenContent() {
       .slice(0, 4);
   }, [streams, filterBySport]);
 
-  const upcomingTournaments = useMemo(
-    () =>
-      tournaments
-        .filter(
-          (tour) =>
-            tour.status !== 'COMPLETED' &&
-            (selectedSport === 'ALL' || tour.sportType === selectedSport)
-        )
-        .slice(0, 6),
-    [tournaments, selectedSport]
-  );
+  const activeCity = (nearMePref.city || user?.city || '').trim().toLowerCase();
+
+  const upcomingTournaments = useMemo(() => {
+    const filtered = tournaments.filter(
+      (tour) =>
+        tour.status !== 'COMPLETED' &&
+        (selectedSport === 'ALL' || tour.sportType === selectedSport)
+    );
+    if (!activeCity) return filtered.slice(0, 6);
+    const scoreLocation = (location?: string) => {
+      const c = (location || '').trim().toLowerCase();
+      if (!c) return 2;
+      if (c === activeCity) return 0;
+      if (c.includes(activeCity) || activeCity.includes(c)) return 1;
+      return 2;
+    };
+    return [...filtered]
+      .sort((a, b) => scoreLocation(a.location) - scoreLocation(b.location))
+      .slice(0, 6);
+  }, [tournaments, selectedSport, activeCity]);
+
+  const hasNearbyTournament = useMemo(() => {
+    if (!activeCity) return false;
+    return upcomingTournaments.some((tour) => {
+      const c = (tour.location || '').trim().toLowerCase();
+      return Boolean(c && (c === activeCity || c.includes(activeCity) || activeCity.includes(c)));
+    });
+  }, [upcomingTournaments, activeCity]);
 
   const heroSlides = useMemo(() => {
     const allLive = streams.filter((s) => s.status === 'LIVE');
@@ -604,6 +625,66 @@ export function HomeScreenContent() {
                 })}
               </View>
 
+              {/* Personal Quick Actions Strip */}
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.quickActionsContent}
+              >
+                <Pressable
+                  onPress={() => router.push('/my-player-id')}
+                  style={({ pressed }) => [
+                    styles.quickActionChip,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && { opacity: 0.8 },
+                  ]}
+                >
+                  <Shield size={14} color={colors.emerald} />
+                  <Text style={[styles.quickActionText, { color: colors.text }]}>
+                    {tr('My Player ID', 'मेरी प्लेयर ID')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => router.push('/teams')}
+                  style={({ pressed }) => [
+                    styles.quickActionChip,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && { opacity: 0.8 },
+                  ]}
+                >
+                  <Users size={14} color={colors.brand} />
+                  <Text style={[styles.quickActionText, { color: colors.text }]}>
+                    {tr('My Teams', 'मेरी टीमें')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => router.push('/calendar')}
+                  style={({ pressed }) => [
+                    styles.quickActionChip,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && { opacity: 0.8 },
+                  ]}
+                >
+                  <CalendarDays size={14} color={colors.brand} />
+                  <Text style={[styles.quickActionText, { color: colors.text }]}>
+                    {tr('Calendar', 'कैलेंडर')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => router.push('/following')}
+                  style={({ pressed }) => [
+                    styles.quickActionChip,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                    pressed && { opacity: 0.8 },
+                  ]}
+                >
+                  <UserCheck size={14} color={colors.textBody} />
+                  <Text style={[styles.quickActionText, { color: colors.text }]}>
+                    {tr('Following', 'फ़ॉलोइंग')}
+                  </Text>
+                </Pressable>
+              </ScrollView>
+
               {/* Error Banner */}
               {errorMessage ? (
                 <View
@@ -736,9 +817,16 @@ export function HomeScreenContent() {
               {upcomingTournaments.length > 0 ? (
                 <View>
                   <SectionHeader
-                    title="Tournaments"
+                    title={
+                      hasNearbyTournament
+                        ? tr(
+                            `Tournaments · Near ${nearMePref.city || user?.city}`,
+                            `टूर्नामेंट · ${nearMePref.city || user?.city} के पास`
+                          )
+                        : tr('Tournaments', 'टूर्नामेंट')
+                    }
                     count={upcomingTournaments.length}
-                    actionLabel="All events"
+                    actionLabel={tr('All events', 'सभी')}
                     onAction={() => handleSelectSection('tournaments')}
                   />
                   <FlatList
@@ -987,6 +1075,23 @@ const styles = StyleSheet.create({
   },
   sportLabel: {
     fontSize: 12,
+  },
+  quickActionsContent: {
+    paddingHorizontal: 16,
+    gap: 8,
+  },
+  quickActionChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+  },
+  quickActionText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
   errorBanner: {
     marginHorizontal: 16,

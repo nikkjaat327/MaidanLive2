@@ -379,8 +379,9 @@ export default function SearchScreen() {
                       <Pressable
                         key={u.id}
                         onPress={() => {
-                          if (u.username) {
-                            router.push(`/user/${encodeURIComponent(u.username)}` as never);
+                          const target = u.id || u.username;
+                          if (target) {
+                            router.push(`/users/${encodeURIComponent(target)}` as never);
                           }
                         }}
                         style={styles.rowCard}
@@ -441,7 +442,7 @@ export default function SearchScreen() {
                   {results.academies.map((ac) => (
                     <Pressable
                       key={ac.id}
-                      onPress={() => router.push(`/academy/${encodeURIComponent(ac.id)}` as never)}
+                      onPress={() => router.push(`/academies/${encodeURIComponent(ac.id)}` as never)}
                       style={styles.rowCard}
                     >
                       <View style={styles.iconCircle}>
