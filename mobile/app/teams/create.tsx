@@ -93,7 +93,9 @@ export default function CreateTeamScreen() {
         name: res.team.name,
       });
     } catch (err) {
-      setError(extractApiError(err, tr('Unable to create team right now.', 'अभी टीम नहीं बन सकी।')));
+      setError(
+        extractApiError(err, tr('Unable to create team right now.', 'अभी टीम नहीं बन सकी।'))
+      );
     } finally {
       setSubmitting(false);
     }
@@ -159,7 +161,7 @@ export default function CreateTeamScreen() {
           contentContainerStyle={styles.scrollContent}
           keyboardShouldPersistTaps="handled"
         >
-          {/* Intro Card (mirrors Tournament Create) */}
+          {/* Intro Card (exact match to Create Tournament) */}
           <View
             style={[
               styles.heroCard,
@@ -185,42 +187,22 @@ export default function CreateTeamScreen() {
             </View>
           </View>
 
-          {!user ? (
-            <Pressable
-              onPress={() => router.push('/login')}
-              style={[
-                styles.card,
-                { backgroundColor: colors.surface, borderColor: colors.brandBorder },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: colors.brand }]}>
-                {tr('Sign in required', 'साइन इन आवश्यक है')}
-              </Text>
-              <Text style={{ color: colors.muted, fontSize: 13 }}>
-                {tr(
-                  'Tap here to sign in before creating your team.',
-                  'टीम बनाने से पहले साइन इन करने के लिए यहां टैप करें।'
-                )}
-              </Text>
-            </Pressable>
-          ) : null}
-
-          {/* Team Logo Upload */}
+          {/* Team Logo Upload (exact card style matching Tournament Photos) */}
           <View
-            style={[
-              styles.card,
-              { backgroundColor: colors.surface, borderColor: colors.border },
-            ]}
+            style={{
+              backgroundColor: colors.surface,
+              borderColor: colors.border,
+              borderWidth: 1,
+              borderRadius: 16,
+              padding: 14,
+              gap: 12,
+            }}
           >
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
+            <Text style={{ color: colors.text, fontSize: 14, fontWeight: '800' }}>
               {tr('Team Logo', 'टीम लोगो')}
             </Text>
-            <View style={styles.logoRow}>
-              <TeamAvatar
-                name={name || 'Team'}
-                logoUrl={logoUrl || undefined}
-                size={60}
-              />
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <TeamAvatar name={name || 'Team'} logoUrl={logoUrl || undefined} size={56} />
               <View style={{ flex: 1 }}>
                 <ImageCropUploadButtons
                   label={tr('Team Logo (1:1)', 'टीम लोगो (1:1)')}
@@ -233,73 +215,95 @@ export default function CreateTeamScreen() {
             </View>
           </View>
 
-          {/* Team Details */}
-          <View
+          {!user ? (
+            <Pressable
+              onPress={() => router.push('/login')}
+              style={[
+                styles.infoBanner,
+                { backgroundColor: colors.brandSoft, borderColor: colors.brandBorder },
+              ]}
+            >
+              <AlertTriangle size={16} color={colors.brand} />
+              <Text style={[styles.infoBannerText, { color: colors.text }]}>
+                {tr(
+                  'Please sign in before creating your team. Tap to sign in.',
+                  'टीम बनाने से पहले साइन इन करें। टैप करें।'
+                )}
+              </Text>
+            </Pressable>
+          ) : null}
+
+          {error ? (
+            <View
+              style={[
+                styles.infoBanner,
+                { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder },
+              ]}
+            >
+              <AlertTriangle size={16} color={colors.dangerText} />
+              <Text style={[styles.infoBannerText, { color: colors.dangerText }]}>
+                {error}
+              </Text>
+            </View>
+          ) : null}
+
+          <Text style={[styles.label, { color: colors.text }]}>
+            {tr('Team Name *', 'टीम का नाम *')}
+          </Text>
+          <TextInput
+            value={name}
+            onChangeText={setName}
+            placeholder={tr('e.g. Rampur Strikers', 'जैसे रामपुर स्ट्राइकर्स')}
+            placeholderTextColor={colors.muted}
             style={[
-              styles.card,
-              { backgroundColor: colors.surface, borderColor: colors.border },
+              styles.plainInput,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                color: colors.text,
+              },
             ]}
+          />
+
+          <Text style={[styles.label, { color: colors.text }]}>
+            {tr('Sport *', 'खेल *')}
+          </Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
           >
-            <Text style={[styles.sectionTitle, { color: colors.text }]}>
-              {tr('Team Details', 'टीम विवरण')}
-            </Text>
+            {SPORT_KEYS.map((sp) => {
+              const active = sportType === sp;
+              return (
+                <Pressable
+                  key={sp}
+                  onPress={() => setSportType(sp)}
+                  style={[
+                    styles.chip,
+                    {
+                      backgroundColor: active ? colors.brand : colors.surface,
+                      borderColor: active ? colors.brand : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.chipText,
+                      { color: active ? '#FFFFFF' : colors.textBody },
+                    ]}
+                  >
+                    {sp}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: colors.textBody }]}>
-                {tr('Team Name *', 'टीम का नाम *')}
-              </Text>
-              <TextInput
-                value={name}
-                onChangeText={setName}
-                placeholder={tr('e.g. Rampur Strikers', 'जैसे रामपुर स्ट्राइकर्स')}
-                placeholderTextColor={colors.muted}
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
-                ]}
-              />
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: colors.textBody }]}>
-                {tr('Sport *', 'खेल *')}
-              </Text>
-              <View style={styles.chipGrid}>
-                {SPORT_KEYS.map((sp) => {
-                  const active = sportType === sp;
-                  return (
-                    <Pressable
-                      key={sp}
-                      onPress={() => setSportType(sp)}
-                      style={[
-                        styles.chip,
-                        {
-                          backgroundColor: active ? colors.brand : colors.inputBg,
-                          borderColor: active ? colors.brand : colors.border,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          { color: active ? '#FFFFFF' : colors.textBody },
-                        ]}
-                      >
-                        {sp}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: colors.textBody }]}>
-                {tr('Short Code (Optional)', 'शॉर्ट कोड (वैकल्पिक)')}
+          <View style={styles.twoCol}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: colors.text }]}>
+                {tr('Short Code', 'शॉर्ट कोड')}
               </Text>
               <TextInput
                 value={shortName}
@@ -308,116 +312,100 @@ export default function CreateTeamScreen() {
                 placeholderTextColor={colors.muted}
                 autoCapitalize="characters"
                 style={[
-                  styles.input,
+                  styles.plainInput,
                   {
-                    backgroundColor: colors.inputBg,
+                    backgroundColor: colors.surface,
                     borderColor: colors.border,
                     color: colors.text,
                   },
                 ]}
               />
             </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: colors.textBody }]}>
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.label, { color: colors.text }]}>
                 {tr('City / Village', 'शहर / गांव')}
               </Text>
               <View
                 style={[
-                  styles.inputWithIcon,
-                  { backgroundColor: colors.inputBg, borderColor: colors.border },
+                  styles.inputBox,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
                 ]}
               >
-                <MapPin size={16} color={colors.muted} />
+                <MapPin size={15} color={colors.muted} />
                 <TextInput
                   value={city}
                   onChangeText={setCity}
                   placeholder={tr('e.g. Meerut', 'जैसे मेरठ')}
                   placeholderTextColor={colors.muted}
-                  style={[styles.iconTextInput, { color: colors.text }]}
+                  style={[styles.input, { color: colors.text }]}
                 />
               </View>
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: colors.textBody }]}>
-                {tr('Captain Name', 'कप्तान का नाम')}
-              </Text>
-              <View
-                style={[
-                  styles.inputWithIcon,
-                  { backgroundColor: colors.inputBg, borderColor: colors.border },
-                ]}
-              >
-                <User size={16} color={colors.muted} />
-                <TextInput
-                  value={captainName}
-                  onChangeText={setCaptainName}
-                  placeholder={tr('Captain full name', 'कप्तान का पूरा नाम')}
-                  placeholderTextColor={colors.muted}
-                  style={[styles.iconTextInput, { color: colors.text }]}
-                />
-              </View>
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: colors.textBody }]}>
-                {tr('Team Bio (Optional)', 'टीम विवरण (वैकल्पिक)')}
-              </Text>
-              <TextInput
-                value={bio}
-                onChangeText={setBio}
-                placeholder={tr(
-                  'Tell players about your squad, home ground, or achievements...',
-                  'अपनी टीम, होम ग्राउंड या उपलब्धियों के बारे में बताएं...'
-                )}
-                placeholderTextColor={colors.muted}
-                multiline
-                style={[
-                  styles.input,
-                  styles.textarea,
-                  {
-                    backgroundColor: colors.inputBg,
-                    borderColor: colors.border,
-                    color: colors.text,
-                  },
-                ]}
-              />
             </View>
           </View>
 
+          <Text style={[styles.label, { color: colors.text }]}>
+            {tr('Captain Name', 'कप्तान का नाम')}
+          </Text>
           <View
             style={[
-              styles.infoNote,
+              styles.inputBox,
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
+            <User size={15} color={colors.muted} />
+            <TextInput
+              value={captainName}
+              onChangeText={setCaptainName}
+              placeholder={tr('Captain full name', 'कप्तान का पूरा नाम')}
+              placeholderTextColor={colors.muted}
+              style={[styles.input, { color: colors.text }]}
+            />
+          </View>
+
+          <Text style={[styles.label, { color: colors.text }]}>
+            {tr('Team Bio (Optional)', 'टीम विवरण (वैकल्पिक)')}
+          </Text>
+          <TextInput
+            value={bio}
+            onChangeText={setBio}
+            multiline
+            placeholder={tr(
+              'Tell players about your squad, home ground, or achievements...',
+              'अपनी टीम, होम ग्राउंड या उपलब्धियों के बारे में बताएं...'
+            )}
+            placeholderTextColor={colors.muted}
+            style={[
+              styles.textArea,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                color: colors.text,
+              },
+            ]}
+          />
+
+          <View
+            style={[
+              styles.infoBanner,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+                marginTop: 4,
+              },
+            ]}
+          >
             <ShieldCheck size={16} color={colors.brand} />
-            <Text style={[styles.infoNoteText, { color: colors.muted }]}>
+            <Text style={[styles.infoBannerText, { color: colors.muted, fontWeight: '500' }]}>
               {tr(
-                'You will be added as the team manager. You can invite players and manage lineups anytime.',
-                'आप टीम मैनेजर के रूप में जुड़ेंगे। आप कभी भी खिलाड़ी जोड़ सकते हैं और लाइनअप संभाल सकते हैं।'
+                'You will be added as the team manager. Invite players and set your lineup anytime.',
+                'आप टीम मैनेजर के रूप में जुड़ेंगे। कभी भी खिलाड़ी जोड़ें और लाइनअप बनाएं।'
               )}
             </Text>
           </View>
 
-          {error ? (
-            <View
-              style={[
-                styles.errorBox,
-                { backgroundColor: colors.dangerBg, borderColor: colors.dangerBorder },
-              ]}
-            >
-              <AlertTriangle size={16} color={colors.dangerText} />
-              <Text style={[styles.errorText, { color: colors.dangerText }]}>
-                {error}
-              </Text>
-            </View>
-          ) : null}
-
           <Pressable
-            onPress={() => void handleSubmit()}
             disabled={submitting}
+            onPress={() => void handleSubmit()}
             style={[
               styles.primaryBtn,
               { backgroundColor: colors.brand },
@@ -427,9 +415,12 @@ export default function CreateTeamScreen() {
             {submitting ? (
               <ActivityIndicator color="#FFFFFF" size="small" />
             ) : (
-              <Text style={styles.primaryBtnText}>
-                {tr('Create Team', 'टीम बनाएं')}
-              </Text>
+              <>
+                <Users size={18} color="#FFFFFF" />
+                <Text style={styles.primaryBtnText}>
+                  {tr('Create Team', 'टीम बनाएं')}
+                </Text>
+              </>
             )}
           </Pressable>
         </ScrollView>
@@ -442,8 +433,8 @@ const styles = StyleSheet.create({
   container: { flex: 1 },
   scrollContent: {
     padding: 16,
-    gap: 14,
-    paddingBottom: 32,
+    gap: 10,
+    paddingBottom: 36,
   },
   heroCard: {
     flexDirection: 'row',
@@ -452,6 +443,7 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 16,
     padding: 14,
+    marginBottom: 4,
   },
   heroIcon: {
     width: 44,
@@ -461,50 +453,33 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   heroTitle: {
-    fontSize: 17,
+    fontSize: 16.5,
     fontWeight: '800',
   },
   heroSub: {
     fontSize: 12.5,
-    lineHeight: 18,
     marginTop: 2,
+    lineHeight: 17,
   },
-  card: {
-    borderWidth: 1,
-    borderRadius: 16,
-    padding: 14,
-    gap: 12,
-  },
-  sectionTitle: {
-    fontSize: 14.5,
-    fontWeight: '800',
-  },
-  logoRow: {
+  infoBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 12,
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 11,
   },
-  fieldGroup: {
-    gap: 6,
+  infoBannerText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    flex: 1,
   },
   label: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: '800',
+    marginTop: 4,
   },
-  input: {
-    borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    height: 46,
-    fontSize: 14,
-  },
-  textarea: {
-    height: 92,
-    paddingTop: 12,
-    paddingBottom: 12,
-    textAlignVertical: 'top',
-  },
-  inputWithIcon: {
+  inputBox: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -513,15 +488,33 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     height: 46,
   },
-  iconTextInput: {
+  input: {
     flex: 1,
     fontSize: 14,
-    height: '100%',
   },
-  chipGrid: {
+  plainInput: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 46,
+    fontSize: 14,
+  },
+  textArea: {
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 84,
+    textAlignVertical: 'top',
+    fontSize: 14,
+  },
+  twoCol: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
+    gap: 10,
+  },
+  chipRow: {
     gap: 8,
+    paddingVertical: 2,
   },
   chip: {
     paddingHorizontal: 13,
@@ -533,37 +526,14 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: '700',
   },
-  infoNote: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    borderWidth: 1,
-    borderRadius: 14,
-    padding: 12,
-  },
-  infoNoteText: {
-    flex: 1,
-    fontSize: 12.5,
-    lineHeight: 17,
-  },
-  errorBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    borderWidth: 1,
-    borderRadius: 12,
-    padding: 12,
-  },
-  errorText: {
-    flex: 1,
-    fontSize: 13,
-    fontWeight: '600',
-  },
   primaryBtn: {
+    marginTop: 12,
     height: 50,
     borderRadius: 14,
+    flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
+    gap: 8,
   },
   primaryBtnText: {
     color: '#FFFFFF',
@@ -585,7 +555,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: 24,
+    padding: 28,
     gap: 14,
   },
   successIconBox: {
@@ -601,8 +571,7 @@ const styles = StyleSheet.create({
   },
   successSub: {
     fontSize: 14,
-    lineHeight: 21,
     textAlign: 'center',
-    marginBottom: 8,
+    lineHeight: 20,
   },
 });

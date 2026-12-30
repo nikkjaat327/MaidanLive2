@@ -228,6 +228,10 @@ function ThemedAppShell() {
             options={{ ...headerOpts, title: tr('Teams', 'टीमें') }}
           />
           <Stack.Screen
+            name="teams/create"
+            options={{ ...headerOpts, title: tr('Create Team', 'टीम बनाएं') }}
+          />
+          <Stack.Screen
             name="teams/[id]"
             options={{ ...headerOpts, title: tr('Team', 'टीम') }}
           />
