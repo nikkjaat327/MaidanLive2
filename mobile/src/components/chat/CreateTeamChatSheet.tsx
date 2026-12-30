@@ -25,6 +25,7 @@ import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
 import { TeamAvatar } from '../home/TeamAvatar';
+import { useSingleActiveForm } from '../../utils/formManager';
 
 interface CreateTeamChatSheetProps {
   visible: boolean;
@@ -42,6 +43,7 @@ export function CreateTeamChatSheet({
   const { colors } = useTheme();
   const { tr } = useLanguage();
   const { showToast } = useToast();
+  useSingleActiveForm('create-team-chat', visible, onClose);
 
   const [teamName, setTeamName] = useState('');
   const [teamDesc, setTeamDesc] = useState('');

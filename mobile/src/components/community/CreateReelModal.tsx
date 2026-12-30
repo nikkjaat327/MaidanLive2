@@ -20,6 +20,7 @@ import {
   pickMediaFromLibrary,
   type PickedMediaAsset,
 } from '../../utils/mediaPicker';
+import { useSingleActiveForm } from '../../utils/formManager';
 
 const SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
 
@@ -45,6 +46,7 @@ export function CreateReelModal({
   const { colors } = useTheme();
   const { tr } = useLanguage();
   const { showToast } = useToast();
+  useSingleActiveForm('create-reel', visible, onClose);
 
   const [asset, setAsset] = useState<PickedMediaAsset | null>(null);
   const [sportType, setSportType] = useState<string>('Cricket');

@@ -32,6 +32,7 @@ import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { SPORT_KEYS } from '../../src/utils/formatters';
 import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { useFormRouteGuard } from '../../src/utils/formManager';
 
 const FORMAT_OPTIONS = [
   'Knockout',
@@ -44,6 +45,7 @@ export default function CreateTournamentScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const { tr } = useLanguage();
+  useFormRouteGuard();
 
   const [name, setName] = useState('');
   const [sportType, setSportType] = useState<string>('Cricket');

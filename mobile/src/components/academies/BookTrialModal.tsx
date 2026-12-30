@@ -22,6 +22,7 @@ import { useAuth } from '../../context/AuthContext';
 import { extractApiError } from '../../api/client';
 import { COLORS } from '../../theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
+import { useSingleActiveForm } from '../../utils/formManager';
 
 const TIME_SLOTS = [
   'Morning (6:00 AM – 9:00 AM)',
@@ -57,6 +58,7 @@ export function BookTrialModal({
   const { COLORS } = useThemedColors();
   const styles = useScreenStyles();
   const { user } = useAuth();
+  useSingleActiveForm('book-trial', visible, onClose);
 
   const sportOptions = useMemo(() => {
     const names = (academy?.sports || [])

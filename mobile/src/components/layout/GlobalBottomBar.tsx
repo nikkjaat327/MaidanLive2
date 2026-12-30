@@ -27,6 +27,12 @@ import {
 import { CreateReelModal } from '../community/CreateReelModal';
 import { HuddleStudioModal } from '../community/HuddleStudioModal';
 import { PostStudioModal } from '../community/PostStudioModal';
+import {
+  closeActiveModalForm,
+  closeCurrentFormRoute,
+  isFormRoute,
+  navigateToForm,
+} from '../../utils/formManager';
 
 const HIDDEN_PREFIXES = ['/login', '/register'];
 
@@ -124,47 +130,74 @@ export function GlobalBottomBar() {
 
   const handleSelectAction = (action: CreateSheetAction) => {
     if (!user && action !== 'quick_reel') {
+      closeActiveModalForm();
+      setReelModalOpen(false);
+      setHuddleModalOpen(false);
+      setPostModalOpen(false);
       router.push('/login');
       return;
     }
+
+    const closeOtherGlobalModals = (keep?: 'reel' | 'huddle' | 'post') => {
+      if (keep !== 'reel') setReelModalOpen(false);
+      if (keep !== 'huddle') setHuddleModalOpen(false);
+      if (keep !== 'post') setPostModalOpen(false);
+    };
+
+    const openModalForm = (target: 'reel' | 'huddle' | 'post') => {
+      closeActiveModalForm();
+      closeOtherGlobalModals(target);
+      if (isFormRoute(pathname)) {
+        closeCurrentFormRoute();
+      }
+      if (target === 'reel') setReelModalOpen(true);
+      if (target === 'huddle') setHuddleModalOpen(true);
+      if (target === 'post') setPostModalOpen(true);
+    };
+
     switch (action) {
       case 'quick_story':
         setHuddleInitialMode('pick');
-        setHuddleModalOpen(true);
+        openModalForm('huddle');
         break;
       case 'create_post':
         setPostInitialMode('default');
-        setPostModalOpen(true);
+        openModalForm('post');
         break;
       case 'quick_photo':
         setPostInitialMode('photo');
-        setPostModalOpen(true);
+        openModalForm('post');
         break;
       case 'quick_text':
         setHuddleInitialMode('text');
-        setHuddleModalOpen(true);
+        openModalForm('huddle');
         break;
       case 'add_skill_drill':
         setReelMode('drill');
-        setReelModalOpen(true);
+        openModalForm('reel');
         break;
       case 'quick_reel':
         setReelMode('video');
-        setReelModalOpen(true);
+        openModalForm('reel');
         break;
       case 'create_tournament':
-        router.push('/tournament/create');
+        closeOtherGlobalModals();
+        navigateToForm('/tournament/create', pathname);
         break;
       case 'create_team':
-        router.push('/teams/create');
+        closeOtherGlobalModals();
+        navigateToForm('/teams/create', pathname);
         break;
       case 'add_academy':
-        router.push('/academies/register');
+        closeOtherGlobalModals();
+        navigateToForm('/academies/register', pathname);
         break;
     }
   };
 
   const navigateTab = (target: PrimaryTabKey) => {
+    setCreateOpen(false);
+    closeActiveModalForm();
     if (pagerActive && pager) {
       pager.goToTab(target, true);
       return;

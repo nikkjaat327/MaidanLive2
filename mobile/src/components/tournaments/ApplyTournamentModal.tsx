@@ -16,6 +16,7 @@ import { useToast } from '../../context/ToastContext';
 import { extractApiError } from '../../api/client';
 import { tournamentsApi } from '../../services/tournamentsApi';
 import { teamsApi, type MyTeamItem } from '../../services/teamsApi';
+import { useSingleActiveForm } from '../../utils/formManager';
 
 export function ApplyTournamentModal({
   visible,
@@ -33,6 +34,7 @@ export function ApplyTournamentModal({
   const { colors } = useTheme();
   const { user } = useAuth();
   const { showToast } = useToast();
+  useSingleActiveForm('apply-tournament', visible, onClose);
 
   const [myTeams, setMyTeams] = useState<MyTeamItem[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState('');

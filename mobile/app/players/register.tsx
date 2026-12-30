@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { useFormRouteGuard } from '../../src/utils/formManager';
 import { useQueryClient } from '@tanstack/react-query';
 import * as SecureStore from 'expo-secure-store';
 import {
@@ -111,6 +112,7 @@ export default function PlayerRegistrationScreen() {
   const styles = useScreenStyles();
   const { tr } = useLanguage();
   const { user } = useAuth();
+  useFormRouteGuard();
   const queryClient = useQueryClient();
   const params = useLocalSearchParams<{ step?: string; next?: string }>();
   const scrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);

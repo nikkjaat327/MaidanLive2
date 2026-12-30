@@ -15,6 +15,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSingleActiveForm } from '../../utils/formManager';
 import {
   ArrowLeft,
   ArrowRight,
@@ -216,6 +217,7 @@ export function PostStudioModal({
   onSaved: (post: SocialPostData, mode: 'create' | 'edit') => void;
 }) {
   const { colors, isDark } = useTheme();
+  useSingleActiveForm('post-studio', open, onClose);
   const [step, setStep] = useState<StudioStep>('select');
   const [drafts, setDrafts] = useState<PendingMediaDraft[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);

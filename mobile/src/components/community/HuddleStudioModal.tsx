@@ -16,6 +16,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useSingleActiveForm } from '../../utils/formManager';
 import { ResizeMode, Video } from 'expo-av';
 import {
   ArrowLeft,
@@ -502,6 +503,7 @@ export function HuddleStudioModal({
   onCreated: (huddle: HuddleItem) => void;
 }) {
   const insets = useSafeAreaInsets();
+  useSingleActiveForm('huddle-studio', open, onClose);
   const [phase, setPhase] = useState<StudioPhase>('pick');
   const [mode, setMode] = useState<'media' | 'text'>('media');
   const [picked, setPicked] = useState<PickedStoryMedia | null>(null);

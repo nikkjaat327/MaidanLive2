@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { useFormRouteGuard } from '../../src/utils/formManager';
 import * as SecureStore from 'expo-secure-store';
 import {
   AlertTriangle,
@@ -121,6 +122,7 @@ export default function AcademyRegistrationScreen() {
   const { tr } = useLanguage();
   const styles = useScreenStyles();
   const { user } = useAuth();
+  useFormRouteGuard();
   const { editId: rawEditId } = useLocalSearchParams<{ editId?: string }>();
   const editAcademyId = Array.isArray(rawEditId) ? rawEditId[0] : rawEditId || '';
   const isEditMode = Boolean(editAcademyId);

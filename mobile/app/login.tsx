@@ -522,7 +522,7 @@ export default function CustomerLoginScreen() {
               {mode === 'login' ? (
                 <View style={styles.footerRow}>
                   <Text style={styles.footerText}>{tr('New to MaidanLive?', 'MaidanLive पर नए हैं?')}</Text>
-                  <Pressable onPress={() => router.push('/register')} hitSlop={6}>
+                  <Pressable onPress={() => router.replace('/register')} hitSlop={6}>
                     <Text style={styles.linkAccent}>{tr('Create Account', 'अकाउंट बनाएं')}</Text>
                   </Pressable>
                 </View>

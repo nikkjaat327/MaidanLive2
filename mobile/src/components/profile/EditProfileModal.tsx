@@ -23,6 +23,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
+import { useSingleActiveForm } from '../../utils/formManager';
 import { authApi, type CustomerUser } from '../../services/authApi';
 import { communityApi } from '../../services/communityApi';
 import { extractApiError, resolveApiMediaUrl } from '../../api/client';
@@ -109,6 +110,7 @@ export function EditProfileModal({
   const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
   const { showToast } = useToast();
+  useSingleActiveForm('edit-profile', visible, onClose);
 
   const [name, setName] = useState(user.name || '');
   const [username, setUsername] = useState(user.username || '');

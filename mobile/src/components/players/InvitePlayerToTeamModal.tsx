@@ -15,6 +15,7 @@ import { useToast } from '../../context/ToastContext';
 import { customerApi, extractApiError } from '../../api/client';
 import { teamsApi, type MyTeamItem } from '../../services/teamsApi';
 import { TeamAvatar } from '../home/TeamAvatar';
+import { useSingleActiveForm } from '../../utils/formManager';
 
 export function InvitePlayerToTeamModal({
   visible,
@@ -32,6 +33,7 @@ export function InvitePlayerToTeamModal({
   const { colors } = useTheme();
   const { user } = useAuth();
   const { showToast } = useToast();
+  useSingleActiveForm('invite-player', visible, onClose);
   const [teams, setTeams] = useState<MyTeamItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [sendingId, setSendingId] = useState<string | null>(null);

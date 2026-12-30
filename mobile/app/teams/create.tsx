@@ -29,12 +29,14 @@ import { extractApiError } from '../../src/api/client';
 import { SPORT_KEYS } from '../../src/utils/formatters';
 import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { useFormRouteGuard } from '../../src/utils/formManager';
 
 export default function CreateTeamScreen() {
   const { user } = useAuth();
   const { colors } = useTheme();
   const { tr } = useLanguage();
   const qc = useQueryClient();
+  useFormRouteGuard();
 
   const [name, setName] = useState('');
   const [shortName, setShortName] = useState('');
