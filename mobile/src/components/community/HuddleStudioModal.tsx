@@ -2263,22 +2263,28 @@ export function HuddleStudioModal({
                   <View style={styles.popoverCard}>
                     <View style={styles.popoverHeader}>
                       <Text style={styles.popoverTitle}>
-                        Mentioned ({entityMentions.length})
+                        Mentioned People ({entityMentions.length})
                       </Text>
                       <Pressable onPress={() => setMentionedListOpen(false)} hitSlop={8}>
                         <X size={16} color="rgba(255,255,255,0.75)" />
                       </Pressable>
                     </View>
 
-                    <View style={styles.showMentionsRow}>
+                    <Pressable
+                      onPress={() => setHideMentionsForOthers((v) => !v)}
+                      style={styles.showMentionsRow}
+                    >
+                      {hideMentionsForOthers ? (
+                        <EyeOff size={15} color="#FF6B00" />
+                      ) : (
+                        <Eye size={15} color="#FF6B00" />
+                      )}
                       <View style={{ flex: 1 }}>
                         <Text style={styles.showMentionsLabel}>
                           Show Mentioned People to Others
                         </Text>
                         <Text style={styles.showMentionsSub}>
-                          {hideMentionsForOthers
-                            ? 'Tagged profiles are hidden from viewers'
-                            : 'Viewers can see and tap tagged profiles'}
+                          Teams, Academies &amp; Tournaments stay visible to all
                         </Text>
                       </View>
                       <Switch
@@ -2287,7 +2293,7 @@ export function HuddleStudioModal({
                         trackColor={{ false: '#334155', true: '#FF6B00' }}
                         thumbColor="#FFFFFF"
                       />
-                    </View>
+                    </Pressable>
 
                     <ScrollView style={{ maxHeight: 160 }}>
                       {entityMentions.map((m) => (
@@ -2689,6 +2695,8 @@ export function HuddleStudioModal({
           visible={stickersOpen}
           initialTab={stickersInitialTab}
           selectedMentions={entityMentions}
+          showMentionedPeople={!hideMentionsForOthers}
+          onToggleShowMentionedPeople={(show) => setHideMentionsForOthers(!show)}
           onRemoveMention={(entityType, entityId) => {
             setEntityMentions((prev) =>
               prev.filter(

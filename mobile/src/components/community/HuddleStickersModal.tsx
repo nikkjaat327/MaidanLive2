@@ -5,6 +5,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  Switch,
   Text,
   TextInput,
   View,
@@ -14,6 +15,8 @@ import {
   BadgeCheck,
   BarChart3,
   Check,
+  Eye,
+  EyeOff,
   HelpCircle,
   Radio,
   Search,
@@ -43,6 +46,8 @@ export function HuddleStickersModal({
   initialTab,
   selectedMentions,
   onRemoveMention,
+  showMentionedPeople = true,
+  onToggleShowMentionedPeople,
   onClose,
   onAddMention,
   onAddSticker,
@@ -51,6 +56,8 @@ export function HuddleStickersModal({
   initialTab?: DrawerTab;
   selectedMentions?: HuddleMentionEntity[];
   onRemoveMention?: (entityType: string, entityId: string) => void;
+  showMentionedPeople?: boolean;
+  onToggleShowMentionedPeople?: (show: boolean) => void;
   onClose: () => void;
   onAddMention: (mention: HuddleMentionEntity) => void;
   onAddSticker: (sticker: HuddleStickerItem) => void;
@@ -252,6 +259,39 @@ export function HuddleStickersModal({
                     style={{ flex: 1, color: colors.text, fontSize: 13.5 }}
                   />
                 </View>
+                {onToggleShowMentionedPeople ? (
+                  <Pressable
+                    onPress={() => onToggleShowMentionedPeople(!showMentionedPeople)}
+                    style={[
+                      styles.privacyToggleRow,
+                      {
+                        backgroundColor: colors.surfaceMuted,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    {showMentionedPeople ? (
+                      <Eye size={16} color={colors.brand} />
+                    ) : (
+                      <EyeOff size={16} color={colors.brand} />
+                    )}
+                    <View style={{ flex: 1 }}>
+                      <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.text }}>
+                        Show Mentioned People to Others
+                      </Text>
+                      <Text style={{ fontSize: 11, color: colors.muted, marginTop: 1 }}>
+                        Teams, Academies &amp; Tournaments stay visible to all
+                      </Text>
+                    </View>
+                    <Switch
+                      value={showMentionedPeople}
+                      onValueChange={onToggleShowMentionedPeople}
+                      trackColor={{ false: '#64748B', true: colors.brand }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </Pressable>
+                ) : null}
+
                 {Array.isArray(selectedMentions) && selectedMentions.length > 0 ? (
                   <View style={{ marginBottom: 8 }}>
                     <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.muted, marginBottom: 6 }}>
@@ -593,5 +633,15 @@ const styles = StyleSheet.create({
     paddingVertical: 5,
     borderRadius: 99,
     borderWidth: 1,
+  },
+  privacyToggleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 12,
+    borderWidth: 1,
+    marginBottom: 8,
   },
 });

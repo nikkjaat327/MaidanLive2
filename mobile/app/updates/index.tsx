@@ -28,18 +28,16 @@ import {
 import {
   AlertTriangle,
   ArrowUp,
+  AtSign,
   Camera,
   CheckCircle2,
-  ChevronLeft,
-  ChevronRight,
   Eye,
+  EyeOff,
   Flag,
   ImagePlus,
-  Pause,
   Play,
   Plus,
   Send,
-  Share2,
   SlidersHorizontal,
   Trash2,
   Video,
@@ -482,14 +480,28 @@ export function UpdatesScreenContent() {
   const [huddlePaused, setHuddlePaused] = useState(false);
   const [huddleHolding, setHuddleHolding] = useState(false);
   const [huddleViewersOpen, setHuddleViewersOpen] = useState(false);
+  const [huddleMentionsOpen, setHuddleMentionsOpen] = useState(false);
+  const [huddleMediaReady, setHuddleMediaReady] = useState(false);
+  const [huddleStageWidth, setHuddleStageWidth] = useState(360);
   const [huddleStickerReply, setHuddleStickerReply] = useState('');
   const [huddleStickerReplyBusy, setHuddleStickerReplyBusy] = useState(false);
   const [huddleVoteBusyId, setHuddleVoteBusyId] = useState<string | null>(null);
   const [huddleProgressPct, setHuddleProgressPct] = useState(0);
   const huddleDragY = useRef(new Animated.Value(0)).current;
   const huddleElapsedRef = useRef(0);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasHoldingRef = useRef(false);
+
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+  }, []);
 
   const closeHuddleViewer = useCallback(() => {
+    clearHoldTimer();
+    wasHoldingRef.current = false;
     huddleDragY.setValue(0);
     setViewerGroupIdx(null);
     setStandaloneGroup(null);
@@ -498,9 +510,11 @@ export function UpdatesScreenContent() {
     setHuddlePaused(false);
     setHuddleHolding(false);
     setHuddleViewersOpen(false);
+    setHuddleMentionsOpen(false);
+    setHuddleMediaReady(false);
     setHuddleProgressPct(0);
     huddleElapsedRef.current = 0;
-  }, [huddleDragY]);
+  }, [huddleDragY, clearHoldTimer]);
 
   const advanceHuddle = useCallback(() => {
     if (!activeGroup) {
@@ -525,6 +539,29 @@ export function UpdatesScreenContent() {
       return;
     }
     closeHuddleViewer();
+  }, [activeGroup, viewerItemIdx, standaloneGroup, viewerGroupIdx, huddleGroups, user?.id, closeHuddleViewer]);
+
+  const goPrevHuddle = useCallback(() => {
+    if (!activeGroup) {
+      closeHuddleViewer();
+      return;
+    }
+    if (viewerItemIdx > 0) {
+      setViewerItemIdx((i) => i - 1);
+      return;
+    }
+    if (!standaloneGroup && viewerGroupIdx !== null) {
+      for (let prevIdx = viewerGroupIdx - 1; prevIdx >= 0; prevIdx -= 1) {
+        const prevGroup = huddleGroups[prevIdx];
+        if (!prevGroup?.items?.length) continue;
+        if (user?.id && prevGroup.author.id === user.id) continue;
+        setViewerGroupIdx(prevIdx);
+        setViewerItemIdx(Math.max(0, prevGroup.items.length - 1));
+        return;
+      }
+    }
+    huddleElapsedRef.current = 0;
+    setHuddleProgressPct(0);
   }, [activeGroup, viewerItemIdx, standaloneGroup, viewerGroupIdx, huddleGroups, user?.id, closeHuddleViewer]);
 
   const huddleSwipeResponder = useRef(
@@ -558,21 +595,29 @@ export function UpdatesScreenContent() {
     })
   ).current;
 
-  // Mark huddle as viewed & reset auto-advance progress
+  // Mark huddle as viewed & reset auto-advance progress until media finishes loading
   useEffect(() => {
     if (!activeHuddle) return;
     huddleElapsedRef.current = 0;
     setHuddleProgressPct(0);
+    setHuddleMentionsOpen(false);
+    // Text cards are ready immediately; images/thumbnails wait for onLoadEnd before timer starts
+    const readyImmediately =
+      activeHuddle.mediaType === 'text' ||
+      (activeHuddle.mediaType === 'video' && !activeHuddle.thumbnailUrl);
+    setHuddleMediaReady(readyImmediately);
     if (user) {
       void communityApi.viewHuddle(activeHuddle.id).catch(() => {});
     }
-  }, [activeHuddle?.id, user]);
+  }, [activeHuddle?.id, activeHuddle?.mediaType, activeHuddle?.thumbnailUrl, user]);
 
-  // Smooth auto-advance timer (pauses while holding, manually paused, or any sheet open)
+  // Smooth auto-advance timer (starts ONLY after media loads; pauses on hold or open sheet)
   const huddleShouldPause =
+    !huddleMediaReady ||
     huddlePaused ||
     huddleHolding ||
     huddleViewersOpen ||
+    huddleMentionsOpen ||
     Boolean(huddleVideoUrl) ||
     Boolean(sharePostState);
 
@@ -1239,7 +1284,7 @@ export function UpdatesScreenContent() {
             />
           }
         >
-          {/* 24h Story Strip (matching attached screenshot & webapp HuddleStrip) */}
+          {/* 24h Story Strip (exact match to webapp HuddleStrip — single My Story circle) */}
           <IndependentHorizontalScroll
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={[
@@ -1255,89 +1300,149 @@ export function UpdatesScreenContent() {
               },
             ]}
           >
-            <Pressable
-              onPress={() => {
+            {(() => {
+              const ownGroupIndex = huddleGroups.findIndex(
+                (g) => g.isOwn || (user?.id && g.author?.id === user.id)
+              );
+              const ownGroup = ownGroupIndex >= 0 ? huddleGroups[ownGroupIndex] : null;
+              const ownHasStory = Boolean(ownGroup && ownGroup.items && ownGroup.items.length > 0);
+              const peerGroups = huddleGroups
+                .map((g, idx) => ({ group: g, originalIndex: idx }))
+                .filter(({ originalIndex }) => originalIndex !== ownGroupIndex);
+
+              const openAddStory = () => {
                 if (!user) {
                   router.push('/login');
                   return;
                 }
                 setCreateHuddleOpen(true);
-              }}
-              style={styles.myStoryTile}
-            >
-              <View style={styles.myStoryAvatarWrap}>
-                <TeamAvatar
-                  name={user?.name || 'M'}
-                  logoUrl={user?.avatarUrl}
-                  size={60}
-                />
-                <View
-                  style={[
-                    styles.myStoryPlusBadge,
-                    {
-                      backgroundColor: colors.brand,
-                      borderColor: colors.surface,
-                    },
-                  ]}
-                >
-                  <Plus size={13} color="#FFFFFF" strokeWidth={3} />
-                </View>
-              </View>
-              <Text
-                style={[styles.myStoryLabel, { color: colors.text }]}
-                numberOfLines={1}
-              >
-                {tr('My Story', 'मेरी स्टोरी')}
-              </Text>
-            </Pressable>
+              };
 
-            {huddleGroups.length === 0 ? (
-              <Text
-                style={[styles.storyHintText, { color: colors.muted }]}
-                numberOfLines={2}
-              >
-                {tr(
-                  'Tap Your Story or + to share a 24h match story.',
-                  '24 घंटे की मैच स्टोरी शेयर करने के लिए My Story या + दबाएँ।'
-                )}
-              </Text>
-            ) : (
-              huddleGroups.map((g, idx) => (
-                <Pressable
-                  key={g.author.id || idx}
-                  onPress={() => {
-                    setStandaloneGroup(null);
-                    setViewerItemIdx(0);
-                    setViewerGroupIdx(idx);
-                  }}
-                  style={styles.huddleTile}
-                >
-                  <View
-                    style={[
-                      styles.huddleRing,
-                      g.hasUnseen
-                        ? { borderColor: colors.brand, borderWidth: 2.5 }
-                        : {
-                            borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
-                            borderWidth: 1.5,
+              return (
+                <>
+                  <View style={styles.myStoryTile}>
+                    <View style={styles.myStoryAvatarWrap}>
+                      <Pressable
+                        onPress={() => {
+                          if (ownHasStory) {
+                            setStandaloneGroup(null);
+                            setViewerItemIdx(0);
+                            setViewerGroupIdx(ownGroupIndex);
+                          } else {
+                            openAddStory();
+                          }
+                        }}
+                        accessibilityLabel={
+                          ownHasStory
+                            ? tr('View your story', 'अपनी स्टोरी देखें')
+                            : tr('Add your story', 'अपनी स्टोरी जोड़ें')
+                        }
+                        style={[
+                          styles.huddleRing,
+                          !ownHasStory
+                            ? { borderWidth: 0, width: 62, height: 62, borderRadius: 31 }
+                            : ownGroup?.hasUnseen
+                              ? { borderColor: colors.brand, borderWidth: 2.5, width: 62, height: 62, borderRadius: 31 }
+                              : {
+                                  borderColor: isDark ? 'rgba(255,255,255,0.25)' : '#CBD5E1',
+                                  borderWidth: 2,
+                                  width: 62,
+                                  height: 62,
+                                  borderRadius: 31,
+                                },
+                        ]}
+                      >
+                        <TeamAvatar
+                          name={user?.name || 'M'}
+                          logoUrl={user?.avatarUrl}
+                          size={ownHasStory ? 54 : 60}
+                        />
+                      </Pressable>
+                      <Pressable
+                        onPress={openAddStory}
+                        hitSlop={8}
+                        accessibilityLabel={tr('Add to My Story', 'नई स्टोरी जोड़ें')}
+                        style={[
+                          styles.myStoryPlusBadge,
+                          {
+                            backgroundColor: colors.brand,
+                            borderColor: colors.surface,
                           },
-                    ]}
-                  >
-                    <TeamAvatar
-                      name={g.author.name}
-                      logoUrl={g.author.avatarUrl}
-                      size={54}
-                    />
+                        ]}
+                      >
+                        <Plus size={13} color="#FFFFFF" strokeWidth={3} />
+                      </Pressable>
+                    </View>
+                    <Text
+                      style={[styles.myStoryLabel, { color: colors.text }]}
+                      numberOfLines={1}
+                    >
+                      {tr('My Story', 'मेरी स्टोरी')}
+                    </Text>
                   </View>
-                  <Text
-                    style={[styles.huddleLabel, { color: colors.textBody }]}
-                    numberOfLines={1}
-                  >
-                    {g.isOwn ? tr('You', 'आप') : g.author.name}
-                  </Text>
-                </Pressable>
-              ))
-            )}
+
+                  {peerGroups.length === 0 && !ownHasStory ? (
+                    <Text
+                      style={[styles.storyHintText, { color: colors.muted }]}
+                      numberOfLines={2}
+                    >
+                      {tr(
+                        'Tap Your Story or + to share a 24h match story.',
+                        '24 घंटे की मैच स्टोरी शेयर करने के लिए My Story या + दबाएँ।'
+                      )}
+                    </Text>
+                  ) : (
+                    peerGroups.map(({ group: g, originalIndex }) => {
+                      const shortName =
+                        g.author.name?.trim().split(/\s+/)[0] ||
+                        g.author.username ||
+                        'Player';
+                      return (
+                        <Pressable
+                          key={g.author.id || originalIndex}
+                          onPress={() => {
+                            setStandaloneGroup(null);
+                            setViewerItemIdx(0);
+                            setViewerGroupIdx(originalIndex);
+                          }}
+                          style={styles.huddleTile}
+                        >
+                          <View
+                            style={[
+                              styles.huddleRing,
+                              g.hasUnseen
+                                ? { borderColor: colors.brand, borderWidth: 2.5 }
+                                : {
+                                    borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
+                                    borderWidth: 1.5,
+                                  },
+                            ]}
+                          >
+                            <TeamAvatar
+                              name={g.author.name}
+                              logoUrl={g.author.avatarUrl}
+                              size={54}
+                            />
+                          </View>
+                          <Text
+                            style={[
+                              styles.huddleLabel,
+                              {
+                                color: g.hasUnseen ? colors.text : colors.muted,
+                                fontWeight: g.hasUnseen ? '700' : '500',
+                              },
+                            ]}
+                            numberOfLines={1}
+                          >
+                            {shortName}
+                          </Text>
+                        </Pressable>
+                      );
+                    })
+                  )}
+                </>
+              );
+            })()}
           </IndependentHorizontalScroll>
 
         {postsQuery.isLoading ? (
@@ -1669,66 +1774,26 @@ export function UpdatesScreenContent() {
                       {activeGroup.author.name}
                     </Text>
                     <Text style={styles.huddleViewerMeta}>
-                      {formatRelativeTime(activeHuddle.createdAt)} ·{' '}
-                      {activeHuddle.viewsCount} views
+                      {formatRelativeTime(activeHuddle.createdAt)}
                     </Text>
                   </View>
                 </View>
-                <View style={{ flexDirection: 'row', gap: 12, alignItems: 'center' }}>
-                  <Pressable
-                    onPress={() => setHuddlePaused((p) => !p)}
-                    hitSlop={8}
-                    accessibilityLabel={huddlePaused ? 'Resume huddle' : 'Pause huddle'}
-                  >
-                    {huddlePaused ? (
-                      <Play size={18} color={COLORS.white} />
-                    ) : (
-                      <Pause size={18} color={COLORS.white} />
-                    )}
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      setHuddlePaused(true);
-                      setSharePostState({
-                        postId: '',
-                        payload: {
-                          messageType: 'shared_huddle',
-                          title: `${activeGroup.author.name}'s Huddle`,
-                          subtitle: activeHuddle.caption || activeHuddle.textCard?.text || activeHuddle.sportType,
-                          textFallback: activeHuddle.caption || activeHuddle.textCard?.text || 'Check out this Huddle on MaidanLive!',
-                          sharedPayload: {
-                            huddleId: activeHuddle.id,
-                            authorName: activeGroup.author.name,
-                            mediaUrl: activeHuddle.mediaUrl,
-                            mediaType: activeHuddle.mediaType,
-                          },
-                        },
-                      });
-                    }}
-                    hitSlop={8}
-                    accessibilityLabel="Share huddle"
-                  >
-                    <Share2 size={18} color={COLORS.white} />
-                  </Pressable>
+                <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
                   {user && activeHuddle.authorUserId === user.id ? (
-                    <>
-                      <Pressable
-                        onPress={() => setHuddleViewersOpen(true)}
-                        hitSlop={8}
-                        accessibilityLabel="View huddle viewers"
-                      >
-                        <Eye size={19} color={COLORS.white} />
-                      </Pressable>
-                      <Pressable
-                        onPress={() => void handleDeleteHuddle(activeHuddle.id)}
-                        hitSlop={8}
-                      >
-                        <Trash2 size={19} color={COLORS.live} />
-                      </Pressable>
-                    </>
+                    <Pressable
+                      onPress={() => void handleDeleteHuddle(activeHuddle.id)}
+                      hitSlop={8}
+                      accessibilityLabel="Delete huddle"
+                    >
+                      <Trash2 size={20} color={COLORS.live} />
+                    </Pressable>
                   ) : null}
-                  <Pressable onPress={closeHuddleViewer} hitSlop={8}>
-                    <X size={22} color={COLORS.white} />
+                  <Pressable
+                    onPress={closeHuddleViewer}
+                    hitSlop={8}
+                    accessibilityLabel="Close huddle"
+                  >
+                    <X size={24} color={COLORS.white} />
                   </Pressable>
                 </View>
               </View>
@@ -1754,8 +1819,33 @@ export function UpdatesScreenContent() {
               </View>
 
               <Pressable
-                onPressIn={() => setHuddleHolding(true)}
-                onPressOut={() => setHuddleHolding(false)}
+                onLayout={(e) => {
+                  const w = e.nativeEvent.layout.width;
+                  if (w > 0) setHuddleStageWidth(w);
+                }}
+                onPressIn={() => {
+                  wasHoldingRef.current = false;
+                  clearHoldTimer();
+                  holdTimerRef.current = setTimeout(() => {
+                    wasHoldingRef.current = true;
+                    setHuddleHolding(true);
+                  }, 170);
+                }}
+                onPressOut={(e) => {
+                  clearHoldTimer();
+                  if (wasHoldingRef.current) {
+                    wasHoldingRef.current = false;
+                    setHuddleHolding(false);
+                    return;
+                  }
+                  const x = e.nativeEvent.locationX;
+                  const stageW = Math.max(1, huddleStageWidth);
+                  if (x < stageW * 0.34) {
+                    goPrevHuddle();
+                  } else if (x > stageW * 0.66) {
+                    advanceHuddle();
+                  }
+                }}
                 style={styles.huddleStage}
               >
                 {activeHuddle.reshareMetadata?.authorName ? (
@@ -1830,6 +1920,7 @@ export function UpdatesScreenContent() {
                             resolveApiMediaUrl(activeHuddle.thumbnailUrl) ||
                             activeHuddle.thumbnailUrl,
                         }}
+                        onLoadEnd={() => setHuddleMediaReady(true)}
                         style={StyleSheet.absoluteFill}
                         resizeMode="cover"
                       />
@@ -1848,10 +1939,42 @@ export function UpdatesScreenContent() {
                         resolveApiMediaUrl(activeHuddle.mediaUrl) ||
                         activeHuddle.mediaUrl,
                     }}
+                    onLoad={() => setHuddleMediaReady(true)}
+                    onLoadEnd={() => setHuddleMediaReady(true)}
+                    onError={() => setHuddleMediaReady(true)}
                     style={styles.huddleImageStage}
                     resizeMode="contain"
                   />
                 )}
+
+                {activeHuddle.mediaType !== 'text' && !huddleMediaReady ? (
+                  <View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      zIndex: 12,
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 48,
+                        height: 48,
+                        borderRadius: 24,
+                        backgroundColor: 'rgba(0,0,0,0.55)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    </View>
+                  </View>
+                ) : null}
 
                 {/* Interactive Sticker Overlays (Polls & Question Boxes) */}
                 {(activeHuddle.interactiveStickers || []).length > 0 ? (
@@ -2012,106 +2135,345 @@ export function UpdatesScreenContent() {
                   </View>
                 ) : null}
 
-                {/* Interactive @Mention People & Entity Tags */}
+                {/* Floating @ Mentions Button (exact match to webapp HuddleViewerModal) */}
                 {(() => {
+                  const isOwnStory = Boolean(
+                    activeGroup?.isOwn ||
+                      (user?.id && activeHuddle.authorUserId === user.id)
+                  );
                   const canSeePeople =
-                    Boolean(activeGroup?.isOwn) ||
-                    activeHuddle.showMentionedPeople !== false;
-                  const peopleChips = canSeePeople
+                    isOwnStory || activeHuddle.showMentionedPeople !== false;
+                  const peopleCount = canSeePeople
                     ? (activeHuddle.mentionedUsers || []).filter(
                         (u) => u && u.id && (u.name || u.username)
-                      )
-                    : [];
-                  const entityChips = (activeHuddle.entityMentions || []).filter(
+                      ).length
+                    : 0;
+                  const entityCount = (activeHuddle.entityMentions || []).filter(
                     (em) => em && em.entityId && em.name
-                  );
-                  if (peopleChips.length === 0 && entityChips.length === 0) return null;
+                  ).length;
+                  const totalMentions = peopleCount + entityCount;
+                  if (totalMentions === 0) return null;
                   return (
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      style={{ position: 'absolute', bottom: 10, left: 12, right: 12, zIndex: 9 }}
-                      contentContainerStyle={{ gap: 6 }}
+                    <Pressable
+                      onPress={() => setHuddleMentionsOpen(true)}
+                      accessibilityLabel="View mentions"
+                      style={{
+                        position: 'absolute',
+                        bottom: 16,
+                        right: 16,
+                        zIndex: 15,
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        backgroundColor: COLORS.brand,
+                        borderWidth: 2,
+                        borderColor: 'rgba(255,255,255,0.9)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        shadowColor: COLORS.brand,
+                        shadowOpacity: 0.5,
+                        shadowRadius: 10,
+                        elevation: 8,
+                      }}
                     >
-                      {peopleChips.map((u, i) => (
-                        <Pressable
-                          key={`user-${u.id}-${i}`}
-                          onPress={() => {
-                            closeHuddleViewer();
-                            router.push(`/users/${encodeURIComponent(u.id)}` as never);
-                          }}
+                      <AtSign size={20} color="#FFFFFF" strokeWidth={2.5} />
+                      {totalMentions > 1 ? (
+                        <View
                           style={{
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 99,
-                            backgroundColor: 'rgba(15,23,42,0.86)',
-                            borderWidth: 1,
-                            borderColor: 'rgba(255,107,0,0.75)',
+                            position: 'absolute',
+                            top: -4,
+                            right: -4,
+                            minWidth: 18,
+                            height: 18,
+                            borderRadius: 9,
+                            backgroundColor: '#0F172A',
+                            borderWidth: 1.5,
+                            borderColor: '#FFFFFF',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            paddingHorizontal: 3,
                           }}
                         >
-                          <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
-                            @{u.username || u.name}
+                          <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>
+                            {totalMentions}
                           </Text>
-                        </Pressable>
-                      ))}
-                      {entityChips.map((m, i) => (
-                        <Pressable
-                          key={`${m.entityType}-${m.entityId}-${i}`}
-                          onPress={() => {
-                            closeHuddleViewer();
-                            if (m.entityType === 'user') {
-                              router.push(`/users/${encodeURIComponent(m.entityId)}` as never);
-                            } else if (m.entityType === 'player') {
-                              router.push(`/verified-player/${encodeURIComponent(m.entityId)}` as never);
-                            } else if (m.entityType === 'team') {
-                              router.push(`/teams/${encodeURIComponent(m.entityId)}` as never);
-                            } else if (m.entityType === 'academy') {
-                              router.push(`/academies/${encodeURIComponent(m.entityId)}` as never);
-                            } else if (m.entityType === 'tournament') {
-                              router.push(`/tournament/${encodeURIComponent(m.entityId)}` as never);
-                            }
-                          }}
-                          style={{
-                            paddingHorizontal: 10,
-                            paddingVertical: 5,
-                            borderRadius: 99,
-                            backgroundColor: 'rgba(15,23,42,0.82)',
-                            borderWidth: 1,
-                            borderColor: 'rgba(255,107,0,0.55)',
-                          }}
-                        >
-                          <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
-                            @{m.name}
-                          </Text>
-                        </Pressable>
-                      ))}
-                    </ScrollView>
+                        </View>
+                      ) : null}
+                    </Pressable>
                   );
                 })()}
-
-                {/* Prev / Next tap controls */}
-                {viewerItemIdx > 0 ? (
-                  <Pressable
-                    onPress={() => setViewerItemIdx((i) => Math.max(0, i - 1))}
-                    style={[styles.huddleNavBtn, { left: 10 }]}
-                  >
-                    <ChevronLeft size={22} color={COLORS.white} />
-                  </Pressable>
-                ) : null}
-                <Pressable
-                  onPress={advanceHuddle}
-                  style={[styles.huddleNavBtn, { right: 10 }]}
-                >
-                  <ChevronRight size={22} color={COLORS.white} />
-                </Pressable>
               </Pressable>
 
-              {activeHuddle.caption && activeHuddle.mediaType !== 'text' ? (
-                <View style={styles.huddleCaptionBar}>
-                  <Text style={styles.huddleCaptionText}>
+              {/* Bottom Caption, Views Count (Bottom Left) & Share (Bottom Right) — exact webapp layout */}
+              <View style={styles.huddleBottomBar}>
+                {activeHuddle.caption && activeHuddle.mediaType !== 'text' ? (
+                  <Text style={styles.huddleCaptionText} numberOfLines={3}>
                     {activeHuddle.caption}
                   </Text>
+                ) : null}
+                <View style={styles.huddleBottomActions}>
+                  <View>
+                    {user && (activeGroup.isOwn || activeHuddle.authorUserId === user.id) ? (
+                      <Pressable
+                        onPress={() => setHuddleViewersOpen(true)}
+                        accessibilityLabel="View huddle viewers"
+                        style={styles.huddleViewsBtn}
+                      >
+                        <Eye size={15} color="#FFFFFF" />
+                        <Text style={styles.huddleViewsText}>
+                          {activeHuddle.viewsCount}{' '}
+                          {activeHuddle.viewsCount === 1 ? 'view' : 'views'}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                  <Pressable
+                    onPress={() => {
+                      setHuddlePaused(true);
+                      setSharePostState({
+                        postId: '',
+                        payload: {
+                          messageType: 'shared_huddle',
+                          title: `${activeGroup.author.name}'s Huddle`,
+                          subtitle:
+                            activeHuddle.caption ||
+                            activeHuddle.textCard?.text ||
+                            activeHuddle.sportType,
+                          textFallback:
+                            activeHuddle.caption ||
+                            activeHuddle.textCard?.text ||
+                            'Check out this Huddle on MaidanLive!',
+                          sharedPayload: {
+                            huddleId: activeHuddle.id,
+                            authorName: activeGroup.author.name,
+                            mediaUrl: activeHuddle.mediaUrl,
+                            mediaType: activeHuddle.mediaType,
+                          },
+                        },
+                      });
+                    }}
+                    accessibilityLabel="Share huddle"
+                    style={styles.huddleShareBtn}
+                  >
+                    <Send size={14} color="#FFFFFF" />
+                    <Text style={styles.huddleShareText}>Share</Text>
+                  </Pressable>
                 </View>
+              </View>
+
+              {/* Webapp-matching Mentions Bottom Sheet inside Huddle Viewer */}
+              {huddleMentionsOpen ? (
+                <Pressable
+                  onPress={() => setHuddleMentionsOpen(false)}
+                  style={styles.huddleMentionsOverlay}
+                >
+                  <Pressable
+                    onPress={() => {}}
+                    style={[
+                      styles.huddleMentionsSheet,
+                      {
+                        backgroundColor: isDark ? '#0F1623' : '#FFFFFF',
+                        borderTopColor: isDark ? 'rgba(255,255,255,0.12)' : '#E2E8F0',
+                      },
+                    ]}
+                  >
+                    <View
+                      style={{
+                        width: 40,
+                        height: 4,
+                        borderRadius: 99,
+                        backgroundColor: isDark ? '#475569' : '#CBD5E1',
+                        alignSelf: 'center',
+                        marginTop: 10,
+                      }}
+                    />
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        paddingHorizontal: 18,
+                        paddingVertical: 12,
+                        borderBottomWidth: StyleSheet.hairlineWidth,
+                        borderBottomColor: isDark ? 'rgba(255,255,255,0.08)' : '#E2E8F0',
+                      }}
+                    >
+                      <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text
+                          style={{
+                            fontSize: 17,
+                            fontWeight: '800',
+                            color: isDark ? '#FFFFFF' : '#0F172A',
+                          }}
+                        >
+                          {(activeHuddle.entityMentions || []).length > 0
+                            ? 'Mentions'
+                            : 'Mentioned People'}
+                        </Text>
+                        {(activeGroup.isOwn ||
+                          (user?.id && activeHuddle.authorUserId === user.id)) &&
+                        (activeHuddle.mentionedUsers || []).length > 0 &&
+                        activeHuddle.showMentionedPeople === false ? (
+                          <View
+                            style={{
+                              flexDirection: 'row',
+                              alignItems: 'center',
+                              gap: 4,
+                              marginTop: 3,
+                            }}
+                          >
+                            <EyeOff size={12} color={COLORS.brand} />
+                            <Text
+                              style={{
+                                fontSize: 11,
+                                color: isDark ? '#94A3B8' : '#64748B',
+                                fontWeight: '500',
+                              }}
+                            >
+                              People hidden from other viewers · Teams, Academies &amp; Tournaments stay visible
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+                      <Pressable onPress={() => setHuddleMentionsOpen(false)} hitSlop={8}>
+                        <X size={20} color={isDark ? '#94A3B8' : '#64748B'} />
+                      </Pressable>
+                    </View>
+                    <ScrollView contentContainerStyle={{ padding: 12, gap: 6 }}>
+                      {(() => {
+                        const isOwnStory = Boolean(
+                          activeGroup.isOwn ||
+                            (user?.id && activeHuddle.authorUserId === user.id)
+                        );
+                        const canSeePeople =
+                          isOwnStory || activeHuddle.showMentionedPeople !== false;
+                        const people = canSeePeople
+                          ? (activeHuddle.mentionedUsers || []).filter(
+                              (u) => u && u.id && (u.name || u.username)
+                            )
+                          : [];
+                        const entities = (activeHuddle.entityMentions || []).filter(
+                          (em) => em && em.entityId && em.name
+                        );
+                        return (
+                          <>
+                            {entities.length > 0 ? (
+                              <>
+                                {people.length > 0 ? (
+                                  <Text
+                                    style={{
+                                      fontSize: 10.5,
+                                      fontWeight: '800',
+                                      textTransform: 'uppercase',
+                                      color: isDark ? '#94A3B8' : '#64748B',
+                                      paddingHorizontal: 6,
+                                      paddingTop: 2,
+                                    }}
+                                  >
+                                    Teams, Academies &amp; Tournaments
+                                  </Text>
+                                ) : null}
+                                {entities.map((m, idx) => (
+                                  <Pressable
+                                    key={`em-${m.entityType}-${m.entityId}-${idx}`}
+                                    onPress={() => {
+                                      setHuddleMentionsOpen(false);
+                                      closeHuddleViewer();
+                                      if (m.entityType === 'team') {
+                                        router.push(`/teams/${encodeURIComponent(m.entityId)}` as never);
+                                      } else if (m.entityType === 'academy') {
+                                        router.push(`/academies/${encodeURIComponent(m.entityId)}` as never);
+                                      } else if (m.entityType === 'tournament') {
+                                        router.push(`/tournament/${encodeURIComponent(m.entityId)}` as never);
+                                      }
+                                    }}
+                                    style={styles.huddleMentionRow}
+                                  >
+                                    <TeamAvatar name={m.name} logoUrl={m.avatarUrl} size={38} />
+                                    <View style={{ flex: 1 }}>
+                                      <Text
+                                        style={{
+                                          fontSize: 14,
+                                          fontWeight: '700',
+                                          color: isDark ? '#FFFFFF' : '#0F172A',
+                                        }}
+                                        numberOfLines={1}
+                                      >
+                                        {m.name}
+                                      </Text>
+                                      <Text
+                                        style={{
+                                          fontSize: 11.5,
+                                          color: isDark ? '#94A3B8' : '#64748B',
+                                          textTransform: 'capitalize',
+                                        }}
+                                      >
+                                        {m.entityType}
+                                      </Text>
+                                    </View>
+                                  </Pressable>
+                                ))}
+                              </>
+                            ) : null}
+                            {people.length > 0 ? (
+                              <>
+                                {entities.length > 0 ? (
+                                  <Text
+                                    style={{
+                                      fontSize: 10.5,
+                                      fontWeight: '800',
+                                      textTransform: 'uppercase',
+                                      color: isDark ? '#94A3B8' : '#64748B',
+                                      paddingHorizontal: 6,
+                                      paddingTop: 6,
+                                    }}
+                                  >
+                                    People
+                                  </Text>
+                                ) : null}
+                                {people.map((u, idx) => (
+                                  <Pressable
+                                    key={`mu-${u.id}-${idx}`}
+                                    onPress={() => {
+                                      setHuddleMentionsOpen(false);
+                                      closeHuddleViewer();
+                                      router.push(`/users/${encodeURIComponent(u.id)}` as never);
+                                    }}
+                                    style={styles.huddleMentionRow}
+                                  >
+                                    <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={38} />
+                                    <View style={{ flex: 1 }}>
+                                      <Text
+                                        style={{
+                                          fontSize: 14,
+                                          fontWeight: '700',
+                                          color: isDark ? '#FFFFFF' : '#0F172A',
+                                        }}
+                                        numberOfLines={1}
+                                      >
+                                        {u.name}
+                                      </Text>
+                                      {u.username ? (
+                                        <Text
+                                          style={{
+                                            fontSize: 11.5,
+                                            color: isDark ? '#94A3B8' : '#64748B',
+                                          }}
+                                        >
+                                          @{u.username}
+                                        </Text>
+                                      ) : null}
+                                    </View>
+                                  </Pressable>
+                                ))}
+                              </>
+                            ) : null}
+                          </>
+                        );
+                      })()}
+                    </ScrollView>
+                  </Pressable>
+                </Pressable>
               ) : null}
             </Animated.View>
           ) : null}
@@ -2802,23 +3164,78 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  huddleNavBtn: {
-    position: 'absolute',
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
+  huddleBottomBar: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 14,
+    backgroundColor: 'rgba(0,0,0,0.75)',
+    gap: 10,
   },
-  huddleCaptionBar: {
-    padding: 16,
-    backgroundColor: 'rgba(0,0,0,0.7)',
+  huddleBottomActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  huddleViewsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+  },
+  huddleViewsText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  huddleShareBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 99,
+    backgroundColor: 'rgba(255,255,255,0.16)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+  },
+  huddleShareText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  huddleMentionsOverlay: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: 'rgba(0,0,0,0.58)',
+    justifyContent: 'flex-end',
+    zIndex: 40,
+  },
+  huddleMentionsSheet: {
+    maxHeight: '62%',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    paddingBottom: 16,
+  },
+  huddleMentionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 8,
+    paddingVertical: 9,
+    borderRadius: 12,
   },
   huddleCaptionText: {
     color: COLORS.white,
     fontSize: 13.5,
-    textAlign: 'center',
+    lineHeight: 19,
   },
   commentRow: {
     flexDirection: 'row',
