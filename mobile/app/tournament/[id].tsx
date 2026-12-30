@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  Linking,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -42,6 +41,7 @@ import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { MatchListRow } from '../../src/components/home/HomeCards';
 import { TournamentBracket } from '../../src/components/tournaments/TournamentBracket';
 import { ApplyTournamentModal } from '../../src/components/tournaments/ApplyTournamentModal';
+import { openLocationInMaps } from '../../src/utils/mapLink';
 
 type TabKey = 'matches' | 'fixtures' | 'bracket' | 'standings' | 'teams';
 
@@ -223,19 +223,22 @@ export default function TournamentDetailScreen() {
             </View>
             {locationText ? (
               <Pressable
-                onPress={() => {
-                  if (/^https?:\/\//i.test(mapsUrl)) {
-                    void Linking.openURL(mapsUrl).catch(() => {});
-                  }
-                }}
-                disabled={!/^https?:\/\//i.test(mapsUrl)}
+                onPress={() =>
+                  void openLocationInMaps({
+                    name: venue?.name || tournament.name,
+                    googleMapsUrl: mapsUrl,
+                    location: locationText,
+                    city: venue?.city,
+                  })
+                }
                 style={styles.metaLine}
+                hitSlop={6}
               >
-                <MapPin size={14} color={COLORS.textMuted} />
-                <Text style={[styles.metaText, { flex: 1 }]}>{locationText}</Text>
-                {/^https?:\/\//i.test(mapsUrl) ? (
-                  <ExternalLink size={13} color={COLORS.brand} />
-                ) : null}
+                <MapPin size={14} color={COLORS.brand} />
+                <Text style={[styles.metaText, { flex: 1, textDecorationLine: 'underline' }]}>
+                  {locationText}
+                </Text>
+                <ExternalLink size={13} color={COLORS.brand} />
               </Pressable>
             ) : null}
           </View>

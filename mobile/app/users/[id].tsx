@@ -58,6 +58,7 @@ import { EditProfileModal } from '../../src/components/profile/EditProfileModal'
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { COLORS } from '../../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
+import { openLocationInMaps } from '../../src/utils/mapLink';
 
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
 
@@ -793,10 +794,16 @@ export default function UserProfileScreen() {
                 ) : null}
 
                 {profile.city ? (
-                  <View style={styles.cityChip}>
+                  <Pressable
+                    onPress={() => void openLocationInMaps(profile.city)}
+                    style={styles.cityChip}
+                    hitSlop={6}
+                  >
                     <MapPin size={11} color={COLORS.textMuted} />
-                    <Text style={styles.statusChipMutedText}>{profile.city}</Text>
-                  </View>
+                    <Text style={[styles.statusChipMutedText, { textDecorationLine: 'underline' }]}>
+                      {profile.city}
+                    </Text>
+                  </Pressable>
                 ) : null}
               </View>
 

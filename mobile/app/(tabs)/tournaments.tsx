@@ -34,6 +34,7 @@ import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themed
 import { useLanguage } from '../../src/context/LanguageContext';
 import { formatTournamentDateRange } from '../../src/utils/formatters';
 import { SportGlyph } from '../../src/components/home/SportGlyph';
+import { openLocationInMaps } from '../../src/utils/mapLink';
 
 type StatusTab = 'ALL' | 'ONGOING' | 'UPCOMING' | 'COMPLETED';
 type RegFilter = 'ALL' | 'OPEN' | 'CLOSED';
@@ -150,12 +151,25 @@ export default function TournamentsScreen() {
             </Text>
           </View>
           {item.location ? (
-            <View style={styles.metaLine}>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                void openLocationInMaps({
+                  googleMapsUrl: item.googleMapsUrl,
+                  location: item.location,
+                });
+              }}
+              style={styles.metaLine}
+              hitSlop={6}
+            >
               <MapPin size={13} color={COLORS.textMuted} />
-              <Text style={styles.metaText} numberOfLines={1}>
+              <Text
+                style={[styles.metaText, { textDecorationLine: 'underline' }]}
+                numberOfLines={1}
+              >
                 {item.location}
               </Text>
-            </View>
+            </Pressable>
           ) : null}
         </View>
 

@@ -47,6 +47,7 @@ import {
   Timer,
   Trash2,
   Trophy,
+  User,
   UserPlus,
   Users,
   X,
@@ -64,7 +65,9 @@ import {
   AcademyMembershipItem,
   academiesApi,
 } from '../src/services/academiesApi';
+import { communityApi } from '../src/services/communityApi';
 import { extractApiError } from '../src/api/client';
+import { openLocationInMaps } from '../src/utils/mapLink';
 import { COLORS } from '../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
 import { TeamAvatar } from '../src/components/home/TeamAvatar';
@@ -110,6 +113,14 @@ export default function MyPlayerIdScreen() {
     staleTime: 30_000,
   });
 
+  const socialProfileQuery = useQuery({
+    queryKey: ['community', 'my-social-profile', user?.username || user?.id || 'guest'],
+    queryFn: () => communityApi.getPublicProfile(user!.username || user!.id),
+    enabled: Boolean(user),
+    staleTime: 30_000,
+  });
+
+  const followersCount = Number(socialProfileQuery.data?.followersCount || 0);
   const profile = profileQuery.data?.profile ?? null;
   const sports = profileQuery.data?.sports ?? [];
   const achievements = profileQuery.data?.achievements ?? [];
@@ -489,6 +500,19 @@ export default function MyPlayerIdScreen() {
                     <Share2 size={13} color={COLORS.emerald} />
                     <Text style={styles.cardMiniBtnText}>{tr('Share', 'शेयर')}</Text>
                   </Pressable>
+                  {user ? (
+                    <Pressable
+                      onPress={() =>
+                        router.push(
+                          `/users/${encodeURIComponent(user.username || user.id)}` as never
+                        )
+                      }
+                      style={styles.cardMiniBtn}
+                    >
+                      <User size={13} color={COLORS.emerald} />
+                      <Text style={styles.cardMiniBtnText}>{tr('Profile', 'प्रोफ़ाइल')}</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               ) : null}
             </View>
@@ -524,17 +548,44 @@ export default function MyPlayerIdScreen() {
 
               <View style={styles.metaLine}>
                 {locationLine ? (
-                  <View style={styles.metaItem}>
+                  <Pressable
+                    onPress={() => void openLocationInMaps(locationLine)}
+                    style={styles.metaItem}
+                    hitSlop={6}
+                  >
                     <MapPin size={12} color="#A7F3D0" />
-                    <Text style={styles.metaText} numberOfLines={1}>
+                    <Text
+                      style={[styles.metaText, { textDecorationLine: 'underline' }]}
+                      numberOfLines={1}
+                    >
                       {locationLine}
                     </Text>
-                  </View>
+                  </Pressable>
                 ) : null}
                 {profile.gender ? (
                   <Text style={styles.metaText}>· {profile.gender}</Text>
                 ) : null}
               </View>
+
+              {user ? (
+                <Pressable
+                  onPress={() =>
+                    router.push(
+                      `/users/${encodeURIComponent(user.username || user.id)}` as never
+                    )
+                  }
+                  style={styles.metaItem}
+                  hitSlop={6}
+                >
+                  <Users size={12} color="#FDE68A" />
+                  <Text style={[styles.metaText, { color: '#FEF3C7', fontWeight: '700' }]}>
+                    {followersCount.toLocaleString()}{' '}
+                    {followersCount === 1
+                      ? tr('Follower', 'फ़ॉलोअर')
+                      : tr('Followers', 'फ़ॉलोअर्स')}
+                  </Text>
+                </Pressable>
+              ) : null}
             </View>
           </View>
 

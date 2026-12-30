@@ -22,8 +22,8 @@ import {
   Check,
   ImagePlus,
   MapPin,
-  Minus,
   Plus,
+  RotateCcw,
   RotateCw,
   Trash2,
   Type,
@@ -32,8 +32,10 @@ import {
 } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import {
+  MAX_SHORT_VIDEO_SECONDS,
   captureMediaWithCamera,
   pickMediaFromLibrary,
+  trimVideoViaServer,
 } from '../../utils/mediaPicker';
 import {
   COMMUNITY_SPORT_OPTIONS,
@@ -48,6 +50,8 @@ import { extractApiError, resolveApiMediaUrl } from '../../api/client';
 type StudioStep = 'select' | 'edit' | 'publish';
 type AspectKey = 'original' | '1:1' | '4:5' | '16:9';
 
+type PostAdjustKey = 'brightness' | 'contrast' | 'saturation' | 'warmth';
+
 interface PendingMediaDraft {
   id: string;
   uri: string;
@@ -59,9 +63,116 @@ interface PendingMediaDraft {
   trimEndSec?: number;
   filterKey: string;
   brightness: number;
+  contrast: number;
+  saturation: number;
   warmth: number;
   rotation: number;
   existing?: SocialMediaItem;
+}
+
+const POST_ADJUST_TABS: Array<{ key: PostAdjustKey; label: string; min: number; max: number }> = [
+  { key: 'brightness', label: 'Brightness', min: -50, max: 50 },
+  { key: 'contrast', label: 'Contrast', min: -50, max: 50 },
+  { key: 'saturation', label: 'Saturation', min: -100, max: 100 },
+  { key: 'warmth', label: 'Warmth', min: -50, max: 50 },
+];
+
+const POST_RULER_TICKS = Array.from({ length: 33 }, (_, i) => i);
+
+function clampVal(v: number, min: number, max: number) {
+  return Math.max(min, Math.min(max, v));
+}
+
+function PostAdjustRulerSlider({
+  min,
+  max,
+  value,
+  accentColor,
+  onChange,
+}: {
+  min: number;
+  max: number;
+  value: number;
+  accentColor: string;
+  onChange: (next: number) => void;
+}) {
+  const trackWidthRef = useRef(240);
+  const startValRef = useRef(value);
+  const minRef = useRef(min);
+  const maxRef = useRef(max);
+  const onChangeRef = useRef(onChange);
+
+  minRef.current = min;
+  maxRef.current = max;
+  onChangeRef.current = onChange;
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: () => true,
+      onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: (evt) => {
+        const w = Math.max(80, trackWidthRef.current);
+        const relX = clampVal(evt.nativeEvent.locationX / w, 0, 1);
+        const mapped = Math.round(minRef.current + relX * (maxRef.current - minRef.current));
+        startValRef.current = mapped;
+        onChangeRef.current(mapped);
+      },
+      onPanResponderMove: (_, gs) => {
+        const w = Math.max(80, trackWidthRef.current);
+        const span = maxRef.current - minRef.current;
+        const next = Math.round(clampVal(startValRef.current + (gs.dx / w) * span, minRef.current, maxRef.current));
+        onChangeRef.current(next);
+      },
+    })
+  ).current;
+
+  const span = Math.max(1, max - min);
+  const valPct = ((value - min) / span) * 100;
+  const zeroPct = min < 0 ? ((0 - min) / span) * 100 : 0;
+  const fillLeft = Math.min(valPct, zeroPct);
+  const fillWidth = Math.abs(valPct - zeroPct);
+  const centerIdx = min < 0 ? 16 : 0;
+
+  return (
+    <View
+      onLayout={(e) => {
+        trackWidthRef.current = Math.max(80, e.nativeEvent.layout.width);
+      }}
+      {...panResponder.panHandlers}
+      style={styles.sliderTrack}
+    >
+      <View pointerEvents="none" style={styles.sliderTicksRow}>
+        {POST_RULER_TICKS.map((t) => (
+          <View
+            key={t}
+            style={[
+              styles.sliderTick,
+              t === centerIdx
+                ? styles.sliderTickCenter
+                : t % 4 === 0
+                  ? styles.sliderTickMajor
+                  : styles.sliderTickMinor,
+            ]}
+          />
+        ))}
+      </View>
+      <View
+        pointerEvents="none"
+        style={[
+          styles.sliderFill,
+          { left: `${fillLeft}%`, width: `${fillWidth}%`, backgroundColor: accentColor },
+        ]}
+      />
+      <View
+        pointerEvents="none"
+        style={[
+          styles.sliderThumb,
+          { left: `${valPct}%`, borderColor: accentColor },
+        ]}
+      />
+    </View>
+  );
 }
 
 const POST_FILTERS: Array<{ key: string; label: string; tint: string }> = [
@@ -109,6 +220,7 @@ export function PostStudioModal({
   const [drafts, setDrafts] = useState<PendingMediaDraft[]>([]);
   const [activeIdx, setActiveIdx] = useState(0);
   const [aspectKey, setAspectKey] = useState<AspectKey>('original');
+  const [activeAdjustKey, setActiveAdjustKey] = useState<PostAdjustKey>('brightness');
 
   const [category, setCategory] = useState<SocialPostCategory>('SPORTS_POST');
   const [sport, setSport] = useState('Cricket');
@@ -121,6 +233,7 @@ export function PostStudioModal({
     if (!open) return;
     setError(null);
     setAspectKey('original');
+    setActiveAdjustKey('brightness');
     setActiveIdx(0);
     if (editingPost) {
       setCategory(editingPost.category || 'SPORTS_POST');
@@ -135,6 +248,8 @@ export function PostStudioModal({
           type: m.type === 'video' ? 'video' : 'image',
           filterKey: 'normal',
           brightness: 0,
+          contrast: 0,
+          saturation: 0,
           warmth: 0,
           rotation: 0,
           existing: m,
@@ -241,8 +356,15 @@ export function PostStudioModal({
       mimeType: a.mimeType,
       type: a.type === 'video' ? 'video' : 'image',
       durationSeconds: a.durationSeconds,
+      trimStartSec: 0,
+      trimEndSec:
+        a.type === 'video' && a.durationSeconds
+          ? Math.min(MAX_SHORT_VIDEO_SECONDS, a.durationSeconds)
+          : undefined,
       filterKey: 'normal',
       brightness: 0,
+      contrast: 0,
+      saturation: 0,
       warmth: 0,
       rotation: 0,
     }));
@@ -267,8 +389,15 @@ export function PostStudioModal({
       mimeType: a.mimeType,
       type: a.type === 'video' ? 'video' : 'image',
       durationSeconds: a.durationSeconds,
+      trimStartSec: 0,
+      trimEndSec:
+        a.type === 'video' && a.durationSeconds
+          ? Math.min(MAX_SHORT_VIDEO_SECONDS, a.durationSeconds)
+          : undefined,
       filterKey: 'normal',
       brightness: 0,
+      contrast: 0,
+      saturation: 0,
       warmth: 0,
       rotation: 0,
     };
@@ -299,27 +428,75 @@ export function PostStudioModal({
         if (d.existing) {
           finalMedia.push(d.existing);
         } else {
-          const trimmedDuration =
-            d.type === 'video' && d.durationSeconds
-              ? Math.max(1, (d.trimEndSec ?? d.durationSeconds) - (d.trimStartSec ?? 0))
-              : d.durationSeconds;
-          const uploaded = await communityApi.uploadMedia({
+          let uploadSource = {
             uri: d.uri,
             name: d.name,
             mimeType: d.mimeType,
-            context: 'post',
-            durationSeconds: trimmedDuration,
-          });
-          finalMedia.push({
-            type: uploaded.type,
-            url: uploaded.url,
-            publicId: uploaded.publicId,
-            resourceType: uploaded.resourceType,
-            thumbnailUrl: uploaded.thumbnailUrl,
-            durationSeconds: trimmedDuration ?? uploaded.durationSeconds,
-            width: uploaded.width,
-            height: uploaded.height,
-          });
+            durationSeconds: d.durationSeconds,
+          };
+          let cleanupTrim: (() => void) | undefined;
+
+          if (d.type === 'video') {
+            const rawDur = typeof d.durationSeconds === 'number' ? d.durationSeconds : null;
+            const startSec = Math.max(0, Number(d.trimStartSec ?? 0) || 0);
+            const targetEnd =
+              d.trimEndSec !== undefined
+                ? d.trimEndSec
+                : rawDur !== null
+                  ? Math.min(MAX_SHORT_VIDEO_SECONDS, rawDur)
+                  : null;
+            const desiredDur =
+              targetEnd !== null
+                ? Math.max(0.5, Math.min(MAX_SHORT_VIDEO_SECONDS, targetEnd - startSec))
+                : rawDur !== null
+                  ? Math.min(MAX_SHORT_VIDEO_SECONDS, rawDur)
+                  : MAX_SHORT_VIDEO_SECONDS;
+
+            const needsTrim =
+              (rawDur !== null && rawDur > MAX_SHORT_VIDEO_SECONDS + 0.15) ||
+              startSec > 0.25 ||
+              (rawDur !== null && targetEnd !== null && targetEnd < rawDur - 0.35);
+
+            if (needsTrim) {
+              const trimmed = await trimVideoViaServer({
+                uri: d.uri,
+                name: d.name,
+                mimeType: d.mimeType,
+                startSec,
+                durationSec: desiredDur,
+                maxDurationSeconds: MAX_SHORT_VIDEO_SECONDS,
+              });
+              cleanupTrim = trimmed.cleanup;
+              uploadSource = {
+                uri: trimmed.uri,
+                name: trimmed.name,
+                mimeType: trimmed.mimeType,
+                durationSeconds: trimmed.durationSeconds,
+              };
+            }
+          }
+
+          try {
+            const uploaded = await communityApi.uploadMedia({
+              uri: uploadSource.uri,
+              name: uploadSource.name,
+              mimeType: uploadSource.mimeType,
+              context: 'post',
+              durationSeconds: uploadSource.durationSeconds,
+            });
+            finalMedia.push({
+              type: uploaded.type,
+              url: uploaded.url,
+              publicId: uploaded.publicId,
+              resourceType: uploaded.resourceType,
+              thumbnailUrl: uploaded.thumbnailUrl,
+              durationSeconds: uploaded.durationSeconds ?? uploadSource.durationSeconds,
+              width: uploaded.width,
+              height: uploaded.height,
+            });
+          } finally {
+            if (cleanupTrim) cleanupTrim();
+          }
         }
       }
 
@@ -594,8 +771,36 @@ export function PostStudioModal({
                         {
                           backgroundColor:
                             activeDraft.brightness > 0
-                              ? `rgba(255,255,255,${Math.min(0.4, activeDraft.brightness / 100)})`
-                              : `rgba(0,0,0,${Math.min(0.48, Math.abs(activeDraft.brightness) / 100)})`,
+                              ? `rgba(255,255,255,${Math.min(0.45, activeDraft.brightness / 110)})`
+                              : `rgba(0,0,0,${Math.min(0.52, Math.abs(activeDraft.brightness) / 100)})`,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                  {activeDraft.contrast !== 0 ? (
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        StyleSheet.absoluteFill,
+                        {
+                          backgroundColor:
+                            activeDraft.contrast > 0
+                              ? `rgba(0,0,0,${Math.min(0.24, activeDraft.contrast / 220)})`
+                              : `rgba(148,163,184,${Math.min(0.28, Math.abs(activeDraft.contrast) / 160)})`,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                  {activeDraft.saturation !== 0 ? (
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        StyleSheet.absoluteFill,
+                        {
+                          backgroundColor:
+                            activeDraft.saturation < 0
+                              ? `rgba(100,116,139,${Math.min(0.52, Math.abs(activeDraft.saturation) / 180)})`
+                              : `rgba(255,107,0,${Math.min(0.16, activeDraft.saturation / 600)})`,
                         },
                       ]}
                     />
@@ -608,8 +813,8 @@ export function PostStudioModal({
                         {
                           backgroundColor:
                             activeDraft.warmth > 0
-                              ? `rgba(255,160,60,${Math.min(0.3, activeDraft.warmth / 120)})`
-                              : `rgba(56,189,248,${Math.min(0.3, Math.abs(activeDraft.warmth) / 120)})`,
+                              ? `rgba(255,160,60,${Math.min(0.32, activeDraft.warmth / 120)})`
+                              : `rgba(56,189,248,${Math.min(0.32, Math.abs(activeDraft.warmth) / 120)})`,
                         },
                       ]}
                     />
@@ -695,73 +900,81 @@ export function PostStudioModal({
                 </View>
 
                 {/* Video Trim Controls (when editing a video draft) */}
-                {activeDraft.type === 'video' ? (
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      backgroundColor: 'rgba(255,255,255,0.08)',
-                      borderRadius: 10,
-                      paddingHorizontal: 10,
-                      paddingVertical: 7,
-                      marginBottom: 4,
-                    }}
-                  >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
-                        Start {Math.round(activeDraft.trimStartSec ?? 0)}s
-                      </Text>
-                      <Pressable
-                        onPress={() =>
-                          updateActiveDraft({
-                            trimStartSec: Math.max(0, (activeDraft.trimStartSec ?? 0) - 1),
-                          })
-                        }
-                        style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>-1</Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => {
-                          const total = Math.max(2, Math.round(activeDraft.durationSeconds || 30));
-                          const end = activeDraft.trimEndSec ?? total;
-                          updateActiveDraft({
-                            trimStartSec: Math.min(end - 1, (activeDraft.trimStartSec ?? 0) + 1),
-                          });
-                        }}
-                        style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>+1</Text>
-                      </Pressable>
+                {activeDraft.type === 'video' ? (() => {
+                  const totalSec = Math.max(2, Math.round(activeDraft.durationSeconds || MAX_SHORT_VIDEO_SECONDS));
+                  const startSec = Math.max(0, Math.round(activeDraft.trimStartSec ?? 0));
+                  const endSec = Math.min(
+                    totalSec,
+                    Math.min(
+                      startSec + MAX_SHORT_VIDEO_SECONDS,
+                      Math.round(activeDraft.trimEndSec ?? Math.min(totalSec, MAX_SHORT_VIDEO_SECONDS))
+                    )
+                  );
+                  return (
+                    <View
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        backgroundColor: 'rgba(255,255,255,0.08)',
+                        borderRadius: 10,
+                        paddingHorizontal: 10,
+                        paddingVertical: 7,
+                        marginBottom: 4,
+                      }}
+                    >
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
+                          Start {startSec}s
+                        </Text>
+                        <Pressable
+                          onPress={() =>
+                            updateActiveDraft({
+                              trimStartSec: Math.max(0, startSec - 1),
+                              trimEndSec: Math.min(endSec, Math.max(0, startSec - 1) + MAX_SHORT_VIDEO_SECONDS),
+                            })
+                          }
+                          style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>-1</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            const nextStart = Math.min(totalSec - 1, startSec + 1);
+                            const nextEnd = Math.min(totalSec, Math.max(endSec, nextStart + 1), nextStart + MAX_SHORT_VIDEO_SECONDS);
+                            updateActiveDraft({ trimStartSec: nextStart, trimEndSec: nextEnd });
+                          }}
+                          style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>+1</Text>
+                        </Pressable>
+                      </View>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                        <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
+                          End {endSec}s
+                        </Text>
+                        <Pressable
+                          onPress={() =>
+                            updateActiveDraft({ trimEndSec: Math.max(startSec + 1, endSec - 1) })
+                          }
+                          style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>-1</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() =>
+                            updateActiveDraft({
+                              trimEndSec: Math.min(totalSec, startSec + MAX_SHORT_VIDEO_SECONDS, endSec + 1),
+                            })
+                          }
+                          style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>+1</Text>
+                        </Pressable>
+                      </View>
                     </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                      <Text style={{ color: '#CBD5E1', fontSize: 11, fontWeight: '700' }}>
-                        End {Math.round(activeDraft.trimEndSec ?? (activeDraft.durationSeconds || 30))}s
-                      </Text>
-                      <Pressable
-                        onPress={() => {
-                          const start = activeDraft.trimStartSec ?? 0;
-                          const currEnd = activeDraft.trimEndSec ?? Math.round(activeDraft.durationSeconds || 30);
-                          updateActiveDraft({ trimEndSec: Math.max(start + 1, currEnd - 1) });
-                        }}
-                        style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>-1</Text>
-                      </Pressable>
-                      <Pressable
-                        onPress={() => {
-                          const total = Math.max(2, Math.round(activeDraft.durationSeconds || 30));
-                          const currEnd = activeDraft.trimEndSec ?? total;
-                          updateActiveDraft({ trimEndSec: Math.min(total, currEnd + 1) });
-                        }}
-                        style={{ paddingHorizontal: 7, paddingVertical: 3, borderRadius: 6, backgroundColor: 'rgba(255,255,255,0.16)' }}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>+1</Text>
-                      </Pressable>
-                    </View>
-                  </View>
-                ) : null}
+                  );
+                })() : null}
 
                 {/* Filter Strip */}
                 <ScrollView
@@ -808,58 +1021,89 @@ export function PostStudioModal({
                   })}
                 </ScrollView>
 
-                {/* Brightness & Warmth Quick Adjust */}
-                <View style={styles.quickAdjustRow}>
-                  <View style={styles.quickAdjustBox}>
-                    <Text style={styles.adjustLbl}>Light</Text>
-                    <Pressable
-                      onPress={() =>
-                        updateActiveDraft({
-                          brightness: Math.max(-40, activeDraft.brightness - 10),
-                        })
-                      }
-                      style={styles.stepBtn}
-                    >
-                      <Minus size={13} color="#FFFFFF" />
-                    </Pressable>
-                    <Text style={styles.stepVal}>{activeDraft.brightness}</Text>
-                    <Pressable
-                      onPress={() =>
-                        updateActiveDraft({
-                          brightness: Math.min(40, activeDraft.brightness + 10),
-                        })
-                      }
-                      style={styles.stepBtn}
-                    >
-                      <Plus size={13} color="#FFFFFF" />
-                    </Pressable>
-                  </View>
+                {/* Photo Adjustments — Smooth Draggable Ruler Slider (matches Webapp) */}
+                {(() => {
+                  const activeMeta =
+                    POST_ADJUST_TABS.find((t) => t.key === activeAdjustKey) || POST_ADJUST_TABS[0];
+                  const activeVal = activeDraft[activeMeta.key];
+                  const hasAnyAdj =
+                    activeDraft.brightness !== 0 ||
+                    activeDraft.contrast !== 0 ||
+                    activeDraft.saturation !== 0 ||
+                    activeDraft.warmth !== 0;
 
-                  <View style={styles.quickAdjustBox}>
-                    <Text style={styles.adjustLbl}>Warmth</Text>
-                    <Pressable
-                      onPress={() =>
-                        updateActiveDraft({
-                          warmth: Math.max(-40, activeDraft.warmth - 10),
-                        })
-                      }
-                      style={styles.stepBtn}
-                    >
-                      <Minus size={13} color="#FFFFFF" />
-                    </Pressable>
-                    <Text style={styles.stepVal}>{activeDraft.warmth}</Text>
-                    <Pressable
-                      onPress={() =>
-                        updateActiveDraft({
-                          warmth: Math.min(40, activeDraft.warmth + 10),
-                        })
-                      }
-                      style={styles.stepBtn}
-                    >
-                      <Plus size={13} color="#FFFFFF" />
-                    </Pressable>
-                  </View>
-                </View>
+                  return (
+                    <View style={styles.sliderPanel}>
+                      <View style={styles.sliderHeaderRow}>
+                        <ScrollView
+                          horizontal
+                          showsHorizontalScrollIndicator={false}
+                          contentContainerStyle={{ gap: 6 }}
+                        >
+                          {POST_ADJUST_TABS.map((tab) => {
+                            const selected = tab.key === activeAdjustKey;
+                            const modified = activeDraft[tab.key] !== 0;
+                            return (
+                              <Pressable
+                                key={tab.key}
+                                onPress={() => setActiveAdjustKey(tab.key)}
+                                style={[
+                                  styles.adjustTabChip,
+                                  selected && {
+                                    backgroundColor: colors.brandSoft,
+                                    borderColor: colors.brand,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    styles.adjustTabText,
+                                    selected && { color: colors.brand },
+                                  ]}
+                                >
+                                  {tab.label}
+                                  {modified ? ' •' : ''}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </ScrollView>
+
+                        <View style={styles.sliderMetaRight}>
+                          <Text style={[styles.sliderValBadge, { color: colors.brand }]}>
+                            {activeVal > 0 ? `+${activeVal}` : activeVal}
+                          </Text>
+                          {hasAnyAdj ? (
+                            <Pressable
+                              onPress={() =>
+                                updateActiveDraft({
+                                  brightness: 0,
+                                  contrast: 0,
+                                  saturation: 0,
+                                  warmth: 0,
+                                })
+                              }
+                              style={styles.resetAdjustBtn}
+                              hitSlop={6}
+                            >
+                              <RotateCcw size={13} color="#CBD5E1" />
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      </View>
+
+                      <PostAdjustRulerSlider
+                        min={activeMeta.min}
+                        max={activeMeta.max}
+                        value={activeVal}
+                        accentColor={colors.brand}
+                        onChange={(next) =>
+                          updateActiveDraft({ [activeMeta.key]: next } as Partial<PendingMediaDraft>)
+                        }
+                      />
+                    </View>
+                  );
+                })()}
               </View>
             </View>
           ) : null}
@@ -1281,39 +1525,106 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '700',
   },
-  quickAdjustRow: {
-    flexDirection: 'row',
-    gap: 12,
+  sliderPanel: {
+    backgroundColor: 'rgba(255,255,255,0.06)',
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingTop: 9,
+    paddingBottom: 6,
+    gap: 8,
   },
-  quickAdjustBox: {
-    flex: 1,
+  sliderHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    borderRadius: 10,
+    gap: 8,
   },
-  adjustLbl: {
-    color: '#E2E8F0',
-    fontSize: 11.5,
+  adjustTabChip: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.16)',
+    backgroundColor: 'rgba(255,255,255,0.04)',
+  },
+  adjustTabText: {
+    color: '#CBD5E1',
+    fontSize: 11,
     fontWeight: '700',
   },
-  stepBtn: {
+  sliderMetaRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  sliderValBadge: {
+    fontSize: 12,
+    fontWeight: '800',
+    minWidth: 28,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  resetAdjustBtn: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.14)',
+    backgroundColor: 'rgba(255,255,255,0.1)',
     alignItems: 'center',
     justifyContent: 'center',
   },
-  stepVal: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-    minWidth: 22,
-    textAlign: 'center',
+  sliderTrack: {
+    height: 36,
+    justifyContent: 'center',
+    position: 'relative',
+    marginHorizontal: 4,
+  },
+  sliderTicksRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    height: 18,
+  },
+  sliderTick: {
+    width: 1.5,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255,255,255,0.28)',
+  },
+  sliderTickMinor: {
+    height: 6,
+    opacity: 0.45,
+  },
+  sliderTickMajor: {
+    height: 11,
+    opacity: 0.78,
+  },
+  sliderTickCenter: {
+    height: 16,
+    width: 2,
+    backgroundColor: '#FFFFFF',
+    opacity: 0.95,
+  },
+  sliderFill: {
+    position: 'absolute',
+    height: 3,
+    borderRadius: 2,
+    top: '50%',
+    marginTop: -1.5,
+  },
+  sliderThumb: {
+    position: 'absolute',
+    width: 18,
+    height: 18,
+    borderRadius: 9,
+    marginLeft: -9,
+    top: '50%',
+    marginTop: -9,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 2.5,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 1 },
+    elevation: 3,
   },
   publishContent: {
     padding: 16,

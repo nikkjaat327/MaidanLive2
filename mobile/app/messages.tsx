@@ -62,6 +62,7 @@ import { useIsInsidePagerSlot, usePrimaryPager } from '../src/context/PrimaryPag
 import { ChatInfoModal } from '../src/components/chat/ChatInfoModal';
 import {
   ChatWallpaperModal,
+  ChatWallpaperBackdrop,
   loadChatWallpaperKey,
   resolveChatWallpaperColor,
 } from '../src/components/chat/ChatWallpaperModal';
@@ -310,14 +311,46 @@ export function MessagesScreenContent() {
   const [userSearching, setUserSearching] = useState(false);
 
   const chatScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const composerInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeConvIdRef = useRef<string>('');
+  const openReqSeqRef = useRef(0);
+  const conversationCacheRef = useRef<
+    Map<string, { conversation: DirectConversationItem; messages: DirectMessageItem[]; updatedAt: number }>
+  >(new Map());
   activeConvIdRef.current = chatOpen && activeConv ? activeConv.id : '';
+
+  const focusComposer = useCallback(() => {
+    setTimeout(() => {
+      composerInputRef.current?.focus();
+    }, 60);
+  }, []);
+
+  const triggerReply = useCallback(
+    (msg: DirectMessageItem) => {
+      setReplyTarget(msg);
+      focusComposer();
+    },
+    [focusComposer]
+  );
+
+  const closeChatModal = useCallback(() => {
+    openReqSeqRef.current += 1;
+    activeConvIdRef.current = '';
+    setChatOpen(false);
+    setActiveConv(null);
+    setMessages([]);
+    setReplyTarget(null);
+    setPeerTypingName(null);
+    setChatLoading(false);
+    setInChatSearchOpen(false);
+    setInChatQuery('');
+  }, []);
 
   const scrollToLatest = useCallback((animated = false) => {
     setTimeout(() => {
       chatScrollRef.current?.scrollToEnd({ animated });
-    }, 60);
+    }, 40);
   }, []);
 
   const loadConversations = useCallback(
@@ -330,6 +363,24 @@ export function MessagesScreenContent() {
         setTeamCount(res.groupCount);
         setRequestCount(res.requestCount);
         setArchivedCount(res.archivedCount);
+        // Quietly warm the cache for the top recent threads so opening feels WhatsApp-instant
+        if (!searchQuery.trim()) {
+          res.conversations.slice(0, 6).forEach((conv) => {
+            const cached = conversationCacheRef.current.get(conv.id);
+            if (!cached || Date.now() - cached.updatedAt > 45_000) {
+              void messagesApi
+                .getConversationMessages(conv.id)
+                .then((thread) => {
+                  conversationCacheRef.current.set(conv.id, {
+                    conversation: thread.conversation,
+                    messages: thread.messages,
+                    updatedAt: Date.now(),
+                  });
+                })
+                .catch(() => {});
+            }
+          });
+        }
       } catch (err) {
         if (!quiet) {
           showToast(extractApiError(err, 'Unable to load messages.'), 'err', 3800);
@@ -352,36 +403,61 @@ export function MessagesScreenContent() {
 
   const openConversation = useCallback(
     async (convId: string, seedConv?: DirectConversationItem | null) => {
-      if (seedConv) {
-        setActiveConv(seedConv);
-      }
-      setChatOpen(true);
-      setChatLoading(true);
-      setMessages([]);
+      const reqSeq = ++openReqSeqRef.current;
+      activeConvIdRef.current = convId;
+      const cached = conversationCacheRef.current.get(convId);
+      const fallbackConv =
+        cached?.conversation ||
+        seedConv ||
+        conversations.find((c) => c.id === convId) ||
+        null;
+
+      setActiveConv(fallbackConv);
+      setMessages(cached ? cached.messages : []);
+      setChatLoading(!cached);
       setReplyTarget(null);
       setPeerTypingName(null);
       setInChatSearchOpen(false);
       setInChatQuery('');
+      setChatOpen(true);
+
       // Optimistically clear unread badge in inbox list
       setConversations((prev) =>
         prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
       );
+
+      if (cached) {
+        scrollToLatest(false);
+      }
+
       try {
         const res = await messagesApi.getConversationMessages(convId);
+        conversationCacheRef.current.set(convId, {
+          conversation: res.conversation,
+          messages: res.messages,
+          updatedAt: Date.now(),
+        });
+        // Guard against stale responses after closing or switching to another chat
+        if (reqSeq !== openReqSeqRef.current || activeConvIdRef.current !== convId) {
+          return;
+        }
         setActiveConv(res.conversation);
         setMessages(res.messages);
+        setChatLoading(false);
         void messagesApi.markConversationSeen(convId).catch(() => {});
         scrollToLatest(false);
       } catch (err) {
-        showToast(extractApiError(err, 'Unable to open chat.'), 'err', 3800);
-        if (!seedConv) {
-          setChatOpen(false);
+        if (reqSeq !== openReqSeqRef.current || activeConvIdRef.current !== convId) {
+          return;
         }
-      } finally {
         setChatLoading(false);
+        showToast(extractApiError(err, 'Unable to open chat.'), 'err', 3800);
+        if (!cached && !fallbackConv) {
+          closeChatModal();
+        }
       }
     },
-    [scrollToLatest, showToast]
+    [conversations, scrollToLatest, showToast, closeChatModal]
   );
 
   // Handle explicit chat launch requests from Player ID / User Profile / Notifications / Invites
@@ -462,6 +538,14 @@ export function MessagesScreenContent() {
     }) => {
       if (disposed || !payload?.message || !payload.conversationId) return;
       const msg = payload.message;
+      const cached = conversationCacheRef.current.get(payload.conversationId);
+      if (cached && !cached.messages.some((m) => m.id === msg.id)) {
+        conversationCacheRef.current.set(payload.conversationId, {
+          ...cached,
+          messages: [...cached.messages, msg],
+          updatedAt: Date.now(),
+        });
+      }
       if (payload.conversationId === activeConvIdRef.current) {
         setMessages((prev) => {
           if (prev.some((m) => m.id === msg.id)) return prev;
@@ -477,6 +561,14 @@ export function MessagesScreenContent() {
 
     const onDmDeleted = (payload: { conversationId?: string; messageId?: string }) => {
       if (disposed || !payload?.messageId || !payload.conversationId) return;
+      const cached = conversationCacheRef.current.get(payload.conversationId);
+      if (cached) {
+        conversationCacheRef.current.set(payload.conversationId, {
+          ...cached,
+          messages: cached.messages.filter((m) => m.id !== payload.messageId),
+          updatedAt: Date.now(),
+        });
+      }
       if (payload.conversationId === activeConvIdRef.current) {
         setMessages((prev) => prev.filter((m) => m.id !== payload.messageId));
       }
@@ -488,11 +580,18 @@ export function MessagesScreenContent() {
       messageId?: string;
       reactions?: DirectMessageReactionItem[];
     }) => {
-      if (
-        disposed ||
-        !payload?.messageId ||
-        payload.conversationId !== activeConvIdRef.current
-      ) {
+      if (disposed || !payload?.messageId || !payload.conversationId) return;
+      const cached = conversationCacheRef.current.get(payload.conversationId);
+      if (cached) {
+        conversationCacheRef.current.set(payload.conversationId, {
+          ...cached,
+          messages: cached.messages.map((m) =>
+            m.id === payload.messageId ? { ...m, reactions: payload.reactions || [] } : m
+          ),
+          updatedAt: Date.now(),
+        });
+      }
+      if (payload.conversationId !== activeConvIdRef.current) {
         return;
       }
       setMessages((prev) =>
@@ -643,7 +742,8 @@ export function MessagesScreenContent() {
     scrollToLatest(true);
 
     try {
-      const msg = await messagesApi.sendDirectMessage(activeConv.id, {
+      const targetConvId = activeConv.id;
+      const msg = await messagesApi.sendDirectMessage(targetConvId, {
         messageType: 'text',
         text,
         replyToMessageId: replyRef?.id || null,
@@ -652,11 +752,20 @@ export function MessagesScreenContent() {
       setMessages((prev) => {
         const replaced = prev.map((m) => (m.id === tempId ? msg : m));
         const seen = new Set<string>();
-        return replaced.filter((m) => {
+        const deduped = replaced.filter((m) => {
           if (seen.has(m.id)) return false;
           seen.add(m.id);
           return true;
         });
+        const cached = conversationCacheRef.current.get(targetConvId);
+        if (cached) {
+          conversationCacheRef.current.set(targetConvId, {
+            ...cached,
+            messages: deduped,
+            updatedAt: Date.now(),
+          });
+        }
+        return deduped;
       });
       scrollToLatest(true);
       void loadConversations(true);
@@ -1089,12 +1198,21 @@ export function MessagesScreenContent() {
 
   const handleClearChat = async () => {
     if (!activeConv) return;
+    const targetId = activeConv.id;
     const prevMsgs = messages;
     setMessages([]);
+    const cached = conversationCacheRef.current.get(targetId);
+    if (cached) {
+      conversationCacheRef.current.set(targetId, {
+        ...cached,
+        messages: [],
+        updatedAt: Date.now(),
+      });
+    }
     setInfoOpen(false);
     setChatMenuOpen(false);
     try {
-      await messagesApi.clearConversation(activeConv.id);
+      await messagesApi.clearConversation(targetId);
       showToast(tr('Chat cleared.', 'चैट साफ़ हो गई।'), 'ok', 2600);
       void loadConversations(true);
     } catch (err) {
@@ -1107,13 +1225,13 @@ export function MessagesScreenContent() {
     if (!activeConv) return;
     const targetId = activeConv.id;
     const prevList = conversations;
+    conversationCacheRef.current.delete(targetId);
     setInfoOpen(false);
     setChatMenuOpen(false);
-    setChatOpen(false);
+    closeChatModal();
     setConversations((prev) => prev.filter((c) => c.id !== targetId));
     try {
       await messagesApi.deleteConversation(targetId);
-      setActiveConv(null);
       showToast(tr('Chat deleted.', 'चैट हटाई गई।'), 'ok', 2600);
     } catch (err) {
       setConversations(prevList);
@@ -1549,11 +1667,11 @@ export function MessagesScreenContent() {
         </ScrollView>
       </SwipeTabWrapper>
 
-      {/* ───────── Active Chat Modal (WhatsApp Style) ───────── */}
+      {/* ───────── Active Chat Modal (MaidanLive Sporty Style) ───────── */}
       <Modal
         visible={chatOpen}
         animationType="slide"
-        onRequestClose={() => setChatOpen(false)}
+        onRequestClose={closeChatModal}
       >
         <SafeAreaView
           style={[
@@ -1562,7 +1680,7 @@ export function MessagesScreenContent() {
               backgroundColor: resolveChatWallpaperColor(
                 wallpaperKey,
                 isDark,
-                isDark ? '#0B141A' : '#EFEAE2'
+                isDark ? '#090D16' : '#FDF4EE'
               ),
             },
           ]}
@@ -1580,7 +1698,7 @@ export function MessagesScreenContent() {
               ]}
             >
               <Pressable
-                onPress={() => setChatOpen(false)}
+                onPress={closeChatModal}
                 style={styles.closeBtn}
                 hitSlop={8}
               >
@@ -1665,10 +1783,13 @@ export function MessagesScreenContent() {
               </View>
             ) : null}
 
-            {/* Messages Thread */}
+            {/* Messages Thread with Sporty SVG Backdrop */}
+            <View style={{ flex: 1, position: 'relative' }}>
+            <ChatWallpaperBackdrop wallpaperKey={wallpaperKey} isDark={isDark} />
             <ScrollView
               ref={chatScrollRef}
               contentContainerStyle={styles.chatScroll}
+              keyboardShouldPersistTaps="handled"
               onContentSizeChange={() => {
                 if (!inChatQuery.trim()) {
                   chatScrollRef.current?.scrollToEnd({ animated: false });
@@ -1717,15 +1838,25 @@ export function MessagesScreenContent() {
                     msg.messageType === 'image' && msg.mediaUrl
                       ? resolveApiMediaUrl(msg.mediaUrl) || msg.mediaUrl
                       : null;
+                  const isDarkSurface = isDark || wallpaperKey === 'midnight';
+                  // Match MaidanLive webapp bubbles: navy outgoing (#111C2D), crisp white/dark surface incoming
                   const bubbleBg = mine
-                    ? isDark
-                      ? '#005C4B'
-                      : '#D9FDD3'
-                    : isDark
-                      ? '#202C33'
+                    ? isDarkSurface
+                      ? colors.brand
+                      : '#111C2D'
+                    : isDarkSurface
+                      ? '#151E2E'
                       : '#FFFFFF';
-                  const textColor = isDark ? '#E9EDEF' : '#111B21';
-                  const timeColor = isDark ? 'rgba(233,237,239,0.68)' : '#667781';
+                  const textColor = mine
+                    ? '#FFFFFF'
+                    : isDarkSurface
+                      ? '#F1F5F9'
+                      : '#0B162B';
+                  const timeColor = mine
+                    ? 'rgba(255,255,255,0.72)'
+                    : isDarkSurface
+                      ? 'rgba(226,232,240,0.62)'
+                      : '#64748B';
 
                   return (
                     <View key={msg.id} style={{ gap: 6 }}>
@@ -1737,7 +1868,7 @@ export function MessagesScreenContent() {
                         </View>
                       ) : null}
                       <SwipeToReplyBubble
-                        onReply={() => setReplyTarget(msg)}
+                        onReply={() => triggerReply(msg)}
                         iconColor={colors.brand}
                       >
                         <View
@@ -1924,6 +2055,7 @@ export function MessagesScreenContent() {
                 })
               )}
             </ScrollView>
+            </View>
 
             {/* Reply preview */}
             {replyTarget ? (
@@ -2011,6 +2143,7 @@ export function MessagesScreenContent() {
                     <ImageIcon size={19} color={colors.icon} />
                   </Pressable>
                   <TextInput
+                    ref={composerInputRef}
                     value={draft}
                     onChangeText={handleDraftChange}
                     placeholder={tr('Message', 'मैसेज लिखें')}
@@ -2209,7 +2342,7 @@ export function MessagesScreenContent() {
             </View>
             <Pressable
               onPress={() => {
-                setReplyTarget(selectedMsg);
+                if (selectedMsg) triggerReply(selectedMsg);
                 setSelectedMsg(null);
               }}
               style={styles.menuRowBtn}

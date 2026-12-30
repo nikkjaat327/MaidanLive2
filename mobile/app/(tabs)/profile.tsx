@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   ImageBackground,
   LayoutAnimation,
+  Modal,
   Platform,
   Pressable,
   RefreshControl,
@@ -182,10 +183,11 @@ export default function ProfileTabScreen() {
 
   const loadSummaries = useCallback(async () => {
     if (!user) return;
-    const [savedPostsRes, savedAcadRes, teamsRes, playerRes, acadRes, reqsRes] =
+    const [savedPostsRes, savedAcadRes, allTeamsRes, teamsRes, playerRes, acadRes, reqsRes] =
       await Promise.allSettled([
         communityApi.listPosts({ savedOnly: true, limit: 1 }),
         academiesApi.getMyBookmarks(),
+        teamsApi.listTeams(),
         teamsApi.getMyTeams(),
         playersApi.getMyPlayerSummary(),
         academiesApi.getMySummary(),
@@ -196,7 +198,14 @@ export default function ProfileTabScreen() {
       savedPostsRes.status === 'fulfilled' ? savedPostsRes.value.total : 0;
     const acadSaved =
       savedAcadRes.status === 'fulfilled' ? savedAcadRes.value.length : 0;
-    setSavedCount(postSaved + acadSaved);
+    const followedSet = new Set(user.followedTeamIds || []);
+    const teamSaved =
+      followedSet.size === 0
+        ? 0
+        : allTeamsRes.status === 'fulfilled'
+          ? allTeamsRes.value.filter((t) => followedSet.has(t.id)).length
+          : followedSet.size;
+    setSavedCount(postSaved + acadSaved + teamSaved);
 
     if (teamsRes.status === 'fulfilled') {
       setMyTeamsCount(teamsRes.value.teams?.length || 0);
@@ -1339,45 +1348,68 @@ export default function ProfileTabScreen() {
             </View>
 
             {/* Sign Out */}
-            {confirmLogout ? (
-              <View style={styles.confirmCard}>
-                <Text style={styles.confirmText}>
-                  {tr('Sign out from this device?', 'इस डिवाइस से साइन आउट करें?')}
-                </Text>
-                <View style={styles.pairBtns}>
-                  <Pressable
-                    onPress={() => setConfirmLogout(false)}
-                    style={[styles.cancelBtn, { flex: 1 }]}
-                  >
-                    <Text style={styles.cancelBtnText}>
-                      {tr('Cancel', 'रद्द करें')}
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      setConfirmLogout(false);
-                      void logout();
-                    }}
-                    style={[styles.logoutBtn, { flex: 1 }]}
-                  >
-                    <LogOut size={16} color={COLORS.dangerText} />
-                    <Text style={styles.logoutText}>
-                      {tr('Confirm', 'पुष्टि करें')}
-                    </Text>
-                  </Pressable>
-                </View>
-              </View>
-            ) : (
+            <Pressable
+              onPress={() => setConfirmLogout(true)}
+              style={styles.logoutBtn}
+            >
+              <LogOut size={17} color={COLORS.dangerText} />
+              <Text style={styles.logoutText}>
+                {tr('Sign Out', 'साइन आउट')}
+              </Text>
+            </Pressable>
+
+            <Modal
+              visible={confirmLogout}
+              transparent
+              animationType="fade"
+              statusBarTranslucent
+              onRequestClose={() => setConfirmLogout(false)}
+            >
               <Pressable
-                onPress={() => setConfirmLogout(true)}
-                style={styles.logoutBtn}
+                style={styles.modalBackdrop}
+                onPress={() => setConfirmLogout(false)}
               >
-                <LogOut size={17} color={COLORS.dangerText} />
-                <Text style={styles.logoutText}>
-                  {tr('Sign Out', 'साइन आउट')}
-                </Text>
+                <Pressable
+                  style={styles.confirmModalCard}
+                  onPress={() => {}}
+                >
+                  <View style={styles.confirmIconCircle}>
+                    <LogOut size={22} color={COLORS.dangerText} />
+                  </View>
+                  <Text style={styles.confirmModalTitle}>
+                    {tr('Sign Out?', 'साइन आउट करें?')}
+                  </Text>
+                  <Text style={styles.confirmModalSub}>
+                    {tr(
+                      'Are you sure you want to sign out from this device?',
+                      'क्या आप वाकई इस डिवाइस से साइन आउट करना चाहते हैं?'
+                    )}
+                  </Text>
+                  <View style={styles.pairBtns}>
+                    <Pressable
+                      onPress={() => setConfirmLogout(false)}
+                      style={[styles.cancelBtn, { flex: 1 }]}
+                    >
+                      <Text style={styles.cancelBtnText}>
+                        {tr('Cancel', 'रद्द करें')}
+                      </Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        setConfirmLogout(false);
+                        void logout();
+                      }}
+                      style={[styles.logoutBtn, { flex: 1, height: 46, borderRadius: 14 }]}
+                    >
+                      <LogOut size={16} color={COLORS.dangerText} />
+                      <Text style={styles.logoutText}>
+                        {tr('Sign Out', 'साइन आउट')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                </Pressable>
               </Pressable>
-            )}
+            </Modal>
 
             <EditProfileModal
               visible={editOpen}
@@ -1397,7 +1429,10 @@ export default function ProfileTabScreen() {
 
             <SavedItemsModal
               visible={savedOpen}
-              onClose={() => setSavedOpen(false)}
+              onClose={() => {
+                setSavedOpen(false);
+                void loadSummaries();
+              }}
             />
           </>
         ) : (
@@ -1995,6 +2030,52 @@ const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
     color: COLORS.lightText,
     fontSize: 14,
     fontWeight: '700',
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 23, 0.62)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  confirmModalCard: {
+    width: '100%',
+    maxWidth: 360,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.lightBorderSoft,
+    borderRadius: 22,
+    padding: 20,
+    alignItems: 'center',
+    gap: 12,
+    shadowColor: '#020617',
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.28,
+    shadowRadius: 24,
+    elevation: 18,
+  },
+  confirmIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: COLORS.dangerLightBg,
+    borderWidth: 1,
+    borderColor: COLORS.dangerLightBorder,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  confirmModalTitle: {
+    color: COLORS.lightText,
+    fontSize: 18,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  confirmModalSub: {
+    color: COLORS.lightMuted,
+    fontSize: 13.5,
+    lineHeight: 19,
+    textAlign: 'center',
+    marginBottom: 4,
   },
   confirmCard: {
     backgroundColor: COLORS.surface,

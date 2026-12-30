@@ -53,6 +53,7 @@ import {
   formatMatchTime,
   getHeroScoreParts,
 } from '../../src/utils/formatters';
+import { openLocationInMaps } from '../../src/utils/mapLink';
 import {
   getMatchStatusStyle,
   resolveMatchStatus,
@@ -493,10 +494,16 @@ export default function TeamDetailScreen() {
                 </Text>
                 <View style={styles.metaLine}>
                   {team.city ? (
-                    <View style={styles.inlineMeta}>
+                    <Pressable
+                      onPress={() => void openLocationInMaps(team.city!)}
+                      style={styles.inlineMeta}
+                      hitSlop={6}
+                    >
                       <MapPin size={12} color={COLORS.textMuted} />
-                      <Text style={styles.metaText}>{team.city}</Text>
-                    </View>
+                      <Text style={[styles.metaText, { textDecorationLine: 'underline' }]}>
+                        {team.city}
+                      </Text>
+                    </Pressable>
                   ) : null}
                   {team.captainName ? (
                     <View style={styles.inlineMeta}>

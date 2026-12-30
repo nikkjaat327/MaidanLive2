@@ -3,7 +3,7 @@ import { Animated, PanResponder, StyleSheet, View } from 'react-native';
 import { CornerUpLeft } from 'lucide-react-native';
 import { triggerLightHaptic } from '../../utils/haptics';
 
-const TRIGGER_DX = 54;
+const TRIGGER_DX = 48;
 
 export function SwipeToReplyBubble({
   onReply,
@@ -16,14 +16,23 @@ export function SwipeToReplyBubble({
 }) {
   const translateX = useRef(new Animated.Value(0)).current;
   const triggeredRef = useRef(false);
+  const onReplyRef = useRef(onReply);
+  onReplyRef.current = onReply;
 
   const panResponder = useRef(
     PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onStartShouldSetPanResponderCapture: () => false,
+      // Capture dominant rightward drags anywhere across the FULL row width (like WhatsApp),
+      // so neither the inner Pressable bubble nor the parent ScrollView steals the swipe.
+      onMoveShouldSetPanResponderCapture: (_, gs) =>
+        gs.dx > 8 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.4,
       onMoveShouldSetPanResponder: (_, gs) =>
-        gs.dx > 12 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.8,
+        gs.dx > 8 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.4,
+      onPanResponderTerminationRequest: () => false,
       onPanResponderMove: (_, gs) => {
         if (gs.dx > 0) {
-          const clamped = Math.min(72, gs.dx);
+          const clamped = Math.min(76, gs.dx * 0.85);
           translateX.setValue(clamped);
           if (clamped >= TRIGGER_DX && !triggeredRef.current) {
             triggeredRef.current = true;
@@ -32,16 +41,16 @@ export function SwipeToReplyBubble({
         }
       },
       onPanResponderRelease: (_, gs) => {
-        const shouldReply = gs.dx >= TRIGGER_DX || triggeredRef.current;
+        const shouldReply = gs.dx * 0.85 >= TRIGGER_DX || triggeredRef.current;
         triggeredRef.current = false;
         Animated.spring(translateX, {
           toValue: 0,
           useNativeDriver: true,
-          tension: 150,
-          friction: 16,
+          tension: 165,
+          friction: 17,
         }).start();
         if (shouldReply) {
-          onReply();
+          onReplyRef.current();
         }
       },
       onPanResponderTerminate: () => {
@@ -55,19 +64,23 @@ export function SwipeToReplyBubble({
   ).current;
 
   const iconOpacity = translateX.interpolate({
-    inputRange: [0, 20, TRIGGER_DX],
-    outputRange: [0, 0.45, 1],
+    inputRange: [0, 16, TRIGGER_DX],
+    outputRange: [0, 0.5, 1],
     extrapolate: 'clamp',
   });
 
   const iconScale = translateX.interpolate({
     inputRange: [0, TRIGGER_DX],
-    outputRange: [0.7, 1.1],
+    outputRange: [0.68, 1.12],
     extrapolate: 'clamp',
   });
 
   return (
-    <View style={styles.container}>
+    <View
+      {...panResponder.panHandlers}
+      collapsable={false}
+      style={styles.container}
+    >
       <Animated.View
         pointerEvents="none"
         style={[
@@ -78,8 +91,11 @@ export function SwipeToReplyBubble({
         <CornerUpLeft size={16} color={iconColor} />
       </Animated.View>
       <Animated.View
-        {...panResponder.panHandlers}
-        style={{ transform: [{ translateX }], width: '100%' }}
+        style={{
+          transform: [{ translateX }],
+          width: '100%',
+          backgroundColor: 'transparent',
+        }}
       >
         {children}
       </Animated.View>
@@ -92,13 +108,14 @@ const styles = StyleSheet.create({
     width: '100%',
     position: 'relative',
     justifyContent: 'center',
+    backgroundColor: 'transparent',
   },
   iconWrap: {
     position: 'absolute',
     left: 6,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: 'rgba(148,163,184,0.22)',
     alignItems: 'center',
     justifyContent: 'center',

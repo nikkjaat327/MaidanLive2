@@ -37,6 +37,7 @@ import {
 } from '../../utils/formatters';
 import { TeamAvatar } from '../home/TeamAvatar';
 import { SportGlyph } from '../home/SportGlyph';
+import { openLocationInMaps } from '../../utils/mapLink';
 
 export function formatTimestamp(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds || 0));
@@ -649,10 +650,23 @@ export function MatchInfoSection({
           </Text>
         </View>
         {venueText ? (
-          <View style={styles.infoRow}>
-            <MapPin size={14} color={colors.muted} />
-            <Text style={styles.infoText}>{venueText}</Text>
-          </View>
+          <Pressable
+            onPress={() =>
+              void openLocationInMaps({
+                name: venueObj?.name,
+                location: stream.location,
+                city: venueObj?.city,
+              })
+            }
+            style={styles.infoRow}
+            hitSlop={6}
+          >
+            <MapPin size={14} color={colors.brand} />
+            <Text style={[styles.infoText, { flex: 1, textDecorationLine: 'underline' }]}>
+              {venueText}
+            </Text>
+            <ExternalLink size={12} color={colors.muted} />
+          </Pressable>
         ) : null}
         {stream.matchDescription ? (
           <Text style={styles.infoDesc}>{stream.matchDescription}</Text>

@@ -44,6 +44,7 @@ import { useAuth } from '../src/context/AuthContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { ImageCropUploadButtons } from '../src/components/common/ImageCropUploadButton';
 import { extractApiError, getStoredToken, resolveApiMediaUrl } from '../src/api/client';
+import { openLocationInMaps } from '../src/utils/mapLink';
 import {
   academiesApi,
   type AcademyApprovalStatus,
@@ -812,12 +813,28 @@ export default function MyAcademyDashboardScreen() {
                         <Text style={styles.acName} numberOfLines={2}>
                           {ac.name}
                         </Text>
-                        <View style={styles.metaLine}>
+                        <Pressable
+                          onPress={() =>
+                            void openLocationInMaps({
+                              name: ac.name,
+                              googleMapsUrl: ac.googleMapsUrl,
+                              fullAddress: ac.fullAddress,
+                              city: ac.city,
+                              state: ac.state,
+                              country: ac.country,
+                            })
+                          }
+                          style={styles.metaLine}
+                          hitSlop={6}
+                        >
                           <MapPin size={12} color={COLORS.textMuted} />
-                          <Text style={styles.metaText} numberOfLines={1}>
+                          <Text
+                            style={[styles.metaText, { textDecorationLine: 'underline' }]}
+                            numberOfLines={1}
+                          >
                             {[ac.city, ac.state].filter(Boolean).join(', ')}
                           </Text>
-                        </View>
+                        </Pressable>
                       </View>
                     </View>
 

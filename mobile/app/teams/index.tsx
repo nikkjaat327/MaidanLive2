@@ -45,6 +45,7 @@ import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themed
 import { SPORT_KEYS, formatCompactCount } from '../../src/utils/formatters';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
+import { openLocationInMaps } from '../../src/utils/mapLink';
 
 type TeamsTab = 'all' | 'verified' | 'my-teams' | 'following';
 type AvailabilityFilter = '' | 'trials' | 'open-slots' | 'full';
@@ -910,12 +911,22 @@ function TeamCard({
           </View>
           <View style={styles.metaLine}>
             {team.city ? (
-              <>
+              <Pressable
+                onPress={(e) => {
+                  e.stopPropagation();
+                  void openLocationInMaps(team.city!);
+                }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
+                hitSlop={6}
+              >
                 <MapPin size={12} color={COLORS.textMuted} />
-                <Text style={styles.metaText} numberOfLines={1}>
+                <Text
+                  style={[styles.metaText, { textDecorationLine: 'underline' }]}
+                  numberOfLines={1}
+                >
                   {team.city}
                 </Text>
-              </>
+              </Pressable>
             ) : team.captainName ? (
               <Text style={styles.metaText} numberOfLines={1}>
                 Capt. {team.captainName}

@@ -36,6 +36,7 @@ import { COLORS } from '../../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { SPORT_KEYS, formatCompactCount } from '../../src/utils/formatters';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
+import { openLocationInMaps } from '../../src/utils/mapLink';
 
 type PlayersTab = 'all' | 'verified' | 'rosters';
 
@@ -596,12 +597,22 @@ function DirectoryPlayerCard({ player }: { player: PublicVerifiedPlayer }) {
             </View>
           ) : null}
           {location ? (
-            <View style={styles.inlineMeta}>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                void openLocationInMaps(location);
+              }}
+              style={styles.inlineMeta}
+              hitSlop={6}
+            >
               <MapPin size={11} color={COLORS.textMuted} />
-              <Text style={styles.locText} numberOfLines={1}>
+              <Text
+                style={[styles.locText, { textDecorationLine: 'underline' }]}
+                numberOfLines={1}
+              >
                 {location}
               </Text>
-            </View>
+            </Pressable>
           ) : null}
           {availLabel ? (
             <View style={styles.availTag}>

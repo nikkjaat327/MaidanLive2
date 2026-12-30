@@ -471,10 +471,16 @@ export const communityApi = {
   async createHuddle(payload: {
     mediaType: 'image' | 'video' | 'text';
     mediaUrl?: string;
+    mediaPublicId?: string;
+    thumbnailUrl?: string;
+    durationSeconds?: number | null;
+    mediaWidth?: number | null;
+    mediaHeight?: number | null;
     caption?: string;
     textCard?: { text: string; bgStyle: string };
     sportType?: string;
     privacy?: 'public' | 'followers' | 'team_only';
+    teamId?: string;
     entityMentions?: HuddleMentionEntity[];
     interactiveStickers?: HuddleStickerItem[];
     showMentionedPeople?: boolean;
@@ -576,20 +582,23 @@ export const communityApi = {
     width?: number | null;
     height?: number | null;
   }> {
-    const formData = new FormData();
-    formData.append('context', payload.context);
-    if (
-      typeof payload.durationSeconds === 'number' &&
-      Number.isFinite(payload.durationSeconds) &&
-      payload.durationSeconds > 0
-    ) {
-      formData.append('durationSeconds', String(payload.durationSeconds));
-    }
-    await appendFileToFormData(formData, 'file', {
-      uri: payload.uri,
-      name: payload.name,
-      mimeType: payload.mimeType,
-    });
+    const buildFormData = async () => {
+      const formData = new FormData();
+      formData.append('context', payload.context);
+      if (
+        typeof payload.durationSeconds === 'number' &&
+        Number.isFinite(payload.durationSeconds) &&
+        payload.durationSeconds > 0
+      ) {
+        formData.append('durationSeconds', String(payload.durationSeconds));
+      }
+      await appendFileToFormData(formData, 'file', {
+        uri: payload.uri,
+        name: payload.name,
+        mimeType: payload.mimeType,
+      });
+      return formData;
+    };
 
     const data = await postMultipartFormData<{
       media: {
@@ -602,7 +611,7 @@ export const communityApi = {
         width?: number | null;
         height?: number | null;
       };
-    }>('/community/media/upload', formData, 120_000);
+    }>('/community/media/upload', buildFormData, 120_000);
     return data.media;
   },
 

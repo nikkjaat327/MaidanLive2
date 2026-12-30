@@ -19,6 +19,7 @@ import {
   resolveStreamThumbnailUrl,
 } from '../../utils/formatters';
 import { TeamAvatar } from '../home/TeamAvatar';
+import { openLocationInMaps } from '../../utils/mapLink';
 
 const API_ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '')
   .trim()
@@ -198,12 +199,31 @@ export function LiveBroadcastCard({
           {cardTitle}
         </Text>
         {subMeta ? (
-          <View style={styles.metaRow}>
-            <MapPin size={11} color={COLORS.textSecondary} />
-            <Text style={styles.metaText} numberOfLines={1}>
-              {subMeta}
-            </Text>
-          </View>
+          stream.location ? (
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                void openLocationInMaps(stream.location!);
+              }}
+              style={styles.metaRow}
+              hitSlop={6}
+            >
+              <MapPin size={11} color={COLORS.textSecondary} />
+              <Text
+                style={[styles.metaText, { textDecorationLine: 'underline' }]}
+                numberOfLines={1}
+              >
+                {subMeta}
+              </Text>
+            </Pressable>
+          ) : (
+            <View style={styles.metaRow}>
+              <MapPin size={11} color={COLORS.textSecondary} />
+              <Text style={styles.metaText} numberOfLines={1}>
+                {subMeta}
+              </Text>
+            </View>
+          )
         ) : null}
       </View>
     </Pressable>
@@ -251,12 +271,31 @@ export function UpcomingFixtureCard({
               {cardTitle}
             </Text>
             {subMeta ? (
-              <View style={styles.metaRow}>
-                <MapPin size={11} color={COLORS.textMuted} />
-                <Text style={styles.upcomingSubMeta} numberOfLines={1}>
-                  {subMeta}
-                </Text>
-              </View>
+              stream.location ? (
+                <Pressable
+                  onPress={(e) => {
+                    e.stopPropagation();
+                    void openLocationInMaps(stream.location!);
+                  }}
+                  style={styles.metaRow}
+                  hitSlop={6}
+                >
+                  <MapPin size={11} color={COLORS.textMuted} />
+                  <Text
+                    style={[styles.upcomingSubMeta, { textDecorationLine: 'underline' }]}
+                    numberOfLines={1}
+                  >
+                    {subMeta}
+                  </Text>
+                </Pressable>
+              ) : (
+                <View style={styles.metaRow}>
+                  <MapPin size={11} color={COLORS.textMuted} />
+                  <Text style={styles.upcomingSubMeta} numberOfLines={1}>
+                    {subMeta}
+                  </Text>
+                </View>
+              )
             ) : null}
           </View>
 

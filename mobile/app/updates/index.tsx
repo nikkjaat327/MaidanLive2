@@ -686,8 +686,8 @@ export function UpdatesScreenContent() {
     try {
       const uploadedItems: SocialMediaItem[] = [];
       for (const asset of picked.assets) {
-        if (asset.type === 'video' && asset.durationSeconds && asset.durationSeconds > 62) {
-          setPostUploadError('Short videos must be 60 seconds or less.');
+        if (asset.type === 'video' && asset.durationSeconds && asset.durationSeconds > 15.2) {
+          setPostUploadError('Short videos in posts must be 15 seconds or less.');
           continue;
         }
         const media = await communityApi.uploadMedia({
@@ -744,8 +744,8 @@ export function UpdatesScreenContent() {
     }
     if (picked.cancelled || !picked.assets[0]) return;
     const asset = picked.assets[0];
-    if (asset.type === 'video' && asset.durationSeconds && asset.durationSeconds > 62) {
-      setHuddleUploadError('Huddle videos must be 60 seconds or less.');
+    if (asset.type === 'video' && asset.durationSeconds && asset.durationSeconds > 15.2) {
+      setHuddleUploadError('Huddle videos must be 15 seconds or less.');
       return;
     }
 
@@ -861,6 +861,10 @@ export function UpdatesScreenContent() {
       (huddleMode === 'image' ? huddleImageUrl.trim() : '');
     if (huddleMode !== 'text' && !resolvedMediaUrl) {
       setHuddleUploadError('Please upload a photo or video first.');
+      return;
+    }
+    if (huddlePrivacy === 'team_only') {
+      showNotice('err', 'Please use the Huddle Studio to select a team for team-only Huddles.');
       return;
     }
     setHuddleBusy(true);

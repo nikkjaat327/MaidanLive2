@@ -19,6 +19,7 @@ import {
 } from '../../utils/formatters';
 import { TeamAvatar } from './TeamAvatar';
 import { SportGlyph } from './SportGlyph';
+import { openLocationInMaps } from '../../utils/mapLink';
 
 export function SectionHeader({
   title,
@@ -358,12 +359,25 @@ export function TournamentRailCard({
           </Text>
         </View>
         {tournament.location ? (
-          <View style={styles.metaIconLine}>
+          <Pressable
+            onPress={(e) => {
+              e.stopPropagation();
+              void openLocationInMaps({
+                googleMapsUrl: tournament.googleMapsUrl,
+                location: tournament.location,
+              });
+            }}
+            style={styles.metaIconLine}
+            hitSlop={6}
+          >
             <MapPin size={12} color={COLORS.textMuted} />
-            <Text style={styles.metaText} numberOfLines={1}>
+            <Text
+              style={[styles.metaText, { textDecorationLine: 'underline' }]}
+              numberOfLines={1}
+            >
               {tournament.location}
             </Text>
-          </View>
+          </Pressable>
         ) : null}
       </View>
 

@@ -44,6 +44,7 @@ import {
   loadSavedMatchReminders,
   saveMatchReminders,
 } from '../src/utils/matchReminders';
+import { openLocationInMaps } from '../src/utils/mapLink';
 import {
   LiveBroadcastCard,
   UpcomingFixtureCard,
@@ -656,12 +657,22 @@ function CalendarMatchCard({
       <View style={styles.matchCardFooter}>
         <View style={styles.locationWrap}>
           {stream.location ? (
-            <>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                void openLocationInMaps(stream.location!);
+              }}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flexShrink: 1 }}
+              hitSlop={6}
+            >
               <MapPin size={12} color={COLORS.textMuted} />
-              <Text style={styles.locationText} numberOfLines={1}>
+              <Text
+                style={[styles.locationText, { textDecorationLine: 'underline' }]}
+                numberOfLines={1}
+              >
                 {stream.location}
               </Text>
-            </>
+            </Pressable>
           ) : null}
         </View>
         <Pressable

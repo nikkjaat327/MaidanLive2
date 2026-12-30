@@ -46,8 +46,10 @@ import {
   X,
 } from 'lucide-react-native';
 import {
+  MAX_SHORT_VIDEO_SECONDS,
   captureMediaWithCamera,
   pickMediaFromLibrary,
+  trimVideoViaServer,
 } from '../../utils/mediaPicker';
 import {
   COMMUNITY_SPORT_OPTIONS,
@@ -56,6 +58,7 @@ import {
   type HuddleMentionEntity,
   type HuddleStickerItem,
 } from '../../services/communityApi';
+import { teamsApi, type MyTeamItem } from '../../services/teamsApi';
 import {
   HuddleStickersModal,
   type HuddleStickerDrawerTab,
@@ -580,6 +583,8 @@ export function HuddleStudioModal({
   const [caption, setCaption] = useState('');
   const [sport, setSport] = useState('Cricket');
   const [privacy, setPrivacy] = useState<'public' | 'followers' | 'team_only'>('public');
+  const [myTeams, setMyTeams] = useState<MyTeamItem[]>([]);
+  const [selectedTeamId, setSelectedTeamId] = useState<string>('');
 
   // Status / toast
   const [submitting, setSubmitting] = useState(false);
@@ -640,6 +645,7 @@ export function HuddleStudioModal({
     setCaption('');
     setSport('Cricket');
     setPrivacy('public');
+    setSelectedTeamId('');
     setError(null);
     setToast(null);
   }, []);
@@ -648,6 +654,18 @@ export function HuddleStudioModal({
     if (open) {
       resetAll();
       void loadHuddleDrafts().then(setDrafts);
+      void teamsApi
+        .getMyTeams()
+        .then((res) => {
+          const list = Array.isArray(res?.teams) ? res.teams : [];
+          setMyTeams(list);
+          if (list[0]?.id) {
+            setSelectedTeamId((curr) => curr || list[0].id);
+          }
+        })
+        .catch(() => {
+          setMyTeams([]);
+        });
     }
   }, [open, resetAll]);
 
@@ -1064,8 +1082,18 @@ export function HuddleStudioModal({
       setError('Please select a photo or video first.');
       return;
     }
+    if (privacy === 'team_only' && !selectedTeamId) {
+      setSettingsOpen(true);
+      setError(
+        myTeams.length > 0
+          ? 'Please select a team for a team-only Huddle.'
+          : 'You are not in any team yet. Switch privacy to Public or Followers.'
+      );
+      return;
+    }
 
     setSubmitting(true);
+    let trimCleanup: (() => void) | undefined;
     try {
       const overlaySummary = textLayers.map((l) => l.text.trim()).filter(Boolean).join(' · ');
       const combinedCaption = [overlaySummary, caption.trim()].filter(Boolean).join(' · ');
@@ -1077,6 +1105,7 @@ export function HuddleStudioModal({
           textCard: { text: textCardBody.trim(), bgStyle: textBgKey },
           sportType: sport,
           privacy,
+          teamId: privacy === 'team_only' ? selectedTeamId : undefined,
           entityMentions: entityMentions.length ? entityMentions : undefined,
           interactiveStickers: interactiveStickers.length ? interactiveStickers : undefined,
           showMentionedPeople: !hideMentionsForOthers,
@@ -1086,19 +1115,55 @@ export function HuddleStudioModal({
         return;
       }
 
-      const uploaded = await communityApi.uploadMedia({
+      let uploadSource = {
         uri: picked!.uri,
         name: picked!.name,
         mimeType: picked!.mimeType,
-        context: 'huddle',
         durationSeconds: picked!.durationSeconds,
+      };
+
+      if (
+        picked!.mediaType === 'video' &&
+        typeof picked!.durationSeconds === 'number' &&
+        picked!.durationSeconds > MAX_SHORT_VIDEO_SECONDS + 0.15
+      ) {
+        showToast('Trimming video to 15s...');
+        const trimmed = await trimVideoViaServer({
+          uri: picked!.uri,
+          name: picked!.name,
+          mimeType: picked!.mimeType,
+          startSec: 0,
+          durationSec: MAX_SHORT_VIDEO_SECONDS,
+          maxDurationSeconds: MAX_SHORT_VIDEO_SECONDS,
+        });
+        trimCleanup = trimmed.cleanup;
+        uploadSource = {
+          uri: trimmed.uri,
+          name: trimmed.name,
+          mimeType: trimmed.mimeType,
+          durationSeconds: trimmed.durationSeconds,
+        };
+      }
+
+      const uploaded = await communityApi.uploadMedia({
+        uri: uploadSource.uri,
+        name: uploadSource.name,
+        mimeType: uploadSource.mimeType,
+        context: 'huddle',
+        durationSeconds: uploadSource.durationSeconds,
       });
       const created = await communityApi.createHuddle({
         mediaType: uploaded.type === 'video' ? 'video' : 'image',
         mediaUrl: uploaded.url,
+        mediaPublicId: uploaded.publicId,
+        thumbnailUrl: uploaded.thumbnailUrl,
+        durationSeconds: uploaded.durationSeconds ?? uploadSource.durationSeconds,
+        mediaWidth: uploaded.width,
+        mediaHeight: uploaded.height,
         caption: combinedCaption,
         sportType: sport,
         privacy,
+        teamId: privacy === 'team_only' ? selectedTeamId : undefined,
         entityMentions: entityMentions.length ? entityMentions : undefined,
         interactiveStickers: interactiveStickers.length ? interactiveStickers : undefined,
         showMentionedPeople: !hideMentionsForOthers,
@@ -1108,6 +1173,7 @@ export function HuddleStudioModal({
     } catch (err) {
       setError(extractApiError(err, 'Could not publish huddle. Please try again.'));
     } finally {
+      if (trimCleanup) trimCleanup();
       setSubmitting(false);
     }
   };
@@ -2083,6 +2149,47 @@ export function HuddleStudioModal({
                         );
                       })}
                     </View>
+
+                    {privacy === 'team_only' ? (
+                      <>
+                        <Text style={styles.popoverLabel}>Select Team</Text>
+                        {myTeams.length === 0 ? (
+                          <Text style={{ color: '#FCA5A5', fontSize: 11.5, marginBottom: 4 }}>
+                            No teams found. Choose Public or Followers instead.
+                          </Text>
+                        ) : (
+                          <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={styles.sportChipsRow}
+                          >
+                            {myTeams.map((tm) => {
+                              const active = selectedTeamId === tm.id;
+                              return (
+                                <Pressable
+                                  key={tm.id}
+                                  onPress={() => setSelectedTeamId(tm.id)}
+                                  style={[
+                                    styles.sportChip,
+                                    active && styles.sportChipActive,
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      styles.sportChipText,
+                                      active && { color: '#FFFFFF' },
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {tm.shortName || tm.name}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </ScrollView>
+                        )}
+                      </>
+                    ) : null}
 
                     <Text style={styles.popoverLabel}>Sport</Text>
                     <ScrollView

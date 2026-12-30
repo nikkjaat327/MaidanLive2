@@ -39,6 +39,7 @@ import {
 import { MediaLightboxModal } from './MediaLightboxModal';
 import { VideoPlayerModal } from '../common/InAppVideoPlayer';
 import { resolveApiMediaUrl } from '../../api/client';
+import { openLocationInMaps } from '../../utils/mapLink';
 import {
   POST_CATEGORY_LABELS,
   type SocialMediaItem,
@@ -918,21 +919,35 @@ export function CommunityPostCard({
                 </Text>
               </View>
               {post.location ? (
-                <View style={styles.locInline}>
+                <Pressable
+                  onPress={() => void openLocationInMaps(post.location!)}
+                  style={styles.locInline}
+                  hitSlop={6}
+                >
                   <MapPin size={11} color={colors.muted} />
-                  <Text style={[styles.locInlineText, { color: colors.muted }]} numberOfLines={1}>
+                  <Text
+                    style={[styles.locInlineText, { color: colors.muted, textDecorationLine: 'underline' }]}
+                    numberOfLines={1}
+                  >
                     {post.location}
                   </Text>
-                </View>
+                </Pressable>
               ) : null}
             </View>
           ) : post.location ? (
-            <View style={styles.locInline}>
+            <Pressable
+              onPress={() => void openLocationInMaps(post.location!)}
+              style={styles.locInline}
+              hitSlop={6}
+            >
               <MapPin size={11} color={colors.muted} />
-              <Text style={[styles.locInlineText, { color: colors.muted }]} numberOfLines={1}>
+              <Text
+                style={[styles.locInlineText, { color: colors.muted, textDecorationLine: 'underline' }]}
+                numberOfLines={1}
+              >
                 {post.location}
               </Text>
-            </View>
+            </Pressable>
           ) : null}
         </View>
       ) : null}

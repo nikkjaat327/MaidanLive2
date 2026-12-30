@@ -183,7 +183,7 @@ export async function clearSessionTokens(): Promise<void> {
 
 let inFlightRefresh: Promise<string | null> | null = null;
 
-async function refreshCustomerToken(): Promise<string | null> {
+export async function refreshCustomerToken(): Promise<string | null> {
   if (inFlightRefresh) return inFlightRefresh;
 
   inFlightRefresh = (async () => {

@@ -37,6 +37,7 @@ import { TeamAvatar } from '../src/components/home/TeamAvatar';
 import type { LiveStreamData } from '../src/types/models';
 import { COLORS } from '../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
+import { openLocationInMaps } from '../src/utils/mapLink';
 
 function matchStreamId(s: LiveStreamData, targetId?: string): boolean {
   return Boolean(targetId && (s.id === targetId || s._id === targetId));
@@ -550,12 +551,22 @@ export default function FollowingScreen() {
                             {t.name}
                           </Text>
                           {t.location ? (
-                            <View style={styles.locRow}>
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                void openLocationInMaps(t.location!);
+                              }}
+                              style={styles.locRow}
+                              hitSlop={6}
+                            >
                               <MapPin size={11} color={COLORS.textMuted} />
-                              <Text style={styles.locText} numberOfLines={1}>
+                              <Text
+                                style={[styles.locText, { textDecorationLine: 'underline' }]}
+                                numberOfLines={1}
+                              >
                                 {t.location}
                               </Text>
-                            </View>
+                            </Pressable>
                           ) : null}
                         </View>
                       </Pressable>

@@ -64,6 +64,7 @@ import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themed
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { InvitePlayerToTeamModal } from '../../src/components/players/InvitePlayerToTeamModal';
 import { PlayerQrCardModal } from '../../src/components/common/PlayerQrCardModal';
+import { openLocationInMaps } from '../../src/utils/mapLink';
 
 type CardTabId =
   | 'overview'
@@ -573,12 +574,19 @@ export default function VerifiedPlayerProfileScreen() {
 
               <View style={styles.metaStack}>
                 {locationText ? (
-                  <View style={styles.metaItem}>
+                  <Pressable
+                    onPress={() => void openLocationInMaps(locationText)}
+                    style={styles.metaItem}
+                    hitSlop={6}
+                  >
                     <MapPin size={11} color="#A7F3D0" />
-                    <Text style={styles.metaText} numberOfLines={1}>
+                    <Text
+                      style={[styles.metaText, { textDecorationLine: 'underline' }]}
+                      numberOfLines={1}
+                    >
                       {locationText}
                     </Text>
-                  </View>
+                  </Pressable>
                 ) : null}
                 {!player.isMinor && typeof player.ageYears === 'number' ? (
                   <View style={styles.metaItem}>
@@ -597,6 +605,29 @@ export default function VerifiedPlayerProfileScreen() {
                   <Calendar size={11} color="#A7F3D0" />
                   <Text style={styles.metaText}>Joined: {joinedLabel}</Text>
                 </View>
+                {player.userId ? (
+                  <Pressable
+                    onPress={() =>
+                      router.push(
+                        `/users/${encodeURIComponent(
+                          isOwnCard
+                            ? user?.username || String(player.userId)
+                            : String(player.userId)
+                        )}` as never
+                      )
+                    }
+                    style={styles.metaItem}
+                    hitSlop={6}
+                  >
+                    <Users size={11} color="#FDE68A" />
+                    <Text style={[styles.metaText, { color: '#FEF3C7', fontWeight: '700' }]}>
+                      {followersCount.toLocaleString()}{' '}
+                      {followersCount === 1
+                        ? tr('Follower', 'फ़ॉलोअर')
+                        : tr('Followers', 'फ़ॉलोअर्स')}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           </View>
@@ -681,9 +712,13 @@ export default function VerifiedPlayerProfileScreen() {
           {player.userId ? (
             <Pressable
               onPress={() =>
-                isOwnCard
-                  ? router.push('/(tabs)/profile')
-                  : router.push(`/users/${encodeURIComponent(String(player.userId))}` as never)
+                router.push(
+                  `/users/${encodeURIComponent(
+                    isOwnCard
+                      ? user?.username || String(player.userId)
+                      : String(player.userId)
+                  )}` as never
+                )
               }
               style={[styles.profileBtn, { flex: 1 }]}
             >
