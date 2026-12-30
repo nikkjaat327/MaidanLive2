@@ -2012,47 +2012,82 @@ export function UpdatesScreenContent() {
                   </View>
                 ) : null}
 
-                {/* Interactive @Mention Entity Tags */}
-                {(activeHuddle.entityMentions || []).length > 0 ? (
-                  <ScrollView
-                    horizontal
-                    showsHorizontalScrollIndicator={false}
-                    style={{ position: 'absolute', bottom: 10, left: 12, right: 12, zIndex: 9 }}
-                    contentContainerStyle={{ gap: 6 }}
-                  >
-                    {(activeHuddle.entityMentions || []).map((m, i) => (
-                      <Pressable
-                        key={`${m.entityType}-${m.entityId}-${i}`}
-                        onPress={() => {
-                          closeHuddleViewer();
-                          if (m.entityType === 'user') {
-                            router.push(`/users/${encodeURIComponent(m.entityId)}` as never);
-                          } else if (m.entityType === 'player') {
-                            router.push(`/verified-player/${encodeURIComponent(m.entityId)}` as never);
-                          } else if (m.entityType === 'team') {
-                            router.push(`/teams/${encodeURIComponent(m.entityId)}` as never);
-                          } else if (m.entityType === 'academy') {
-                            router.push(`/academies/${encodeURIComponent(m.entityId)}` as never);
-                          } else if (m.entityType === 'tournament') {
-                            router.push(`/tournament/${encodeURIComponent(m.entityId)}` as never);
-                          }
-                        }}
-                        style={{
-                          paddingHorizontal: 10,
-                          paddingVertical: 5,
-                          borderRadius: 99,
-                          backgroundColor: 'rgba(15,23,42,0.82)',
-                          borderWidth: 1,
-                          borderColor: 'rgba(255,107,0,0.55)',
-                        }}
-                      >
-                        <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
-                          @{m.name}
-                        </Text>
-                      </Pressable>
-                    ))}
-                  </ScrollView>
-                ) : null}
+                {/* Interactive @Mention People & Entity Tags */}
+                {(() => {
+                  const canSeePeople =
+                    Boolean(activeGroup?.isOwn) ||
+                    activeHuddle.showMentionedPeople !== false;
+                  const peopleChips = canSeePeople
+                    ? (activeHuddle.mentionedUsers || []).filter(
+                        (u) => u && u.id && (u.name || u.username)
+                      )
+                    : [];
+                  const entityChips = (activeHuddle.entityMentions || []).filter(
+                    (em) => em && em.entityId && em.name
+                  );
+                  if (peopleChips.length === 0 && entityChips.length === 0) return null;
+                  return (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      style={{ position: 'absolute', bottom: 10, left: 12, right: 12, zIndex: 9 }}
+                      contentContainerStyle={{ gap: 6 }}
+                    >
+                      {peopleChips.map((u, i) => (
+                        <Pressable
+                          key={`user-${u.id}-${i}`}
+                          onPress={() => {
+                            closeHuddleViewer();
+                            router.push(`/users/${encodeURIComponent(u.id)}` as never);
+                          }}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 99,
+                            backgroundColor: 'rgba(15,23,42,0.86)',
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,107,0,0.75)',
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                            @{u.username || u.name}
+                          </Text>
+                        </Pressable>
+                      ))}
+                      {entityChips.map((m, i) => (
+                        <Pressable
+                          key={`${m.entityType}-${m.entityId}-${i}`}
+                          onPress={() => {
+                            closeHuddleViewer();
+                            if (m.entityType === 'user') {
+                              router.push(`/users/${encodeURIComponent(m.entityId)}` as never);
+                            } else if (m.entityType === 'player') {
+                              router.push(`/verified-player/${encodeURIComponent(m.entityId)}` as never);
+                            } else if (m.entityType === 'team') {
+                              router.push(`/teams/${encodeURIComponent(m.entityId)}` as never);
+                            } else if (m.entityType === 'academy') {
+                              router.push(`/academies/${encodeURIComponent(m.entityId)}` as never);
+                            } else if (m.entityType === 'tournament') {
+                              router.push(`/tournament/${encodeURIComponent(m.entityId)}` as never);
+                            }
+                          }}
+                          style={{
+                            paddingHorizontal: 10,
+                            paddingVertical: 5,
+                            borderRadius: 99,
+                            backgroundColor: 'rgba(15,23,42,0.82)',
+                            borderWidth: 1,
+                            borderColor: 'rgba(255,107,0,0.55)',
+                          }}
+                        >
+                          <Text style={{ color: '#FFFFFF', fontSize: 11.5, fontWeight: '700' }}>
+                            @{m.name}
+                          </Text>
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  );
+                })()}
 
                 {/* Prev / Next tap controls */}
                 {viewerItemIdx > 0 ? (

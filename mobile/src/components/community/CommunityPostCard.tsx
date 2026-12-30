@@ -4,6 +4,7 @@ import {
   type GestureResponderEvent,
   Image,
   Linking,
+  Modal,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   PanResponder,
@@ -35,6 +36,7 @@ import {
   UserMinus,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react-native';
 import { MediaLightboxModal } from './MediaLightboxModal';
 import { VideoPlayerModal } from '../common/InAppVideoPlayer';
@@ -430,6 +432,7 @@ export function CommunityPostCard({
   const [slideIdx, setSlideIdx] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
+  const [taggedSheetOpen, setTaggedSheetOpen] = useState(false);
 
   const isOwner = Boolean(currentUserId && post.authorUserId === currentUserId);
   const authorName = post.author?.name || 'Community Member';
@@ -810,6 +813,7 @@ export function CommunityPostCard({
 
       {/* Post Details & Caption (compact & clean) */}
       {(post.caption ||
+        (post.taggedUsers && post.taggedUsers.length > 0) ||
         post.approvalStatus === 'PENDING' ||
         post.linkedTournament ||
         post.linkedAcademy ||
@@ -840,6 +844,36 @@ export function CommunityPostCard({
               {!isDetailView && post.caption.length > 140 && onOpenDetail ? (
                 <Text style={[styles.moreText, { color: colors.muted }]}>more</Text>
               ) : null}
+            </Pressable>
+          ) : null}
+
+          {post.taggedUsers && post.taggedUsers.length > 0 ? (
+            <Pressable
+              onPress={() => {
+                if (post.taggedUsers!.length === 1) {
+                  const u = post.taggedUsers![0];
+                  onOpenEntity?.(`/users/${encodeURIComponent(u.id)}`);
+                } else {
+                  setTaggedSheetOpen(true);
+                }
+              }}
+              style={[
+                styles.taggedRow,
+                {
+                  backgroundColor: colors.brandSoft,
+                  borderColor: colors.brandBorder,
+                },
+              ]}
+            >
+              <Users size={12} color={colors.brand} />
+              <Text
+                style={[styles.taggedRowText, { color: colors.brand }]}
+                numberOfLines={1}
+              >
+                {post.taggedUsers.length === 1
+                  ? `Tagged @${post.taggedUsers[0].username || post.taggedUsers[0].name}`
+                  : `With @${post.taggedUsers[0].username || post.taggedUsers[0].name} and ${post.taggedUsers.length - 1} ${post.taggedUsers.length - 1 === 1 ? 'other' : 'others'}`}
+              </Text>
             </Pressable>
           ) : null}
 
@@ -964,6 +998,58 @@ export function CommunityPostCard({
         caption={post.caption || undefined}
         onClose={() => setLightboxIdx(null)}
       />
+      <Modal
+        visible={taggedSheetOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTaggedSheetOpen(false)}
+      >
+        <Pressable
+          style={[styles.taggedModalOverlay, { backgroundColor: colors.overlay }]}
+          onPress={() => setTaggedSheetOpen(false)}
+        >
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.taggedModalSheet,
+              { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+            ]}
+          >
+            <View style={[styles.taggedModalHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.taggedModalTitle, { color: colors.text }]}>
+                In This Post ({(post.taggedUsers || []).length})
+              </Text>
+              <Pressable onPress={() => setTaggedSheetOpen(false)} hitSlop={8}>
+                <X size={20} color={colors.muted} />
+              </Pressable>
+            </View>
+            <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+              {(post.taggedUsers || []).map((u) => (
+                <Pressable
+                  key={`in-post-${u.id}`}
+                  onPress={() => {
+                    setTaggedSheetOpen(false);
+                    onOpenEntity?.(`/users/${encodeURIComponent(u.id)}`);
+                  }}
+                  style={[styles.taggedUserItem, { borderBottomColor: colors.border }]}
+                >
+                  <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={38} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }} numberOfLines={1}>
+                      {u.name}
+                    </Text>
+                    {u.username ? (
+                      <Text style={{ fontSize: 12, color: colors.muted }} numberOfLines={1}>
+                        @{u.username}
+                      </Text>
+                    ) : null}
+                  </View>
+                </Pressable>
+              ))}
+            </ScrollView>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </View>
   );
 }
@@ -1239,5 +1325,49 @@ const styles = StyleSheet.create({
   },
   locInlineText: {
     fontSize: 11.5,
+  },
+  taggedRow: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 99,
+    borderWidth: 1,
+    marginTop: 4,
+  },
+  taggedRowText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+  },
+  taggedModalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  taggedModalSheet: {
+    maxHeight: '65%',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+  },
+  taggedModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  taggedModalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  taggedUserItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
   },
 });

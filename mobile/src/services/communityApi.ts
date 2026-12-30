@@ -95,6 +95,12 @@ export interface SocialPostData {
   };
   targetRoute: string;
   hashtags: string[];
+  taggedUsers?: Array<{
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl?: string;
+  }>;
   likesCount: number;
   commentsCount: number;
   sharesCount: number;
@@ -167,6 +173,7 @@ export interface HuddleItem {
   viewedByMe?: boolean;
   entityMentions?: HuddleMentionEntity[];
   mentionedUsers?: Array<{ id: string; name: string; username: string; avatarUrl?: string }>;
+  showMentionedPeople?: boolean;
   interactiveStickers?: HuddleStickerItem[];
   reshareMetadata?: {
     sourceType?: string;
@@ -366,6 +373,7 @@ export const communityApi = {
     caption: string;
     location?: string;
     mediaItems: SocialMediaItem[];
+    taggedUserIds?: string[];
   }): Promise<SocialPostData> {
     const { data } = await customerApi.post<{ post: SocialPostData }>(
       '/community/posts',
@@ -382,6 +390,7 @@ export const communityApi = {
       caption?: string;
       location?: string;
       mediaItems?: SocialMediaItem[];
+      taggedUserIds?: string[];
     }
   ): Promise<SocialPostData> {
     const { data } = await customerApi.patch<{ post: SocialPostData }>(
@@ -481,6 +490,7 @@ export const communityApi = {
     sportType?: string;
     privacy?: 'public' | 'followers' | 'team_only';
     teamId?: string;
+    mentionedUsers?: Array<{ id: string; kind?: 'user' | 'player' }>;
     entityMentions?: HuddleMentionEntity[];
     interactiveStickers?: HuddleStickerItem[];
     showMentionedPeople?: boolean;

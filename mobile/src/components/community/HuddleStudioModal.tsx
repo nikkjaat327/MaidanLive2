@@ -64,6 +64,7 @@ import {
   HuddleStickersModal,
   type HuddleStickerDrawerTab,
 } from './HuddleStickersModal';
+import { TeamAvatar } from '../home/TeamAvatar';
 import {
   HuddleTextEditOverlay,
   getStoryFontTextStyle,
@@ -1115,6 +1116,19 @@ export function HuddleStudioModal({
       const overlaySummary = textLayers.map((l) => l.text.trim()).filter(Boolean).join(' · ');
       const combinedCaption = [overlaySummary, caption.trim()].filter(Boolean).join(' · ');
 
+      const mentionedUsersPayload = entityMentions
+        .filter((m) => m.entityType === 'user' || m.entityType === 'player')
+        .map((m) => ({
+          id: m.entityId,
+          kind: (m.entityType === 'player' ? 'player' : 'user') as 'user' | 'player',
+        }));
+      const entityMentionsPayload = entityMentions.filter(
+        (m) =>
+          m.entityType === 'team' ||
+          m.entityType === 'academy' ||
+          m.entityType === 'tournament'
+      );
+
       if (mode === 'text') {
         const created = await communityApi.createHuddle({
           mediaType: 'text',
@@ -1123,7 +1137,8 @@ export function HuddleStudioModal({
           sportType: sport,
           privacy,
           teamId: privacy === 'team_only' ? selectedTeamId : undefined,
-          entityMentions: entityMentions.length ? entityMentions : undefined,
+          mentionedUsers: mentionedUsersPayload.length ? mentionedUsersPayload : undefined,
+          entityMentions: entityMentionsPayload.length ? entityMentionsPayload : undefined,
           interactiveStickers: interactiveStickers.length ? interactiveStickers : undefined,
           showMentionedPeople: !hideMentionsForOthers,
         });
@@ -1181,7 +1196,8 @@ export function HuddleStudioModal({
         sportType: sport,
         privacy,
         teamId: privacy === 'team_only' ? selectedTeamId : undefined,
-        entityMentions: entityMentions.length ? entityMentions : undefined,
+        mentionedUsers: mentionedUsersPayload.length ? mentionedUsersPayload : undefined,
+        entityMentions: entityMentionsPayload.length ? entityMentionsPayload : undefined,
         interactiveStickers: interactiveStickers.length ? interactiveStickers : undefined,
         showMentionedPeople: !hideMentionsForOthers,
       });
@@ -2279,11 +2295,7 @@ export function HuddleStudioModal({
                           key={`${m.entityType}:${m.entityId}`}
                           style={styles.mentionListRow}
                         >
-                          <View style={styles.mentionAvatarFallback}>
-                            <Text style={styles.mentionAvatarLetter}>
-                              {(m.name || 'U').charAt(0).toUpperCase()}
-                            </Text>
-                          </View>
+                          <TeamAvatar name={m.name || 'U'} logoUrl={m.avatarUrl} size={28} />
                           <View style={{ flex: 1 }}>
                             <Text style={styles.mentionListName} numberOfLines={1}>
                               {m.name}
@@ -2672,10 +2684,19 @@ export function HuddleStudioModal({
           </Pressable>
         </Modal>
 
-        {/* Stickers & Universal @Mentions Modal */}
+        {/* Stickers & Universal @Mentions Modal (multi-select enabled) */}
         <HuddleStickersModal
           visible={stickersOpen}
           initialTab={stickersInitialTab}
+          selectedMentions={entityMentions}
+          onRemoveMention={(entityType, entityId) => {
+            setEntityMentions((prev) =>
+              prev.filter(
+                (item) =>
+                  !(item.entityType === entityType && item.entityId === entityId)
+              )
+            );
+          }}
           onClose={() => setStickersOpen(false)}
           onAddMention={(m) => {
             setEntityMentions((prev) =>
@@ -2686,7 +2707,7 @@ export function HuddleStudioModal({
                 ? prev
                 : [...prev, m]
             );
-            showToast(`Tagged @${m.username || m.name}`);
+            showToast(`Mentioned @${m.username || m.name}`);
           }}
           onAddSticker={(stk) => {
             setInteractiveStickers((prev) => [...prev, stk]);

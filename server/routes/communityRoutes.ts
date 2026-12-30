@@ -129,6 +129,13 @@ async function resolveEntitySummaries(posts: any[]) {
 
   for (const p of posts) {
     if (p.authorUserId) authorIds.add(String(p.authorUserId));
+    if (Array.isArray(p.taggedUserIds)) {
+      for (const tid of p.taggedUserIds) {
+        if (tid && mongoose.Types.ObjectId.isValid(String(tid))) {
+          authorIds.add(String(tid));
+        }
+      }
+    }
     if (p.linkedTournamentId) tournamentIds.add(String(p.linkedTournamentId));
     if (p.linkedAcademyId) academyIds.add(String(p.linkedAcademyId));
     if (p.linkedTeamId) teamIds.add(String(p.linkedTeamId));
@@ -367,6 +374,15 @@ export async function hydratePosts(posts: any[], viewerUserId: string) {
       tournamentMeta: p.tournamentMeta || {},
       targetRoute,
       hashtags: p.hashtags || [],
+      taggedUsers: (Array.isArray(p.taggedUserIds) ? p.taggedUserIds : [])
+        .map((tid: any) => summaries.userMap.get(String(tid)))
+        .filter(Boolean)
+        .map((u: any) => ({
+          id: String(u._id),
+          name: u.name || u.username || 'Athlete',
+          username: u.username || '',
+          avatarUrl: u.avatarUrl || '',
+        })),
       likesCount: Number(p.likesCount || 0),
       commentsCount: Number(p.commentsCount || 0),
       sharesCount: Number(p.sharesCount || 0),
@@ -684,13 +700,31 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
 
     const hashtags = extractHashtags(caption);
     const mentionedHandles = extractMentions(caption);
-    let mentionUsers: any[] = [];
+    const explicitTagIds = Array.isArray(req.body.taggedUserIds)
+      ? Array.from(
+          new Set(
+            req.body.taggedUserIds
+              .map((id: any) => String(id || '').trim())
+              .filter((id: string) => mongoose.Types.ObjectId.isValid(id) && id !== String(user._id))
+          )
+        ).slice(0, 20)
+      : [];
+    const tagOrClauses: any[] = [];
     if (mentionedHandles.length > 0) {
+      tagOrClauses.push({ usernameNormalized: { $in: mentionedHandles } });
+    }
+    if (explicitTagIds.length > 0) {
+      tagOrClauses.push({ _id: { $in: explicitTagIds } });
+    }
+    let mentionUsers: any[] = [];
+    if (tagOrClauses.length > 0) {
       mentionUsers = await User.find({
-        usernameNormalized: { $in: mentionedHandles },
+        $or: tagOrClauses,
         isActive: true,
+        _id: { $ne: user._id },
       })
         .select('_id username')
+        .limit(20)
         .lean();
     }
 
@@ -909,6 +943,35 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
         matchDate: sanitizeText(req.body.tournamentMeta.matchDate, 80),
         city: sanitizeText(req.body.tournamentMeta.city, 100),
       };
+    }
+    if (req.body.taggedUserIds !== undefined || req.body.caption !== undefined) {
+      const captionHandles = extractMentions(post.caption || '');
+      const baseIds = Array.isArray(req.body.taggedUserIds)
+        ? req.body.taggedUserIds
+            .map((id: any) => String(id || '').trim())
+            .filter((id: string) => mongoose.Types.ObjectId.isValid(id) && id !== String(post.authorUserId))
+        : (Array.isArray(post.taggedUserIds) ? post.taggedUserIds.map(String) : []).filter(
+            (id: string) => mongoose.Types.ObjectId.isValid(id) && id !== String(post.authorUserId)
+          );
+      const uniqueBaseIds = Array.from(new Set(baseIds)).slice(0, 20);
+      const patchOrClauses: any[] = [];
+      if (captionHandles.length > 0) {
+        patchOrClauses.push({ usernameNormalized: { $in: captionHandles } });
+      }
+      if (uniqueBaseIds.length > 0) {
+        patchOrClauses.push({ _id: { $in: uniqueBaseIds } });
+      }
+      const nextTagged = patchOrClauses.length
+        ? await User.find({
+            $or: patchOrClauses,
+            isActive: true,
+            _id: { $ne: post.authorUserId },
+          })
+            .select('_id')
+            .limit(20)
+            .lean()
+        : [];
+      post.taggedUserIds = nextTagged.map((u: any) => u._id);
     }
 
     await post.save();

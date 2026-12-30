@@ -19,18 +19,24 @@ import { useSingleActiveForm } from '../../utils/formManager';
 import {
   ArrowLeft,
   ArrowRight,
+  AtSign,
+  BadgeCheck,
   Camera,
   Check,
+  ChevronRight,
   ImagePlus,
   MapPin,
   Plus,
   RotateCcw,
   RotateCw,
+  Search,
   Trash2,
   Type,
+  Users,
   Video,
   X,
 } from 'lucide-react-native';
+import { TeamAvatar } from '../home/TeamAvatar';
 import { useTheme } from '../../context/ThemeContext';
 import {
   MAX_SHORT_VIDEO_SECONDS,
@@ -228,6 +234,19 @@ export function PostStudioModal({
   const [sport, setSport] = useState('Cricket');
   const [caption, setCaption] = useState('');
   const [location, setLocation] = useState('');
+  const [taggedUsers, setTaggedUsers] = useState<
+    Array<{ id: string; name: string; username: string; avatarUrl?: string; isVerified?: boolean }>
+  >([]);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const [tagQuery, setTagQuery] = useState('');
+  const [tagResults, setTagResults] = useState<
+    Array<{ id: string; name: string; username: string; subtitle: string; avatarUrl?: string; isVerified?: boolean }>
+  >([]);
+  const [tagSearching, setTagSearching] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionResults, setMentionResults] = useState<
+    Array<{ id: string; name: string; username: string; subtitle: string; avatarUrl?: string; isVerified?: boolean }>
+  >([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -237,11 +256,16 @@ export function PostStudioModal({
     setAspectKey('original');
     setActiveAdjustKey('brightness');
     setActiveIdx(0);
+    setTagPickerOpen(false);
+    setTagQuery('');
+    setMentionQuery(null);
+    setMentionResults([]);
     if (editingPost) {
       setCategory(editingPost.category || 'SPORTS_POST');
       setSport(editingPost.sportType || 'Cricket');
       setCaption(editingPost.caption || '');
       setLocation(editingPost.location || '');
+      setTaggedUsers(editingPost.taggedUsers || []);
       const existingDrafts: PendingMediaDraft[] = (editingPost.mediaItems || [])
         .filter((m) => m.type === 'image' || m.type === 'video')
         .map((m, idx) => ({
@@ -263,10 +287,130 @@ export function PostStudioModal({
       setSport('Cricket');
       setCaption('');
       setLocation('');
+      setTaggedUsers([]);
       setDrafts([]);
       setStep(initialMode === 'text' ? 'publish' : 'select');
     }
   }, [open, editingPost, initialMode]);
+
+  useEffect(() => {
+    if (!open || !tagPickerOpen) return;
+    const timer = setTimeout(() => {
+      setTagSearching(true);
+      communityApi
+        .searchHuddleMentions(tagQuery.trim(), 'users')
+        .then((rows) => {
+          const seen = new Set<string>();
+          const mapped: Array<{
+            id: string;
+            name: string;
+            username: string;
+            subtitle: string;
+            avatarUrl?: string;
+            isVerified?: boolean;
+          }> = [];
+          for (const r of rows || []) {
+            if (!r.entityId || seen.has(r.entityId)) continue;
+            seen.add(r.entityId);
+            mapped.push({
+              id: r.entityId,
+              name: r.name,
+              username: r.username || '',
+              subtitle: r.subtitle || '',
+              avatarUrl: r.avatarUrl || '',
+              isVerified: Boolean(r.isVerified),
+            });
+          }
+          setTagResults(mapped);
+        })
+        .catch(() => setTagResults([]))
+        .finally(() => setTagSearching(false));
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [open, tagPickerOpen, tagQuery]);
+
+  useEffect(() => {
+    if (!open || mentionQuery === null) {
+      setMentionResults([]);
+      return;
+    }
+    const timer = setTimeout(() => {
+      communityApi
+        .searchHuddleMentions(mentionQuery, 'users')
+        .then((rows) => {
+          const seen = new Set<string>();
+          const mapped: Array<{
+            id: string;
+            name: string;
+            username: string;
+            subtitle: string;
+            avatarUrl?: string;
+            isVerified?: boolean;
+          }> = [];
+          for (const r of rows || []) {
+            if (!r.entityId || seen.has(r.entityId)) continue;
+            seen.add(r.entityId);
+            mapped.push({
+              id: r.entityId,
+              name: r.name,
+              username: r.username || '',
+              subtitle: r.subtitle || '',
+              avatarUrl: r.avatarUrl || '',
+              isVerified: Boolean(r.isVerified),
+            });
+          }
+          setMentionResults(mapped.slice(0, 6));
+        })
+        .catch(() => setMentionResults([]));
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [open, mentionQuery]);
+
+  const handleCaptionChange = (next: string) => {
+    setCaption(next);
+    const match = next.match(/(?:^|\s)@([a-zA-Z0-9._]*)$/);
+    if (match) {
+      setMentionQuery(match[1] || '');
+    } else {
+      setMentionQuery(null);
+    }
+  };
+
+  const toggleTagUser = (u: {
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl?: string;
+    isVerified?: boolean;
+  }) => {
+    setTaggedUsers((prev) =>
+      prev.some((item) => item.id === u.id)
+        ? prev.filter((item) => item.id !== u.id)
+        : prev.length >= 20
+          ? prev
+          : [...prev, u]
+    );
+  };
+
+  const handleInsertCaptionMention = (u: {
+    id: string;
+    name: string;
+    username: string;
+    avatarUrl?: string;
+    isVerified?: boolean;
+  }) => {
+    const handle = u.username || u.name.replace(/\s+/g, '');
+    setCaption((prev) =>
+      prev.replace(/(^|\s)@([a-zA-Z0-9._]*)$/, `$1@${handle} `)
+    );
+    setTaggedUsers((prev) =>
+      prev.some((item) => item.id === u.id) || prev.length >= 20
+        ? prev
+        : [...prev, u]
+    );
+    setMentionQuery(null);
+    setMentionResults([]);
+  };
 
   const activeDraft = drafts[activeIdx] || null;
   const [zoomScale, setZoomScale] = useState(1);
@@ -502,6 +646,7 @@ export function PostStudioModal({
         }
       }
 
+      const taggedUserIds = taggedUsers.map((u) => u.id);
       if (editingPost) {
         const updated = await communityApi.updatePost(editingPost.id, {
           category,
@@ -509,6 +654,7 @@ export function PostStudioModal({
           caption: caption.trim(),
           location: location.trim(),
           mediaItems: finalMedia,
+          taggedUserIds,
         });
         onSaved(updated, 'edit');
       } else {
@@ -518,6 +664,7 @@ export function PostStudioModal({
           caption: caption.trim(),
           location: location.trim(),
           mediaItems: finalMedia,
+          taggedUserIds: taggedUserIds.length ? taggedUserIds : undefined,
         });
         onSaved(created, 'create');
       }
@@ -1160,8 +1307,8 @@ export function PostStudioModal({
               <Text style={[styles.fieldLabel, { color: colors.text }]}>Caption</Text>
               <TextInput
                 value={caption}
-                onChangeText={setCaption}
-                placeholder="Write a caption, match result or announcement..."
+                onChangeText={handleCaptionChange}
+                placeholder="Write a caption, @mention teammates or #hashtags..."
                 placeholderTextColor={colors.muted}
                 multiline
                 style={[
@@ -1173,6 +1320,39 @@ export function PostStudioModal({
                   },
                 ]}
               />
+
+              {mentionQuery !== null && mentionResults.length > 0 ? (
+                <View
+                  style={[
+                    styles.mentionDropdown,
+                    { backgroundColor: colors.surface, borderColor: colors.border },
+                  ]}
+                >
+                  {mentionResults.map((u) => (
+                    <Pressable
+                      key={`cap-m-${u.id}`}
+                      onPress={() => handleInsertCaptionMention(u)}
+                      style={[styles.mentionDropRow, { borderBottomColor: colors.border }]}
+                    >
+                      <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={30} />
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }} numberOfLines={1}>
+                            {u.name}
+                          </Text>
+                          {u.isVerified ? (
+                            <BadgeCheck size={13} color={colors.brand} />
+                          ) : null}
+                        </View>
+                        <Text style={{ fontSize: 11.5, color: colors.muted }} numberOfLines={1}>
+                          {u.username ? `@${u.username}` : u.subtitle}
+                        </Text>
+                      </View>
+                      <AtSign size={14} color={colors.brand} />
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
 
               <ScrollView
                 horizontal
@@ -1268,6 +1448,64 @@ export function PostStudioModal({
                 })}
               </ScrollView>
 
+              {/* Instagram-style Tag People Section */}
+              <Text style={[styles.fieldLabel, { color: colors.text }]}>
+                Tag People (Optional)
+              </Text>
+              <Pressable
+                onPress={() => setTagPickerOpen(true)}
+                style={[
+                  styles.tagRowBtn,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
+              >
+                <Users size={16} color={taggedUsers.length > 0 ? colors.brand : colors.muted} />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontSize: 13.5,
+                    fontWeight: '600',
+                    color: taggedUsers.length > 0 ? colors.text : colors.muted,
+                  }}
+                  numberOfLines={1}
+                >
+                  {taggedUsers.length > 0
+                    ? `${taggedUsers.length} ${taggedUsers.length === 1 ? 'person' : 'people'} tagged`
+                    : 'Tag teammates, players or friends'}
+                </Text>
+                <ChevronRight size={16} color={colors.muted} />
+              </Pressable>
+
+              {taggedUsers.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6 }}
+                >
+                  {taggedUsers.map((u) => (
+                    <Pressable
+                      key={`tag-chip-${u.id}`}
+                      onPress={() => toggleTagUser(u)}
+                      style={[
+                        styles.tagChip,
+                        {
+                          backgroundColor: colors.brandSoft,
+                          borderColor: colors.brandBorder,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{ fontSize: 12, fontWeight: '700', color: colors.brand, maxWidth: 130 }}
+                        numberOfLines={1}
+                      >
+                        @{u.username || u.name}
+                      </Text>
+                      <X size={12} color={colors.brand} />
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              ) : null}
+
               <Text style={[styles.fieldLabel, { color: colors.text }]}>
                 Location (Optional)
               </Text>
@@ -1311,6 +1549,155 @@ export function PostStudioModal({
           ) : null}
         </KeyboardAvoidingView>
       </SafeAreaView>
+
+      {/* Instagram-style Multi-Select Tag People Sub-Modal */}
+      <Modal
+        visible={tagPickerOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setTagPickerOpen(false)}
+      >
+        <Pressable
+          style={[styles.tagModalOverlay, { backgroundColor: colors.overlay }]}
+          onPress={() => setTagPickerOpen(false)}
+        >
+          <Pressable
+            onPress={() => {}}
+            style={[
+              styles.tagModalSheet,
+              { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+            ]}
+          >
+            <View style={[styles.tagModalHeader, { borderBottomColor: colors.border }]}>
+              <Text style={[styles.tagModalTitle, { color: colors.text }]}>
+                Tag People {taggedUsers.length > 0 ? `(${taggedUsers.length})` : ''}
+              </Text>
+              <Pressable onPress={() => setTagPickerOpen(false)} hitSlop={8}>
+                <X size={20} color={colors.muted} />
+              </Pressable>
+            </View>
+
+            <View style={{ paddingHorizontal: 14, paddingTop: 12, gap: 8 }}>
+              <View
+                style={[
+                  styles.tagSearchBox,
+                  { backgroundColor: colors.inputBg, borderColor: colors.border },
+                ]}
+              >
+                <Search size={15} color={colors.muted} />
+                <TextInput
+                  value={tagQuery}
+                  onChangeText={setTagQuery}
+                  placeholder="Search people or players..."
+                  placeholderTextColor={colors.muted}
+                  style={{ flex: 1, color: colors.text, fontSize: 13.5 }}
+                />
+              </View>
+
+              {taggedUsers.length > 0 ? (
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={{ gap: 6, paddingBottom: 4 }}
+                >
+                  {taggedUsers.map((u) => (
+                    <Pressable
+                      key={`modal-sel-${u.id}`}
+                      onPress={() => toggleTagUser(u)}
+                      style={[
+                        styles.tagChip,
+                        {
+                          backgroundColor: colors.brandSoft,
+                          borderColor: colors.brandBorder,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={{ fontSize: 12, fontWeight: '700', color: colors.brand, maxWidth: 130 }}
+                        numberOfLines={1}
+                      >
+                        @{u.username || u.name}
+                      </Text>
+                      <X size={12} color={colors.brand} />
+                    </Pressable>
+                  ))}
+                </ScrollView>
+              ) : null}
+            </View>
+
+            <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+              {tagSearching ? (
+                <ActivityIndicator size="small" color={colors.brand} style={{ marginTop: 22 }} />
+              ) : tagResults.length === 0 ? (
+                <Text style={{ textAlign: 'center', color: colors.muted, paddingVertical: 24, fontSize: 13 }}>
+                  No matching people found.
+                </Text>
+              ) : (
+                tagResults.map((u) => {
+                  const selected = taggedUsers.some((item) => item.id === u.id);
+                  return (
+                    <Pressable
+                      key={`tag-opt-${u.id}`}
+                      onPress={() => toggleTagUser(u)}
+                      style={[styles.mentionDropRow, { borderBottomColor: colors.border, paddingVertical: 10 }]}
+                    >
+                      <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={38} />
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                          <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }} numberOfLines={1}>
+                            {u.name}
+                          </Text>
+                          {u.isVerified ? (
+                            <BadgeCheck size={14} color={colors.brand} />
+                          ) : null}
+                        </View>
+                        <Text style={{ fontSize: 12, color: colors.muted }} numberOfLines={1}>
+                          {u.username ? `@${u.username}` : u.subtitle}
+                        </Text>
+                      </View>
+                      <View
+                        style={[
+                          styles.tagTogglePill,
+                          {
+                            backgroundColor: selected ? colors.brand : colors.surfaceMuted,
+                            borderColor: selected ? colors.brand : colors.border,
+                          },
+                        ]}
+                      >
+                        {selected ? (
+                          <>
+                            <Check size={12} color="#FFFFFF" />
+                            <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>
+                              Tagged
+                            </Text>
+                          </>
+                        ) : (
+                          <Text style={{ color: colors.text, fontSize: 11, fontWeight: '700' }}>
+                            Tag
+                          </Text>
+                        )}
+                      </View>
+                    </Pressable>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <View style={{ padding: 14, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border }}>
+              <Pressable
+                onPress={() => setTagPickerOpen(false)}
+                style={[styles.publishBtn, { backgroundColor: colors.brand, marginTop: 0 }]}
+              >
+                <Text style={styles.publishBtnText}>
+                  {taggedUsers.length > 0
+                    ? `Done (${taggedUsers.length} tagged)`
+                    : 'Done'}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </Modal>
   );
 }
@@ -1707,5 +2094,76 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 15,
     fontWeight: '800',
+  },
+  mentionDropdown: {
+    borderWidth: 1,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  mentionDropRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tagRowBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 46,
+  },
+  tagChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  tagModalOverlay: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
+  tagModalSheet: {
+    maxHeight: '78%',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    borderWidth: 1,
+  },
+  tagModalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tagModalTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+  },
+  tagSearchBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    height: 42,
+  },
+  tagTogglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: 1,
   },
 });

@@ -11,7 +11,9 @@ import {
 } from 'react-native';
 import {
   AtSign,
+  BadgeCheck,
   BarChart3,
+  Check,
   HelpCircle,
   Radio,
   Search,
@@ -39,12 +41,16 @@ export type HuddleStickerDrawerTab = DrawerTab;
 export function HuddleStickersModal({
   visible,
   initialTab,
+  selectedMentions,
+  onRemoveMention,
   onClose,
   onAddMention,
   onAddSticker,
 }: {
   visible: boolean;
   initialTab?: DrawerTab;
+  selectedMentions?: HuddleMentionEntity[];
+  onRemoveMention?: (entityType: string, entityId: string) => void;
   onClose: () => void;
   onAddMention: (mention: HuddleMentionEntity) => void;
   onAddSticker: (sticker: HuddleStickerItem) => void;
@@ -246,6 +252,40 @@ export function HuddleStickersModal({
                     style={{ flex: 1, color: colors.text, fontSize: 13.5 }}
                   />
                 </View>
+                {Array.isArray(selectedMentions) && selectedMentions.length > 0 ? (
+                  <View style={{ marginBottom: 8 }}>
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.muted, marginBottom: 6 }}>
+                      Mentioned ({selectedMentions.length})
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={{ gap: 6, paddingBottom: 2 }}
+                    >
+                      {selectedMentions.map((m) => (
+                        <Pressable
+                          key={`sel-${m.entityType}:${m.entityId}`}
+                          onPress={() => onRemoveMention?.(m.entityType, m.entityId)}
+                          style={[
+                            styles.selectedChip,
+                            {
+                              backgroundColor: colors.brandSoft,
+                              borderColor: colors.brandBorder,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={{ fontSize: 12, fontWeight: '700', color: colors.brand, maxWidth: 130 }}
+                            numberOfLines={1}
+                          >
+                            @{m.username || m.name}
+                          </Text>
+                          <X size={12} color={colors.brand} />
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                ) : null}
                 {searching ? (
                   <ActivityIndicator size="small" color={colors.brand} style={{ marginTop: 18 }} />
                 ) : results.length === 0 ? (
@@ -253,35 +293,92 @@ export function HuddleStickersModal({
                     No matching profiles found.
                   </Text>
                 ) : (
-                  results.map((r) => (
-                    <Pressable
-                      key={r.key}
-                      onPress={() => {
-                        onAddMention({
-                          entityType: r.entityType,
-                          entityId: r.entityId,
-                          name: r.name,
-                          username: r.username,
-                          avatarUrl: r.avatarUrl,
-                          sportType: r.sportType,
-                          isVerified: r.isVerified,
-                        });
-                        onClose();
-                      }}
-                      style={[styles.row, { borderBottomColor: colors.border }]}
-                    >
-                      <TeamAvatar name={r.name} logoUrl={r.avatarUrl} size={36} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>
-                          {r.name}
-                        </Text>
-                        <Text style={[styles.rowSub, { color: colors.muted }]} numberOfLines={1}>
-                          {r.subtitle || r.entityType.toUpperCase()}
-                        </Text>
-                      </View>
-                    </Pressable>
-                  ))
+                  results.map((r) => {
+                    const isMulti = Array.isArray(selectedMentions);
+                    const isSelected =
+                      isMulti &&
+                      selectedMentions.some(
+                        (m) =>
+                          m.entityType === r.entityType &&
+                          m.entityId === r.entityId
+                      );
+                    return (
+                      <Pressable
+                        key={r.key}
+                        onPress={() => {
+                          if (isSelected && onRemoveMention) {
+                            onRemoveMention(r.entityType, r.entityId);
+                            return;
+                          }
+                          onAddMention({
+                            entityType: r.entityType,
+                            entityId: r.entityId,
+                            name: r.name,
+                            username: r.username,
+                            avatarUrl: r.avatarUrl,
+                            sportType: r.sportType,
+                            isVerified: r.isVerified,
+                          });
+                          if (!isMulti) {
+                            onClose();
+                          }
+                        }}
+                        style={[styles.row, { borderBottomColor: colors.border }]}
+                      >
+                        <TeamAvatar name={r.name} logoUrl={r.avatarUrl} size={36} />
+                        <View style={{ flex: 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                            <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>
+                              {r.name}
+                            </Text>
+                            {r.isVerified ? (
+                              <BadgeCheck size={14} color={colors.brand} />
+                            ) : null}
+                          </View>
+                          <Text style={[styles.rowSub, { color: colors.muted }]} numberOfLines={1}>
+                            {r.subtitle || r.entityType.toUpperCase()}
+                          </Text>
+                        </View>
+                        {isMulti ? (
+                          <View
+                            style={[
+                              styles.togglePill,
+                              {
+                                backgroundColor: isSelected ? colors.brand : colors.surfaceMuted,
+                                borderColor: isSelected ? colors.brand : colors.border,
+                              },
+                            ]}
+                          >
+                            {isSelected ? (
+                              <>
+                                <Check size={12} color="#FFFFFF" />
+                                <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>
+                                  Added
+                                </Text>
+                              </>
+                            ) : (
+                              <Text style={{ color: colors.text, fontSize: 11, fontWeight: '700' }}>
+                                Add
+                              </Text>
+                            )}
+                          </View>
+                        ) : null}
+                      </Pressable>
+                    );
+                  })
                 )}
+                {Array.isArray(selectedMentions) ? (
+                  <Pressable
+                    onPress={onClose}
+                    style={[styles.submitBtn, { backgroundColor: colors.brand, marginTop: 12 }]}
+                  >
+                    <Text style={styles.submitText}>
+                      {selectedMentions.length > 0
+                        ? `Done (${selectedMentions.length} mentioned)`
+                        : 'Done'}
+                    </Text>
+                  </Pressable>
+                ) : null}
               </>
             ) : tab === 'poll' ? (
               <View style={{ gap: 10 }}>
@@ -478,5 +575,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  selectedChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  togglePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 99,
+    borderWidth: 1,
   },
 });
