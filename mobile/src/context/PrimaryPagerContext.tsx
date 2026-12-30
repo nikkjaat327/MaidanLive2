@@ -50,6 +50,13 @@ export function getPrimaryTabIndex(tab: PrimaryTabKey): number {
 
 type ScrollViewHandle = ComponentRef<typeof ScrollView>;
 
+export interface ChatLaunchTarget {
+  seq: number;
+  conversationId?: string;
+  userId?: string;
+  initialConversation?: unknown;
+}
+
 interface PrimaryPagerContextValue {
   activeIndex: number;
   activeTab: PrimaryTabKey;
@@ -66,6 +73,9 @@ interface PrimaryPagerContextValue {
   registerScrollRef: (ref: ScrollViewHandle | null) => void;
   swipeLocksRef: React.MutableRefObject<Set<string>>;
   setSwipeLock: (lockId: string, locked: boolean) => void;
+  chatLaunchTarget: ChatLaunchTarget | null;
+  openChatThread: (target: Omit<ChatLaunchTarget, 'seq'>) => void;
+  clearChatLaunchTarget: (seq: number) => void;
 }
 
 const PrimaryPagerContext = createContext<PrimaryPagerContextValue | null>(null);
@@ -94,12 +104,14 @@ export function PrimaryPagerProvider({ children }: { children: ReactNode }) {
   const [pageWidth, setPageWidthState] = useState(390);
   const [scrollEnabled, setScrollEnabled] = useState(true);
   const [isPagerVisible, setIsPagerVisible] = useState(true);
+  const [chatLaunchTarget, setChatLaunchTarget] = useState<ChatLaunchTarget | null>(null);
 
   const scrollX = useRef(new Animated.Value(0)).current;
   const scrollRef = useRef<ScrollViewHandle | null>(null);
   const pageWidthRef = useRef(390);
   const pendingTabRef = useRef<PrimaryTabKey | null>(null);
   const swipeLocksRef = useRef<Set<string>>(new Set());
+  const chatLaunchSeqRef = useRef(0);
 
   const setPageWidth = useCallback((w: number) => {
     if (w > 0 && Math.abs(w - pageWidthRef.current) > 0.5) {
@@ -154,6 +166,25 @@ export function PrimaryPagerProvider({ children }: { children: ReactNode }) {
     [scrollX]
   );
 
+  const openChatThread = useCallback(
+    (target: Omit<ChatLaunchTarget, 'seq'>) => {
+      chatLaunchSeqRef.current += 1;
+      pendingTabRef.current = 'chat';
+      setChatLaunchTarget({
+        seq: chatLaunchSeqRef.current,
+        conversationId: target.conversationId,
+        userId: target.userId,
+        initialConversation: target.initialConversation,
+      });
+      goToTab('chat', false);
+    },
+    [goToTab]
+  );
+
+  const clearChatLaunchTarget = useCallback((seq: number) => {
+    setChatLaunchTarget((curr) => (curr && curr.seq === seq ? null : curr));
+  }, []);
+
   const value = useMemo<PrimaryPagerContextValue>(
     () => ({
       activeIndex,
@@ -171,6 +202,9 @@ export function PrimaryPagerProvider({ children }: { children: ReactNode }) {
       registerScrollRef,
       swipeLocksRef,
       setSwipeLock,
+      chatLaunchTarget,
+      openChatThread,
+      clearChatLaunchTarget,
     }),
     [
       activeIndex,
@@ -183,6 +217,9 @@ export function PrimaryPagerProvider({ children }: { children: ReactNode }) {
       setActiveIndexSilent,
       registerScrollRef,
       setSwipeLock,
+      chatLaunchTarget,
+      openChatThread,
+      clearChatLaunchTarget,
     ]
   );
 

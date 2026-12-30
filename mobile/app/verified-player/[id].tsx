@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   Image,
   Platform,
   Pressable,
@@ -49,6 +50,8 @@ import {
 import { useAuth } from '../../src/context/AuthContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import { useToast } from '../../src/context/ToastContext';
+import { usePrimaryPager } from '../../src/context/PrimaryPagerContext';
+import { triggerLightHaptic } from '../../src/utils/haptics';
 import {
   PublicPlayerCardStats,
   playersApi,
@@ -167,10 +170,22 @@ export default function VerifiedPlayerProfileScreen() {
   const [followersCount, setFollowersCount] = useState(0);
   const [followBusy, setFollowBusy] = useState(false);
   const { showToast } = useToast();
+  const pager = usePrimaryPager();
   const [followError, setFollowError] = useState<string | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
+  const copyTickScale = useRef(new Animated.Value(1)).current;
+  const copyResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (copyResetTimerRef.current) {
+        clearTimeout(copyResetTimerRef.current);
+      }
+    };
+  }, []);
 
   const playerQuery = useQuery({
     queryKey: ['players', 'verified-detail', identifier],
@@ -323,14 +338,27 @@ export default function VerifiedPlayerProfileScreen() {
     if (!pid) return;
     try {
       await Clipboard.setStringAsync(pid);
-      showToast(tr(`Copied ${pid}`, `${pid} कॉपी हो गया`), 'ok', 2500);
+      void triggerLightHaptic();
+      setCopiedId(true);
+      copyTickScale.setValue(0.45);
+      Animated.spring(copyTickScale, {
+        toValue: 1,
+        friction: 4,
+        tension: 180,
+        useNativeDriver: true,
+      }).start();
+      if (copyResetTimerRef.current) clearTimeout(copyResetTimerRef.current);
+      copyResetTimerRef.current = setTimeout(() => {
+        setCopiedId(false);
+      }, 2000);
+      showToast(tr(`Copied ${pid}`, `${pid} कॉपी हो गया`), 'ok', 2200);
     } catch {
       showToast(tr('Could not copy ID', 'ID कॉपी नहीं हो सकी'), 'err', 2500);
     }
   };
 
   const handleStartChat = async () => {
-    if (!player?.userId) return;
+    if (!player?.userId || chatBusy) return;
     if (!user) {
       router.push('/login');
       return;
@@ -338,9 +366,19 @@ export default function VerifiedPlayerProfileScreen() {
     setChatBusy(true);
     try {
       const conv = await messagesApi.openDirectConversation(player.userId);
+      const convId = String(conv?.id || (conv as { _id?: string } | null)?._id || '').trim();
+      if (!convId) {
+        showToast(
+          tr('Could not open chat with this player.', 'इस खिलाड़ी के साथ चैट नहीं खुल सकी।'),
+          'err',
+          3500
+        );
+        return;
+      }
+      pager?.openChatThread({ conversationId: convId, initialConversation: conv });
       router.push({
         pathname: '/messages',
-        params: { conversationId: conv.id },
+        params: { conversationId: convId },
       } as never);
     } catch (err) {
       showToast(extractApiError(err, 'Could not open chat with this player.'), 'err', 3500);
@@ -476,10 +514,31 @@ export default function VerifiedPlayerProfileScreen() {
             </View>
             <View style={{ flex: 1, minWidth: 0, gap: 6 }}>
               {player.uniquePlayerId ? (
-                <View style={styles.idCodePill}>
-                  <Shield size={12} color={COLORS.emerald} />
+                <Pressable
+                  onPress={() => void handleCopyPlayerId()}
+                  hitSlop={6}
+                  style={[
+                    styles.idCodePill,
+                    copiedId && styles.idCodePillCopied,
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityLabel={tr('Copy Player ID', 'प्लेयर ID कॉपी करें')}
+                >
+                  <Shield size={12} color={copiedId ? '#34D399' : COLORS.emerald} />
                   <Text style={styles.idCodeText}>{player.uniquePlayerId}</Text>
-                </View>
+                  <Animated.View
+                    style={{
+                      marginLeft: 2,
+                      transform: [{ scale: copyTickScale }],
+                    }}
+                  >
+                    {copiedId ? (
+                      <Check size={13} color="#34D399" strokeWidth={3} />
+                    ) : (
+                      <Copy size={12} color="#A7F3D0" />
+                    )}
+                  </Animated.View>
+                </Pressable>
               ) : null}
 
               <View style={styles.nameLine}>
@@ -571,7 +630,7 @@ export default function VerifiedPlayerProfileScreen() {
           </View>
         ) : null}
 
-        {/* Action Strip */}
+        {/* Primary Action Row: Follow + Profile (with text) */}
         <View style={styles.actionRow}>
           {isOwnCard ? (
             <Pressable
@@ -579,7 +638,9 @@ export default function VerifiedPlayerProfileScreen() {
               style={[styles.primaryBtn, { flex: 1 }]}
             >
               <ShieldCheck size={15} color={COLORS.white} />
-              <Text style={styles.primaryBtnText}>Manage My Player ID</Text>
+              <Text style={styles.primaryBtnText}>
+                {tr('Manage Player ID', 'प्लेयर ID प्रबंधित करें')}
+              </Text>
             </Pressable>
           ) : player.userId ? (
             <Pressable
@@ -605,6 +666,7 @@ export default function VerifiedPlayerProfileScreen() {
                   followStatus === 'ACCEPTED' && { color: COLORS.emerald },
                   followStatus === 'PENDING' && { color: COLORS.amber },
                 ]}
+                numberOfLines={1}
               >
                 {followStatus === 'ACCEPTED'
                   ? tr('Following', 'फ़ॉलोइंग')
@@ -616,24 +678,47 @@ export default function VerifiedPlayerProfileScreen() {
             </Pressable>
           ) : null}
 
-          <Pressable onPress={() => void handleShare()} style={styles.shareBtn}>
-            <Share2 size={15} color={COLORS.textPrimary} />
-            <Text style={styles.shareBtnText}>{tr('Share', 'शेयर')}</Text>
-          </Pressable>
+          {player.userId ? (
+            <Pressable
+              onPress={() =>
+                isOwnCard
+                  ? router.push('/(tabs)/profile')
+                  : router.push(`/users/${encodeURIComponent(String(player.userId))}` as never)
+              }
+              style={[styles.profileBtn, { flex: 1 }]}
+            >
+              <User size={15} color={COLORS.textPrimary} />
+              <Text style={styles.shareBtnText} numberOfLines={1}>
+                {tr('Profile', 'प्रोफ़ाइल')}
+              </Text>
+            </Pressable>
+          ) : null}
         </View>
 
-        {/* Secondary Player ID & Squad Action Row */}
-        <View style={[styles.actionRow, { marginTop: -4, flexWrap: 'wrap' }]}>
+        {/* Secondary Action Row: Share, Chat, Invite, QR (single row, icon-only) */}
+        <View style={[styles.actionRow, { marginTop: -4 }]}>
+          <Pressable
+            onPress={() => void handleShare()}
+            style={styles.iconActionBtn}
+            accessibilityRole="button"
+            accessibilityLabel={tr('Share', 'शेयर')}
+          >
+            <Share2 size={18} color={COLORS.textPrimary} />
+          </Pressable>
+
           {!isOwnCard && player.userId ? (
             <Pressable
               disabled={chatBusy}
               onPress={() => void handleStartChat()}
-              style={[styles.shareBtn, { flex: 1, justifyContent: 'center' }]}
+              style={[styles.iconActionBtn, chatBusy && { opacity: 0.7 }]}
+              accessibilityRole="button"
+              accessibilityLabel={tr('Chat', 'चैट')}
             >
-              <MessageCircle size={14} color={COLORS.brand} />
-              <Text style={styles.shareBtnText}>
-                {chatBusy ? tr('Opening…', 'खुल रहा…') : tr('Chat', 'चैट')}
-              </Text>
+              {chatBusy ? (
+                <ActivityIndicator size="small" color={COLORS.brand} />
+              ) : (
+                <MessageCircle size={18} color={COLORS.brand} />
+              )}
             </Pressable>
           ) : null}
 
@@ -646,27 +731,22 @@ export default function VerifiedPlayerProfileScreen() {
                 }
                 setInviteOpen(true);
               }}
-              style={[styles.shareBtn, { flex: 1, justifyContent: 'center' }]}
+              style={styles.iconActionBtn}
+              accessibilityRole="button"
+              accessibilityLabel={tr('Invite', 'आमंत्रित')}
             >
-              <Users size={14} color={COLORS.emerald} />
-              <Text style={styles.shareBtnText}>{tr('Invite', 'आमंत्रित')}</Text>
+              <Users size={18} color={COLORS.emerald} />
             </Pressable>
           ) : null}
 
           {player.uniquePlayerId ? (
             <Pressable
-              onPress={() => void handleCopyPlayerId()}
-              style={styles.shareBtn}
+              onPress={() => setQrOpen(true)}
+              style={styles.iconActionBtn}
+              accessibilityRole="button"
+              accessibilityLabel={tr('QR Code', 'QR कोड')}
             >
-              <Copy size={14} color={COLORS.textPrimary} />
-              <Text style={styles.shareBtnText}>{tr('Copy ID', 'कॉपी ID')}</Text>
-            </Pressable>
-          ) : null}
-
-          {player.uniquePlayerId ? (
-            <Pressable onPress={() => setQrOpen(true)} style={styles.shareBtn}>
-              <QrCode size={14} color={COLORS.textPrimary} />
-              <Text style={styles.shareBtnText}>QR</Text>
+              <QrCode size={18} color={COLORS.textPrimary} />
             </Pressable>
           ) : null}
         </View>
@@ -1240,12 +1320,16 @@ const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
     borderRadius: 999,
     backgroundColor: 'rgba(6,58,39,0.9)',
     borderWidth: 1,
     borderColor: 'rgba(52,211,153,0.5)',
+  },
+  idCodePillCopied: {
+    backgroundColor: 'rgba(16,185,129,0.22)',
+    borderColor: '#34D399',
   },
   idCodeText: {
     color: COLORS.white,
@@ -1373,6 +1457,28 @@ const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
     borderColor: COLORS.borderStrong,
     paddingHorizontal: 15,
     paddingVertical: 12,
+    borderRadius: 12,
+  },
+  profileBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    borderRadius: 12,
+  },
+  iconActionBtn: {
+    flex: 1,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.borderStrong,
     borderRadius: 12,
   },
   shareBtnText: { color: COLORS.textPrimary, fontSize: 13.5, fontWeight: '700' },

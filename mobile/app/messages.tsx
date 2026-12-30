@@ -58,7 +58,7 @@ import { useTheme } from '../src/context/ThemeContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { useToast } from '../src/context/ToastContext';
 import { SwipeTabWrapper } from '../src/components/layout/SwipeTabWrapper';
-import { useIsInsidePagerSlot } from '../src/context/PrimaryPagerContext';
+import { useIsInsidePagerSlot, usePrimaryPager } from '../src/context/PrimaryPagerContext';
 import { ChatInfoModal } from '../src/components/chat/ChatInfoModal';
 import {
   ChatWallpaperModal,
@@ -226,6 +226,7 @@ export function MessagesScreenContent() {
   const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
   const { showToast } = useToast();
+  const pager = usePrimaryPager();
   const params = useLocalSearchParams<{
     conversationId?: string;
     userId?: string;
@@ -350,7 +351,10 @@ export function MessagesScreenContent() {
   }, [authLoading, user, tab, searchQuery, loadConversations]);
 
   const openConversation = useCallback(
-    async (convId: string) => {
+    async (convId: string, seedConv?: DirectConversationItem | null) => {
+      if (seedConv) {
+        setActiveConv(seedConv);
+      }
       setChatOpen(true);
       setChatLoading(true);
       setMessages([]);
@@ -370,7 +374,9 @@ export function MessagesScreenContent() {
         scrollToLatest(false);
       } catch (err) {
         showToast(extractApiError(err, 'Unable to open chat.'), 'err', 3800);
-        setChatOpen(false);
+        if (!seedConv) {
+          setChatOpen(false);
+        }
       } finally {
         setChatLoading(false);
       }
@@ -378,18 +384,54 @@ export function MessagesScreenContent() {
     [scrollToLatest, showToast]
   );
 
-  // Handle deep links (?conversationId= or ?userId=)
-  const handledDeepLinkRef = useRef(false);
+  // Handle explicit chat launch requests from Player ID / User Profile / Notifications / Invites
+  const lastLaunchSeqRef = useRef(0);
+  const chatLaunchTarget = pager?.chatLaunchTarget ?? null;
+  const clearChatLaunchTarget = pager?.clearChatLaunchTarget;
   useEffect(() => {
-    if (handledDeepLinkRef.current || authLoading || !user) return;
-    if (params.conversationId) {
-      handledDeepLinkRef.current = true;
-      void openConversation(params.conversationId);
-    } else if (params.userId && params.userId !== user.id) {
-      handledDeepLinkRef.current = true;
+    if (!chatLaunchTarget || authLoading || !user) return;
+    if (chatLaunchTarget.seq === lastLaunchSeqRef.current) return;
+    lastLaunchSeqRef.current = chatLaunchTarget.seq;
+    const { seq, conversationId, userId, initialConversation } = chatLaunchTarget;
+    clearChatLaunchTarget?.(seq);
+
+    if (conversationId) {
+      void openConversation(
+        conversationId,
+        (initialConversation as DirectConversationItem | undefined) ?? null
+      );
+    } else if (userId && userId !== user.id) {
       void messagesApi
-        .openDirectConversation(params.userId)
-        .then((conv) => openConversation(conv.id))
+        .openDirectConversation(userId)
+        .then((conv) => openConversation(conv.id, conv))
+        .catch((err) =>
+          showToast(extractApiError(err, 'Unable to start direct chat.'), 'err', 3800)
+        );
+    }
+  }, [chatLaunchTarget, authLoading, user, clearChatLaunchTarget, openConversation, showToast]);
+
+  // Handle URL deep links (?conversationId= or ?userId=) when already mounted
+  const lastDeepLinkKeyRef = useRef('');
+  useEffect(() => {
+    if (authLoading || !user) return;
+    const convParam = Array.isArray(params.conversationId)
+      ? params.conversationId[0]
+      : params.conversationId;
+    const userParam = Array.isArray(params.userId) ? params.userId[0] : params.userId;
+    const key = `${convParam || ''}|${userParam || ''}`;
+    if (!convParam && !userParam) {
+      lastDeepLinkKeyRef.current = '';
+      return;
+    }
+    if (key === lastDeepLinkKeyRef.current) return;
+    lastDeepLinkKeyRef.current = key;
+
+    if (convParam) {
+      void openConversation(convParam);
+    } else if (userParam && userParam !== user.id) {
+      void messagesApi
+        .openDirectConversation(userParam)
+        .then((conv) => openConversation(conv.id, conv))
         .catch((err) =>
           showToast(extractApiError(err, 'Unable to start direct chat.'), 'err', 3800)
         );
@@ -3119,6 +3161,41 @@ const styles = StyleSheet.create({
 
 export default function MessagesScreenRoute() {
   const inPager = useIsInsidePagerSlot();
+  const pager = usePrimaryPager();
+  const params = useLocalSearchParams<{
+    conversationId?: string | string[];
+    userId?: string | string[];
+  }>();
+  const forwardedKeyRef = useRef('');
+
+  useEffect(() => {
+    if (inPager || !pager) return;
+    const convParam = Array.isArray(params.conversationId)
+      ? params.conversationId[0]
+      : params.conversationId;
+    const userParam = Array.isArray(params.userId) ? params.userId[0] : params.userId;
+    if (!convParam && !userParam) {
+      forwardedKeyRef.current = '';
+      return;
+    }
+    const key = `${convParam || ''}|${userParam || ''}`;
+    if (forwardedKeyRef.current === key) return;
+    forwardedKeyRef.current = key;
+
+    // Avoid duplicate launch if the caller already triggered openChatThread directly
+    if (
+      pager.chatLaunchTarget &&
+      ((convParam && pager.chatLaunchTarget.conversationId === convParam) ||
+        (userParam && pager.chatLaunchTarget.userId === userParam))
+    ) {
+      return;
+    }
+    pager.openChatThread({
+      conversationId: convParam || undefined,
+      userId: userParam || undefined,
+    });
+  }, [inPager, pager, params.conversationId, params.userId]);
+
   if (!inPager) return null;
   return <MessagesScreenContent />;
 }

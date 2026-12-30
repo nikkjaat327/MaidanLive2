@@ -45,11 +45,21 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
   }, [pageWidth]);
 
   useEffect(() => {
-    pagerRef.current?.setIsPagerVisible(visible);
+    const p = pagerRef.current;
+    if (!p) return;
+    p.setIsPagerVisible(visible);
+    if (visible) {
+      const targetTab = p.pendingTabRef.current || PRIMARY_TABS[p.activeIndex] || 'home';
+      const id = requestAnimationFrame(() => {
+        p.goToTab(targetTab, false);
+      });
+      return () => cancelAnimationFrame(id);
+    }
   }, [visible]);
 
   // Keep adjacent tabs mounted so swiping immediately shows real neighbor content
   const activeIdx = pager?.activeIndex ?? 0;
+  const hasChatLaunch = Boolean(pager?.chatLaunchTarget);
   useEffect(() => {
     setVisited((prev) => {
       const next = new Set(prev);
@@ -60,9 +70,13 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
           changed = true;
         }
       }
+      if (hasChatLaunch && !next.has(2)) {
+        next.add(2);
+        changed = true;
+      }
       return changed ? next : prev;
     });
-  }, [activeIdx]);
+  }, [activeIdx, hasChatLaunch]);
 
   // Sync pager ONLY when pathname actually changes or an explicit pending tab is set.
   // Never depend on `pager` object identity (which changes every time activeIndex updates!).
@@ -79,6 +93,11 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
       p.pendingTabRef.current = null;
       lastPathnameRef.current = pathname;
       p.goToTab(pending, false);
+      return;
+    }
+    if (p.chatLaunchTarget && matchedTab === 'chat') {
+      lastPathnameRef.current = pathname;
+      p.goToTab('chat', false);
       return;
     }
     // Only navigate on initial mount or when entering from a different route path
