@@ -10,30 +10,30 @@ import {
 import { Platform } from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 
-const SPOILER_KEY = 'maidanlive_spoiler_free_v1';
+export type PreferredVideoQuality = 'auto' | 'hd' | 'saver';
 
-async function readSpoilerPref(): Promise<boolean> {
+const SPOILER_KEY = 'maidanlive_spoiler_free_v1';
+const DATA_SAVER_KEY = 'maidanlive_data_saver_v1';
+const VIDEO_QUALITY_KEY = 'maidanlive_video_quality_v1';
+
+async function readPref(key: string): Promise<string | null> {
   try {
-    const raw =
-      Platform.OS === 'web'
-        ? typeof localStorage !== 'undefined'
-          ? localStorage.getItem(SPOILER_KEY)
-          : null
-        : await SecureStore.getItemAsync(SPOILER_KEY);
-    return raw === '1' || raw === 'true';
+    if (Platform.OS === 'web') {
+      return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    }
+    return await SecureStore.getItemAsync(key);
   } catch {
-    return false;
+    return null;
   }
 }
 
-async function writeSpoilerPref(val: boolean): Promise<void> {
+async function writePref(key: string, val: string): Promise<void> {
   try {
-    const encoded = val ? '1' : '0';
     if (Platform.OS === 'web') {
-      if (typeof localStorage !== 'undefined') localStorage.setItem(SPOILER_KEY, encoded);
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, val);
       return;
     }
-    await SecureStore.setItemAsync(SPOILER_KEY, encoded);
+    await SecureStore.setItemAsync(key, val);
   } catch {
     // Non-fatal
   }
@@ -43,33 +43,101 @@ interface PreferencesContextValue {
   spoilerFree: boolean;
   setSpoilerFree: (next: boolean) => void;
   toggleSpoilerFree: () => void;
+  dataSaver: boolean;
+  setDataSaver: (next: boolean) => void;
+  toggleDataSaver: () => void;
+  preferredQuality: PreferredVideoQuality;
+  setPreferredQuality: (next: PreferredVideoQuality) => void;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [spoilerFree, setSpoilerFreeState] = useState(false);
+  const [dataSaver, setDataSaverState] = useState(false);
+  const [preferredQuality, setPreferredQualityState] =
+    useState<PreferredVideoQuality>('auto');
 
   useEffect(() => {
-    void readSpoilerPref().then(setSpoilerFreeState);
+    void Promise.all([
+      readPref(SPOILER_KEY),
+      readPref(DATA_SAVER_KEY),
+      readPref(VIDEO_QUALITY_KEY),
+    ]).then(([spoilerRaw, saverRaw, qualityRaw]) => {
+      setSpoilerFreeState(spoilerRaw === '1' || spoilerRaw === 'true');
+      setDataSaverState(saverRaw === '1' || saverRaw === 'true');
+      if (qualityRaw === 'auto' || qualityRaw === 'hd' || qualityRaw === 'saver') {
+        setPreferredQualityState(qualityRaw);
+      }
+    });
   }, []);
 
   const setSpoilerFree = useCallback((next: boolean) => {
     setSpoilerFreeState(next);
-    void writeSpoilerPref(next);
+    void writePref(SPOILER_KEY, next ? '1' : '0');
   }, []);
 
   const toggleSpoilerFree = useCallback(() => {
     setSpoilerFreeState((prev) => {
       const next = !prev;
-      void writeSpoilerPref(next);
+      void writePref(SPOILER_KEY, next ? '1' : '0');
       return next;
     });
   }, []);
 
+  const setDataSaver = useCallback((next: boolean) => {
+    setDataSaverState(next);
+    void writePref(DATA_SAVER_KEY, next ? '1' : '0');
+    if (next) {
+      setPreferredQualityState('saver');
+      void writePref(VIDEO_QUALITY_KEY, 'saver');
+    }
+  }, []);
+
+  const toggleDataSaver = useCallback(() => {
+    setDataSaverState((prev) => {
+      const next = !prev;
+      void writePref(DATA_SAVER_KEY, next ? '1' : '0');
+      if (next) {
+        setPreferredQualityState('saver');
+        void writePref(VIDEO_QUALITY_KEY, 'saver');
+      } else {
+        setPreferredQualityState('auto');
+        void writePref(VIDEO_QUALITY_KEY, 'auto');
+      }
+      return next;
+    });
+  }, []);
+
+  const setPreferredQuality = useCallback((next: PreferredVideoQuality) => {
+    setPreferredQualityState(next);
+    void writePref(VIDEO_QUALITY_KEY, next);
+    const shouldSave = next === 'saver';
+    setDataSaverState(shouldSave);
+    void writePref(DATA_SAVER_KEY, shouldSave ? '1' : '0');
+  }, []);
+
   const value = useMemo<PreferencesContextValue>(
-    () => ({ spoilerFree, setSpoilerFree, toggleSpoilerFree }),
-    [spoilerFree, setSpoilerFree, toggleSpoilerFree]
+    () => ({
+      spoilerFree,
+      setSpoilerFree,
+      toggleSpoilerFree,
+      dataSaver,
+      setDataSaver,
+      toggleDataSaver,
+      preferredQuality,
+      setPreferredQuality,
+    }),
+    [
+      spoilerFree,
+      setSpoilerFree,
+      toggleSpoilerFree,
+      dataSaver,
+      setDataSaver,
+      toggleDataSaver,
+      preferredQuality,
+      setPreferredQuality,
+    ]
   );
 
   return (

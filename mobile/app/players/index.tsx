@@ -16,6 +16,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   BadgeCheck,
   MapPin,
+  QrCode,
   Search,
   ShieldCheck,
   SlidersHorizontal,
@@ -264,6 +265,13 @@ export default function PlayersScreen() {
               </Pressable>
             ) : null}
           </View>
+          <Pressable
+            onPress={() => router.push('/qr-scanner')}
+            style={styles.filterBtn}
+            accessibilityLabel={tr('Scan Player QR Code', 'प्लेयर QR स्कैन करें')}
+          >
+            <QrCode size={17} color={COLORS.brand} />
+          </Pressable>
           {activeTab !== 'rosters' ? (
             <Pressable
               onPress={() => setFilterOpen(true)}

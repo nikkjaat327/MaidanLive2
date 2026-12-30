@@ -31,14 +31,22 @@ import { LiveStreamData } from '../../src/types/models';
 import { COLORS } from '../../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { useToast } from '../../src/context/ToastContext';
 import {
   LiveBroadcastCard,
   UpcomingFixtureCard,
 } from '../../src/components/live/LiveMatchCards';
 import {
+  cancelMatchReminderNotifications,
   loadSavedMatchReminders,
   saveMatchReminders,
+  scheduleMatchReminderNotifications,
 } from '../../src/utils/matchReminders';
+import {
+  formatCacheAge,
+  readOfflineCache,
+  writeOfflineCache,
+} from '../../src/utils/offlineCache';
 
 const ALL_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
 const QUICK_SPORTS = ['Cricket', 'Kabaddi', 'Football', 'Volleyball'] as const;
@@ -47,7 +55,8 @@ type HeroViewMode = 'ALL' | 'LIVE' | 'UPCOMING';
 
 export default function LiveStreamsScreen() {
   const { COLORS } = useThemedColors();
-  const { tr } = useLanguage();
+  const { tr, language } = useLanguage();
+  const { showToast } = useToast();
   const styles = useScreenStyles();
   const { width } = useWindowDimensions();
   const liveRailCardWidth = Math.min(320, Math.max(256, Math.round(width * 0.76)));
@@ -60,28 +69,84 @@ export default function LiveStreamsScreen() {
   const [showAllUpcoming, setShowAllUpcoming] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [remindedIds, setRemindedIds] = useState<string[]>([]);
+  const [cachedStreams, setCachedStreams] = useState<LiveStreamData[]>([]);
+  const [cacheSavedAt, setCacheSavedAt] = useState<number | null>(null);
 
   useEffect(() => {
     void loadSavedMatchReminders().then(setRemindedIds);
-  }, []);
-
-  const toggleReminder = useCallback((streamId: string) => {
-    setRemindedIds((prev) => {
-      const next = prev.includes(streamId)
-        ? prev.filter((id) => id !== streamId)
-        : [streamId, ...prev];
-      void saveMatchReminders(next);
-      return next;
+    void readOfflineCache<LiveStreamData[]>('live_streams_list').then((env) => {
+      if (env && Array.isArray(env.data) && env.data.length > 0) {
+        setCachedStreams(env.data);
+        setCacheSavedAt(env.savedAt);
+      }
     });
   }, []);
 
   const streamsQuery = useQuery({
     queryKey: ['streams', 'live-tab'],
-    queryFn: () => homeApi.getStreams(),
+    queryFn: async () => {
+      const fresh = await homeApi.getStreams();
+      if (Array.isArray(fresh) && fresh.length > 0) {
+        void writeOfflineCache('live_streams_list', fresh);
+        setCacheSavedAt(Date.now());
+      }
+      return fresh;
+    },
     staleTime: 20_000,
   });
 
-  const streams = streamsQuery.data ?? [];
+  const streams =
+    streamsQuery.data && streamsQuery.data.length > 0
+      ? streamsQuery.data
+      : cachedStreams;
+
+  const toggleReminder = useCallback(
+    (streamId: string) => {
+      const targetStream = streams.find((s) => s.id === streamId);
+      const isRemoving = remindedIds.includes(streamId);
+
+      // Optimistic toggle
+      setRemindedIds((prev) => {
+        const next = isRemoving
+          ? prev.filter((id) => id !== streamId)
+          : [streamId, ...prev];
+        void saveMatchReminders(next);
+        return next;
+      });
+
+      if (isRemoving) {
+        void cancelMatchReminderNotifications(streamId);
+        showToast(tr('Reminder removed', 'रिमाइंडर हटाया गया'), 'ok');
+        return;
+      }
+
+      const title =
+        targetStream?.matchTitle ||
+        (targetStream
+          ? `${targetStream.teamAName} vs ${targetStream.teamBName}`
+          : 'MaidanLive Match');
+
+      void scheduleMatchReminderNotifications({
+        id: streamId,
+        title,
+        matchDate: targetStream?.matchDate,
+        tournamentName: targetStream?.tournamentName,
+      }).then((res) => {
+        if (res.scheduled) {
+          showToast(
+            tr(
+              'Kickoff reminder set (15 min before & start)',
+              'किकऑफ़ रिमाइंडर सेट (15 मिनट पहले और शुरू होने पर)'
+            ),
+            'ok'
+          );
+        } else if (res.reason) {
+          showToast(res.reason, 'ok');
+        }
+      });
+    },
+    [streams, remindedIds, showToast, tr]
+  );
 
   const refetchRef = useRef(streamsQuery.refetch);
   refetchRef.current = streamsQuery.refetch;
@@ -358,11 +423,19 @@ export default function LiveStreamsScreen() {
         {streamsQuery.isError && streams.length > 0 ? (
           <View style={styles.staleBanner}>
             <Text style={styles.staleText} numberOfLines={1}>
-              Could not refresh — showing last loaded matches.
+              {cacheSavedAt
+                ? `${tr('Offline snapshot', 'ऑफ़लाइन डेटा')} · ${formatCacheAge(
+                    cacheSavedAt,
+                    language === 'hi'
+                  )}`
+                : tr(
+                    'Could not refresh — showing last loaded matches.',
+                    'रीफ़्रेश नहीं हो सका — पिछला डेटा दिख रहा है।'
+                  )}
             </Text>
             <Pressable onPress={() => void streamsQuery.refetch()} style={styles.staleRetry}>
               <RefreshCw size={12} color={COLORS.textPrimary} />
-              <Text style={styles.staleRetryText}>Retry</Text>
+              <Text style={styles.staleRetryText}>{tr('Retry', 'पुनः प्रयास')}</Text>
             </Pressable>
           </View>
         ) : null}

@@ -46,22 +46,38 @@ import {
   StatsSection,
   TimelineSection,
 } from '../../src/components/match/MatchDetailSections';
-import { InAppVideoPlayer } from '../../src/components/common/InAppVideoPlayer';
+import { InAppVideoPlayer, type VideoMomentMarker } from '../../src/components/common/InAppVideoPlayer';
+import { useMiniPlayer } from '../../src/context/MiniPlayerContext';
+import { usePreferences } from '../../src/context/PreferencesContext';
+import { getHeroScoreParts } from '../../src/utils/formatters';
 
 type DetailTab = 'timeline' | 'stats' | 'squads' | 'highlights' | 'info';
 
 export default function LiveMatchDetailScreen() {
   const { COLORS } = useThemedColors();
   const styles = useScreenStyles();
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { minimizeStream, closeMiniPlayer } = useMiniPlayer();
+  const { spoilerFree } = usePreferences();
+  const { id, autoplay, start } = useLocalSearchParams<{
+    id: string;
+    autoplay?: string;
+    start?: string;
+  }>();
   const matchId = typeof id === 'string' ? id : '';
 
   const [activeTab, setActiveTab] = useState<DetailTab>('timeline');
   const [refreshing, setRefreshing] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
-  const [playerActive, setPlayerActive] = useState(false);
-  const [seekSeconds, setSeekSeconds] = useState<number | undefined>(undefined);
+  const [playerActive, setPlayerActive] = useState(autoplay === '1');
+  const [seekSeconds, setSeekSeconds] = useState<number | undefined>(() => {
+    const parsed = Number(start);
+    return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
+  });
   const scrollRef = useRef<ScrollView | null>(null);
+
+  useEffect(() => {
+    if (matchId) closeMiniPlayer();
+  }, [matchId, closeMiniPlayer]);
 
   const [liveStreamOverride, setLiveStreamOverride] = useState<LiveStreamData | null>(null);
   const [liveScoreOverride, setLiveScoreOverride] = useState<LiveScoreData | null>(null);
@@ -282,6 +298,23 @@ export default function LiveMatchDetailScreen() {
     activeStream.activeViewers > 0 &&
     activeStream.viewerCountVisibility === 'public';
 
+  const heroScore = getHeroScoreParts({ ...activeStream, score });
+  const liveScorePillText =
+    spoilerFree && isEnded
+      ? ''
+      : score
+      ? `${activeStream.teamAName} ${heroScore.teamAText} – ${heroScore.teamBText} ${activeStream.teamBName}`
+      : '';
+
+  const momentMarkers: VideoMomentMarker[] = highlights
+    .filter((h) => typeof h.videoTimestampSeconds === 'number' && h.videoTimestampSeconds >= 0)
+    .map((h, idx) => ({
+      id: String(h.id || h._id || `m-${idx}`),
+      label: h.eventType || h.description || 'Moment',
+      seconds: h.videoTimestampSeconds,
+      kind: h.eventType,
+    }));
+
   const tabs: Array<{ key: DetailTab; label: string }> = [
     { key: 'timeline', label: `Events (${history.length})` },
     { key: 'stats', label: `Stats (${playerStats.length})` },
@@ -332,8 +365,27 @@ export default function LiveMatchDetailScreen() {
             posterUrl={thumb || undefined}
             title={headerTitle}
             autoPlay
+            isLive={isLive}
+            scoreText={liveScorePillText || undefined}
+            moments={momentMarkers}
             startSeconds={seekSeconds}
-            height={230}
+            height={234}
+            showMinimizeButton
+            onMinimize={(currentSeconds, paused, muted) => {
+              minimizeStream({
+                matchId: activeStream.id || matchId,
+                url: watchUrl,
+                title: headerTitle,
+                subtitle: activeStream.tournamentName || activeStream.gameName,
+                posterUrl: thumb || undefined,
+                isLive,
+                startSeconds: currentSeconds > 0 ? currentSeconds : seekSeconds,
+                paused,
+                muted,
+                scoreText: liveScorePillText || undefined,
+              });
+              setPlayerActive(false);
+            }}
             onClose={() => {
               setPlayerActive(false);
               setSeekSeconds(undefined);

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Animated,
   FlatList,
   Image,
   Modal,
@@ -43,6 +44,8 @@ import { ReelCommentsSheet } from '../../src/components/reels/ReelCommentsSheet'
 import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
 import { useIsInsidePagerSlot } from '../../src/context/PrimaryPagerContext';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { usePreferences } from '../../src/context/PreferencesContext';
+import { triggerLightHaptic } from '../../src/utils/haptics';
 import { VideoPlayerModal } from '../../src/components/common/InAppVideoPlayer';
 
 type FeedMode = 'for-you' | 'verified' | 'following';
@@ -50,6 +53,7 @@ const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] 
 
 export function ReelsScreenContent() {
   const { tr } = useLanguage();
+  const { dataSaver } = usePreferences();
   const [feedMode, setFeedMode] = useState<FeedMode>('for-you');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [filterOpen, setFilterOpen] = useState(false);
@@ -68,9 +72,42 @@ export function ReelsScreenContent() {
   >({});
   const [muted, setMuted] = useState(false);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
+  const [bufferingMap, setBufferingMap] = useState<Record<string, boolean>>({});
+  const [videoErrMap, setVideoErrMap] = useState<Record<string, boolean>>({});
+  const [burstReelId, setBurstReelId] = useState<string | null>(null);
+  const burstScale = useRef(new Animated.Value(0.4)).current;
+  const burstOpacity = useRef(new Animated.Value(0)).current;
+  const lastReelTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
+  const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const viewedIdsRef = useRef<Set<string>>(new Set());
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const triggerHeartBurst = useCallback(
+    (reelId: string) => {
+      setBurstReelId(reelId);
+      burstScale.setValue(0.4);
+      burstOpacity.setValue(1);
+      Animated.parallel([
+        Animated.spring(burstScale, {
+          toValue: 1.15,
+          friction: 5,
+          useNativeDriver: true,
+        }),
+        Animated.sequence([
+          Animated.delay(220),
+          Animated.timing(burstOpacity, {
+            toValue: 0,
+            duration: 280,
+            useNativeDriver: true,
+          }),
+        ]),
+      ]).start(() => {
+        setBurstReelId((cur) => (cur === reelId ? null : cur));
+      });
+    },
+    [burstScale, burstOpacity]
+  );
 
   const showNotice = useCallback((msg: string) => {
     if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
@@ -82,6 +119,7 @@ export function ReelsScreenContent() {
     void getStoredToken().then((tok) => setSignedIn(Boolean(tok)));
     return () => {
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
     };
   }, []);
 
@@ -223,21 +261,53 @@ export function ReelsScreenContent() {
 
   const renderReel = ({ item, index }: { item: ReelItem; index: number }) => {
     const thumb = resolveApiMediaUrl(item.thumbnailUrl);
-    const videoUrl = resolveApiMediaUrl(item.playbackUrl || item.dataSaverUrl);
+    const chosenRaw =
+      dataSaver && item.dataSaverUrl
+        ? item.dataSaverUrl
+        : item.playbackUrl || item.dataSaverUrl;
+    const videoUrl = resolveApiMediaUrl(chosenRaw);
     const isDirectVideo =
       Boolean(videoUrl) &&
       /^https?:\/\//i.test(videoUrl) &&
       !/youtube\.com|youtu\.be/i.test(videoUrl);
     const isActiveSlide = index === activeIndex && !activeVideo;
     const isPaused = Boolean(pausedMap[item.id]);
+    const isBuffering = Boolean(bufferingMap[item.id]);
+    const hasVideoError = Boolean(videoErrMap[item.id]);
     const cardHeight = stageHeight > 0 ? stageHeight : 560;
     const authorLabel = item.author?.username
       ? `@${item.author.username}`
       : item.author?.name || 'Athlete';
 
+    const handleStagePress = () => {
+      const now = Date.now();
+      if (
+        lastReelTapRef.current.id === item.id &&
+        now - lastReelTapRef.current.time < 280
+      ) {
+        if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+        lastReelTapRef.current = { id: '', time: 0 };
+        triggerLightHaptic();
+        triggerHeartBurst(item.id);
+        if (!item.likedByMe) {
+          void handleToggleLike(item);
+        }
+        return;
+      }
+      lastReelTapRef.current = { id: item.id, time: now };
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+      singleTapTimerRef.current = setTimeout(() => {
+        if (isDirectVideo) {
+          setPausedMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+        } else {
+          handleOpenVideo(item);
+        }
+      }, 240);
+    };
+
     return (
       <View style={[styles.reelSlide, { height: cardHeight }]}>
-        {isDirectVideo && isActiveSlide ? (
+        {isDirectVideo && isActiveSlide && !hasVideoError ? (
           <Video
             source={{ uri: videoUrl }}
             posterSource={thumb ? { uri: thumb } : undefined}
@@ -247,6 +317,16 @@ export function ReelsScreenContent() {
             isLooping
             isMuted={muted}
             shouldPlay={!isPaused}
+            onLoadStart={() =>
+              setBufferingMap((prev) => ({ ...prev, [item.id]: true }))
+            }
+            onReadyForDisplay={() =>
+              setBufferingMap((prev) => ({ ...prev, [item.id]: false }))
+            }
+            onError={() => {
+              setBufferingMap((prev) => ({ ...prev, [item.id]: false }));
+              setVideoErrMap((prev) => ({ ...prev, [item.id]: true }));
+            }}
           />
         ) : thumb ? (
           <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
@@ -257,24 +337,74 @@ export function ReelsScreenContent() {
         )}
         <View style={styles.reelScrim} pointerEvents="none" />
 
-        {/* Tap to Pause/Play inline direct video, or open modal for YouTube */}
-        <Pressable
-          onPress={() => {
-            if (isDirectVideo) {
-              setPausedMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
-            } else {
-              handleOpenVideo(item);
-            }
-          }}
-          style={styles.playOverlayBtn}
-          accessibilityLabel={isDirectVideo ? 'Toggle playback' : 'Play reel video'}
-        >
-          {!isDirectVideo || isPaused ? (
-            <View style={styles.playCircle}>
-              <Play size={28} color={COLORS.white} fill={COLORS.white} style={{ marginLeft: 3 }} />
+        {/* Buffering Spinner */}
+        {isDirectVideo && isActiveSlide && isBuffering && !hasVideoError ? (
+          <View pointerEvents="none" style={styles.playOverlayBtn}>
+            <ActivityIndicator size="large" color={COLORS.brand} />
+          </View>
+        ) : null}
+
+        {/* Retry Chip on Failed Reel */}
+        {hasVideoError ? (
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              setVideoErrMap((prev) => ({ ...prev, [item.id]: false }));
+              setBufferingMap((prev) => ({ ...prev, [item.id]: true }));
+            }}
+            style={[styles.playOverlayBtn, { zIndex: 7 }]}
+            accessibilityLabel={tr('Retry reel video', 'रील फिर से चलाएं')}
+          >
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                backgroundColor: 'rgba(2,6,23,0.82)',
+                paddingHorizontal: 14,
+                paddingVertical: 10,
+                borderRadius: 12,
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.22)',
+              }}
+            >
+              <RefreshCw size={15} color={COLORS.white} />
+              <Text style={{ color: COLORS.white, fontSize: 12, fontWeight: '800' }}>
+                {tr('Tap to retry', 'पुनः प्रयास करें')}
+              </Text>
             </View>
-          ) : null}
-        </Pressable>
+          </Pressable>
+        ) : (
+          /* Single-tap Pause/Play, Double-tap Heart Like Burst */
+          <Pressable
+            onPress={handleStagePress}
+            style={styles.playOverlayBtn}
+            accessibilityLabel={isDirectVideo ? 'Toggle playback or double tap to like' : 'Play reel video'}
+          >
+            {!isDirectVideo || isPaused ? (
+              <View style={styles.playCircle}>
+                <Play size={28} color={COLORS.white} fill={COLORS.white} style={{ marginLeft: 3 }} />
+              </View>
+            ) : null}
+          </Pressable>
+        )}
+
+        {/* Double-Tap Heart Burst */}
+        {burstReelId === item.id ? (
+          <Animated.View
+            pointerEvents="none"
+            style={[
+              styles.playOverlayBtn,
+              {
+                opacity: burstOpacity,
+                transform: [{ scale: burstScale }],
+                zIndex: 8,
+              },
+            ]}
+          >
+            <Heart size={88} color="#EF4444" fill="#EF4444" />
+          </Animated.View>
+        ) : null}
 
         {/* Mute Toggle for Inline Direct Video */}
         {isDirectVideo ? (

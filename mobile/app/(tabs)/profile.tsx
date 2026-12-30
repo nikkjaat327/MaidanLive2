@@ -43,6 +43,7 @@ import {
   MessageCircle,
   Newspaper,
   Pencil,
+  QrCode,
   RotateCcw,
   Search,
   Settings,
@@ -57,8 +58,10 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Wifi,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { usePreferences } from '../../src/context/PreferencesContext';
 import {
   ACCENT_PRESETS,
   useTheme,
@@ -170,7 +173,7 @@ export default function ProfileTabScreen() {
   // Preferences state
   const [prefs, setPrefs] = useState<NotificationPreferences>(DEFAULT_PREFS);
   const [savingPrefKey, setSavingPrefKey] = useState<string | null>(null);
-  const [spoilerFree, setSpoilerFree] = useState(false);
+  const { spoilerFree, setSpoilerFree, dataSaver, setDataSaver } = usePreferences();
 
   // Password form
   const [currentPassword, setCurrentPassword] = useState('');
@@ -1133,6 +1136,36 @@ export default function ProfileTabScreen() {
                       thumbColor="#FFFFFF"
                     />
                   </View>
+
+                  <View style={styles.settingSubRow}>
+                    <View style={styles.settingSubLeft}>
+                      <View
+                        style={[
+                          styles.settingIconBox,
+                          { backgroundColor: COLORS.emeraldLightBg },
+                        ]}
+                      >
+                        <Wifi size={18} color={COLORS.emeraldLightText} />
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.settingTitle}>
+                          {tr('Data Saver', 'डेटा सेवर')}
+                        </Text>
+                        <Text style={styles.settingSub}>
+                          {tr(
+                            'Use lower-data video streams on mobile data',
+                            'मोबाइल डेटा पर कम डेटा वाले वीडियो चलाएं'
+                          )}
+                        </Text>
+                      </View>
+                    </View>
+                    <Switch
+                      value={dataSaver}
+                      onValueChange={setDataSaver}
+                      trackColor={{ false: colors.borderStrong, true: '#1CA32D' }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
                 </View>
               ) : null}
             </View>
@@ -1176,6 +1209,11 @@ export default function ProfileTabScreen() {
               </Pressable>
               {exploreOpen ? (
                 <View style={styles.accordionBody}>
+                  <MenuLink
+                    icon={<QrCode size={17} color={COLORS.brand} />}
+                    label={tr('Scan QR Code', 'QR कोड स्कैन करें')}
+                    onPress={() => router.push('/qr-scanner')}
+                  />
                   <MenuLink
                     icon={<Film size={17} color={COLORS.brand} />}
                     label={tr('Replays & Highlights', 'रीप्ले और हाइलाइट्स')}

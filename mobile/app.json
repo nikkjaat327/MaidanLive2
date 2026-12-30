@@ -43,7 +43,19 @@
           "cameraPermission": "MaidanLive needs access to your camera so you can capture match photos and short videos."
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "MaidanLive needs camera access to scan Player ID, Team, and Group invite QR codes."
+        }
+      ],
+      [
+        "expo-screen-orientation",
+        {
+          "initialOrientation": "PORTRAIT_UP"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true

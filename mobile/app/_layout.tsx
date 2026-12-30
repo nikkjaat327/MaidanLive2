@@ -11,6 +11,7 @@ import { LanguageProvider, useLanguage } from '../src/context/LanguageContext';
 import { LocationProvider } from '../src/context/LocationContext';
 import { ToastProvider, useToast } from '../src/context/ToastContext';
 import { PreferencesProvider } from '../src/context/PreferencesContext';
+import { MiniPlayerProvider } from '../src/context/MiniPlayerContext';
 import {
   isPrimaryPathname,
   PrimaryPagerProvider,
@@ -19,6 +20,7 @@ import { NearMeModal } from '../src/components/location/NearMeModal';
 import { GlobalBottomBar } from '../src/components/layout/GlobalBottomBar';
 import { PrimaryTabPager } from '../src/components/layout/PrimaryTabPager';
 import { OfflineBanner } from '../src/components/common/OfflineBanner';
+import { FloatingMiniPlayer } from '../src/components/common/FloatingMiniPlayer';
 import {
   attachNotificationNavigationListeners,
   registerExpoPushToken,
@@ -301,9 +303,14 @@ function ThemedAppShell() {
             name="users/[id]"
             options={{ ...headerOpts, title: tr('Profile', 'प्रोफ़ाइल') }}
           />
+          <Stack.Screen
+            name="qr-scanner"
+            options={{ ...headerOpts, headerShown: false, title: tr('Scan QR', 'QR स्कैन करें') }}
+          />
         </Stack>
       </View>
 
+      <FloatingMiniPlayer />
       <GlobalBottomBar />
       <NearMeModal />
     </View>
@@ -343,11 +350,13 @@ export default function RootLayout() {
             <LocationProvider>
               <ToastProvider>
                 <PreferencesProvider>
-                  <AuthProvider>
-                    <PrimaryPagerProvider>
-                      <ThemedAppShell />
-                    </PrimaryPagerProvider>
-                  </AuthProvider>
+                  <MiniPlayerProvider>
+                    <AuthProvider>
+                      <PrimaryPagerProvider>
+                        <ThemedAppShell />
+                      </PrimaryPagerProvider>
+                    </AuthProvider>
+                  </MiniPlayerProvider>
                 </PreferencesProvider>
               </ToastProvider>
             </LocationProvider>
