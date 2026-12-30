@@ -25,6 +25,8 @@ import {
   type CreateSheetAction,
 } from '../community/CreateActionSheet';
 import { CreateReelModal } from '../community/CreateReelModal';
+import { HuddleStudioModal } from '../community/HuddleStudioModal';
+import { PostStudioModal } from '../community/PostStudioModal';
 
 const HIDDEN_PREFIXES = ['/login', '/register'];
 
@@ -51,6 +53,10 @@ export function GlobalBottomBar() {
   const [createOpen, setCreateOpen] = useState(false);
   const [reelModalOpen, setReelModalOpen] = useState(false);
   const [reelMode, setReelMode] = useState<'video' | 'drill'>('video');
+  const [huddleModalOpen, setHuddleModalOpen] = useState(false);
+  const [huddleInitialMode, setHuddleInitialMode] = useState<'pick' | 'text'>('pick');
+  const [postModalOpen, setPostModalOpen] = useState(false);
+  const [postInitialMode, setPostInitialMode] = useState<'default' | 'photo' | 'text'>('default');
   const [unreadDmCount, setUnreadDmCount] = useState(0);
   const [barRowWidth, setBarRowWidth] = useState(0);
 
@@ -123,20 +129,20 @@ export function GlobalBottomBar() {
     }
     switch (action) {
       case 'quick_story':
-        if (pager) pager.pendingTabRef.current = 'explore';
-        router.push('/updates?create=huddle');
+        setHuddleInitialMode('pick');
+        setHuddleModalOpen(true);
         break;
       case 'create_post':
-        if (pager) pager.pendingTabRef.current = 'explore';
-        router.push('/updates?create=post');
+        setPostInitialMode('default');
+        setPostModalOpen(true);
         break;
       case 'quick_photo':
-        if (pager) pager.pendingTabRef.current = 'explore';
-        router.push('/updates?create=photo');
+        setPostInitialMode('photo');
+        setPostModalOpen(true);
         break;
       case 'quick_text':
-        if (pager) pager.pendingTabRef.current = 'explore';
-        router.push('/updates?create=text');
+        setHuddleInitialMode('text');
+        setHuddleModalOpen(true);
         break;
       case 'add_skill_drill':
         setReelMode('drill');
@@ -150,7 +156,7 @@ export function GlobalBottomBar() {
         router.push('/tournament/create');
         break;
       case 'create_team':
-        router.push('/teams?create=1');
+        router.push('/teams/create');
         break;
       case 'add_academy':
         router.push('/academies/register');
@@ -412,6 +418,30 @@ export function GlobalBottomBar() {
           } else {
             if (pager) pager.pendingTabRef.current = 'skills';
             router.replace('/(tabs)/reels');
+          }
+        }}
+      />
+
+      <HuddleStudioModal
+        open={huddleModalOpen}
+        initialMode={huddleInitialMode}
+        onClose={() => setHuddleModalOpen(false)}
+        onCreated={() => {
+          void queryClient.invalidateQueries({ queryKey: ['community-huddles'] });
+          if (!exploreActive) {
+            navigateTab('explore');
+          }
+        }}
+      />
+
+      <PostStudioModal
+        open={postModalOpen}
+        initialMode={postInitialMode}
+        onClose={() => setPostModalOpen(false)}
+        onSaved={() => {
+          void queryClient.invalidateQueries({ queryKey: ['community-posts'] });
+          if (!exploreActive) {
+            navigateTab('explore');
           }
         }}
       />

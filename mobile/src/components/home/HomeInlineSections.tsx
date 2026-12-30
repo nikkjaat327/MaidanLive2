@@ -408,7 +408,7 @@ export function InlineTeamsSection() {
           </Text>
         </View>
         <Pressable
-          onPress={() => router.push('/teams?create=1')}
+          onPress={() => router.push('/teams/create' as never)}
           style={[styles.primaryBtn, { backgroundColor: colors.brand }]}
         >
           <Plus size={14} color="#FFFFFF" />

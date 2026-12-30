@@ -26,10 +26,13 @@ export function SwipeToReplyBubble({
       // Capture dominant rightward drags anywhere across the FULL row width (like WhatsApp),
       // so neither the inner Pressable bubble nor the parent ScrollView steals the swipe.
       onMoveShouldSetPanResponderCapture: (_, gs) =>
-        gs.dx > 8 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.4,
+        gs.dx > 6 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.2,
       onMoveShouldSetPanResponder: (_, gs) =>
-        gs.dx > 8 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.4,
+        gs.dx > 6 && Math.abs(gs.dx) > Math.abs(gs.dy) * 1.2,
       onPanResponderTerminationRequest: () => false,
+      onPanResponderGrant: () => {
+        triggeredRef.current = false;
+      },
       onPanResponderMove: (_, gs) => {
         if (gs.dx > 0) {
           const clamped = Math.min(76, gs.dx * 0.85);
@@ -91,10 +94,11 @@ export function SwipeToReplyBubble({
         <CornerUpLeft size={16} color={iconColor} />
       </Animated.View>
       <Animated.View
+        collapsable={false}
         style={{
           transform: [{ translateX }],
           width: '100%',
-          backgroundColor: 'transparent',
+          backgroundColor: 'rgba(0,0,0,0.002)',
         }}
       >
         {children}
@@ -108,11 +112,12 @@ const styles = StyleSheet.create({
     width: '100%',
     position: 'relative',
     justifyContent: 'center',
-    backgroundColor: 'transparent',
+    // Nearly-invisible surface guarantees Android hit-testing catches swipes on empty space beside short bubbles
+    backgroundColor: 'rgba(0,0,0,0.002)',
   },
   iconWrap: {
     position: 'absolute',
-    left: 6,
+    left: 10,
     width: 30,
     height: 30,
     borderRadius: 15,

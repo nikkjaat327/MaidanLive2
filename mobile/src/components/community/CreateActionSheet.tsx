@@ -91,7 +91,9 @@ export function CreateActionSheet({
 
   const handlePick = (action: CreateSheetAction) => {
     onClose();
-    onSelect(action);
+    setTimeout(() => {
+      onSelect(action);
+    }, 120);
   };
 
   const cardSurface = (lightBg: string, lightBorder: string, darkBg: string, darkBorder: string) => ({

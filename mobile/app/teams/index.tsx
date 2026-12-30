@@ -76,8 +76,9 @@ export default function TeamsScreen() {
 
   useEffect(() => {
     if (createParam === '1') {
+      router.setParams({ create: undefined } as never);
       if (user) {
-        setCreateModalOpen(true);
+        router.push('/teams/create' as never);
       } else {
         router.push('/login');
       }
@@ -280,12 +281,7 @@ export default function TeamsScreen() {
       router.push('/login');
       return;
     }
-    setBannerError(null);
-    setCreateDraft((prev) => ({
-      ...prev,
-      captainName: prev.captainName || user.name || '',
-    }));
-    setCreateModalOpen(true);
+    router.push('/teams/create' as never);
   };
 
   const handleCreateTeam = async () => {

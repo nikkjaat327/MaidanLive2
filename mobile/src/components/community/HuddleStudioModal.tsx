@@ -492,10 +492,12 @@ function DraggableTextLayer({
 /* ──────────────── Main Huddle Studio Modal ──────────────── */
 export function HuddleStudioModal({
   open,
+  initialMode = 'pick',
   onClose,
   onCreated,
 }: {
   open: boolean;
+  initialMode?: 'pick' | 'text';
   onClose: () => void;
   onCreated: (huddle: HuddleItem) => void;
 }) {
@@ -653,6 +655,19 @@ export function HuddleStudioModal({
   useEffect(() => {
     if (open) {
       resetAll();
+      if (initialMode === 'text') {
+        setMode('text');
+        setPhase('compose');
+        setTimeout(() => {
+          setEditingTextId('__TEXT_CARD__');
+          setTextDraftValue('');
+          setTextDraftColor('#FFFFFF');
+          setTextDraftFont('classic');
+          setTextDraftBg('none');
+          setTextDraftAlign('center');
+          setTextEditOpen(true);
+        }, 120);
+      }
       void loadHuddleDrafts().then(setDrafts);
       void teamsApi
         .getMyTeams()
@@ -667,7 +682,7 @@ export function HuddleStudioModal({
           setMyTeams([]);
         });
     }
-  }, [open, resetAll]);
+  }, [open, initialMode, resetAll]);
 
   const currentSnapshot = useCallback((): EditorSnapshot => {
     return {

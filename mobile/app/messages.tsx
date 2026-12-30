@@ -315,6 +315,11 @@ export function MessagesScreenContent() {
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeConvIdRef = useRef<string>('');
   const openReqSeqRef = useRef(0);
+  const msgOffsetsRef = useRef<Record<string, number>>({});
+  const skipAutoScrollRef = useRef(false);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const highlightAnim = useRef(new Animated.Value(0)).current;
+  const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
   const conversationCacheRef = useRef<
     Map<string, { conversation: DirectConversationItem; messages: DirectMessageItem[]; updatedAt: number }>
   >(new Map());
@@ -334,9 +339,83 @@ export function MessagesScreenContent() {
     [focusComposer]
   );
 
+  const scrollToReferencedMessage = useCallback(
+    (targetId?: string | null) => {
+      if (!targetId) return;
+      const targetExists = messages.some((m) => m.id === targetId);
+      if (!targetExists) {
+        showToast(
+          tr('Original message is not loaded in this view.', 'मूल मैसेज यहाँ लोड नहीं है।'),
+          'info',
+          2600
+        );
+        return;
+      }
+      const hadFilter = Boolean(inChatQuery.trim());
+      if (hadFilter) {
+        setInChatQuery('');
+      }
+      skipAutoScrollRef.current = true;
+      const performJump = () => {
+        const y = msgOffsetsRef.current[targetId];
+        if (typeof y !== 'number') {
+          skipAutoScrollRef.current = false;
+          showToast(
+            tr('Original message is not loaded in this view.', 'मूल मैसेज यहाँ लोड नहीं है।'),
+            'info',
+            2600
+          );
+          return;
+        }
+        triggerLightHaptic();
+        chatScrollRef.current?.scrollTo({
+          y: Math.max(0, y - 96),
+          animated: true,
+        });
+        if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+        setHighlightedMsgId(targetId);
+        highlightAnim.setValue(0);
+        Animated.sequence([
+          Animated.timing(highlightAnim, {
+            toValue: 1,
+            duration: 180,
+            useNativeDriver: true,
+          }),
+          Animated.delay(900),
+          Animated.timing(highlightAnim, {
+            toValue: 0,
+            duration: 600,
+            useNativeDriver: true,
+          }),
+        ]).start(() => {
+          setHighlightedMsgId((curr) => (curr === targetId ? null : curr));
+        });
+        highlightTimerRef.current = setTimeout(() => {
+          skipAutoScrollRef.current = false;
+        }, 2200);
+      };
+
+      if (hadFilter) {
+        setTimeout(performJump, 120);
+      } else {
+        performJump();
+      }
+    },
+    [messages, inChatQuery, highlightAnim, tr, showToast]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+    };
+  }, []);
+
   const closeChatModal = useCallback(() => {
     openReqSeqRef.current += 1;
     activeConvIdRef.current = '';
+    msgOffsetsRef.current = {};
+    skipAutoScrollRef.current = false;
+    setHighlightedMsgId(null);
     setChatOpen(false);
     setActiveConv(null);
     setMessages([]);
@@ -348,6 +427,7 @@ export function MessagesScreenContent() {
   }, []);
 
   const scrollToLatest = useCallback((animated = false) => {
+    skipAutoScrollRef.current = false;
     setTimeout(() => {
       chatScrollRef.current?.scrollToEnd({ animated });
     }, 40);
@@ -414,6 +494,9 @@ export function MessagesScreenContent() {
 
       setActiveConv(fallbackConv);
       setMessages(cached ? cached.messages : []);
+      msgOffsetsRef.current = {};
+      skipAutoScrollRef.current = false;
+      setHighlightedMsgId(null);
       setChatLoading(!cached);
       setReplyTarget(null);
       setPeerTypingName(null);
@@ -1791,7 +1874,7 @@ export function MessagesScreenContent() {
               contentContainerStyle={styles.chatScroll}
               keyboardShouldPersistTaps="handled"
               onContentSizeChange={() => {
-                if (!inChatQuery.trim()) {
+                if (!inChatQuery.trim() && !skipAutoScrollRef.current) {
                   chatScrollRef.current?.scrollToEnd({ animated: false });
                 }
               }}
@@ -1817,7 +1900,13 @@ export function MessagesScreenContent() {
 
                   if (msg.messageType === 'system') {
                     return (
-                      <View key={msg.id} style={{ gap: 6 }}>
+                      <View
+                        key={msg.id}
+                        style={{ gap: 6 }}
+                        onLayout={(e) => {
+                          msgOffsetsRef.current[msg.id] = e.nativeEvent.layout.y;
+                        }}
+                      >
                         {showDateDivider ? (
                           <View style={styles.datePill}>
                             <Text style={styles.datePillText}>
@@ -1858,8 +1947,16 @@ export function MessagesScreenContent() {
                       ? 'rgba(226,232,240,0.62)'
                       : '#64748B';
 
+                  const isHighlighted = highlightedMsgId === msg.id;
+
                   return (
-                    <View key={msg.id} style={{ gap: 6 }}>
+                    <View
+                      key={msg.id}
+                      style={{ gap: 6, width: '100%', position: 'relative' }}
+                      onLayout={(e) => {
+                        msgOffsetsRef.current[msg.id] = e.nativeEvent.layout.y;
+                      }}
+                    >
                       {showDateDivider ? (
                         <View style={styles.datePill}>
                           <Text style={styles.datePillText}>
@@ -1877,6 +1974,20 @@ export function MessagesScreenContent() {
                             mine ? { alignItems: 'flex-end' } : { alignItems: 'flex-start' },
                           ]}
                         >
+                        {isHighlighted ? (
+                          <Animated.View
+                            pointerEvents="none"
+                            style={[
+                              StyleSheet.absoluteFill,
+                              {
+                                backgroundColor: isDark
+                                  ? 'rgba(255,107,0,0.28)'
+                                  : 'rgba(255,107,0,0.18)',
+                                opacity: highlightAnim,
+                              },
+                            ]}
+                          />
+                        ) : null}
                         <Pressable
                           onLongPress={() => {
                             triggerMediumHaptic();
@@ -1896,14 +2007,21 @@ export function MessagesScreenContent() {
                           ) : null}
 
                           {msg.replyTo ? (
-                            <View
-                              style={[
+                            <Pressable
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                scrollToReferencedMessage(msg.replyTo?.id);
+                              }}
+                              style={({ pressed }) => [
                                 styles.replyQuote,
                                 {
                                   borderLeftColor: colors.brand,
                                   backgroundColor: isDark
-                                    ? 'rgba(0,0,0,0.22)'
-                                    : 'rgba(15,23,42,0.06)',
+                                    ? 'rgba(0,0,0,0.26)'
+                                    : mine
+                                      ? 'rgba(255,255,255,0.14)'
+                                      : 'rgba(15,23,42,0.06)',
+                                  opacity: pressed ? 0.72 : 1,
                                 },
                               ]}
                             >
@@ -1919,7 +2037,7 @@ export function MessagesScreenContent() {
                               >
                                 {msg.replyTo.text || msg.replyTo.messageType}
                               </Text>
-                            </View>
+                            </Pressable>
                           ) : null}
 
                           {/* WhatsApp-style Image bubble (single tap fullscreen) */}
@@ -2066,7 +2184,10 @@ export function MessagesScreenContent() {
                 ]}
               >
                 <CornerUpLeft size={15} color={colors.brand} />
-                <View style={{ flex: 1 }}>
+                <Pressable
+                  onPress={() => scrollToReferencedMessage(replyTarget.id)}
+                  style={{ flex: 1 }}
+                >
                   <Text style={[styles.replyBarLabel, { color: colors.brand }]}>
                     {tr('Replying to', 'जवाब:')} {replyTarget.sender?.name || 'Member'}
                   </Text>
@@ -2076,7 +2197,7 @@ export function MessagesScreenContent() {
                   >
                     {replyTarget.text || replyTarget.messageType}
                   </Text>
-                </View>
+                </Pressable>
                 <Pressable onPress={() => setReplyTarget(null)} hitSlop={8}>
                   <X size={17} color={colors.muted} />
                 </Pressable>
@@ -3010,7 +3131,7 @@ const styles = StyleSheet.create({
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   chatScroll: {
-    paddingHorizontal: 12,
+    paddingHorizontal: 0,
     paddingVertical: 12,
     gap: 8,
     flexGrow: 1,
@@ -3042,7 +3163,10 @@ const styles = StyleSheet.create({
   },
   msgWrap: {
     width: '100%',
+    paddingHorizontal: 12,
+    paddingVertical: 2,
     gap: 2,
+    position: 'relative',
   },
   bubble: {
     maxWidth: '82%',
