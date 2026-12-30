@@ -37,7 +37,8 @@ import {
   resolveApiMediaUrl,
 } from '../../src/api/client';
 import { ReelItem } from '../../src/types/models';
-import { COLORS } from '../../src/theme/colors';
+import { COLORS as BASE_COLORS } from '../../src/theme/colors';
+import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
 import { formatCompactCount } from '../../src/utils/formatters';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { ReelCommentsSheet } from '../../src/components/reels/ReelCommentsSheet';
@@ -52,6 +53,8 @@ type FeedMode = 'for-you' | 'verified' | 'following';
 const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
 
 export function ReelsScreenContent() {
+  const { COLORS } = useThemedColors();
+  const styles = useScreenStyles();
   const { tr } = useLanguage();
   const { dataSaver } = usePreferences();
   const [feedMode, setFeedMode] = useState<FeedMode>('for-you');
@@ -740,10 +743,16 @@ export function ReelsScreenContent() {
   );
 }
 
-const styles = StyleSheet.create({
+function useScreenStyles() {
+  const { COLORS } = useThemedColors();
+  return useMemo(() => createStyles(COLORS), [COLORS]);
+}
+
+const createStyles = (COLORS: LegacyThemedColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.black,
+    backgroundColor: COLORS.bg,
   },
   topBar: {
     flexDirection: 'row',
@@ -810,7 +819,7 @@ const styles = StyleSheet.create({
   },
   stage: {
     flex: 1,
-    backgroundColor: COLORS.black,
+    backgroundColor: COLORS.bg,
   },
   centerBox: {
     flex: 1,
@@ -925,7 +934,7 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   authorName: {
-    color: COLORS.white,
+    color: BASE_COLORS.white,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -935,12 +944,12 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   caption: {
-    color: COLORS.textPrimary,
+    color: '#F8FAFC',
     fontSize: 13,
     lineHeight: 18,
   },
   viewsText: {
-    color: COLORS.textSecondary,
+    color: '#CBD5E1',
     fontSize: 11,
     fontWeight: '600',
   },
