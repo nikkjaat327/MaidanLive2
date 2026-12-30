@@ -143,7 +143,9 @@ export interface ReelCommentItem {
 }
 
 export type SponsorPlacement =
+  | 'live_match'
   | 'home_feed'
+  | 'tournament_banner'
   | 'live_page'
   | 'match_detail'
   | 'tournament'
@@ -154,12 +156,16 @@ export interface SponsorData {
   _id?: string;
   name: string;
   logoUrl: string;
+  bannerUrl?: string;
+  imageUrl?: string;
   websiteUrl: string;
   contactInfo?: string;
   sponsorshipType: string;
   placement?: SponsorPlacement;
   tagline?: string;
   ctaText?: string;
+  isActive?: boolean;
+  isPublished?: boolean;
 }
 
 export interface ScoreHistoryItem {

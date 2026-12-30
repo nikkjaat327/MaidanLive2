@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
   Linking,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -10,16 +11,23 @@ import {
   Text,
   View,
 } from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
+  ArrowLeft,
   ExternalLink,
   Eye,
+  EyeOff,
+  MoreVertical,
+  PictureInPicture2,
   Play,
   Radio,
   RefreshCw,
   Share2,
+  Wifi,
+  X,
 } from 'lucide-react-native';
 import { matchApi } from '../../src/services/matchApi';
 import { homeApi } from '../../src/services/homeApi';
@@ -29,11 +37,14 @@ import {
   LiveScoreData,
   LiveStreamData,
   ScoreHistoryItem,
+  SponsorData,
 } from '../../src/types/models';
 import { COLORS } from '../../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
+import { useLanguage } from '../../src/context/LanguageContext';
 import {
   formatCompactCount,
+  getHeroScoreParts,
   resolveStreamThumbnailUrl,
 } from '../../src/utils/formatters';
 import { shareMatchStream } from '../../src/components/live/LiveMatchCards';
@@ -46,18 +57,23 @@ import {
   StatsSection,
   TimelineSection,
 } from '../../src/components/match/MatchDetailSections';
-import { InAppVideoPlayer, type VideoMomentMarker } from '../../src/components/common/InAppVideoPlayer';
+import { MatchSponsorCarousel } from '../../src/components/match/MatchSponsorCarousel';
+import {
+  InAppVideoPlayer,
+  type VideoMomentMarker,
+} from '../../src/components/common/InAppVideoPlayer';
 import { useMiniPlayer } from '../../src/context/MiniPlayerContext';
 import { usePreferences } from '../../src/context/PreferencesContext';
-import { getHeroScoreParts } from '../../src/utils/formatters';
+import { triggerLightHaptic } from '../../src/utils/haptics';
 
 type DetailTab = 'timeline' | 'stats' | 'squads' | 'highlights' | 'info';
 
 export default function LiveMatchDetailScreen() {
   const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
   const styles = useScreenStyles();
   const { minimizeStream, closeMiniPlayer } = useMiniPlayer();
-  const { spoilerFree } = usePreferences();
+  const { spoilerFree, setSpoilerFree, dataSaver, setDataSaver } = usePreferences();
   const { id, autoplay, start } = useLocalSearchParams<{
     id: string;
     autoplay?: string;
@@ -69,6 +85,8 @@ export default function LiveMatchDetailScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [socketConnected, setSocketConnected] = useState(false);
   const [playerActive, setPlayerActive] = useState(autoplay === '1');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [revealedScore, setRevealedScore] = useState(false);
   const [seekSeconds, setSeekSeconds] = useState<number | undefined>(() => {
     const parsed = Number(start);
     return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : undefined;
@@ -98,20 +116,34 @@ export default function LiveMatchDetailScreen() {
   const highlights = bundle?.highlights || [];
   const playerStats = bundle?.playerStats || [];
   const lineupPlayers = bundle?.lineupPlayers || { teamA: [], teamB: [] };
-  const publicSponsors = bundle?.publicSponsors || [];
+
+  // Merge real admin sponsors from the match bundle (NEVER mock data)
+  const publicSponsors = useMemo<SponsorData[]>(() => {
+    const list = Array.isArray(bundle?.publicSponsors) ? bundle!.publicSponsors : [];
+    const seen = new Set<string>();
+    const deduped: SponsorData[] = [];
+    for (const sp of list) {
+      const spId = String(sp?.id || sp?._id || '');
+      if (!spId || seen.has(spId)) continue;
+      if (sp.isActive === false || sp.isPublished === false) continue;
+      seen.add(spId);
+      deduped.push({ ...sp, id: spId });
+    }
+    return deduped;
+  }, [bundle?.publicSponsors]);
 
   useEffect(() => {
     if (!bundle?.stream) return;
     setLiveStreamOverride(bundle.stream);
     if (bundle.score) setLiveScoreOverride(bundle.score);
     setLiveHistoryOverride(bundle.history || []);
-    (bundle.publicSponsors || []).forEach((sp) => {
-      if (sp.id && !trackedSponsorsRef.current.has(sp.id)) {
-        trackedSponsorsRef.current.add(sp.id);
-        void homeApi.trackSponsorImpression(sp.id);
-      }
-    });
   }, [bundle]);
+
+  const handleSponsorImpression = useCallback((sponsorId: string) => {
+    if (!sponsorId || trackedSponsorsRef.current.has(sponsorId)) return;
+    trackedSponsorsRef.current.add(sponsorId);
+    void homeApi.trackSponsorImpression(sponsorId);
+  }, []);
 
   const refetchRef = useRef(detailQuery.refetch);
   refetchRef.current = detailQuery.refetch;
@@ -124,7 +156,7 @@ export default function LiveMatchDetailScreen() {
 
     const isSameMatch = (payload: any) =>
       !payload ||
-      !payload.liveStreamId && !payload.streamId && !payload.id ||
+      (!payload.liveStreamId && !payload.streamId && !payload.id) ||
       String(payload.liveStreamId || payload.streamId || payload.id) === matchId;
 
     const handleConnect = () => {
@@ -249,41 +281,49 @@ export default function LiveMatchDetailScreen() {
 
   const headerTitle = stream
     ? `${stream.teamAName} vs ${stream.teamBName}`
-    : 'Match Detail';
+    : tr('Match Detail', 'मैच विवरण');
+
+  const headerSubtitle = stream?.tournamentName || stream?.gameName || '';
 
   if (detailQuery.isPending && !stream) {
     return (
-      <>
-        <Stack.Screen options={{ title: headerTitle }} />
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <Stack.Screen options={{ headerShown: false }} />
         <View style={styles.centerState}>
           <ActivityIndicator size="small" color={COLORS.brand} />
-          <Text style={styles.stateText}>Loading match room...</Text>
+          <Text style={styles.stateText}>{tr('Loading match room...', 'मैच लोड हो रहा है...')}</Text>
         </View>
-      </>
+      </SafeAreaView>
     );
   }
 
   if ((detailQuery.isError || !stream) && !stream) {
     const errText = extractApiError(
       detailQuery.error,
-      'Unable to load this match. It may have been removed.'
+      tr('Unable to load this match. It may have been removed.', 'यह मैच लोड नहीं हो सका।')
     );
     return (
-      <>
-        <Stack.Screen options={{ title: 'Match' }} />
+      <SafeAreaView style={styles.container} edges={['top']}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <View style={styles.header}>
+          <Pressable onPress={() => router.back()} style={styles.headerIconBtn} hitSlop={8}>
+            <ArrowLeft size={21} color="#FFFFFF" />
+          </Pressable>
+          <Text style={styles.headerTitle}>{headerTitle}</Text>
+        </View>
         <View style={styles.centerState}>
           <AlertCircle size={24} color={COLORS.live} />
-          <Text style={styles.errorTitle}>Match unavailable</Text>
+          <Text style={styles.errorTitle}>{tr('Match unavailable', 'मैच उपलब्ध नहीं है')}</Text>
           <Text style={styles.stateText}>{errText}</Text>
           <Pressable
             onPress={() => void detailQuery.refetch()}
             style={styles.retryBtn}
           >
             <RefreshCw size={14} color={COLORS.white} />
-            <Text style={styles.retryBtnText}>Retry</Text>
+            <Text style={styles.retryBtnText}>{tr('Retry', 'पुनः प्रयास')}</Text>
           </Pressable>
         </View>
-      </>
+      </SafeAreaView>
     );
   }
 
@@ -298,13 +338,13 @@ export default function LiveMatchDetailScreen() {
     activeStream.activeViewers > 0 &&
     activeStream.viewerCountVisibility === 'public';
 
+  const shouldHideScore = spoilerFree && isEnded && !revealedScore;
   const heroScore = getHeroScoreParts({ ...activeStream, score });
-  const liveScorePillText =
-    spoilerFree && isEnded
-      ? ''
-      : score
-      ? `${activeStream.teamAName} ${heroScore.teamAText} – ${heroScore.teamBText} ${activeStream.teamBName}`
-      : '';
+  const liveScorePillText = shouldHideScore
+    ? ''
+    : score
+    ? `${activeStream.teamAName} ${heroScore.teamAText} – ${heroScore.teamBText} ${activeStream.teamBName}`
+    : '';
 
   const momentMarkers: VideoMomentMarker[] = highlights
     .filter((h) => typeof h.videoTimestampSeconds === 'number' && h.videoTimestampSeconds >= 0)
@@ -315,49 +355,113 @@ export default function LiveMatchDetailScreen() {
       kind: h.eventType,
     }));
 
+  const handleMinimizeToFloating = () => {
+    if (!watchUrl) return;
+    triggerLightHaptic();
+    minimizeStream({
+      matchId: activeStream.id || matchId,
+      url: watchUrl,
+      title: headerTitle,
+      subtitle: headerSubtitle,
+      posterUrl: thumb || undefined,
+      isLive,
+      startSeconds: seekSeconds,
+      paused: false,
+      muted: false,
+      scoreText: liveScorePillText || undefined,
+    });
+    setPlayerActive(false);
+  };
+
   const tabs: Array<{ key: DetailTab; label: string }> = [
-    { key: 'timeline', label: `Events (${history.length})` },
-    { key: 'stats', label: `Stats (${playerStats.length})` },
+    { key: 'timeline', label: `${tr('Events', 'इवेंट्स')} (${history.length})` },
+    {
+      key: 'stats',
+      label: playerStats.length > 0 ? `${tr('Stats', 'आँकड़े')} (${playerStats.length})` : tr('Stats', 'आँकड़े'),
+    },
     {
       key: 'squads',
-      label: `Squads (${lineupPlayers.teamA.length + lineupPlayers.teamB.length})`,
+      label: tr('Squads', 'स्क्वाड'),
     },
-    { key: 'highlights', label: `Highlights (${highlights.length})` },
-    { key: 'info', label: 'Info' },
+    {
+      key: 'highlights',
+      label: highlights.length > 0 ? `${tr('Highlights', 'हाइलाइट्स')} (${highlights.length})` : tr('Highlights', 'हाइलाइट्स'),
+    },
+    { key: 'info', label: tr('Info', 'जानकारी') },
   ];
 
   return (
-    <>
-      <Stack.Screen
-        options={{
-          title: headerTitle,
-          headerRight: () => (
+    <SafeAreaView style={styles.container} edges={['top']}>
+      <Stack.Screen options={{ headerShown: false }} />
+
+      {/* Custom Header matching reference screenshot */}
+      <View style={styles.header}>
+        <Pressable
+          onPress={() => router.back()}
+          style={styles.headerIconBtn}
+          hitSlop={8}
+          accessibilityLabel={tr('Go back', 'वापस जाएं')}
+        >
+          <ArrowLeft size={21} color="#FFFFFF" />
+        </Pressable>
+
+        <View style={styles.headerTitleWrap}>
+          <Text style={styles.headerTitle} numberOfLines={1}>
+            {headerTitle}
+          </Text>
+          {headerSubtitle ? (
+            <Text style={styles.headerSubtitle} numberOfLines={1}>
+              {headerSubtitle}
+            </Text>
+          ) : null}
+        </View>
+
+        <View style={styles.headerRightRow}>
+          {watchUrl ? (
             <Pressable
-              onPress={() => void shareMatchStream(activeStream)}
-              hitSlop={10}
-              accessibilityLabel="Share match"
+              onPress={handleMinimizeToFloating}
+              style={styles.headerIconBtn}
+              hitSlop={8}
+              accessibilityLabel={tr('Minimize to floating player', 'मिनी प्लेयर में खोलें')}
             >
-              <Share2 size={18} color={COLORS.textPrimary} />
+              <PictureInPicture2 size={19} color="#E2E8F0" />
             </Pressable>
-          ),
-        }}
-      />
+          ) : null}
+          <Pressable
+            onPress={() => void shareMatchStream(activeStream)}
+            style={styles.headerIconBtn}
+            hitSlop={8}
+            accessibilityLabel={tr('Share match', 'मैच शेयर करें')}
+          >
+            <Share2 size={19} color="#E2E8F0" />
+          </Pressable>
+          <Pressable
+            onPress={() => setMenuOpen(true)}
+            style={styles.headerIconBtn}
+            hitSlop={8}
+            accessibilityLabel={tr('More options', 'अधिक विकल्प')}
+          >
+            <MoreVertical size={19} color="#E2E8F0" />
+          </Pressable>
+        </View>
+      </View>
 
       <ScrollView
         ref={scrollRef}
-        style={styles.container}
+        style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={COLORS.brand}
-            colors={[COLORS.brand]}
-            progressBackgroundColor={COLORS.surface}
+            tintColor="#FF7900"
+            colors={['#FF7900']}
+            progressBackgroundColor="#0E1728"
           />
         }
       >
-        {/* Stream Video Player / Preview Banner */}
+        {/* Edge-to-Edge 16:9 Live / Replay Player */}
         {watchUrl && playerActive ? (
           <InAppVideoPlayer
             key={seekSeconds != null ? `seek-${seekSeconds}` : 'live'}
@@ -366,17 +470,18 @@ export default function LiveMatchDetailScreen() {
             title={headerTitle}
             autoPlay
             isLive={isLive}
+            isReplay={isEnded}
             scoreText={liveScorePillText || undefined}
             moments={momentMarkers}
             startSeconds={seekSeconds}
-            height={234}
+            height={224}
             showMinimizeButton
             onMinimize={(currentSeconds, paused, muted) => {
               minimizeStream({
                 matchId: activeStream.id || matchId,
                 url: watchUrl,
                 title: headerTitle,
-                subtitle: activeStream.tournamentName || activeStream.gameName,
+                subtitle: headerSubtitle,
                 posterUrl: thumb || undefined,
                 isLive,
                 startSeconds: currentSeconds > 0 ? currentSeconds : seekSeconds,
@@ -392,72 +497,93 @@ export default function LiveMatchDetailScreen() {
             }}
           />
         ) : (
-          <View style={styles.videoBox}>
+          <Pressable
+            onPress={() => {
+              if (watchUrl) {
+                triggerLightHaptic();
+                setPlayerActive(true);
+              }
+            }}
+            disabled={!watchUrl}
+            style={styles.videoBox}
+          >
             {thumb ? (
               <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             ) : (
               <View style={[StyleSheet.absoluteFill, styles.videoFallback]}>
-                <Radio size={30} color={COLORS.textMuted} />
+                <Radio size={30} color="#64748B" />
               </View>
             )}
             <View style={styles.videoScrim} />
 
+            {/* Top Row Badge + Viewers */}
             <View style={styles.videoTopRow}>
-              <View style={[styles.badge, isLive ? styles.liveBadge : styles.defaultBadge]}>
-                {isLive ? <View style={styles.liveDot} /> : null}
-                <Text style={styles.badgeText}>
-                  {isLive ? 'LIVE STREAM' : isEnded ? 'REPLAY' : 'UPCOMING'}
+              <View
+                style={[
+                  styles.videoBadge,
+                  isLive ? styles.liveBadge : styles.replayGlassBadge,
+                ]}
+              >
+                {isLive ? (
+                  <View style={styles.liveDot} />
+                ) : isEnded ? (
+                  <RefreshCw size={11} color="#FFFFFF" />
+                ) : null}
+                <Text style={styles.videoBadgeText}>
+                  {isLive ? 'LIVE' : isEnded ? 'REPLAY' : 'UPCOMING'}
                 </Text>
               </View>
+
               {showViewers ? (
                 <View style={styles.viewerChip}>
-                  <Eye size={12} color={COLORS.white} />
+                  <Eye size={12} color="#FFFFFF" />
                   <Text style={styles.viewerText}>
-                    {formatCompactCount(activeStream.activeViewers)} watching
+                    {formatCompactCount(activeStream.activeViewers)}
                   </Text>
+                </View>
+              ) : watchUrl ? (
+                <View style={styles.hdChip}>
+                  <Text style={styles.hdChipText}>{dataSaver ? 'SD' : 'HD'}</Text>
                 </View>
               ) : null}
             </View>
 
+            {/* Center Translucent Play Circle */}
             {watchUrl ? (
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                <Pressable
-                  onPress={() => setPlayerActive(true)}
-                  style={styles.watchBtn}
-                >
-                  <Play size={16} color={COLORS.white} fill={COLORS.white} />
-                  <Text style={styles.watchBtnText}>
-                    {isEnded ? 'Watch Replay In-App' : 'Watch Live In-App'}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => void Linking.openURL(watchUrl).catch(() => {})}
-                  style={[styles.viewerChip, { paddingVertical: 10, paddingHorizontal: 10 }]}
-                  accessibilityLabel="Open stream externally"
-                >
-                  <ExternalLink size={14} color={COLORS.white} />
-                </Pressable>
+              <View style={styles.centerPlayBtn}>
+                <Play size={26} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 3 }} />
               </View>
             ) : (
               <View style={styles.noStreamChip}>
                 <Text style={styles.noStreamText}>
                   {activeStream.status === 'UPCOMING'
-                    ? 'Broadcast link will go live before kickoff'
-                    : 'No external stream link attached yet'}
+                    ? tr('Broadcast link will go live before start', 'मैच शुरू होने से पहले लाइव लिंक आएगा')
+                    : tr('No stream link attached yet', 'अभी स्ट्रीम लिंक उपलब्ध नहीं है')}
                 </Text>
               </View>
             )}
-          </View>
+
+            {/* Spacer for balanced vertical centering */}
+            <View style={styles.videoBottomSpacer} />
+          </Pressable>
         )}
 
-        {/* Live Scoreboard */}
+        {/* Hero Scoreboard Card with signature angled orange corner glows */}
         <LiveScoreboardCard
           stream={activeStream}
           score={score}
           connected={socketConnected}
+          hideScore={shouldHideScore}
+          onRevealScore={() => setRevealedScore(true)}
         />
 
-        {/* Detail Tabs */}
+        {/* Real Admin-Published Sponsor / Ad Carousel (renders NOTHING if no active admin ads) */}
+        <MatchSponsorCarousel
+          sponsors={publicSponsors}
+          onImpression={handleSponsorImpression}
+        />
+
+        {/* Rounded Pill Tabs Strip */}
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -468,8 +594,11 @@ export default function LiveMatchDetailScreen() {
             return (
               <Pressable
                 key={tab.key}
-                onPress={() => setActiveTab(tab.key)}
-                style={[styles.tabBtn, active && styles.tabBtnActive]}
+                onPress={() => {
+                  triggerLightHaptic();
+                  setActiveTab(tab.key);
+                }}
+                style={[styles.tabPill, active && styles.tabPillActive]}
                 accessibilityState={{ selected: active }}
               >
                 <Text style={[styles.tabText, active && styles.tabTextActive]}>
@@ -509,7 +638,105 @@ export default function LiveMatchDetailScreen() {
           <MatchInfoSection stream={activeStream} sponsors={publicSponsors} />
         )}
       </ScrollView>
-    </>
+
+      {/* Overflow Options Sheet */}
+      <Modal
+        visible={menuOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setMenuOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setMenuOpen(false)}>
+          <Pressable style={styles.sheetCard} onPress={() => {}}>
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>{tr('Match Options', 'मैच विकल्प')}</Text>
+              <Pressable onPress={() => setMenuOpen(false)} hitSlop={8}>
+                <X size={18} color="#94A3B8" />
+              </Pressable>
+            </View>
+
+            {watchUrl ? (
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  handleMinimizeToFloating();
+                }}
+                style={styles.sheetRow}
+              >
+                <PictureInPicture2 size={17} color="#FF7900" />
+                <Text style={styles.sheetRowText}>
+                  {tr('Minimize to floating player', 'फ़्लोटिंग मिनी प्लेयर में खोलें')}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {isEnded ? (
+              <Pressable
+                onPress={() => {
+                  const next = !spoilerFree;
+                  setSpoilerFree(next);
+                  setRevealedScore(false);
+                  setMenuOpen(false);
+                }}
+                style={styles.sheetRow}
+              >
+                {spoilerFree ? (
+                  <Eye size={17} color="#FF7900" />
+                ) : (
+                  <EyeOff size={17} color="#94A3B8" />
+                )}
+                <Text style={styles.sheetRowText}>
+                  {spoilerFree
+                    ? tr('Show scores on replays', 'रीप्ले पर स्कोर दिखाएं')
+                    : tr('Hide scores (Spoiler-Free)', 'स्कोर छुपाएं (स्पॉइलर-फ़्री)')}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              onPress={() => {
+                setDataSaver(!dataSaver);
+                setMenuOpen(false);
+              }}
+              style={styles.sheetRow}
+            >
+              <Wifi size={17} color={dataSaver ? '#34D399' : '#94A3B8'} />
+              <Text style={styles.sheetRowText}>
+                {dataSaver
+                  ? tr('Data Saver: ON', 'डेटा सेवर: चालू')
+                  : tr('Data Saver: OFF', 'डेटा सेवर: बंद')}
+              </Text>
+            </Pressable>
+
+            {watchUrl ? (
+              <Pressable
+                onPress={() => {
+                  setMenuOpen(false);
+                  void Linking.openURL(watchUrl).catch(() => {});
+                }}
+                style={styles.sheetRow}
+              >
+                <ExternalLink size={17} color="#94A3B8" />
+                <Text style={styles.sheetRowText}>
+                  {tr('Open stream externally', 'स्ट्रीम बाहर खोलें')}
+                </Text>
+              </Pressable>
+            ) : null}
+
+            <Pressable
+              onPress={() => {
+                setMenuOpen(false);
+                void shareMatchStream(activeStream);
+              }}
+              style={styles.sheetRow}
+            >
+              <Share2 size={17} color="#94A3B8" />
+              <Text style={styles.sheetRowText}>{tr('Share match', 'मैच शेयर करें')}</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+    </SafeAreaView>
   );
 }
 
@@ -518,167 +745,262 @@ function useScreenStyles() {
   return useMemo(() => createStyles(COLORS), [COLORS]);
 }
 
-const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  scrollContent: {
-    paddingBottom: 32,
-    gap: 16,
-  },
-  centerState: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-    gap: 10,
-  },
-  errorTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  stateText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    textAlign: 'center',
-  },
-  retryBtn: {
-    marginTop: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.brand,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  retryBtnText: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  videoBox: {
-    width: '100%',
-    aspectRatio: 16 / 9,
-    backgroundColor: COLORS.surfaceElevated,
-    justifyContent: 'space-between',
-    padding: 14,
-  },
-  videoFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  videoScrim: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(7,13,26,0.46)',
-  },
-  videoTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 6,
-  },
-  liveBadge: {
-    backgroundColor: COLORS.live,
-  },
-  defaultBadge: {
-    backgroundColor: 'rgba(15,23,42,0.82)',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: COLORS.white,
-  },
-  badgeText: {
-    color: COLORS.white,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  viewerChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: 'rgba(0,0,0,0.68)',
-  },
-  viewerText: {
-    color: COLORS.white,
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  watchBtn: {
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: COLORS.brand,
-    paddingHorizontal: 18,
-    paddingVertical: 11,
-    borderRadius: 12,
-  },
-  watchBtnText: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  noStreamChip: {
-    alignSelf: 'center',
-    backgroundColor: 'rgba(7,13,26,0.78)',
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9,
-  },
-  noStreamText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '600',
-  },
-  tabsRow: {
-    paddingHorizontal: 16,
-    gap: 8,
-  },
-  tabBtn: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 10,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  tabBtnActive: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
-  },
-  tabText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  tabTextActive: {
-    color: COLORS.white,
-  },
-});
+const createStyles = (COLORS: LegacyThemedColors) =>
+  StyleSheet.create({
+    container: {
+      flex: 1,
+      backgroundColor: '#080E1D',
+    },
+    header: {
+      height: 58,
+      paddingHorizontal: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: '#080E1D',
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: 'rgba(148,163,184,0.16)',
+    },
+    headerIconBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    headerTitleWrap: {
+      flex: 1,
+      minWidth: 0,
+      gap: 1,
+    },
+    headerTitle: {
+      color: '#FFFFFF',
+      fontSize: 16,
+      fontWeight: '800',
+    },
+    headerSubtitle: {
+      color: '#94A3B8',
+      fontSize: 11,
+      fontWeight: '600',
+    },
+    headerRightRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+    },
+    scroll: {
+      flex: 1,
+      backgroundColor: '#080E1D',
+    },
+    scrollContent: {
+      paddingBottom: 98,
+      gap: 14,
+    },
+    centerState: {
+      flex: 1,
+      backgroundColor: '#080E1D',
+      alignItems: 'center',
+      justifyContent: 'center',
+      padding: 24,
+      gap: 10,
+    },
+    errorTitle: {
+      color: '#FFFFFF',
+      fontSize: 17,
+      fontWeight: '800',
+    },
+    stateText: {
+      color: '#94A3B8',
+      fontSize: 13,
+      textAlign: 'center',
+    },
+    retryBtn: {
+      marginTop: 6,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: '#FF7900',
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 10,
+    },
+    retryBtnText: {
+      color: '#FFFFFF',
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    videoBox: {
+      width: '100%',
+      aspectRatio: 16 / 9,
+      backgroundColor: '#020617',
+      justifyContent: 'space-between',
+      padding: 12,
+    },
+    videoFallback: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: '#0F172A',
+    },
+    videoScrim: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: 'rgba(2,6,23,0.34)',
+    },
+    videoTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    videoBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+    },
+    liveBadge: {
+      backgroundColor: '#EF4444',
+    },
+    replayGlassBadge: {
+      backgroundColor: 'rgba(10,16,28,0.72)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.28)',
+    },
+    liveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: '#FFFFFF',
+    },
+    videoBadgeText: {
+      color: '#FFFFFF',
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+    },
+    viewerChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 8,
+      backgroundColor: 'rgba(0,0,0,0.68)',
+    },
+    viewerText: {
+      color: '#FFFFFF',
+      fontSize: 11,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
+    },
+    hdChip: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 6,
+      backgroundColor: 'rgba(10,16,28,0.72)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.34)',
+    },
+    hdChipText: {
+      color: '#FFFFFF',
+      fontSize: 10,
+      fontWeight: '900',
+    },
+    centerPlayBtn: {
+      alignSelf: 'center',
+      width: 58,
+      height: 58,
+      borderRadius: 29,
+      backgroundColor: 'rgba(10,16,28,0.68)',
+      borderWidth: 1.5,
+      borderColor: 'rgba(255,255,255,0.45)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    noStreamChip: {
+      alignSelf: 'center',
+      backgroundColor: 'rgba(7,13,26,0.78)',
+      borderWidth: 1,
+      borderColor: 'rgba(148,163,184,0.28)',
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 9,
+    },
+    noStreamText: {
+      color: '#CBD5E1',
+      fontSize: 12,
+      fontWeight: '600',
+    },
+    videoBottomSpacer: {
+      height: 18,
+    },
+    tabsRow: {
+      paddingHorizontal: 14,
+      gap: 8,
+    },
+    tabPill: {
+      paddingHorizontal: 16,
+      paddingVertical: 9,
+      borderRadius: 999,
+      backgroundColor: '#0E1728',
+      borderWidth: 1,
+      borderColor: 'rgba(100,125,170,0.3)',
+    },
+    tabPillActive: {
+      backgroundColor: '#FF7900',
+      borderColor: '#FF7900',
+    },
+    tabText: {
+      color: '#CBD5E1',
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    tabTextActive: {
+      color: '#FFFFFF',
+      fontWeight: '800',
+    },
+    sheetBackdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(2,6,23,0.72)',
+      justifyContent: 'flex-end',
+    },
+    sheetCard: {
+      backgroundColor: '#0F172A',
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      borderTopWidth: 1,
+      borderColor: 'rgba(148,163,184,0.24)',
+      paddingHorizontal: 18,
+      paddingTop: 16,
+      paddingBottom: 34,
+      gap: 4,
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 8,
+    },
+    sheetTitle: {
+      color: '#F8FAFC',
+      fontSize: 15,
+      fontWeight: '800',
+    },
+    sheetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 13,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: 'rgba(148,163,184,0.14)',
+    },
+    sheetRowText: {
+      color: '#E2E8F0',
+      fontSize: 14,
+      fontWeight: '600',
+    },
+  });

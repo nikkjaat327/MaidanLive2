@@ -125,6 +125,7 @@ export interface InAppVideoPlayerProps {
   showFullscreenButton?: boolean;
   showMinimizeButton?: boolean;
   isLive?: boolean;
+  isReplay?: boolean;
   scoreText?: string;
   moments?: VideoMomentMarker[];
   startSeconds?: number;
@@ -143,6 +144,7 @@ export function InAppVideoPlayer({
   showFullscreenButton = true,
   showMinimizeButton = false,
   isLive = false,
+  isReplay = false,
   scoreText,
   moments = [],
   startSeconds,
@@ -912,8 +914,13 @@ export function InAppVideoPlayer({
                       <View style={styles.liveDot} />
                       <Text style={styles.liveBadgeText}>LIVE</Text>
                     </View>
+                  ) : isReplay ? (
+                    <View style={styles.replayBadge}>
+                      <RefreshCw size={11} color="#FFFFFF" />
+                      <Text style={styles.replayBadgeText}>REPLAY</Text>
+                    </View>
                   ) : null}
-                  {scoreText ? (
+                  {scoreText && isModal ? (
                     <View style={styles.scorePill}>
                       <Text style={styles.scorePillText} numberOfLines={1}>
                         {scoreText}
@@ -938,39 +945,28 @@ export function InAppVideoPlayer({
                     </Pressable>
                   ) : null}
 
-                  <Pressable
-                    onPress={() => {
-                      triggerLightHaptic();
-                      setLocked(true);
-                      setControlsVisible(true);
-                      scheduleHideControls();
-                    }}
-                    style={styles.iconBtn}
-                    accessibilityLabel="Lock screen controls"
-                  >
-                    <Lock size={14} color="#FFFFFF" />
-                  </Pressable>
+                  {isModal ? (
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setLocked(true);
+                        setControlsVisible(true);
+                        scheduleHideControls();
+                      }}
+                      style={styles.iconBtn}
+                      accessibilityLabel="Lock screen controls"
+                    >
+                      <Lock size={14} color="#FFFFFF" />
+                    </Pressable>
+                  ) : null}
 
-                  {showMinimizeButton && onMinimize ? (
+                  {showMinimizeButton && onMinimize && isModal ? (
                     <Pressable
                       onPress={handleMinimize}
                       style={styles.iconBtn}
                       accessibilityLabel="Minimize to floating mini-player"
                     >
                       <PictureInPicture2 size={14} color="#FFFFFF" />
-                    </Pressable>
-                  ) : null}
-
-                  {!isYt ? (
-                    <Pressable
-                      onPress={() => {
-                        triggerLightHaptic();
-                        setSettingsOpen(true);
-                      }}
-                      style={styles.iconBtn}
-                      accessibilityLabel="Player quality and speed settings"
-                    >
-                      <Settings2 size={14} color="#FFFFFF" />
                     </Pressable>
                   ) : null}
 
@@ -985,6 +981,21 @@ export function InAppVideoPlayer({
                       ) : (
                         <Maximize2 size={14} color="#FFFFFF" />
                       )}
+                    </Pressable>
+                  ) : null}
+
+                  {!isYt ? (
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setSettingsOpen(true);
+                      }}
+                      style={styles.hdPillBtn}
+                      accessibilityLabel="Video quality"
+                    >
+                      <Text style={styles.hdPillText}>
+                        {preferredQuality === 'saver' || dataSaver ? 'SD' : 'HD'}
+                      </Text>
                     </Pressable>
                   ) : null}
 
@@ -1117,11 +1128,15 @@ export function InAppVideoPlayer({
 
                 <View style={styles.bottomActionsRow}>
                   <View style={styles.bottomLeft}>
-                    <Pressable onPress={() => void toggleMute()} hitSlop={8}>
-                      {muted ? (
-                        <VolumeX size={17} color="#FFFFFF" />
+                    <Pressable
+                      onPress={() => void togglePlay()}
+                      hitSlop={8}
+                      accessibilityLabel={playing ? 'Pause' : 'Play'}
+                    >
+                      {playing ? (
+                        <Pause size={17} color="#FFFFFF" fill="#FFFFFF" />
                       ) : (
-                        <Volume2 size={17} color="#FFFFFF" />
+                        <Play size={17} color="#FFFFFF" fill="#FFFFFF" />
                       )}
                     </Pressable>
                     {behindLiveEdge ? (
@@ -1148,15 +1163,38 @@ export function InAppVideoPlayer({
                       </Pressable>
                     ) : null}
                     <Pressable
-                      onPress={cycleAspect}
-                      style={styles.miniPill}
-                      accessibilityLabel="Change video aspect ratio"
+                      onPress={() => void toggleMute()}
+                      hitSlop={8}
+                      accessibilityLabel={muted ? 'Unmute' : 'Mute'}
                     >
-                      <Scan size={11} color="#FFFFFF" />
-                      <Text style={styles.miniPillText}>
-                        {ASPECT_MODES[aspectIdx].label}
-                      </Text>
+                      {muted ? (
+                        <VolumeX size={17} color="#FFFFFF" />
+                      ) : (
+                        <Volume2 size={17} color="#FFFFFF" />
+                      )}
                     </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setSettingsOpen(true);
+                      }}
+                      hitSlop={8}
+                      accessibilityLabel="Playback settings"
+                    >
+                      <Settings2 size={16} color="#FFFFFF" />
+                    </Pressable>
+                    {isModal ? (
+                      <Pressable
+                        onPress={cycleAspect}
+                        style={styles.miniPill}
+                        accessibilityLabel="Change video aspect ratio"
+                      >
+                        <Scan size={11} color="#FFFFFF" />
+                        <Text style={styles.miniPillText}>
+                          {ASPECT_MODES[aspectIdx].label}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 </View>
               </View>
@@ -1532,6 +1570,37 @@ const styles = StyleSheet.create({
     fontSize: 9,
     fontWeight: '900',
     letterSpacing: 0.6,
+  },
+  replayBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: 'rgba(10,16,28,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.28)',
+  },
+  replayBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.7,
+  },
+  hdPillBtn: {
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: 'rgba(10,16,28,0.72)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.34)',
+  },
+  hdPillText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 0.4,
   },
   scorePill: {
     paddingHorizontal: 9,
