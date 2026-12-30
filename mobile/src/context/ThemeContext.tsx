@@ -102,10 +102,19 @@ export interface ThemePalette {
   emeraldSoft: string;
   amber: string;
   amberSoft: string;
+  sky: string;
+  skySoft: string;
+  violet: string;
+  violetSoft: string;
+  accentPink: string;
+  accentPinkSoft: string;
   dangerBg: string;
   dangerBorder: string;
   dangerText: string;
   overlay: string;
+  scrim: string;
+  glassBg: string;
+  glassBorder: string;
   white: string;
   black: string;
 }
@@ -184,10 +193,19 @@ function buildPalette(mode: ThemeMode, accent: AccentPreset): ThemePalette {
       emeraldSoft: 'rgba(16,185,129,0.18)',
       amber: '#F59E0B',
       amberSoft: 'rgba(245,158,11,0.18)',
+      sky: '#38BDF8',
+      skySoft: 'rgba(56,189,248,0.20)',
+      violet: '#A78BFA',
+      violetSoft: 'rgba(139,92,246,0.22)',
+      accentPink: '#F472B6',
+      accentPinkSoft: 'rgba(236,72,153,0.20)',
       dangerBg: 'rgba(239,68,68,0.14)',
       dangerBorder: 'rgba(239,68,68,0.38)',
       dangerText: '#F87171',
       overlay: 'rgba(2,6,23,0.72)',
+      scrim: 'rgba(2,6,23,0.34)',
+      glassBg: 'rgba(10,16,28,0.72)',
+      glassBorder: 'rgba(255,255,255,0.30)',
       white: '#FFFFFF',
       black: '#000000',
     };
@@ -217,10 +235,19 @@ function buildPalette(mode: ThemeMode, accent: AccentPreset): ThemePalette {
     emeraldSoft: '#E7FBEF',
     amber: '#D97706',
     amberSoft: '#FEF3C7',
+    sky: '#0284C7',
+    skySoft: '#E0F2FE',
+    violet: '#7C3AED',
+    violetSoft: '#F3E8FF',
+    accentPink: '#DB2777',
+    accentPinkSoft: '#FCE7F3',
     dangerBg: '#FFF5F5',
     dangerBorder: '#FECACA',
     dangerText: '#DC2626',
     overlay: 'rgba(2,6,23,0.58)',
+    scrim: 'rgba(2,6,23,0.30)',
+    glassBg: 'rgba(15,23,42,0.68)',
+    glassBorder: 'rgba(255,255,255,0.32)',
     white: '#FFFFFF',
     black: '#000000',
   };

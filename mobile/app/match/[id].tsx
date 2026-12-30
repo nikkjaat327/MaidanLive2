@@ -39,8 +39,7 @@ import {
   ScoreHistoryItem,
   SponsorData,
 } from '../../src/types/models';
-import { COLORS } from '../../src/theme/colors';
-import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
+import { useTheme, type ThemePalette } from '../../src/context/ThemeContext';
 import { useLanguage } from '../../src/context/LanguageContext';
 import {
   formatCompactCount,
@@ -69,7 +68,7 @@ import { triggerLightHaptic } from '../../src/utils/haptics';
 type DetailTab = 'timeline' | 'stats' | 'squads' | 'highlights' | 'info';
 
 export default function LiveMatchDetailScreen() {
-  const { COLORS } = useThemedColors();
+  const { colors } = useTheme();
   const { tr } = useLanguage();
   const styles = useScreenStyles();
   const { minimizeStream, closeMiniPlayer } = useMiniPlayer();
@@ -290,7 +289,7 @@ export default function LiveMatchDetailScreen() {
       <SafeAreaView style={styles.container} edges={['top']}>
         <Stack.Screen options={{ headerShown: false }} />
         <View style={styles.centerState}>
-          <ActivityIndicator size="small" color={COLORS.brand} />
+          <ActivityIndicator size="small" color={colors.brand} />
           <Text style={styles.stateText}>{tr('Loading match room...', 'मैच लोड हो रहा है...')}</Text>
         </View>
       </SafeAreaView>
@@ -307,19 +306,19 @@ export default function LiveMatchDetailScreen() {
         <Stack.Screen options={{ headerShown: false }} />
         <View style={styles.header}>
           <Pressable onPress={() => router.back()} style={styles.headerIconBtn} hitSlop={8}>
-            <ArrowLeft size={21} color="#FFFFFF" />
+            <ArrowLeft size={21} color={colors.text} />
           </Pressable>
           <Text style={styles.headerTitle}>{headerTitle}</Text>
         </View>
         <View style={styles.centerState}>
-          <AlertCircle size={24} color={COLORS.live} />
+          <AlertCircle size={24} color={colors.live} />
           <Text style={styles.errorTitle}>{tr('Match unavailable', 'मैच उपलब्ध नहीं है')}</Text>
           <Text style={styles.stateText}>{errText}</Text>
           <Pressable
             onPress={() => void detailQuery.refetch()}
             style={styles.retryBtn}
           >
-            <RefreshCw size={14} color={COLORS.white} />
+            <RefreshCw size={14} color={colors.white} />
             <Text style={styles.retryBtnText}>{tr('Retry', 'पुनः प्रयास')}</Text>
           </Pressable>
         </View>
@@ -402,7 +401,7 @@ export default function LiveMatchDetailScreen() {
           hitSlop={8}
           accessibilityLabel={tr('Go back', 'वापस जाएं')}
         >
-          <ArrowLeft size={21} color="#FFFFFF" />
+          <ArrowLeft size={21} color={colors.text} />
         </Pressable>
 
         <View style={styles.headerTitleWrap}>
@@ -424,7 +423,7 @@ export default function LiveMatchDetailScreen() {
               hitSlop={8}
               accessibilityLabel={tr('Minimize to floating player', 'मिनी प्लेयर में खोलें')}
             >
-              <PictureInPicture2 size={19} color="#E2E8F0" />
+              <PictureInPicture2 size={19} color={colors.icon} />
             </Pressable>
           ) : null}
           <Pressable
@@ -433,7 +432,7 @@ export default function LiveMatchDetailScreen() {
             hitSlop={8}
             accessibilityLabel={tr('Share match', 'मैच शेयर करें')}
           >
-            <Share2 size={19} color="#E2E8F0" />
+            <Share2 size={19} color={colors.icon} />
           </Pressable>
           <Pressable
             onPress={() => setMenuOpen(true)}
@@ -441,7 +440,7 @@ export default function LiveMatchDetailScreen() {
             hitSlop={8}
             accessibilityLabel={tr('More options', 'अधिक विकल्प')}
           >
-            <MoreVertical size={19} color="#E2E8F0" />
+            <MoreVertical size={19} color={colors.icon} />
           </Pressable>
         </View>
       </View>
@@ -455,9 +454,9 @@ export default function LiveMatchDetailScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor="#FF7900"
-            colors={['#FF7900']}
-            progressBackgroundColor="#0E1728"
+            tintColor={colors.brand}
+            colors={[colors.brand]}
+            progressBackgroundColor={colors.surface}
           />
         }
       >
@@ -511,7 +510,7 @@ export default function LiveMatchDetailScreen() {
               <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
             ) : (
               <View style={[StyleSheet.absoluteFill, styles.videoFallback]}>
-                <Radio size={30} color="#64748B" />
+                <Radio size={30} color={colors.muted} />
               </View>
             )}
             <View style={styles.videoScrim} />
@@ -527,7 +526,7 @@ export default function LiveMatchDetailScreen() {
                 {isLive ? (
                   <View style={styles.liveDot} />
                 ) : isEnded ? (
-                  <RefreshCw size={11} color="#FFFFFF" />
+                  <RefreshCw size={11} color={colors.white} />
                 ) : null}
                 <Text style={styles.videoBadgeText}>
                   {isLive ? 'LIVE' : isEnded ? 'REPLAY' : 'UPCOMING'}
@@ -536,7 +535,7 @@ export default function LiveMatchDetailScreen() {
 
               {showViewers ? (
                 <View style={styles.viewerChip}>
-                  <Eye size={12} color="#FFFFFF" />
+                  <Eye size={12} color={colors.white} />
                   <Text style={styles.viewerText}>
                     {formatCompactCount(activeStream.activeViewers)}
                   </Text>
@@ -551,7 +550,7 @@ export default function LiveMatchDetailScreen() {
             {/* Center Translucent Play Circle */}
             {watchUrl ? (
               <View style={styles.centerPlayBtn}>
-                <Play size={26} color="#FFFFFF" fill="#FFFFFF" style={{ marginLeft: 3 }} />
+                <Play size={26} color={colors.white} fill={colors.white} style={{ marginLeft: 3 }} />
               </View>
             ) : (
               <View style={styles.noStreamChip}>
@@ -651,7 +650,7 @@ export default function LiveMatchDetailScreen() {
             <View style={styles.sheetHeader}>
               <Text style={styles.sheetTitle}>{tr('Match Options', 'मैच विकल्प')}</Text>
               <Pressable onPress={() => setMenuOpen(false)} hitSlop={8}>
-                <X size={18} color="#94A3B8" />
+                <X size={18} color={colors.muted} />
               </Pressable>
             </View>
 
@@ -663,7 +662,7 @@ export default function LiveMatchDetailScreen() {
                 }}
                 style={styles.sheetRow}
               >
-                <PictureInPicture2 size={17} color="#FF7900" />
+                <PictureInPicture2 size={17} color={colors.brand} />
                 <Text style={styles.sheetRowText}>
                   {tr('Minimize to floating player', 'फ़्लोटिंग मिनी प्लेयर में खोलें')}
                 </Text>
@@ -681,9 +680,9 @@ export default function LiveMatchDetailScreen() {
                 style={styles.sheetRow}
               >
                 {spoilerFree ? (
-                  <Eye size={17} color="#FF7900" />
+                  <Eye size={17} color={colors.brand} />
                 ) : (
-                  <EyeOff size={17} color="#94A3B8" />
+                  <EyeOff size={17} color={colors.muted} />
                 )}
                 <Text style={styles.sheetRowText}>
                   {spoilerFree
@@ -700,7 +699,7 @@ export default function LiveMatchDetailScreen() {
               }}
               style={styles.sheetRow}
             >
-              <Wifi size={17} color={dataSaver ? '#34D399' : '#94A3B8'} />
+              <Wifi size={17} color={dataSaver ? colors.emerald : colors.muted} />
               <Text style={styles.sheetRowText}>
                 {dataSaver
                   ? tr('Data Saver: ON', 'डेटा सेवर: चालू')
@@ -716,7 +715,7 @@ export default function LiveMatchDetailScreen() {
                 }}
                 style={styles.sheetRow}
               >
-                <ExternalLink size={17} color="#94A3B8" />
+                <ExternalLink size={17} color={colors.muted} />
                 <Text style={styles.sheetRowText}>
                   {tr('Open stream externally', 'स्ट्रीम बाहर खोलें')}
                 </Text>
@@ -730,7 +729,7 @@ export default function LiveMatchDetailScreen() {
               }}
               style={styles.sheetRow}
             >
-              <Share2 size={17} color="#94A3B8" />
+              <Share2 size={17} color={colors.muted} />
               <Text style={styles.sheetRowText}>{tr('Share match', 'मैच शेयर करें')}</Text>
             </Pressable>
           </Pressable>
@@ -741,15 +740,15 @@ export default function LiveMatchDetailScreen() {
 }
 
 function useScreenStyles() {
-  const { COLORS } = useThemedColors();
-  return useMemo(() => createStyles(COLORS), [COLORS]);
+  const { colors } = useTheme();
+  return useMemo(() => createStyles(colors), [colors]);
 }
 
-const createStyles = (COLORS: LegacyThemedColors) =>
+const createStyles = (colors: ThemePalette) =>
   StyleSheet.create({
     container: {
       flex: 1,
-      backgroundColor: '#080E1D',
+      backgroundColor: colors.bg,
     },
     header: {
       height: 58,
@@ -757,9 +756,9 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      backgroundColor: '#080E1D',
+      backgroundColor: colors.headerBg,
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: 'rgba(148,163,184,0.16)',
+      borderBottomColor: colors.border,
     },
     headerIconBtn: {
       width: 36,
@@ -774,12 +773,12 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       gap: 1,
     },
     headerTitle: {
-      color: '#FFFFFF',
+      color: colors.text,
       fontSize: 16,
       fontWeight: '800',
     },
     headerSubtitle: {
-      color: '#94A3B8',
+      color: colors.muted,
       fontSize: 11,
       fontWeight: '600',
     },
@@ -790,7 +789,7 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     },
     scroll: {
       flex: 1,
-      backgroundColor: '#080E1D',
+      backgroundColor: colors.bg,
     },
     scrollContent: {
       paddingBottom: 98,
@@ -798,19 +797,19 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     },
     centerState: {
       flex: 1,
-      backgroundColor: '#080E1D',
+      backgroundColor: colors.bg,
       alignItems: 'center',
       justifyContent: 'center',
       padding: 24,
       gap: 10,
     },
     errorTitle: {
-      color: '#FFFFFF',
+      color: colors.text,
       fontSize: 17,
       fontWeight: '800',
     },
     stateText: {
-      color: '#94A3B8',
+      color: colors.muted,
       fontSize: 13,
       textAlign: 'center',
     },
@@ -819,27 +818,27 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
-      backgroundColor: '#FF7900',
+      backgroundColor: colors.brand,
       paddingHorizontal: 16,
       paddingVertical: 10,
       borderRadius: 10,
     },
     retryBtnText: {
-      color: '#FFFFFF',
+      color: colors.white,
       fontSize: 13,
       fontWeight: '700',
     },
     videoBox: {
       width: '100%',
       aspectRatio: 16 / 9,
-      backgroundColor: '#020617',
+      backgroundColor: colors.black,
       justifyContent: 'space-between',
       padding: 12,
     },
     videoFallback: {
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: '#0F172A',
+      backgroundColor: colors.surfaceMuted,
     },
     videoScrim: {
       position: 'absolute',
@@ -847,7 +846,7 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       right: 0,
       bottom: 0,
       left: 0,
-      backgroundColor: 'rgba(2,6,23,0.34)',
+      backgroundColor: colors.scrim,
     },
     videoTopRow: {
       flexDirection: 'row',
@@ -863,21 +862,21 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       borderRadius: 999,
     },
     liveBadge: {
-      backgroundColor: '#EF4444',
+      backgroundColor: colors.live,
     },
     replayGlassBadge: {
-      backgroundColor: 'rgba(10,16,28,0.72)',
+      backgroundColor: colors.glassBg,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.28)',
+      borderColor: colors.glassBorder,
     },
     liveDot: {
       width: 6,
       height: 6,
       borderRadius: 3,
-      backgroundColor: '#FFFFFF',
+      backgroundColor: colors.white,
     },
     videoBadgeText: {
-      color: '#FFFFFF',
+      color: colors.white,
       fontSize: 10,
       fontWeight: '800',
       letterSpacing: 0.7,
@@ -889,10 +888,10 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 8,
-      backgroundColor: 'rgba(0,0,0,0.68)',
+      backgroundColor: colors.overlay,
     },
     viewerText: {
-      color: '#FFFFFF',
+      color: colors.white,
       fontSize: 11,
       fontWeight: '700',
       fontVariant: ['tabular-nums'],
@@ -901,12 +900,12 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       paddingHorizontal: 8,
       paddingVertical: 4,
       borderRadius: 6,
-      backgroundColor: 'rgba(10,16,28,0.72)',
+      backgroundColor: colors.glassBg,
       borderWidth: 1,
-      borderColor: 'rgba(255,255,255,0.34)',
+      borderColor: colors.glassBorder,
     },
     hdChipText: {
-      color: '#FFFFFF',
+      color: colors.white,
       fontSize: 10,
       fontWeight: '900',
     },
@@ -915,23 +914,23 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       width: 58,
       height: 58,
       borderRadius: 29,
-      backgroundColor: 'rgba(10,16,28,0.68)',
+      backgroundColor: colors.glassBg,
       borderWidth: 1.5,
-      borderColor: 'rgba(255,255,255,0.45)',
+      borderColor: colors.glassBorder,
       alignItems: 'center',
       justifyContent: 'center',
     },
     noStreamChip: {
       alignSelf: 'center',
-      backgroundColor: 'rgba(7,13,26,0.78)',
+      backgroundColor: colors.overlay,
       borderWidth: 1,
-      borderColor: 'rgba(148,163,184,0.28)',
+      borderColor: colors.glassBorder,
       paddingHorizontal: 12,
       paddingVertical: 7,
       borderRadius: 9,
     },
     noStreamText: {
-      color: '#CBD5E1',
+      color: colors.white,
       fontSize: 12,
       fontWeight: '600',
     },
@@ -946,34 +945,34 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       paddingHorizontal: 16,
       paddingVertical: 9,
       borderRadius: 999,
-      backgroundColor: '#0E1728',
+      backgroundColor: colors.surface,
       borderWidth: 1,
-      borderColor: 'rgba(100,125,170,0.3)',
+      borderColor: colors.border,
     },
     tabPillActive: {
-      backgroundColor: '#FF7900',
-      borderColor: '#FF7900',
+      backgroundColor: colors.brand,
+      borderColor: colors.brand,
     },
     tabText: {
-      color: '#CBD5E1',
+      color: colors.textBody,
       fontSize: 12,
       fontWeight: '700',
     },
     tabTextActive: {
-      color: '#FFFFFF',
+      color: colors.white,
       fontWeight: '800',
     },
     sheetBackdrop: {
       flex: 1,
-      backgroundColor: 'rgba(2,6,23,0.72)',
+      backgroundColor: colors.overlay,
       justifyContent: 'flex-end',
     },
     sheetCard: {
-      backgroundColor: '#0F172A',
+      backgroundColor: colors.surface,
       borderTopLeftRadius: 20,
       borderTopRightRadius: 20,
       borderTopWidth: 1,
-      borderColor: 'rgba(148,163,184,0.24)',
+      borderColor: colors.borderStrong,
       paddingHorizontal: 18,
       paddingTop: 16,
       paddingBottom: 34,
@@ -986,7 +985,7 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       marginBottom: 8,
     },
     sheetTitle: {
-      color: '#F8FAFC',
+      color: colors.text,
       fontSize: 15,
       fontWeight: '800',
     },
@@ -996,10 +995,10 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       gap: 12,
       paddingVertical: 13,
       borderBottomWidth: StyleSheet.hairlineWidth,
-      borderBottomColor: 'rgba(148,163,184,0.14)',
+      borderBottomColor: colors.borderSoft,
     },
     sheetRowText: {
-      color: '#E2E8F0',
+      color: colors.textBody,
       fontSize: 14,
       fontWeight: '600',
     },

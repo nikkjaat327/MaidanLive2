@@ -42,7 +42,7 @@ import {
   Wifi,
   X,
 } from 'lucide-react-native';
-import { COLORS } from '../../theme/colors';
+import { useTheme, type ThemePalette } from '../../context/ThemeContext';
 import {
   usePreferences,
   type PreferredVideoQuality,
@@ -152,6 +152,8 @@ export function InAppVideoPlayer({
   onClose,
 }: InAppVideoPlayerProps) {
   const { tr } = useLanguage();
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
   const { preferredQuality, setPreferredQuality, dataSaver } = usePreferences();
 
   const videoRef = useRef<Video | null>(null);
@@ -713,7 +715,7 @@ export function InAppVideoPlayer({
             <View style={styles.fallbackBtns}>
               {effectiveUrl ? (
                 <Pressable onPress={handleManualRetry} style={styles.retryBtn}>
-                  <RefreshCw size={14} color="#FFFFFF" />
+                  <RefreshCw size={14} color={colors.white} />
                   <Text style={styles.externalBtnText}>{tr('Retry', 'पुनः प्रयास')}</Text>
                 </Pressable>
               ) : null}
@@ -722,7 +724,7 @@ export function InAppVideoPlayer({
                   onPress={() => void Linking.openURL(effectiveUrl).catch(() => {})}
                   style={styles.externalBtn}
                 >
-                  <ExternalLink size={14} color="#FFFFFF" />
+                  <ExternalLink size={14} color={colors.white} />
                   <Text style={styles.externalBtnText}>
                     {tr('Open Externally', 'बाहर खोलें')}
                   </Text>
@@ -754,7 +756,7 @@ export function InAppVideoPlayer({
                 onPress={() => void Linking.openURL(effectiveUrl).catch(() => {})}
                 style={styles.externalBtn}
               >
-                <ExternalLink size={14} color="#FFFFFF" />
+                <ExternalLink size={14} color={colors.white} />
                 <Text style={styles.externalBtnText}>{tr('Watch Live', 'लाइव देखें')}</Text>
               </Pressable>
             </View>
@@ -815,7 +817,7 @@ export function InAppVideoPlayer({
         {/* Loading / Reconnecting Pill */}
         {(loading || reconnecting) ? (
           <View pointerEvents="none" style={styles.loaderOverlay}>
-            <ActivityIndicator size="large" color={COLORS.brand} />
+            <ActivityIndicator size="large" color={colors.brand} />
             {reconnecting ? (
               <Text style={styles.reconnectingText}>
                 {tr(
@@ -837,9 +839,9 @@ export function InAppVideoPlayer({
             ]}
           >
             {seekRipple === 'left' ? (
-              <RotateCcw size={22} color="#FFFFFF" />
+              <RotateCcw size={22} color={colors.white} />
             ) : (
-              <RotateCw size={22} color="#FFFFFF" />
+              <RotateCw size={22} color={colors.white} />
             )}
             <Text style={styles.rippleText}>
               {seekRipple === 'left' ? '-10s' : '+10s'}
@@ -854,15 +856,15 @@ export function InAppVideoPlayer({
             style={[styles.hudCard, { opacity: hudOpacity }]}
           >
             {hudType === 'brightness' ? (
-              <Sun size={18} color="#FDE047" />
+              <Sun size={18} color={colors.amber} />
             ) : hudType === 'volume' ? (
               hudValue <= 0.02 ? (
-                <VolumeX size={18} color="#F8FAFC" />
+                <VolumeX size={18} color={colors.white} />
               ) : (
-                <Volume2 size={18} color="#F8FAFC" />
+                <Volume2 size={18} color={colors.white} />
               )
             ) : (
-              <Sparkles size={15} color={COLORS.brand} />
+              <Sparkles size={15} color={colors.brand} />
             )}
             {hudType !== 'info' ? (
               <View style={styles.hudTrack}>
@@ -885,7 +887,7 @@ export function InAppVideoPlayer({
               style={styles.unlockChip}
               accessibilityLabel="Unlock player controls"
             >
-              <Unlock size={15} color="#FFFFFF" />
+              <Unlock size={15} color={colors.white} />
               <Text style={styles.unlockText}>{tr('Tap to Unlock', 'अनलॉक करें')}</Text>
             </Pressable>
           ) : null
@@ -916,7 +918,7 @@ export function InAppVideoPlayer({
                     </View>
                   ) : isReplay ? (
                     <View style={styles.replayBadge}>
-                      <RefreshCw size={11} color="#FFFFFF" />
+                      <RefreshCw size={11} color={colors.white} />
                       <Text style={styles.replayBadgeText}>REPLAY</Text>
                     </View>
                   ) : null}
@@ -940,7 +942,7 @@ export function InAppVideoPlayer({
                       style={styles.saverHintBtn}
                       accessibilityLabel="Switch to Data Saver"
                     >
-                      <Wifi size={12} color="#FDE047" />
+                      <Wifi size={12} color={colors.amber} />
                       <Text style={styles.saverHintText}>{tr('Saver', 'सेवर')}</Text>
                     </Pressable>
                   ) : null}
@@ -956,7 +958,7 @@ export function InAppVideoPlayer({
                       style={styles.iconBtn}
                       accessibilityLabel="Lock screen controls"
                     >
-                      <Lock size={14} color="#FFFFFF" />
+                      <Lock size={14} color={colors.white} />
                     </Pressable>
                   ) : null}
 
@@ -966,7 +968,7 @@ export function InAppVideoPlayer({
                       style={styles.iconBtn}
                       accessibilityLabel="Minimize to floating mini-player"
                     >
-                      <PictureInPicture2 size={14} color="#FFFFFF" />
+                      <PictureInPicture2 size={14} color={colors.white} />
                     </Pressable>
                   ) : null}
 
@@ -977,9 +979,9 @@ export function InAppVideoPlayer({
                       accessibilityLabel={isModal ? 'Exit fullscreen' : 'Enter fullscreen'}
                     >
                       {isModal ? (
-                        <Minimize2 size={15} color="#FFFFFF" />
+                        <Minimize2 size={15} color={colors.white} />
                       ) : (
-                        <Maximize2 size={14} color="#FFFFFF" />
+                        <Maximize2 size={14} color={colors.white} />
                       )}
                     </Pressable>
                   ) : null}
@@ -1005,7 +1007,7 @@ export function InAppVideoPlayer({
                       style={styles.iconBtn}
                       accessibilityLabel="Close player"
                     >
-                      <X size={15} color="#FFFFFF" />
+                      <X size={15} color={colors.white} />
                     </Pressable>
                   ) : null}
                 </View>
@@ -1023,7 +1025,7 @@ export function InAppVideoPlayer({
                   style={styles.seekCircle}
                   accessibilityLabel="Rewind 10 seconds"
                 >
-                  <RotateCcw size={18} color="#FFFFFF" />
+                  <RotateCcw size={18} color={colors.white} />
                   <Text style={styles.seekCircleLabel}>10</Text>
                 </Pressable>
                 <Pressable
@@ -1032,9 +1034,9 @@ export function InAppVideoPlayer({
                   accessibilityLabel={playing ? 'Pause' : 'Play'}
                 >
                   {playing ? (
-                    <Pause size={24} color="#FFFFFF" fill="#FFFFFF" />
+                    <Pause size={24} color={colors.white} fill={colors.white} />
                   ) : (
-                    <Play size={24} color="#FFFFFF" fill="#FFFFFF" />
+                    <Play size={24} color={colors.white} fill={colors.white} />
                   )}
                 </Pressable>
                 <Pressable
@@ -1045,7 +1047,7 @@ export function InAppVideoPlayer({
                   style={styles.seekCircle}
                   accessibilityLabel="Forward 10 seconds"
                 >
-                  <RotateCw size={18} color="#FFFFFF" />
+                  <RotateCw size={18} color={colors.white} />
                   <Text style={styles.seekCircleLabel}>10</Text>
                 </Pressable>
               </View>
@@ -1134,9 +1136,9 @@ export function InAppVideoPlayer({
                       accessibilityLabel={playing ? 'Pause' : 'Play'}
                     >
                       {playing ? (
-                        <Pause size={17} color="#FFFFFF" fill="#FFFFFF" />
+                        <Pause size={17} color={colors.white} fill={colors.white} />
                       ) : (
-                        <Play size={17} color="#FFFFFF" fill="#FFFFFF" />
+                        <Play size={17} color={colors.white} fill={colors.white} />
                       )}
                     </Pressable>
                     {behindLiveEdge ? (
@@ -1168,9 +1170,9 @@ export function InAppVideoPlayer({
                       accessibilityLabel={muted ? 'Unmute' : 'Mute'}
                     >
                       {muted ? (
-                        <VolumeX size={17} color="#FFFFFF" />
+                        <VolumeX size={17} color={colors.white} />
                       ) : (
-                        <Volume2 size={17} color="#FFFFFF" />
+                        <Volume2 size={17} color={colors.white} />
                       )}
                     </Pressable>
                     <Pressable
@@ -1181,7 +1183,7 @@ export function InAppVideoPlayer({
                       hitSlop={8}
                       accessibilityLabel="Playback settings"
                     >
-                      <Settings2 size={16} color="#FFFFFF" />
+                      <Settings2 size={16} color={colors.white} />
                     </Pressable>
                     {isModal ? (
                       <Pressable
@@ -1189,7 +1191,7 @@ export function InAppVideoPlayer({
                         style={styles.miniPill}
                         accessibilityLabel="Change video aspect ratio"
                       >
-                        <Scan size={11} color="#FFFFFF" />
+                        <Scan size={11} color={colors.white} />
                         <Text style={styles.miniPillText}>
                           {ASPECT_MODES[aspectIdx].label}
                         </Text>
@@ -1241,13 +1243,13 @@ export function InAppVideoPlayer({
             <Pressable style={styles.sheetCard} onPress={() => {}}>
               <View style={styles.sheetHeader}>
                 <View style={styles.sheetTitleRow}>
-                  <Gauge size={16} color={COLORS.brand} />
+                  <Gauge size={16} color={colors.brand} />
                   <Text style={styles.sheetTitle}>
                     {tr('Playback Settings', 'प्लेबैक सेटिंग्स')}
                   </Text>
                 </View>
                 <Pressable onPress={() => setSettingsOpen(false)} hitSlop={8}>
-                  <X size={18} color="#CBD5E1" />
+                  <X size={18} color={colors.muted} />
                 </Pressable>
               </View>
 
@@ -1357,6 +1359,9 @@ export function VideoPlayerModal({
   loop = false,
   onClose,
 }: VideoPlayerModalProps) {
+  const { colors } = useTheme();
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
   return (
     <Modal
       visible={visible}
@@ -1376,7 +1381,7 @@ export function VideoPlayerModal({
                 style={styles.modalIconBtn}
                 accessibilityLabel="Open externally"
               >
-                <ExternalLink size={17} color="#FFFFFF" />
+                <ExternalLink size={17} color={colors.white} />
               </Pressable>
             ) : null}
             <Pressable
@@ -1384,7 +1389,7 @@ export function VideoPlayerModal({
               style={styles.modalIconBtn}
               accessibilityLabel="Close video"
             >
-              <X size={21} color="#FFFFFF" />
+              <X size={21} color={colors.white} />
             </Pressable>
           </View>
         </View>
@@ -1403,574 +1408,579 @@ export function VideoPlayerModal({
   );
 }
 
-const styles = StyleSheet.create({
-  wrapper: {
-    width: '100%',
-    position: 'relative',
-  },
-  stage: {
-    width: '100%',
-    backgroundColor: '#020617',
-    overflow: 'hidden',
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  modalVideoStage: {
-    flex: 1,
-    width: '100%',
-    backgroundColor: '#000000',
-    justifyContent: 'center',
-  },
-  loaderOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: 'rgba(2,6,23,0.42)',
-    gap: 8,
-  },
-  reconnectingText: {
-    color: '#F8FAFC',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  rippleBadge: {
-    position: 'absolute',
-    top: '38%',
-    alignItems: 'center',
-    justifyContent: 'center',
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(2,6,23,0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.22)',
-  },
-  rippleLeft: { left: 28 },
-  rippleRight: { right: 28 },
-  rippleText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-    marginTop: 2,
-  },
-  hudCard: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '34%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
-    backgroundColor: 'rgba(2,6,23,0.82)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-  },
-  hudTrack: {
-    width: 76,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.24)',
-    overflow: 'hidden',
-  },
-  hudFill: {
-    height: '100%',
-    backgroundColor: COLORS.brand,
-  },
-  hudLabel: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  unlockChip: {
-    position: 'absolute',
-    alignSelf: 'center',
-    bottom: 24,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 20,
-    backgroundColor: 'rgba(2,6,23,0.84)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  unlockText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  miniCornerScore: {
-    position: 'absolute',
-    top: 16,
-    left: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: 'rgba(2,6,23,0.7)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.16)',
-  },
-  miniCornerScoreText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  topBar: {
-    position: 'absolute',
-    top: 8,
-    left: 10,
-    right: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    zIndex: 12,
-  },
-  topBarModal: {
-    top: 16,
-    left: 20,
-    right: 20,
-  },
-  topLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  topRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 5,
-    backgroundColor: '#EF4444',
-  },
-  liveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#FFFFFF',
-  },
-  liveBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '900',
-    letterSpacing: 0.6,
-  },
-  replayBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
-    backgroundColor: 'rgba(10,16,28,0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-  },
-  replayBadgeText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.7,
-  },
-  hdPillBtn: {
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: 'rgba(10,16,28,0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.34)',
-  },
-  hdPillText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-  },
-  scorePill: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 6,
-    backgroundColor: 'rgba(2,6,23,0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,107,0,0.65)',
-    maxWidth: 210,
-  },
-  scorePillText: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  modalTitleText: {
-    flex: 1,
-    color: '#FFFFFF',
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  iconBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: 'rgba(2,6,23,0.76)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-  saverHintBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 5,
-    borderRadius: 12,
-    backgroundColor: 'rgba(2,6,23,0.78)',
-    borderWidth: 1,
-    borderColor: 'rgba(253,224,71,0.5)',
-  },
-  saverHintText: {
-    color: '#FDE047',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  centerControls: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 28,
-    zIndex: 10,
-  },
-  playMainCircle: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: 'rgba(255,107,0,0.9)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  seekCircle: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(2,6,23,0.68)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.2)',
-  },
-  seekCircleLabel: {
-    color: '#FFFFFF',
-    fontSize: 8,
-    fontWeight: '800',
-    marginTop: -2,
-  },
-  bottomBar: {
-    position: 'absolute',
-    left: 10,
-    right: 10,
-    bottom: 8,
-    gap: 6,
-    zIndex: 12,
-  },
-  bottomBarModal: {
-    left: 20,
-    right: 20,
-    bottom: 16,
-  },
-  momentsRail: {
-    gap: 6,
-    paddingBottom: 2,
-  },
-  momentChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    backgroundColor: 'rgba(15,23,42,0.85)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,107,0,0.55)',
-    maxWidth: 160,
-  },
-  momentTime: {
-    color: COLORS.brand,
-    fontSize: 10,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  momentLabel: {
-    color: '#F8FAFC',
-    fontSize: 10,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  ytMomentsBar: {
-    position: 'absolute',
-    left: 20,
-    right: 20,
-    bottom: 44,
-    zIndex: 15,
-  },
-  scrubberHit: {
-    height: 22,
-    justifyContent: 'center',
-  },
-  scrubberTrack: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.28)',
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  scrubberBuffer: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.45)',
-  },
-  scrubberFill: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    bottom: 0,
-    borderRadius: 2,
-    backgroundColor: COLORS.brand,
-  },
-  momentDot: {
-    position: 'absolute',
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#FDE047',
-    marginLeft: -3,
-  },
-  scrubberThumb: {
-    position: 'absolute',
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    backgroundColor: COLORS.brand,
-    borderWidth: 1.5,
-    borderColor: '#FFFFFF',
-    marginLeft: -6,
-  },
-  bottomActionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  bottomLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  bottomRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  timeText: {
-    color: '#F8FAFC',
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  goLiveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 5,
-    backgroundColor: '#EF4444',
-  },
-  goLiveText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '900',
-  },
-  miniPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 6,
-    backgroundColor: 'rgba(2,6,23,0.72)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.18)',
-  },
-  miniPillText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  fallbackOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: 'rgba(2,6,23,0.8)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    padding: 16,
-  },
-  fallbackTitle: {
-    color: '#F8FAFC',
-    fontSize: 13,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  fallbackBtns: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  retryBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#334155',
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 10,
-  },
-  externalBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.brand,
-    paddingHorizontal: 14,
-    paddingVertical: 9,
-    borderRadius: 10,
-  },
-  externalBtnText: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  sheetBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(2,6,23,0.72)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  sheetCard: {
-    width: '100%',
-    maxWidth: 340,
-    backgroundColor: '#0F172A',
-    borderRadius: 18,
-    padding: 18,
-    borderWidth: 1,
-    borderColor: 'rgba(148,163,184,0.28)',
-    gap: 12,
-  },
-  sheetHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sheetTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  sheetTitle: {
-    color: '#F8FAFC',
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  sheetSectionLabel: {
-    color: '#94A3B8',
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.6,
-  },
-  sheetRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 8,
-  },
-  sheetChip: {
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    borderRadius: 9,
-    backgroundColor: '#1E293B',
-    borderWidth: 1,
-    borderColor: 'rgba(148,163,184,0.24)',
-  },
-  sheetChipActive: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
-  },
-  sheetChipText: {
-    color: '#E2E8F0',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  sheetChipTextActive: {
-    color: '#FFFFFF',
-  },
-  sheetHint: {
-    color: '#94A3B8',
-    fontSize: 11,
-    lineHeight: 16,
-  },
-  modalRoot: {
-    flex: 1,
-    backgroundColor: '#000000',
-    justifyContent: 'center',
-  },
-  modalTopBar: {
-    position: 'absolute',
-    top: 40,
-    left: 14,
-    right: 14,
-    zIndex: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  modalTitle: {
-    flex: 1,
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  modalActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  modalIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: 'rgba(15,23,42,0.78)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-});
+const createStyles = (colors: ThemePalette) =>
+  StyleSheet.create({
+    wrapper: {
+      width: '100%',
+      position: 'relative',
+    },
+    stage: {
+      width: '100%',
+      backgroundColor: colors.black,
+      overflow: 'hidden',
+      position: 'relative',
+      justifyContent: 'center',
+    },
+    modalVideoStage: {
+      flex: 1,
+      width: '100%',
+      backgroundColor: colors.black,
+      justifyContent: 'center',
+    },
+    loaderOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.scrim,
+      gap: 8,
+    },
+    reconnectingText: {
+      color: colors.white,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    rippleBadge: {
+      position: 'absolute',
+      top: '38%',
+      alignItems: 'center',
+      justifyContent: 'center',
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    rippleLeft: { left: 28 },
+    rippleRight: { right: 28 },
+    rippleText: {
+      color: colors.white,
+      fontSize: 11,
+      fontWeight: '800',
+      marginTop: 2,
+    },
+    hudCard: {
+      position: 'absolute',
+      alignSelf: 'center',
+      top: '34%',
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 14,
+      paddingVertical: 10,
+      borderRadius: 12,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    hudTrack: {
+      width: 76,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.glassBorder,
+      overflow: 'hidden',
+    },
+    hudFill: {
+      height: '100%',
+      backgroundColor: colors.brand,
+    },
+    hudLabel: {
+      color: colors.white,
+      fontSize: 12,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    unlockChip: {
+      position: 'absolute',
+      alignSelf: 'center',
+      bottom: 24,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 14,
+      paddingVertical: 8,
+      borderRadius: 20,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    unlockText: {
+      color: colors.white,
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    miniCornerScore: {
+      position: 'absolute',
+      top: 16,
+      left: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    miniCornerScoreText: {
+      color: colors.white,
+      fontSize: 11,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    topBar: {
+      position: 'absolute',
+      top: 8,
+      left: 10,
+      right: 10,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      zIndex: 12,
+    },
+    topBarModal: {
+      top: 16,
+      left: 20,
+      right: 20,
+    },
+    topLeft: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    topRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    liveBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 5,
+      backgroundColor: colors.live,
+    },
+    liveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.white,
+    },
+    liveBadgeText: {
+      color: colors.white,
+      fontSize: 9,
+      fontWeight: '900',
+      letterSpacing: 0.6,
+    },
+    replayBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 999,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    replayBadgeText: {
+      color: colors.white,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.7,
+    },
+    hdPillBtn: {
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 6,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    hdPillText: {
+      color: colors.white,
+      fontSize: 10,
+      fontWeight: '900',
+      letterSpacing: 0.4,
+    },
+    scorePill: {
+      paddingHorizontal: 9,
+      paddingVertical: 3,
+      borderRadius: 6,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.brand,
+      maxWidth: 210,
+    },
+    scorePillText: {
+      color: colors.white,
+      fontSize: 11,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    modalTitleText: {
+      flex: 1,
+      color: colors.white,
+      fontSize: 13,
+      fontWeight: '800',
+    },
+    iconBtn: {
+      width: 30,
+      height: 30,
+      borderRadius: 15,
+      backgroundColor: colors.glassBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    saverHintBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 5,
+      borderRadius: 12,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.amber,
+    },
+    saverHintText: {
+      color: colors.amber,
+      fontSize: 10,
+      fontWeight: '800',
+    },
+    centerControls: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 28,
+      zIndex: 10,
+    },
+    playMainCircle: {
+      width: 56,
+      height: 56,
+      borderRadius: 28,
+      backgroundColor: colors.brand,
+      alignItems: 'center',
+      justifyContent: 'center',
+      opacity: 0.92,
+    },
+    seekCircle: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      backgroundColor: colors.glassBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    seekCircleLabel: {
+      color: colors.white,
+      fontSize: 8,
+      fontWeight: '800',
+      marginTop: -2,
+    },
+    bottomBar: {
+      position: 'absolute',
+      left: 10,
+      right: 10,
+      bottom: 8,
+      gap: 6,
+      zIndex: 12,
+    },
+    bottomBarModal: {
+      left: 20,
+      right: 20,
+      bottom: 16,
+    },
+    momentsRail: {
+      gap: 6,
+      paddingBottom: 2,
+    },
+    momentChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 8,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.brand,
+      maxWidth: 160,
+    },
+    momentTime: {
+      color: colors.brand,
+      fontSize: 10,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    momentLabel: {
+      color: colors.white,
+      fontSize: 10,
+      fontWeight: '700',
+      flexShrink: 1,
+    },
+    ytMomentsBar: {
+      position: 'absolute',
+      left: 20,
+      right: 20,
+      bottom: 44,
+      zIndex: 15,
+    },
+    scrubberHit: {
+      height: 22,
+      justifyContent: 'center',
+    },
+    scrubberTrack: {
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors.glassBorder,
+      position: 'relative',
+      justifyContent: 'center',
+    },
+    scrubberBuffer: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      borderRadius: 2,
+      backgroundColor: colors.white,
+      opacity: 0.42,
+    },
+    scrubberFill: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      borderRadius: 2,
+      backgroundColor: colors.brand,
+    },
+    momentDot: {
+      position: 'absolute',
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.amber,
+      marginLeft: -3,
+    },
+    scrubberThumb: {
+      position: 'absolute',
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      backgroundColor: colors.brand,
+      borderWidth: 1.5,
+      borderColor: colors.white,
+      marginLeft: -6,
+    },
+    bottomActionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    bottomLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+    },
+    bottomRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    timeText: {
+      color: colors.white,
+      fontSize: 11,
+      fontWeight: '700',
+      fontVariant: ['tabular-nums'],
+    },
+    goLiveBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 5,
+      backgroundColor: colors.live,
+    },
+    goLiveText: {
+      color: colors.white,
+      fontSize: 10,
+      fontWeight: '900',
+    },
+    miniPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 6,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    miniPillText: {
+      color: colors.white,
+      fontSize: 10,
+      fontWeight: '800',
+    },
+    fallbackOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: colors.overlay,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 10,
+      padding: 16,
+    },
+    fallbackTitle: {
+      color: colors.white,
+      fontSize: 13,
+      fontWeight: '700',
+      textAlign: 'center',
+    },
+    fallbackBtns: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    retryBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: 10,
+    },
+    externalBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      backgroundColor: colors.brand,
+      paddingHorizontal: 14,
+      paddingVertical: 9,
+      borderRadius: 10,
+    },
+    externalBtnText: {
+      color: colors.white,
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    sheetBackdrop: {
+      flex: 1,
+      backgroundColor: colors.overlay,
+      justifyContent: 'center',
+      alignItems: 'center',
+      padding: 24,
+    },
+    sheetCard: {
+      width: '100%',
+      maxWidth: 340,
+      backgroundColor: colors.surfaceElevated,
+      borderRadius: 18,
+      padding: 18,
+      borderWidth: 1,
+      borderColor: colors.border,
+      gap: 12,
+    },
+    sheetHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    sheetTitleRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    sheetTitle: {
+      color: colors.text,
+      fontSize: 15,
+      fontWeight: '800',
+    },
+    sheetSectionLabel: {
+      color: colors.muted,
+      fontSize: 11,
+      fontWeight: '800',
+      textTransform: 'uppercase',
+      letterSpacing: 0.6,
+    },
+    sheetRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    sheetChip: {
+      paddingHorizontal: 13,
+      paddingVertical: 8,
+      borderRadius: 9,
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    sheetChipActive: {
+      backgroundColor: colors.brand,
+      borderColor: colors.brand,
+    },
+    sheetChipText: {
+      color: colors.textBody,
+      fontSize: 12,
+      fontWeight: '700',
+    },
+    sheetChipTextActive: {
+      color: colors.white,
+    },
+    sheetHint: {
+      color: colors.muted,
+      fontSize: 11,
+      lineHeight: 16,
+    },
+    modalRoot: {
+      flex: 1,
+      backgroundColor: colors.black,
+      justifyContent: 'center',
+    },
+    modalTopBar: {
+      position: 'absolute',
+      top: 40,
+      left: 14,
+      right: 14,
+      zIndex: 20,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 12,
+    },
+    modalTitle: {
+      flex: 1,
+      color: colors.white,
+      fontSize: 14,
+      fontWeight: '800',
+    },
+    modalActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    modalIconBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors.glassBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+  });

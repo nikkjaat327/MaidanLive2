@@ -29,8 +29,7 @@ import {
   SponsorData,
 } from '../../types/models';
 import { resolveApiMediaUrl } from '../../api/client';
-import { COLORS } from '../../theme/colors';
-import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
+import { useTheme, type ThemePalette } from '../../context/ThemeContext';
 import {
   formatMatchTime,
   formatTournamentDateRange,
@@ -103,7 +102,7 @@ export function LiveScoreboardCard({
   hideScore?: boolean;
   onRevealScore?: () => void;
 }) {
-  const { COLORS } = useThemedColors();
+  const { colors, isDark } = useTheme();
   const styles = useScreenStyles();
   const mergedStream = score ? { ...stream, score } : stream;
   const parts = getHeroScoreParts(mergedStream);
@@ -138,22 +137,22 @@ export function LiveScoreboardCard({
 
   return (
     <View style={styles.scoreboardCard}>
-      {/* Deep navy gradient + signature orange bottom-corner accent wedges */}
+      {/* Theme-aware gradient backdrop + signature brand-accent bottom-corner wedges */}
       <Svg style={StyleSheet.absoluteFill} viewBox="0 0 360 132" preserveAspectRatio="none">
         <Defs>
           <LinearGradient id="sbBg" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0%" stopColor="#141F36" stopOpacity="1" />
-            <Stop offset="100%" stopColor="#091122" stopOpacity="1" />
+            <Stop offset="0%" stopColor={colors.surfaceElevated} stopOpacity="1" />
+            <Stop offset="100%" stopColor={colors.surface} stopOpacity="1" />
           </LinearGradient>
           <LinearGradient id="sbLeftWedge" x1="0" y1="1" x2="1" y2="0">
-            <Stop offset="0%" stopColor="#FF7900" stopOpacity="0.95" />
-            <Stop offset="65%" stopColor="#FF5500" stopOpacity="0.55" />
-            <Stop offset="100%" stopColor="#FF7900" stopOpacity="0" />
+            <Stop offset="0%" stopColor={colors.brand} stopOpacity={isDark ? '0.9' : '0.45'} />
+            <Stop offset="65%" stopColor={colors.brandDark} stopOpacity={isDark ? '0.5' : '0.22'} />
+            <Stop offset="100%" stopColor={colors.brand} stopOpacity="0" />
           </LinearGradient>
           <LinearGradient id="sbRightWedge" x1="1" y1="1" x2="0" y2="0">
-            <Stop offset="0%" stopColor="#FF7900" stopOpacity="0.95" />
-            <Stop offset="65%" stopColor="#FF5500" stopOpacity="0.55" />
-            <Stop offset="100%" stopColor="#FF7900" stopOpacity="0" />
+            <Stop offset="0%" stopColor={colors.brand} stopOpacity={isDark ? '0.9' : '0.45'} />
+            <Stop offset="65%" stopColor={colors.brandDark} stopOpacity={isDark ? '0.5' : '0.22'} />
+            <Stop offset="100%" stopColor={colors.brand} stopOpacity="0" />
           </LinearGradient>
         </Defs>
         <Rect x="0" y="0" width="360" height="132" fill="url(#sbBg)" />
@@ -167,10 +166,10 @@ export function LiveScoreboardCard({
           style={[
             styles.sbStatusPill,
             isLive
-              ? { backgroundColor: '#EF4444' }
+              ? { backgroundColor: colors.live }
               : isEnded
-              ? { backgroundColor: '#FF7900' }
-              : { backgroundColor: '#334155' },
+              ? { backgroundColor: colors.brand }
+              : { backgroundColor: colors.muted },
           ]}
         >
           {isLive ? <View style={styles.sbLiveDot} /> : null}
@@ -204,7 +203,7 @@ export function LiveScoreboardCard({
           </Text>
           {hideScore && onRevealScore ? (
             <Pressable onPress={onRevealScore} style={styles.revealBtn} hitSlop={8}>
-              <Eye size={11} color="#FF7900" />
+              <Eye size={11} color={colors.brand} />
               <Text style={styles.revealText}>Show Score</Text>
             </Pressable>
           ) : (
@@ -231,7 +230,7 @@ export function LiveScoreboardCard({
 
       {!hideScore && score?.winnerTeamName ? (
         <View style={styles.winnerRowCenter}>
-          <Trophy size={12} color={COLORS.amber} />
+          <Trophy size={12} color={colors.amber} />
           <Text style={styles.winnerText} numberOfLines={1}>
             {score.winnerTeamName}
             {score.winningMargin ? ` · ${score.winningMargin}` : ''}
@@ -242,7 +241,10 @@ export function LiveScoreboardCard({
   );
 }
 
-function getEventVisual(item: ScoreHistoryItem): {
+function getEventVisual(
+  item: ScoreHistoryItem,
+  colors: ThemePalette
+): {
   title: string;
   bg: string;
   color: string;
@@ -251,47 +253,47 @@ function getEventVisual(item: ScoreHistoryItem): {
   const raw = `${item.eventType || ''} ${item.eventCategory || ''} ${item.action || ''}`.toLowerCase();
 
   if (item.entryType === 'RESULT') {
-    return { title: 'Match Result', bg: 'rgba(16,185,129,0.2)', color: '#34D399', icon: 'trophy' };
+    return { title: 'Match Result', bg: colors.emeraldSoft, color: colors.emerald, icon: 'trophy' };
   }
   if (item.entryType === 'COMMENTARY') {
-    return { title: 'Commentary', bg: 'rgba(56,189,248,0.2)', color: '#38BDF8', icon: 'comment' };
+    return { title: 'Commentary', bg: colors.skySoft, color: colors.sky, icon: 'comment' };
   }
   if (raw.includes('bonus') || raw.includes('six') || raw.includes('super') || raw.includes('four')) {
     return {
       title: formatEventHeading(item.eventType || item.eventCategory || 'Bonus Point'),
-      bg: 'rgba(236,72,153,0.2)',
-      color: '#F472B6',
+      bg: colors.accentPinkSoft,
+      color: colors.accentPink,
       icon: 'gift',
     };
   }
   if (raw.includes('empty') || raw.includes('dot')) {
     return {
       title: formatEventHeading(item.eventType || item.eventCategory || 'Empty Raid'),
-      bg: 'rgba(139,92,246,0.22)',
-      color: '#A78BFA',
+      bg: colors.violetSoft,
+      color: colors.violet,
       icon: 'foot',
     };
   }
   if (raw.includes('tackle') || raw.includes('wicket') || raw.includes('out') || raw.includes('card')) {
     return {
       title: formatEventHeading(item.eventType || item.eventCategory || 'Key Event'),
-      bg: 'rgba(239,68,68,0.2)',
-      color: '#F87171',
+      bg: colors.liveSoft,
+      color: colors.live,
       icon: 'alert',
     };
   }
   if (raw.includes('touch') || raw.includes('raid') || raw.includes('goal') || raw.includes('point')) {
     return {
       title: formatEventHeading(item.eventType || item.eventCategory || 'Touch Point'),
-      bg: 'rgba(255,121,0,0.2)',
-      color: '#FF9A35',
+      bg: colors.brandSoft,
+      color: colors.brand,
       icon: 'hand',
     };
   }
   return {
     title: formatEventHeading(item.eventType || item.eventCategory || 'Update'),
-    bg: 'rgba(255,121,0,0.18)',
-    color: '#FF9A35',
+    bg: colors.brandSoft,
+    color: colors.brand,
     icon: 'activity',
   };
 }
@@ -313,13 +315,13 @@ export function TimelineSection({
   history: ScoreHistoryItem[];
   stream: LiveStreamData;
 }) {
-  const { COLORS } = useThemedColors();
+  const { colors } = useTheme();
   const styles = useScreenStyles();
   const visible = history.filter((item) => !item.reverted);
   if (visible.length === 0) {
     return (
       <View style={styles.emptyCard}>
-        <MessageSquare size={20} color={COLORS.textMuted} />
+        <MessageSquare size={20} color={colors.muted} />
         <Text style={styles.emptyTitle}>No events recorded yet</Text>
         <Text style={styles.emptyDesc}>
           Live score updates and commentary will appear here automatically.
@@ -331,7 +333,7 @@ export function TimelineSection({
   return (
     <View style={styles.timelineGroupCard}>
       {visible.map((item, idx) => {
-        const vis = getEventVisual(item);
+        const vis = getEventVisual(item, colors);
         const teamLabel =
           item.teamSide === 'A'
             ? stream.teamAName
@@ -403,12 +405,12 @@ export function TimelineSection({
 }
 
 export function StatsSection({ stats }: { stats: PlayerMatchStatRecord[] }) {
-  const { COLORS } = useThemedColors();
+  const { colors } = useTheme();
   const styles = useScreenStyles();
   if (stats.length === 0) {
     return (
       <View style={styles.emptyCard}>
-        <Award size={20} color={COLORS.textMuted} />
+        <Award size={20} color={colors.muted} />
         <Text style={styles.emptyTitle}>No player stats yet</Text>
         <Text style={styles.emptyDesc}>
           Individual player statistics will appear once recorded by the scorer.
@@ -494,12 +496,12 @@ export function SquadsSection({
   teamA: PlayerSummary[];
   teamB: PlayerSummary[];
 }) {
-  const { COLORS } = useThemedColors();
+  const { colors } = useTheme();
   const styles = useScreenStyles();
   if (teamA.length === 0 && teamB.length === 0) {
     return (
       <View style={styles.emptyCard}>
-        <Users size={20} color={COLORS.textMuted} />
+        <Users size={20} color={colors.muted} />
         <Text style={styles.emptyTitle}>Squads not published</Text>
         <Text style={styles.emptyDesc}>
           Team lineups will show up here once added by the match organizer.
@@ -548,12 +550,12 @@ export function HighlightsSection({
   stream: LiveStreamData;
   onJumpHighlight?: (seconds: number) => void;
 }) {
-  const { COLORS } = useThemedColors();
+  const { colors } = useTheme();
   const styles = useScreenStyles();
   if (highlights.length === 0) {
     return (
       <View style={styles.emptyCard}>
-        <Sparkles size={20} color={COLORS.textMuted} />
+        <Sparkles size={20} color={colors.muted} />
         <Text style={styles.emptyTitle}>No highlights yet</Text>
         <Text style={styles.emptyDesc}>
           Key moments tagged during the broadcast will appear here.
@@ -587,7 +589,7 @@ export function HighlightsSection({
             style={styles.highlightCard}
           >
             <View style={styles.hlTimeBadge}>
-              <Play size={11} color={COLORS.brand} fill={COLORS.brand} />
+              <Play size={11} color={colors.brand} fill={colors.brand} />
               <Text style={styles.hlTimeText}>{formatTimestamp(hl.videoTimestampSeconds)}</Text>
             </View>
             <View style={{ flex: 1, gap: 2 }}>
@@ -596,9 +598,9 @@ export function HighlightsSection({
               {hl.playerName ? <Text style={styles.eventMeta}>{hl.playerName}</Text> : null}
             </View>
             {canJumpInApp ? (
-              <Play size={15} color={COLORS.brand} fill={COLORS.brand} />
+              <Play size={15} color={colors.brand} fill={colors.brand} />
             ) : jumpUrl ? (
-              <ExternalLink size={15} color={COLORS.textMuted} />
+              <ExternalLink size={15} color={colors.muted} />
             ) : null}
           </Pressable>
         );
@@ -614,7 +616,7 @@ export function MatchInfoSection({
   stream: LiveStreamData;
   sponsors: SponsorData[];
 }) {
-  const { COLORS } = useThemedColors();
+  const { colors } = useTheme();
   const styles = useScreenStyles();
   const venueObj = typeof stream.venueId === 'object' && stream.venueId ? stream.venueId : null;
   const venueText =
@@ -626,12 +628,12 @@ export function MatchInfoSection({
       <View style={styles.infoCard}>
         <Text style={styles.infoHeading}>Match Details</Text>
         <View style={styles.infoRow}>
-          <Radio size={14} color={COLORS.textMuted} />
+          <Radio size={14} color={colors.muted} />
           <Text style={styles.infoText}>{stream.gameName || 'Sports Match'}</Text>
         </View>
         {stream.tournamentName ? (
           <View style={styles.infoRow}>
-            <Trophy size={14} color={COLORS.textMuted} />
+            <Trophy size={14} color={colors.muted} />
             <Text style={styles.infoText}>
               {stream.tournamentName}
               {stream.roundName ? ` · ${stream.roundName}` : ''}
@@ -639,7 +641,7 @@ export function MatchInfoSection({
           </View>
         ) : null}
         <View style={styles.infoRow}>
-          <Calendar size={14} color={COLORS.textMuted} />
+          <Calendar size={14} color={colors.muted} />
           <Text style={styles.infoText}>
             {stream.matchDate
               ? formatMatchTime(stream.matchDate)
@@ -648,7 +650,7 @@ export function MatchInfoSection({
         </View>
         {venueText ? (
           <View style={styles.infoRow}>
-            <MapPin size={14} color={COLORS.textMuted} />
+            <MapPin size={14} color={colors.muted} />
             <Text style={styles.infoText}>{venueText}</Text>
           </View>
         ) : null}
@@ -677,7 +679,7 @@ export function MatchInfoSection({
                   <Text style={styles.playerPos}>{sp.tagline || sp.sponsorshipType}</Text>
                 </View>
                 {/^https?:\/\//i.test(url) ? (
-                  <ExternalLink size={14} color={COLORS.textMuted} />
+                  <ExternalLink size={14} color={colors.muted} />
                 ) : null}
               </Pressable>
             );
@@ -689,389 +691,390 @@ export function MatchInfoSection({
 }
 
 function useScreenStyles() {
-  const { COLORS } = useThemedColors();
-  return useMemo(() => createStyles(COLORS), [COLORS]);
+  const { colors } = useTheme();
+  return useMemo(() => createStyles(colors), [colors]);
 }
 
-const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
-  scoreboardCard: {
-    marginHorizontal: 14,
-    backgroundColor: '#0E1728',
-    borderWidth: 1,
-    borderColor: 'rgba(100,125,170,0.38)',
-    borderRadius: 16,
-    paddingHorizontal: 14,
-    paddingTop: 12,
-    paddingBottom: 14,
-    overflow: 'hidden',
-    position: 'relative',
-    gap: 8,
-  },
-  sbTopBadgeWrap: {
-    alignItems: 'center',
-  },
-  sbStatusPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 12,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  sbLiveDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: '#FFFFFF',
-  },
-  sbStatusPillText: {
-    color: '#FFFFFF',
-    fontSize: 10,
-    fontWeight: '900',
-    letterSpacing: 0.7,
-  },
-  sbCenterRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    paddingHorizontal: 6,
-  },
-  sbTeamCol: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
-  },
-  sbCrestWrap: {
-    padding: 2,
-    borderRadius: 26,
-    backgroundColor: 'rgba(255,255,255,0.06)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-  },
-  sbTeamName: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '900',
-    letterSpacing: 0.4,
-    textAlign: 'center',
-  },
-  sbTeamSub: {
-    color: '#94A3B8',
-    fontSize: 10,
-    fontWeight: '600',
-  },
-  sbScoreCol: {
-    flex: 1.15,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 3,
-  },
-  sbHeroScore: {
-    color: '#FFFFFF',
-    fontSize: 34,
-    fontWeight: '900',
-    fontVariant: ['tabular-nums'],
-    letterSpacing: -0.5,
-  },
-  sbFinalLabel: {
-    color: '#CBD5E1',
-    fontSize: 11,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  revealBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 8,
-    backgroundColor: 'rgba(255,121,0,0.16)',
-  },
-  revealText: {
-    color: '#FF7900',
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  winnerRowCenter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 5,
-    paddingTop: 4,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(148,163,184,0.2)',
-  },
-  winnerText: {
-    color: COLORS.amber,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  listGap: {
-    paddingHorizontal: 14,
-    gap: 10,
-  },
-  emptyCard: {
-    marginHorizontal: 14,
-    padding: 24,
-    borderRadius: 16,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    gap: 6,
-  },
-  emptyTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  emptyDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    textAlign: 'center',
-    lineHeight: 17,
-  },
-  timelineGroupCard: {
-    marginHorizontal: 14,
-    backgroundColor: '#0E1728',
-    borderWidth: 1,
-    borderColor: 'rgba(100,125,170,0.28)',
-    borderRadius: 16,
-    overflow: 'hidden',
-  },
-  eventRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    paddingHorizontal: 13,
-    paddingVertical: 13,
-  },
-  eventRowDivider: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: 'rgba(148,163,184,0.18)',
-  },
-  eventIconTile: {
-    width: 38,
-    height: 38,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  eventTextCol: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  eventTopLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  eventHeading: {
-    color: '#F8FAFC',
-    fontSize: 13.5,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
-  eventTime: {
-    color: '#94A3B8',
-    fontSize: 10.5,
-    fontWeight: '600',
-    fontVariant: ['tabular-nums'],
-  },
-  eventAction: {
-    color: '#CBD5E1',
-    fontSize: 12,
-    fontWeight: '500',
-    lineHeight: 16,
-  },
-  eventMeta: {
-    color: '#64748B',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  statRowCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    padding: 12,
-  },
-  statPlayerWrap: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  statNameLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  statPlayerName: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  mvpBadge: {
-    backgroundColor: COLORS.brand,
-    paddingHorizontal: 5,
-    paddingVertical: 1,
-    borderRadius: 4,
-  },
-  mvpText: {
-    color: COLORS.white,
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  statTeam: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-  },
-  statMetrics: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  statMetricCell: {
-    alignItems: 'center',
-    minWidth: 28,
-  },
-  statMetricVal: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  statMetricLabel: {
-    color: COLORS.textMuted,
-    fontSize: 10,
-  },
-  squadCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 14,
-    padding: 14,
-    gap: 10,
-  },
-  squadHeading: {
-    color: COLORS.brand,
-    fontSize: 13,
-    fontWeight: '800',
-    letterSpacing: 0.2,
-  },
-  playerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 4,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-  },
-  playerJersey: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playerJerseyText: {
-    color: COLORS.textPrimary,
-    fontSize: 11,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  playerName: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  playerPos: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-  },
-  highlightCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    padding: 12,
-  },
-  hlTimeBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.brandSoft,
-    borderRadius: 7,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-  },
-  hlTimeText: {
-    color: COLORS.brand,
-    fontSize: 11,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  hlType: {
-    color: COLORS.textPrimary,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  hlDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  infoCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 14,
-    padding: 14,
-    gap: 10,
-  },
-  infoHeading: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  infoText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    flexShrink: 1,
-  },
-  infoDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.border,
-    paddingTop: 10,
-  },
-  sponsorRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 6,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-  },
-});
+const createStyles = (colors: ThemePalette) =>
+  StyleSheet.create({
+    scoreboardCard: {
+      marginHorizontal: 14,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.borderStrong,
+      borderRadius: 16,
+      paddingHorizontal: 14,
+      paddingTop: 12,
+      paddingBottom: 14,
+      overflow: 'hidden',
+      position: 'relative',
+      gap: 8,
+    },
+    sbTopBadgeWrap: {
+      alignItems: 'center',
+    },
+    sbStatusPill: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      paddingHorizontal: 12,
+      paddingVertical: 3,
+      borderRadius: 6,
+    },
+    sbLiveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: colors.white,
+    },
+    sbStatusPillText: {
+      color: colors.white,
+      fontSize: 10,
+      fontWeight: '900',
+      letterSpacing: 0.7,
+    },
+    sbCenterRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      paddingHorizontal: 6,
+    },
+    sbTeamCol: {
+      flex: 1,
+      alignItems: 'center',
+      gap: 6,
+      minWidth: 0,
+    },
+    sbCrestWrap: {
+      padding: 2,
+      borderRadius: 26,
+      backgroundColor: colors.surfaceMuted,
+      borderWidth: 1,
+      borderColor: colors.border,
+    },
+    sbTeamName: {
+      color: colors.text,
+      fontSize: 11.5,
+      fontWeight: '900',
+      letterSpacing: 0.4,
+      textAlign: 'center',
+    },
+    sbTeamSub: {
+      color: colors.muted,
+      fontSize: 10,
+      fontWeight: '600',
+    },
+    sbScoreCol: {
+      flex: 1.15,
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 3,
+    },
+    sbHeroScore: {
+      color: colors.text,
+      fontSize: 34,
+      fontWeight: '900',
+      fontVariant: ['tabular-nums'],
+      letterSpacing: -0.5,
+    },
+    sbFinalLabel: {
+      color: colors.textBody,
+      fontSize: 11,
+      fontWeight: '600',
+      textAlign: 'center',
+    },
+    revealBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 8,
+      backgroundColor: colors.brandSoft,
+    },
+    revealText: {
+      color: colors.brand,
+      fontSize: 10,
+      fontWeight: '800',
+    },
+    winnerRowCenter: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'center',
+      gap: 5,
+      paddingTop: 4,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+    },
+    winnerText: {
+      color: colors.amber,
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    listGap: {
+      paddingHorizontal: 14,
+      gap: 10,
+    },
+    emptyCard: {
+      marginHorizontal: 14,
+      padding: 24,
+      borderRadius: 16,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      alignItems: 'center',
+      gap: 6,
+    },
+    emptyTitle: {
+      color: colors.text,
+      fontSize: 14,
+      fontWeight: '700',
+    },
+    emptyDesc: {
+      color: colors.textBody,
+      fontSize: 12,
+      textAlign: 'center',
+      lineHeight: 17,
+    },
+    timelineGroupCard: {
+      marginHorizontal: 14,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 16,
+      overflow: 'hidden',
+    },
+    eventRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 12,
+      paddingHorizontal: 13,
+      paddingVertical: 13,
+    },
+    eventRowDivider: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.borderSoft,
+    },
+    eventIconTile: {
+      width: 38,
+      height: 38,
+      borderRadius: 11,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginTop: 2,
+    },
+    eventTextCol: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    eventTopLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    eventHeading: {
+      color: colors.text,
+      fontSize: 13.5,
+      fontWeight: '800',
+      flexShrink: 1,
+    },
+    eventTime: {
+      color: colors.muted,
+      fontSize: 10.5,
+      fontWeight: '600',
+      fontVariant: ['tabular-nums'],
+    },
+    eventAction: {
+      color: colors.textBody,
+      fontSize: 12,
+      fontWeight: '500',
+      lineHeight: 16,
+    },
+    eventMeta: {
+      color: colors.muted,
+      fontSize: 11,
+      fontWeight: '600',
+    },
+    statRowCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      padding: 12,
+    },
+    statPlayerWrap: {
+      flex: 1,
+      minWidth: 0,
+      gap: 2,
+    },
+    statNameLine: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    statPlayerName: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: '700',
+      flexShrink: 1,
+    },
+    mvpBadge: {
+      backgroundColor: colors.brand,
+      paddingHorizontal: 5,
+      paddingVertical: 1,
+      borderRadius: 4,
+    },
+    mvpText: {
+      color: colors.white,
+      fontSize: 9,
+      fontWeight: '800',
+    },
+    statTeam: {
+      color: colors.muted,
+      fontSize: 11,
+    },
+    statMetrics: {
+      flexDirection: 'row',
+      gap: 12,
+    },
+    statMetricCell: {
+      alignItems: 'center',
+      minWidth: 28,
+    },
+    statMetricVal: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    statMetricLabel: {
+      color: colors.muted,
+      fontSize: 10,
+    },
+    squadCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 14,
+      padding: 14,
+      gap: 10,
+    },
+    squadHeading: {
+      color: colors.brand,
+      fontSize: 13,
+      fontWeight: '800',
+      letterSpacing: 0.2,
+    },
+    playerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      paddingVertical: 4,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+    playerJersey: {
+      width: 30,
+      height: 30,
+      borderRadius: 8,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    playerJerseyText: {
+      color: colors.text,
+      fontSize: 11,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    playerName: {
+      color: colors.text,
+      fontSize: 13,
+      fontWeight: '700',
+    },
+    playerPos: {
+      color: colors.muted,
+      fontSize: 11,
+    },
+    highlightCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 12,
+      padding: 12,
+    },
+    hlTimeBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 4,
+      backgroundColor: colors.brandSoft,
+      borderRadius: 7,
+      paddingHorizontal: 8,
+      paddingVertical: 6,
+    },
+    hlTimeText: {
+      color: colors.brand,
+      fontSize: 11,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    hlType: {
+      color: colors.text,
+      fontSize: 12,
+      fontWeight: '800',
+    },
+    hlDesc: {
+      color: colors.textBody,
+      fontSize: 12,
+      lineHeight: 17,
+    },
+    infoCard: {
+      backgroundColor: colors.surface,
+      borderWidth: 1,
+      borderColor: colors.border,
+      borderRadius: 14,
+      padding: 14,
+      gap: 10,
+    },
+    infoHeading: {
+      color: colors.text,
+      fontSize: 14,
+      fontWeight: '800',
+    },
+    infoRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+    },
+    infoText: {
+      color: colors.textBody,
+      fontSize: 13,
+      flexShrink: 1,
+    },
+    infoDesc: {
+      color: colors.textBody,
+      fontSize: 13,
+      lineHeight: 19,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: colors.border,
+      paddingTop: 10,
+    },
+    sponsorRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingVertical: 6,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: colors.border,
+    },
+  });
