@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Modal,
@@ -8,15 +8,23 @@ import {
   StyleSheet,
   Text,
   View,
-} from 'react-native';
-import * as Clipboard from 'expo-clipboard';
-import * as FileSystem from 'expo-file-system';
-import * as MediaLibrary from 'expo-media-library';
-import Svg, { Rect } from 'react-native-svg';
-import { BadgeCheck, Check, Copy, Download, Share2, Shield, X } from 'lucide-react-native';
-import { useTheme } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
-import { useToast } from '../../context/ToastContext';
+} from "react-native";
+import * as Clipboard from "expo-clipboard";
+import * as FileSystem from "expo-file-system";
+import * as MediaLibrary from "expo-media-library";
+import Svg, { Circle, Line, Rect } from "react-native-svg";
+import {
+  BadgeCheck,
+  Check,
+  Copy,
+  Download,
+  Share2,
+  Shield,
+  X,
+} from "lucide-react-native";
+import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
+import { useToast } from "../../context/ToastContext";
 
 /* =========================================================================
  * Compact ISO/IEC 18004 QR Code Generator (Byte Mode, ECC Level L, V1–V5)
@@ -24,7 +32,6 @@ import { useToast } from '../../context/ToastContext';
  * ========================================================================= */
 
 const VERSION_SPECS = [
-  // [version, size, totalDataCodewords, ecCodewords, alignCenters]
   { v: 1, size: 21, dataBytes: 19, ecBytes: 7, align: [] as number[] },
   { v: 2, size: 25, dataBytes: 34, ecBytes: 10, align: [6, 18] },
   { v: 3, size: 29, dataBytes: 55, ecBytes: 15, align: [6, 22] },
@@ -95,17 +102,20 @@ function utf8Bytes(str: string): number[] {
         0xf0 | (code >> 18),
         0x80 | ((code >> 12) & 0x3f),
         0x80 | ((code >> 6) & 0x3f),
-        0x80 | (code & 0x3f)
+        0x80 | (code & 0x3f),
       );
     } else {
-      out.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+      out.push(
+        0xe0 | (code >> 12),
+        0x80 | ((code >> 6) & 0x3f),
+        0x80 | (code & 0x3f),
+      );
     }
   }
   return out;
 }
 
 function computeFormatBits(maskId: number): number {
-  // ECC Level L = 01
   const data = (0b01 << 3) | maskId;
   let rem = data << 10;
   for (let i = 14; i >= 10; i--) {
@@ -144,7 +154,6 @@ function encodeQrMatrix(input: string): boolean[][] {
     VERSION_SPECS[VERSION_SPECS.length - 1];
   const payload = bytes.slice(0, spec.dataBytes - 2);
 
-  // Build bit stream: mode (0100), byte count (8 bits), data, terminator, padding
   const bits: number[] = [];
   const pushBits = (val: number, len: number) => {
     for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
@@ -177,8 +186,12 @@ function encodeQrMatrix(input: string): boolean[][] {
   }
 
   const n = spec.size;
-  const base: boolean[][] = Array.from({ length: n }, () => new Array<boolean>(n).fill(false));
-  const reserved: boolean[][] = Array.from({ length: n }, () => new Array<boolean>(n).fill(false));
+  const base: boolean[][] = Array.from({ length: n }, () =>
+    new Array<boolean>(n).fill(false),
+  );
+  const reserved: boolean[][] = Array.from({ length: n }, () =>
+    new Array<boolean>(n).fill(false),
+  );
 
   const setModule = (r: number, c: number, val: boolean) => {
     if (r < 0 || c < 0 || r >= n || c >= n) return;
@@ -186,7 +199,6 @@ function encodeQrMatrix(input: string): boolean[][] {
     reserved[r][c] = true;
   };
 
-  // Finder patterns + separators
   const drawFinder = (tr: number, tc: number) => {
     for (let r = -1; r <= 7; r++) {
       for (let c = -1; c <= 7; c++) {
@@ -196,7 +208,11 @@ function encodeQrMatrix(input: string): boolean[][] {
         const inBorder = r === -1 || r === 7 || c === -1 || c === 7;
         const dark =
           !inBorder &&
-          (r === 0 || r === 6 || c === 0 || c === 6 || (r >= 2 && r <= 4 && c >= 2 && c <= 4));
+          (r === 0 ||
+            r === 6 ||
+            c === 0 ||
+            c === 6 ||
+            (r >= 2 && r <= 4 && c >= 2 && c <= 4));
         setModule(nr, nc, dark);
       }
     }
@@ -205,31 +221,32 @@ function encodeQrMatrix(input: string): boolean[][] {
   drawFinder(0, n - 7);
   drawFinder(n - 7, 0);
 
-  // Alignment patterns
   for (const ar of spec.align) {
     for (const ac of spec.align) {
-      if ((ar === 6 && ac === 6) || (ar === 6 && ac === n - 7) || (ar === n - 7 && ac === 6)) {
+      if (
+        (ar === 6 && ac === 6) ||
+        (ar === 6 && ac === n - 7) ||
+        (ar === n - 7 && ac === 6)
+      ) {
         continue;
       }
       for (let r = -2; r <= 2; r++) {
         for (let c = -2; c <= 2; c++) {
-          const dark = Math.max(Math.abs(r), Math.abs(c)) === 2 || (r === 0 && c === 0);
+          const dark =
+            Math.max(Math.abs(r), Math.abs(c)) === 2 || (r === 0 && c === 0);
           setModule(ar + r, ac + c, dark);
         }
       }
     }
   }
 
-  // Timing patterns
   for (let i = 8; i < n - 8; i++) {
     if (!reserved[6][i]) setModule(6, i, i % 2 === 0);
     if (!reserved[i][6]) setModule(i, 6, i % 2 === 0);
   }
 
-  // Dark module
   setModule(4 * spec.v + 9, 8, true);
 
-  // Reserve format info areas
   for (let i = 0; i <= 8; i++) {
     reserved[8][i] = true;
     reserved[i][8] = true;
@@ -239,7 +256,6 @@ function encodeQrMatrix(input: string): boolean[][] {
     reserved[i][8] = true;
   }
 
-  // Place data bits zig-zag
   let bitPtr = 0;
   let goingUp = true;
   for (let col = n - 1; col >= 1; col -= 2) {
@@ -255,7 +271,6 @@ function encodeQrMatrix(input: string): boolean[][] {
     goingUp = !goingUp;
   }
 
-  // Evaluate mask penalty for masks 0..7 and pick best
   const applyMask = (maskId: number): boolean[][] => {
     const mat = base.map((row) => row.slice());
     for (let r = 0; r < n; r++) {
@@ -282,7 +297,6 @@ function encodeQrMatrix(input: string): boolean[][] {
   for (let m = 0; m < 8; m++) {
     const mat = applyMask(m);
     let penalty = 0;
-    // Rule 1: runs of same color
     for (let r = 0; r < n; r++) {
       let run = 1;
       for (let c = 1; c < n; c++) {
@@ -307,11 +321,14 @@ function encodeQrMatrix(input: string): boolean[][] {
       }
       if (run >= 5) penalty += run - 2;
     }
-    // Rule 2: 2x2 blocks
     for (let r = 0; r < n - 1; r++) {
       for (let c = 0; c < n - 1; c++) {
         const v = mat[r][c];
-        if (v === mat[r][c + 1] && v === mat[r + 1][c] && v === mat[r + 1][c + 1]) {
+        if (
+          v === mat[r][c + 1] &&
+          v === mat[r + 1][c] &&
+          v === mat[r + 1][c + 1]
+        ) {
           penalty += 3;
         }
       }
@@ -341,27 +358,31 @@ export function PlayerQrCardModal({
   shareUrl?: string | null;
   onClose: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
   const toast = useToast();
   const svgRef = useRef<Svg | null>(null);
   const [copied, setCopied] = useState(false);
   const [saving, setSaving] = useState(false);
 
-  const qrValue = (shareUrl || '').trim() || `MLP:${uniquePlayerId || playerName}`;
+  const qrValue =
+    (shareUrl || "").trim() || `MLP:${uniquePlayerId || playerName}`;
   const matrix = useMemo(() => encodeQrMatrix(qrValue), [qrValue]);
   const quiet = 3;
   const total = matrix.length + quiet * 2;
-  const svgSize = 220;
+  const svgSize = 240;
   const cell = svgSize / total;
 
+  const emerald = (colors as any).emerald || "#059669";
+  const emeraldSoft = (colors as any).emeraldSoft || `${emerald}18`;
+
   const handleCopyId = async () => {
-    const value = (uniquePlayerId || shareUrl || '').trim();
+    const value = (uniquePlayerId || shareUrl || "").trim();
     if (!value) return;
     try {
       await Clipboard.setStringAsync(value);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
+      setTimeout(() => setCopied(false), 2200);
     } catch {
       // Ignore clipboard errors
     }
@@ -372,11 +393,13 @@ export function PlayerQrCardModal({
       await Share.share({
         title: playerName,
         message: [
-          `${playerName}${uniquePlayerId ? ` (${uniquePlayerId})` : ''} — MaidanLive Official Player ID`,
-          shareUrl || '',
+          `${playerName}${
+            uniquePlayerId ? ` (${uniquePlayerId})` : ""
+          } — MaidanLive Official Player ID`,
+          shareUrl || "",
         ]
           .filter(Boolean)
-          .join('\n'),
+          .join("\n"),
       });
     } catch {
       // Dismissed
@@ -385,183 +408,327 @@ export function PlayerQrCardModal({
 
   const handleSavePng = async () => {
     if (saving) return;
-    if (Platform.OS === 'web') {
+    if (Platform.OS === "web") {
       toast.showToast(
-        tr('QR download works in the mobile app.', 'QR डाउनलोड मोबाइल ऐप में उपलब्ध है।'),
-        'info'
+        tr(
+          "QR download works in the mobile app.",
+          "QR डाउनलोड मोबाइल ऐप में उपलब्ध है।",
+        ),
+        "info",
       );
       return;
     }
-    const instance = svgRef.current as (Svg & { toDataURL?: (cb: (data: string) => void) => void }) | null;
+    const instance = svgRef.current as
+      | (Svg & { toDataURL?: (cb: (data: string) => void) => void })
+      | null;
     if (!instance?.toDataURL) {
-      toast.showToast(tr('Unable to export QR image.', 'QR इमेज एक्सपोर्ट नहीं हो सकी।'), 'err');
+      toast.showToast(
+        tr("Unable to export QR image.", "QR इमेज एक्सपोर्ट नहीं हो सकी।"),
+        "err",
+      );
       return;
     }
     setSaving(true);
     try {
       const perm = await MediaLibrary.requestPermissionsAsync();
-      if (perm.status !== 'granted') {
+      if (perm.status !== "granted") {
         toast.showToast(
-          tr('Gallery permission required to save QR.', 'QR सेव करने के लिए गैलरी अनुमति दें।'),
-          'err'
+          tr(
+            "Gallery permission required to save QR.",
+            "QR सेव करने के लिए गैलरी अनुमति दें।",
+          ),
+          "err",
         );
         setSaving(false);
         return;
       }
       const base64 = await new Promise<string>((resolve) => {
-        instance.toDataURL?.((data: string) => resolve(data || ''));
+        instance.toDataURL?.((data: string) => resolve(data || ""));
       });
       if (!base64) {
-        throw new Error('empty_qr_data');
+        throw new Error("empty_qr_data");
       }
-      const safeName = (uniquePlayerId || playerName || 'maidanlive')
-        .replace(/[^A-Za-z0-9_-]/g, '_')
+      const safeName = (uniquePlayerId || playerName || "maidanlive")
+        .replace(/[^A-Za-z0-9_-]/g, "_")
         .slice(0, 32);
-      const fileUri = `${FileSystem.cacheDirectory}qr_${safeName}_${Date.now()}.png`;
+      const fileUri = `${
+        FileSystem.cacheDirectory
+      }qr_${safeName}_${Date.now()}.png`;
       await FileSystem.writeAsStringAsync(fileUri, base64, {
         encoding: FileSystem.EncodingType.Base64,
       });
       await MediaLibrary.saveToLibraryAsync(fileUri);
-      toast.showToast(tr('QR saved to gallery.', 'QR गैलरी में सेव हो गया।'), 'ok');
+      toast.showToast(
+        tr("QR saved to gallery.", "QR गैलरी में सेव हो गया।"),
+        "ok",
+      );
     } catch {
-      toast.showToast(tr('Failed to save QR image.', 'QR इमेज सेव नहीं हो सकी।'), 'err');
+      toast.showToast(
+        tr("Failed to save QR image.", "QR इमेज सेव नहीं हो सकी।"),
+        "err",
+      );
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+    >
+      <Pressable
+        style={[
+          styles.backdrop,
+          { backgroundColor: colors.overlay || "rgba(2,6,23,0.68)" },
+        ]}
+        onPress={onClose}
+      >
         <Pressable
-          style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
+          style={[
+            styles.card,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.borderStrong || colors.border,
+            },
+          ]}
           onPress={() => {}}
         >
+          {/* Top accent strip */}
+          <View style={[styles.accentStrip, { backgroundColor: emerald }]} />
+
+          {/* Header */}
           <View style={styles.header}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Shield size={16} color={colors.emerald} />
-              <Text style={[styles.eyebrow, { color: colors.emerald }]}>
-                {tr('OFFICIAL PLAYER QR', 'आधिकारिक खिलाड़ी QR')}
+            <View style={styles.eyebrowRow}>
+              <View
+                style={[styles.eyebrowIcon, { backgroundColor: emeraldSoft }]}
+              >
+                <Shield size={13} color={emerald} strokeWidth={2.4} />
+              </View>
+              <Text style={[styles.eyebrow, { color: emerald }]}>
+                {tr("OFFICIAL PLAYER QR", "आधिकारिक खिलाड़ी QR")}
               </Text>
             </View>
             <Pressable
               onPress={onClose}
-              style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
-              hitSlop={8}
+              style={[
+                styles.closeBtn,
+                { backgroundColor: colors.surfaceMuted },
+              ]}
+              hitSlop={10}
+              accessibilityLabel="Close QR card"
             >
-              <X size={17} color={colors.textBody} />
+              <X size={17} color={colors.muted} />
             </Pressable>
           </View>
 
+          {/* Identity */}
           <View style={styles.nameBlock}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+            <View style={styles.nameRow}>
+              <Text
+                style={[styles.name, { color: colors.text }]}
+                numberOfLines={1}
+              >
                 {playerName}
               </Text>
-              {isVerified ? <BadgeCheck size={18} color={colors.brand} /> : null}
+              {isVerified ? (
+                <View style={styles.verifiedWrap}>
+                  <BadgeCheck
+                    size={20}
+                    color={colors.brand}
+                    strokeWidth={2.2}
+                  />
+                </View>
+              ) : null}
             </View>
             {sport ? (
-              <Text style={[styles.sport, { color: colors.muted }]}>{sport}</Text>
+              <Text style={[styles.sport, { color: colors.muted }]}>
+                {sport}
+              </Text>
             ) : null}
           </View>
 
-          <View style={styles.qrFrame}>
-            <Svg
-              ref={(node) => {
-                svgRef.current = node;
-              }}
-              width={svgSize}
-              height={svgSize}
-              viewBox={`0 0 ${svgSize} ${svgSize}`}
+          {/* QR Frame */}
+          <View style={styles.qrWrap}>
+            <View
+              style={[
+                styles.qrFrame,
+                {
+                  backgroundColor: "#FFFFFF",
+                  borderColor: isDark ? emerald : colors.border,
+                },
+              ]}
             >
-              <Rect x={0} y={0} width={svgSize} height={svgSize} fill="#FFFFFF" rx={8} />
-              {matrix.map((row, r) =>
-                row.map((dark, c) =>
-                  dark ? (
-                    <Rect
-                      key={`${r}-${c}`}
-                      x={(c + quiet) * cell}
-                      y={(r + quiet) * cell}
-                      width={cell + 0.15}
-                      height={cell + 0.15}
-                      fill="#0B1221"
-                    />
-                  ) : null
-                )
-              )}
-            </Svg>
+              <Svg
+                ref={(node) => {
+                  svgRef.current = node;
+                }}
+                width={svgSize}
+                height={svgSize}
+                viewBox={`0 0 ${svgSize} ${svgSize}`}
+              >
+                <Rect
+                  x={0}
+                  y={0}
+                  width={svgSize}
+                  height={svgSize}
+                  fill="#FFFFFF"
+                />
+                {matrix.map((row, r) =>
+                  row.map((dark, c) =>
+                    dark ? (
+                      <Rect
+                        key={`${r}-${c}`}
+                        x={(c + quiet) * cell}
+                        y={(r + quiet) * cell}
+                        width={cell + 0.15}
+                        height={cell + 0.15}
+                        fill="#0B1221"
+                      />
+                    ) : null,
+                  ),
+                )}
+              </Svg>
+
+              {/* Corner scan ticks — decorative, outside QR data area */}
+              <View
+                style={[
+                  styles.corner,
+                  styles.cornerTL,
+                  { borderColor: emerald },
+                ]}
+              />
+              <View
+                style={[
+                  styles.corner,
+                  styles.cornerTR,
+                  { borderColor: emerald },
+                ]}
+              />
+              <View
+                style={[
+                  styles.corner,
+                  styles.cornerBL,
+                  { borderColor: emerald },
+                ]}
+              />
+              <View
+                style={[
+                  styles.corner,
+                  styles.cornerBR,
+                  { borderColor: emerald },
+                ]}
+              />
+            </View>
           </View>
 
+          {/* ID pill — tap to copy */}
           {uniquePlayerId ? (
-            <View style={[styles.idPill, { backgroundColor: colors.emeraldSoft }]}>
-              <Text style={[styles.idText, { color: colors.emerald }]}>{uniquePlayerId}</Text>
-            </View>
+            <Pressable
+              onPress={() => void handleCopyId()}
+              style={({ pressed }) => [
+                styles.idPill,
+                {
+                  backgroundColor: emeraldSoft,
+                  borderColor: `${emerald}40`,
+                  opacity: pressed ? 0.7 : 1,
+                },
+              ]}
+              accessibilityLabel="Copy player ID"
+            >
+              <Text style={[styles.idText, { color: emerald }]}>
+                {uniquePlayerId}
+              </Text>
+              {copied ? (
+                <Check size={13} color={emerald} strokeWidth={2.6} />
+              ) : (
+                <Copy size={13} color={emerald} />
+              )}
+            </Pressable>
           ) : null}
 
+          {/* Hint */}
           <Text style={[styles.hint, { color: colors.muted }]}>
             {tr(
-              'Scan this QR to verify player identity and career stats.',
-              'खिलाड़ी की पहचान और करियर आँकड़े सत्यापित करने के लिए यह QR स्कैन करें।'
+              "Scan this QR to verify player identity and career stats.",
+              "खिलाड़ी की पहचान और करियर आँकड़े सत्यापित करने के लिए यह QR स्कैन करें।",
             )}
           </Text>
 
-          <View style={{ flexDirection: 'row', gap: 8, width: '100%' }}>
+          {/* Primary action — Share */}
+          <Pressable
+            onPress={() => void handleShare()}
+            style={({ pressed }) => [
+              styles.primaryBtn,
+              { backgroundColor: colors.brand, opacity: pressed ? 0.9 : 1 },
+            ]}
+            accessibilityLabel="Share QR"
+          >
+            <Share2 size={16} color="#FFFFFF" strokeWidth={2.2} />
+            <Text style={styles.primaryBtnText}>
+              {tr("Share QR Card", "QR कार्ड शेयर करें")}
+            </Text>
+          </Pressable>
+
+          {/* Secondary actions row */}
+          <View style={styles.secondaryRow}>
             {uniquePlayerId ? (
               <Pressable
                 onPress={() => void handleCopyId()}
-                style={[
-                  styles.shareBtn,
+                style={({ pressed }) => [
+                  styles.secondaryBtn,
                   {
-                    flex: 1,
                     backgroundColor: colors.surfaceMuted,
-                    borderWidth: 1,
-                    borderColor: colors.borderStrong,
+                    borderColor: colors.border,
+                    opacity: pressed ? 0.75 : 1,
                   },
                 ]}
+                accessibilityLabel="Copy player ID"
               >
                 {copied ? (
-                  <Check size={14} color={colors.emerald} />
+                  <Check size={15} color={emerald} strokeWidth={2.4} />
                 ) : (
-                  <Copy size={14} color={colors.text} />
+                  <Copy size={15} color={colors.text} />
                 )}
                 <Text
-                  style={[styles.shareText, { fontSize: 12.5, color: copied ? colors.emerald : colors.text }]}
+                  style={[
+                    styles.secondaryBtnText,
+                    { color: copied ? emerald : colors.text },
+                  ]}
                   numberOfLines={1}
                 >
-                  {copied ? tr('Copied', 'कॉपी हुआ') : tr('Copy ID', 'ID कॉपी')}
+                  {copied ? tr("Copied", "कॉपी हुआ") : tr("Copy ID", "ID कॉपी")}
                 </Text>
               </Pressable>
             ) : null}
+
             <Pressable
               onPress={() => void handleSavePng()}
               disabled={saving}
-              style={[
-                styles.shareBtn,
+              style={({ pressed }) => [
+                styles.secondaryBtn,
                 {
-                  flex: 1,
                   backgroundColor: colors.surfaceMuted,
-                  borderWidth: 1,
-                  borderColor: colors.borderStrong,
-                  opacity: saving ? 0.65 : 1,
+                  borderColor: colors.border,
+                  opacity: saving ? 0.6 : pressed ? 0.75 : 1,
                 },
               ]}
+              accessibilityLabel="Save QR as image"
             >
               {saving ? (
                 <ActivityIndicator size="small" color={colors.text} />
               ) : (
-                <Download size={14} color={colors.text} />
+                <Download size={15} color={colors.text} />
               )}
-              <Text style={[styles.shareText, { fontSize: 12.5, color: colors.text }]} numberOfLines={1}>
-                {tr('Save PNG', 'सेव करें')}
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => void handleShare()}
-              style={[styles.shareBtn, { flex: 1, backgroundColor: colors.brand }]}
-            >
-              <Share2 size={14} color="#FFFFFF" />
-              <Text style={[styles.shareText, { fontSize: 12.5 }]} numberOfLines={1}>
-                {tr('Share', 'शेयर')}
+              <Text
+                style={[styles.secondaryBtnText, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {saving
+                  ? tr("Saving…", "सेव हो रहा है…")
+                  : tr("Save Image", "सेव करें")}
               </Text>
             </Pressable>
           </View>
@@ -574,89 +741,226 @@ export function PlayerQrCardModal({
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     padding: 20,
   },
   card: {
-    width: '100%',
-    maxWidth: 340,
-    borderRadius: 24,
+    width: "100%",
+    maxWidth: 360,
+    borderRadius: 26,
     borderWidth: 1,
-    padding: 20,
-    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingTop: 0,
+    paddingBottom: 22,
+    alignItems: "center",
     gap: 12,
+    overflow: "hidden",
+    shadowColor: "#000",
+    shadowOpacity: 0.3,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 16,
   },
+
+  /* Top accent */
+  accentStrip: {
+    height: 4,
+    width: 64,
+    borderRadius: 3,
+    marginTop: 14,
+    marginBottom: 2,
+  },
+
+  /* Header */
   header: {
-    width: '100%',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    width: "100%",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  eyebrowRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flex: 1,
+    minWidth: 0,
+  },
+  eyebrowIcon: {
+    width: 26,
+    height: 26,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   eyebrow: {
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 0.9,
   },
   closeBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
+
+  /* Name block */
   nameBlock: {
-    alignItems: 'center',
-    gap: 2,
+    alignItems: "center",
+    gap: 3,
+    marginTop: 2,
+  },
+  nameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
   },
   name: {
-    fontSize: 19,
-    fontWeight: '800',
+    fontSize: 20,
+    fontWeight: "800",
+    letterSpacing: 0.1,
+  },
+  verifiedWrap: {
+    marginTop: 1,
   },
   sport: {
     fontSize: 12.5,
-    fontWeight: '600',
+    fontWeight: "600",
+  },
+
+  /* QR frame */
+  qrWrap: {
+    marginTop: 4,
+    marginBottom: 4,
   },
   qrFrame: {
-    backgroundColor: '#FFFFFF',
-    padding: 12,
-    borderRadius: 18,
-    shadowColor: '#000000',
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+    position: "relative",
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.14,
-    shadowRadius: 12,
-    elevation: 6,
+    shadowOpacity: 0.16,
+    shadowRadius: 14,
+    elevation: 8,
   },
+
+  /* Corner scan ticks */
+  corner: {
+    position: "absolute",
+    width: 16,
+    height: 16,
+    borderWidth: 2.5,
+  },
+  cornerTL: {
+    top: 4,
+    left: 4,
+    borderTopWidth: 2.5,
+    borderLeftWidth: 2.5,
+    borderTopLeftRadius: 6,
+    borderBottomWidth: 0,
+    borderRightWidth: 0,
+  },
+  cornerTR: {
+    top: 4,
+    right: 4,
+    borderTopWidth: 2.5,
+    borderRightWidth: 2.5,
+    borderTopRightRadius: 6,
+    borderBottomWidth: 0,
+    borderLeftWidth: 0,
+  },
+  cornerBL: {
+    bottom: 4,
+    left: 4,
+    borderBottomWidth: 2.5,
+    borderLeftWidth: 2.5,
+    borderBottomLeftRadius: 6,
+    borderTopWidth: 0,
+    borderRightWidth: 0,
+  },
+  cornerBR: {
+    bottom: 4,
+    right: 4,
+    borderBottomWidth: 2.5,
+    borderRightWidth: 2.5,
+    borderBottomRightRadius: 6,
+    borderTopWidth: 0,
+    borderLeftWidth: 0,
+  },
+
+  /* ID pill */
   idPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
     paddingHorizontal: 14,
-    paddingVertical: 6,
+    paddingVertical: 7,
     borderRadius: 999,
+    borderWidth: 1,
   },
   idText: {
-    fontSize: 13.5,
-    fontWeight: '800',
-    fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace',
+    fontSize: 14,
+    fontWeight: "800",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
     letterSpacing: 0.5,
   },
+
+  /* Hint */
   hint: {
     fontSize: 12,
-    textAlign: 'center',
+    textAlign: "center",
     lineHeight: 17,
-    paddingHorizontal: 6,
+    paddingHorizontal: 8,
   },
-  shareBtn: {
-    width: '100%',
-    height: 44,
-    borderRadius: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-    marginTop: 2,
+
+  /* Primary action */
+  primaryBtn: {
+    width: "100%",
+    height: 46,
+    borderRadius: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 4,
+    shadowColor: "#000",
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
-  shareText: {
-    color: '#FFFFFF',
-    fontSize: 13.5,
-    fontWeight: '800',
+  primaryBtnText: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    fontWeight: "800",
+    letterSpacing: 0.2,
+  },
+
+  /* Secondary actions */
+  secondaryRow: {
+    width: "100%",
+    flexDirection: "row",
+    gap: 8,
+  },
+  secondaryBtn: {
+    flex: 1,
+    height: 42,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderWidth: 1,
+  },
+  secondaryBtnText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+    letterSpacing: 0.1,
   },
 });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -13,13 +13,13 @@ import {
   StyleSheet,
   Text,
   View,
-} from 'react-native';
-import { AVPlaybackStatus, ResizeMode, Video } from 'expo-av';
-import { WebView } from 'react-native-webview';
-import * as ScreenOrientation from 'expo-screen-orientation';
-import * as Brightness from 'expo-brightness';
-import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import NetInfo from '@react-native-community/netinfo';
+} from "react-native";
+import { AVPlaybackStatus, ResizeMode, Video } from "expo-av";
+import { WebView } from "react-native-webview";
+import * as ScreenOrientation from "expo-screen-orientation";
+import * as Brightness from "expo-brightness";
+import { activateKeepAwakeAsync, deactivateKeepAwake } from "expo-keep-awake";
+import NetInfo from "@react-native-community/netinfo";
 import {
   ExternalLink,
   Gauge,
@@ -41,24 +41,26 @@ import {
   VolumeX,
   Wifi,
   X,
-} from 'lucide-react-native';
-import { useTheme, type ThemePalette } from '../../context/ThemeContext';
+  WifiOff,
+  AlertCircle,
+} from "lucide-react-native";
+import { useTheme, type ThemePalette } from "../../context/ThemeContext";
 import {
   usePreferences,
   type PreferredVideoQuality,
-} from '../../context/PreferencesContext';
-import { useLanguage } from '../../context/LanguageContext';
-import { triggerLightHaptic } from '../../utils/haptics';
+} from "../../context/PreferencesContext";
+import { useLanguage } from "../../context/LanguageContext";
+import { triggerLightHaptic } from "../../utils/haptics";
 
 const SPEED_OPTIONS = [0.5, 1, 1.25, 1.5, 2] as const;
 const ASPECT_MODES: Array<{ mode: ResizeMode; label: string }> = [
-  { mode: ResizeMode.CONTAIN, label: 'Fit' },
-  { mode: ResizeMode.COVER, label: 'Zoom' },
-  { mode: ResizeMode.STRETCH, label: 'Fill' },
+  { mode: ResizeMode.CONTAIN, label: "Fit" },
+  { mode: ResizeMode.COVER, label: "Zoom" },
+  { mode: ResizeMode.STRETCH, label: "Fill" },
 ];
 const MAX_RECONNECT_ATTEMPTS = 3;
 const CONTROLS_HIDE_MS = 3500;
-const KEEP_AWAKE_TAG = 'maidanlive-player';
+const KEEP_AWAKE_TAG = "maidanlive-player";
 
 export interface VideoMomentMarker {
   id: string;
@@ -68,7 +70,7 @@ export interface VideoMomentMarker {
 }
 
 function extractYouTubeId(url: string): string | null {
-  const clean = (url || '').trim();
+  const clean = (url || "").trim();
   if (!clean) return null;
   const patterns = [
     /(?:youtube\.com\/watch\?v=|youtu\.be\/|youtube\.com\/embed\/|youtube\.com\/live\/|youtube\.com\/shorts\/)([A-Za-z0-9_-]{11})/,
@@ -88,16 +90,16 @@ export function buildYouTubeEmbedUrl(
   url: string,
   autoplay = true,
   startSeconds?: number,
-  showControls = true
+  showControls = true,
 ): string | null {
   const id = extractYouTubeId(url);
   if (!id) return null;
   const start =
-    typeof startSeconds === 'number' &&
+    typeof startSeconds === "number" &&
     Number.isFinite(startSeconds) &&
     startSeconds > 0
       ? `&start=${Math.floor(startSeconds)}`
-      : '';
+      : "";
   const controls = showControls ? 1 : 0;
   return `https://www.youtube.com/embed/${id}?autoplay=${
     autoplay ? 1 : 0
@@ -105,7 +107,7 @@ export function buildYouTubeEmbedUrl(
 }
 
 function formatTime(ms: number): string {
-  if (!Number.isFinite(ms) || ms < 0) return '0:00';
+  if (!Number.isFinite(ms) || ms < 0) return "0:00";
   const totalSec = Math.floor(ms / 1000);
   const hrs = Math.floor(totalSec / 3600);
   const mins = Math.floor((totalSec % 3600) / 60);
@@ -129,7 +131,11 @@ export interface InAppVideoPlayerProps {
   scoreText?: string;
   moments?: VideoMomentMarker[];
   startSeconds?: number;
-  onMinimize?: (currentSeconds: number, paused: boolean, muted: boolean) => void;
+  onMinimize?: (
+    currentSeconds: number,
+    paused: boolean,
+    muted: boolean,
+  ) => void;
   onClose?: () => void;
 }
 
@@ -159,9 +165,12 @@ export function InAppVideoPlayer({
   const videoRef = useRef<Video | null>(null);
   const webViewRef = useRef<WebView | null>(null);
   const hideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const lastTapRef = useRef<{ time: number; side: 'left' | 'right' | 'center' }>({
+  const lastTapRef = useRef<{
+    time: number;
+    side: "left" | "right" | "center";
+  }>({
     time: 0,
-    side: 'center',
+    side: "center",
   });
   const seekBarWidthRef = useRef(1);
   const stageWidthRef = useRef(360);
@@ -186,9 +195,9 @@ export function InAppVideoPlayer({
   const [scrubbing, setScrubbing] = useState(false);
   const [scrubRatio, setScrubRatio] = useState(0);
   const [ytSeekSeconds, setYtSeekSeconds] = useState<number | undefined>(
-    typeof startSeconds === 'number' && startSeconds > 0
+    typeof startSeconds === "number" && startSeconds > 0
       ? Math.floor(startSeconds)
-      : undefined
+      : undefined,
   );
   const [reloadNonce, setReloadNonce] = useState(0);
   const [reconnectAttempt, setReconnectAttempt] = useState(0);
@@ -197,24 +206,32 @@ export function InAppVideoPlayer({
   const [isOffline, setIsOffline] = useState(false);
 
   // Visual feedback states
-  const [hudType, setHudType] = useState<'brightness' | 'volume' | 'info' | null>(null);
+  const [hudType, setHudType] = useState<
+    "brightness" | "volume" | "info" | null
+  >(null);
   const [hudValue, setHudValue] = useState(0);
-  const [hudText, setHudText] = useState('');
-  const [seekRipple, setSeekRipple] = useState<'left' | 'right' | null>(null);
+  const [hudText, setHudText] = useState("");
+  const [seekRipple, setSeekRipple] = useState<"left" | "right" | null>(null);
   const hudOpacity = useRef(new Animated.Value(0)).current;
   const hudHideTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rippleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rippleScale = useRef(new Animated.Value(0.7)).current;
+  const rippleOpacity = useRef(new Animated.Value(0)).current;
 
   const hasSaverVariant = Boolean(dataSaverUrl && dataSaverUrl !== url);
   const effectiveUrl = useMemo(() => {
-    if (hasSaverVariant && (preferredQuality === 'saver' || dataSaver)) {
+    if (hasSaverVariant && (preferredQuality === "saver" || dataSaver)) {
       return dataSaverUrl!;
     }
     return url;
   }, [hasSaverVariant, preferredQuality, dataSaver, dataSaverUrl, url]);
 
   const normalizedStart = useMemo(() => {
-    if (typeof startSeconds === 'number' && Number.isFinite(startSeconds) && startSeconds > 0) {
+    if (
+      typeof startSeconds === "number" &&
+      Number.isFinite(startSeconds) &&
+      startSeconds > 0
+    ) {
       return Math.floor(startSeconds);
     }
     return undefined;
@@ -227,14 +244,14 @@ export function InAppVideoPlayer({
         effectiveUrl,
         playing || autoPlay,
         ytSeekSeconds ?? normalizedStart,
-        true
+        true,
       ),
-    [effectiveUrl, playing, autoPlay, ytSeekSeconds, normalizedStart]
+    [effectiveUrl, playing, autoPlay, ytSeekSeconds, normalizedStart],
   );
-  const isWeb = Platform.OS === 'web';
+  const isWeb = Platform.OS === "web";
 
   const showHud = useCallback(
-    (type: 'brightness' | 'volume' | 'info', val: number, text = '') => {
+    (type: "brightness" | "volume" | "info", val: number, text = "") => {
       if (hudHideTimerRef.current) clearTimeout(hudHideTimerRef.current);
       setHudType(type);
       setHudValue(Math.max(0, Math.min(1, val)));
@@ -252,7 +269,7 @@ export function InAppVideoPlayer({
         }).start(() => setHudType(null));
       }, 1100);
     },
-    [hudOpacity]
+    [hudOpacity],
   );
 
   const scheduleHideControls = useCallback(() => {
@@ -273,7 +290,7 @@ export function InAppVideoPlayer({
     };
   }, [controlsVisible, playing, settingsOpen, scrubbing, scheduleHideControls]);
 
-  // Keep screen awake while playing video
+  // Keep screen awake while playing
   useEffect(() => {
     if (isWeb) return;
     if (playing && !failed) {
@@ -286,23 +303,23 @@ export function InAppVideoPlayer({
     };
   }, [playing, failed, isWeb]);
 
-  // Load initial brightness once on mobile
+  // Load initial brightness
   useEffect(() => {
     if (isWeb) return;
     void Brightness.getBrightnessAsync()
       .then((b) => {
-        if (typeof b === 'number' && Number.isFinite(b)) setBrightness(b);
+        if (typeof b === "number" && Number.isFinite(b)) setBrightness(b);
       })
       .catch(() => {});
   }, [isWeb]);
 
-  // Watch network state for auto-reconnect & cellular Data Saver hint
+  // Network state
   useEffect(() => {
     const unsub = NetInfo.addEventListener((state) => {
       const offline =
         state.isConnected === false || state.isInternetReachable === false;
       setIsOffline(Boolean(offline));
-      setIsCellular(state.type === 'cellular');
+      setIsCellular(state.type === "cellular");
       if (!offline && failed && reconnectAttempt < MAX_RECONNECT_ATTEMPTS) {
         setReconnecting(true);
         setFailed(false);
@@ -313,14 +330,13 @@ export function InAppVideoPlayer({
     return () => unsub();
   }, [failed, reconnectAttempt]);
 
-  // Landscape orientation lock when entering fullscreen modal
   const enterFullscreen = useCallback(() => {
     triggerLightHaptic();
     setFullscreen(true);
     setControlsVisible(true);
     if (!isWeb) {
       void ScreenOrientation.lockAsync(
-        ScreenOrientation.OrientationLock.LANDSCAPE
+        ScreenOrientation.OrientationLock.LANDSCAPE,
       ).catch(() => {});
     }
   }, [isWeb]);
@@ -331,7 +347,7 @@ export function InAppVideoPlayer({
     setSettingsOpen(false);
     if (!isWeb) {
       void ScreenOrientation.lockAsync(
-        ScreenOrientation.OrientationLock.PORTRAIT_UP
+        ScreenOrientation.OrientationLock.PORTRAIT_UP,
       ).catch(() => {});
     }
   }, [isWeb]);
@@ -344,13 +360,13 @@ export function InAppVideoPlayer({
       if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
       if (!isWeb) {
         void ScreenOrientation.lockAsync(
-          ScreenOrientation.OrientationLock.PORTRAIT_UP
+          ScreenOrientation.OrientationLock.PORTRAIT_UP,
         ).catch(() => {});
       }
     };
   }, [isWeb]);
 
-  // Jump direct video to requested startSeconds
+  // Jump direct video to startSeconds
   useEffect(() => {
     if (isYt || normalizedStart === undefined) return;
     void videoRef.current
@@ -393,7 +409,7 @@ export function InAppVideoPlayer({
         0,
         durationMs > 0
           ? Math.min(durationMs, positionMs + deltaMs)
-          : positionMs + deltaMs
+          : positionMs + deltaMs,
       );
       setPositionMs(target);
       try {
@@ -402,7 +418,7 @@ export function InAppVideoPlayer({
         // Non-fatal
       }
     },
-    [isYt, durationMs, positionMs]
+    [isYt, durationMs, positionMs],
   );
 
   const jumpToSeconds = useCallback(
@@ -410,14 +426,18 @@ export function InAppVideoPlayer({
       triggerLightHaptic();
       const clamped = Math.max(0, Math.floor(sec));
       if (isYt) {
-        if (webViewRef.current && Platform.OS !== 'web') {
+        if (webViewRef.current && Platform.OS !== "web") {
           webViewRef.current.injectJavaScript(
-            `try { const f = document.querySelector('iframe') || window; f.contentWindow && f.contentWindow.postMessage(JSON.stringify({event:'command',func:'seekTo',args:[${clamped}, true]}),'*'); } catch(e) {} true;`
+            `try { const f = document.querySelector('iframe') || window; f.contentWindow && f.contentWindow.postMessage(JSON.stringify({event:'command',func:'seekTo',args:[${clamped}, true]}),'*'); } catch(e) {} true;`,
           );
         }
         setYtSeekSeconds(clamped);
         setReloadNonce((n) => n + 1);
-        showHud('info', 1, `${tr('Jumped to', 'सीधे देखें')} ${formatTime(clamped * 1000)}`);
+        showHud(
+          "info",
+          1,
+          `${tr("Jumped to", "सीधे देखें")} ${formatTime(clamped * 1000)}`,
+        );
         return;
       }
       setPositionMs(clamped * 1000);
@@ -429,7 +449,7 @@ export function InAppVideoPlayer({
         // Non-fatal
       }
     },
-    [isYt, showHud, tr]
+    [isYt, showHud, tr],
   );
 
   const goLive = useCallback(async () => {
@@ -440,13 +460,14 @@ export function InAppVideoPlayer({
       return;
     }
     try {
-      const target = playableMs > 0 ? Math.max(0, playableMs - 1500) : durationMs;
+      const target =
+        playableMs > 0 ? Math.max(0, playableMs - 1500) : durationMs;
       if (target > 0) {
         await videoRef.current?.setPositionAsync(target);
       }
       await videoRef.current?.playAsync();
       setPlaying(true);
-      showHud('info', 1, tr('Back at live edge', 'लाइव पर वापस'));
+      showHud("info", 1, tr("Back at live edge", "लाइव पर वापस"));
     } catch {
       handleManualRetry();
     }
@@ -491,7 +512,7 @@ export function InAppVideoPlayer({
     triggerLightHaptic();
     setAspectIdx((prev) => {
       const next = (prev + 1) % ASPECT_MODES.length;
-      showHud('info', 1, ASPECT_MODES[next].label);
+      showHud("info", 1, ASPECT_MODES[next].label);
       return next;
     });
   }, [showHud]);
@@ -507,9 +528,9 @@ export function InAppVideoPlayer({
           // Non-fatal
         }
       }
-      showHud('info', 1, `${nextSpeed}x`);
+      showHud("info", 1, `${nextSpeed}x`);
     },
-    [isYt, showHud]
+    [isYt, showHud],
   );
 
   const handleSelectQuality = useCallback(
@@ -518,16 +539,16 @@ export function InAppVideoPlayer({
       setPreferredQuality(next);
       setSettingsOpen(false);
       showHud(
-        'info',
+        "info",
         1,
-        next === 'saver'
-          ? tr('Data Saver On', 'डेटा सेवर चालू')
-          : next === 'hd'
-          ? 'HD'
-          : tr('Auto Quality', 'ऑटो क्वालिटी')
+        next === "saver"
+          ? tr("Data Saver On", "डेटा सेवर चालू")
+          : next === "hd"
+          ? "HD"
+          : tr("Auto Quality", "ऑटो क्वालिटी"),
       );
     },
-    [setPreferredQuality, showHud, tr]
+    [setPreferredQuality, showHud, tr],
   );
 
   const handleMinimize = useCallback(() => {
@@ -539,6 +560,36 @@ export function InAppVideoPlayer({
     }
   }, [positionMs, fullscreen, exitFullscreen, onMinimize, playing, muted]);
 
+  const triggerSeekRipple = useCallback(
+    (side: "left" | "right") => {
+      if (rippleTimerRef.current) clearTimeout(rippleTimerRef.current);
+      setSeekRipple(side);
+      rippleScale.setValue(0.7);
+      rippleOpacity.setValue(1);
+      Animated.parallel([
+        Animated.spring(rippleScale, {
+          toValue: 1,
+          useNativeDriver: true,
+          tension: 120,
+          friction: 7,
+        }),
+        Animated.timing(rippleOpacity, {
+          toValue: 1,
+          duration: 60,
+          useNativeDriver: true,
+        }),
+      ]).start();
+      rippleTimerRef.current = setTimeout(() => {
+        Animated.timing(rippleOpacity, {
+          toValue: 0,
+          duration: 260,
+          useNativeDriver: true,
+        }).start(() => setSeekRipple(null));
+      }, 480);
+    },
+    [rippleScale, rippleOpacity],
+  );
+
   const handleSurfaceTap = useCallback(
     (evt: GestureResponderEvent) => {
       if (locked) {
@@ -549,21 +600,19 @@ export function InAppVideoPlayer({
       const now = Date.now();
       const x = evt.nativeEvent.locationX;
       const w = Math.max(1, stageWidthRef.current);
-      const side: 'left' | 'right' | 'center' =
-        x < w * 0.34 ? 'left' : x > w * 0.66 ? 'right' : 'center';
+      const side: "left" | "right" | "center" =
+        x < w * 0.34 ? "left" : x > w * 0.66 ? "right" : "center";
 
       if (
         !isYt &&
-        side !== 'center' &&
+        side !== "center" &&
         lastTapRef.current.side === side &&
         now - lastTapRef.current.time < 280
       ) {
-        lastTapRef.current = { time: 0, side: 'center' };
+        lastTapRef.current = { time: 0, side: "center" };
         triggerLightHaptic();
-        if (rippleTimerRef.current) clearTimeout(rippleTimerRef.current);
-        setSeekRipple(side);
-        void seekByMs(side === 'left' ? -10_000 : 10_000);
-        rippleTimerRef.current = setTimeout(() => setSeekRipple(null), 550);
+        triggerSeekRipple(side);
+        void seekByMs(side === "left" ? -10_000 : 10_000);
         return;
       }
 
@@ -574,22 +623,29 @@ export function InAppVideoPlayer({
         return next;
       });
     },
-    [locked, isYt, seekByMs, scheduleHideControls]
+    [locked, isYt, seekByMs, scheduleHideControls, triggerSeekRipple],
   );
 
-  // Vertical swipe gestures for Brightness (left) & In-App Volume (right)
-  const gestureStartRef = useRef({ bright: 0.7, vol: 1, side: 'left' as 'left' | 'right' });
+  // Vertical swipe for brightness / volume
+  const gestureStartRef = useRef({
+    bright: 0.7,
+    vol: 1,
+    side: "left" as "left" | "right",
+  });
   const swipeResponder = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (evt, g) => {
           if (locked || isWeb || settingsOpen) return false;
-          const isVertical = Math.abs(g.dy) > Math.abs(g.dx) * 1.4 && Math.abs(g.dy) > 12;
+          const isVertical =
+            Math.abs(g.dy) > Math.abs(g.dx) * 1.4 && Math.abs(g.dy) > 12;
           return isVertical;
         },
         onPanResponderGrant: (evt) => {
-          const side: 'left' | 'right' =
-            evt.nativeEvent.locationX < stageWidthRef.current / 2 ? 'left' : 'right';
+          const side: "left" | "right" =
+            evt.nativeEvent.locationX < stageWidthRef.current / 2
+              ? "left"
+              : "right";
           gestureStartRef.current = {
             bright: brightness ?? 0.7,
             vol: muted ? 0 : volume,
@@ -598,34 +654,42 @@ export function InAppVideoPlayer({
         },
         onPanResponderMove: (_, g) => {
           const delta = -g.dy / Math.max(120, stageHeightRef.current * 0.75);
-          if (gestureStartRef.current.side === 'left') {
-            const nextB = Math.max(0.05, Math.min(1, gestureStartRef.current.bright + delta));
+          if (gestureStartRef.current.side === "left") {
+            const nextB = Math.max(
+              0.05,
+              Math.min(1, gestureStartRef.current.bright + delta),
+            );
             setBrightness(nextB);
             void Brightness.setBrightnessAsync(nextB).catch(() => {});
-            showHud('brightness', nextB, `${Math.round(nextB * 100)}%`);
+            showHud("brightness", nextB, `${Math.round(nextB * 100)}%`);
           } else {
             if (isYt) {
               showHud(
-                'info',
+                "info",
                 1,
-                tr('Use phone volume buttons for YouTube', 'YouTube के लिए फ़ोन वॉल्यूम बटन दबाएं')
+                tr(
+                  "Use phone volume buttons for YouTube",
+                  "YouTube के लिए फ़ोन वॉल्यूम बटन दबाएं",
+                ),
               );
               return;
             }
-            const nextV = Math.max(0, Math.min(1, gestureStartRef.current.vol + delta));
+            const nextV = Math.max(
+              0,
+              Math.min(1, gestureStartRef.current.vol + delta),
+            );
             setVolume(nextV);
             const nextMuted = nextV <= 0.02;
             setMuted(nextMuted);
             void videoRef.current?.setVolumeAsync(nextV).catch(() => {});
             void videoRef.current?.setIsMutedAsync(nextMuted).catch(() => {});
-            showHud('volume', nextV, `${Math.round(nextV * 100)}%`);
+            showHud("volume", nextV, `${Math.round(nextV * 100)}%`);
           }
         },
       }),
-    [locked, isWeb, settingsOpen, brightness, muted, volume, isYt, showHud, tr]
+    [locked, isWeb, settingsOpen, brightness, muted, volume, isYt, showHud, tr],
   );
 
-  // Scrubber state
   const behindLiveEdge =
     isLive &&
     !isYt &&
@@ -658,7 +722,7 @@ export function InAppVideoPlayer({
       setPlayableMs(status.playableDurationMillis ?? 0);
       setPlaying(Boolean(status.isPlaying));
     },
-    [loading, reconnecting, reconnectAttempt, scrubbing, triggerReconnect]
+    [loading, reconnecting, reconnectAttempt, scrubbing, triggerReconnect],
   );
 
   const handleScrub = useCallback(
@@ -666,7 +730,10 @@ export function InAppVideoPlayer({
       if (isYt || durationMs <= 0) return;
       const ratio = Math.max(
         0,
-        Math.min(1, evt.nativeEvent.locationX / Math.max(1, seekBarWidthRef.current))
+        Math.min(
+          1,
+          evt.nativeEvent.locationX / Math.max(1, seekBarWidthRef.current),
+        ),
       );
       setScrubRatio(ratio);
       if (commit) {
@@ -680,7 +747,7 @@ export function InAppVideoPlayer({
         }
       }
     },
-    [isYt, durationMs]
+    [isYt, durationMs],
   );
 
   const sortedMoments = useMemo(
@@ -688,11 +755,13 @@ export function InAppVideoPlayer({
       moments
         .filter((m) => Number.isFinite(m.seconds) && m.seconds >= 0)
         .sort((a, b) => a.seconds - b.seconds),
-    [moments]
+    [moments],
   );
 
   const renderInner = (isModal = false) => {
-    const boxStyle = isModal ? styles.modalVideoStage : [styles.stage, { height }];
+    const boxStyle = isModal
+      ? styles.modalVideoStage
+      : [styles.stage, { height }];
 
     if (!effectiveUrl || failed) {
       return (
@@ -705,28 +774,64 @@ export function InAppVideoPlayer({
             />
           ) : null}
           <View style={styles.fallbackOverlay}>
+            <View style={styles.fallbackIconWrap}>
+              {isOffline ? (
+                <WifiOff size={26} color={colors.white} />
+              ) : (
+                <AlertCircle size={26} color={colors.white} />
+              )}
+            </View>
             <Text style={styles.fallbackTitle}>
               {isOffline
-                ? tr('No internet connection', 'इंटरनेट कनेक्शन नहीं है')
+                ? tr("No internet connection", "इंटरनेट कनेक्शन नहीं है")
                 : failed
-                ? tr('Playback interrupted', 'वीडियो रुक गया')
-                : tr('Stream URL unavailable', 'स्ट्रीम लिंक उपलब्ध नहीं है')}
+                ? tr("Playback interrupted", "वीडियो रुक गया")
+                : tr("Stream URL unavailable", "स्ट्रीम लिंक उपलब्ध नहीं है")}
+            </Text>
+            <Text style={styles.fallbackSub}>
+              {isOffline
+                ? tr(
+                    "Check your connection and try again",
+                    "कनेक्शन जांचें और फिर कोशिश करें",
+                  )
+                : failed
+                ? tr(
+                    "Tap retry to reconnect to the stream",
+                    "स्ट्रीम से दोबारा जुड़ने के लिए रीट्राई करें",
+                  )
+                : tr(
+                    "This match stream is not available right now",
+                    "यह मैच स्ट्रीम अभी उपलब्ध नहीं है",
+                  )}
             </Text>
             <View style={styles.fallbackBtns}>
               {effectiveUrl ? (
-                <Pressable onPress={handleManualRetry} style={styles.retryBtn}>
-                  <RefreshCw size={14} color={colors.white} />
-                  <Text style={styles.externalBtnText}>{tr('Retry', 'पुनः प्रयास')}</Text>
+                <Pressable
+                  onPress={handleManualRetry}
+                  style={({ pressed }) => [
+                    styles.retryBtn,
+                    pressed && { opacity: 0.75 },
+                  ]}
+                >
+                  <RefreshCw size={15} color={colors.white} />
+                  <Text style={styles.externalBtnText}>
+                    {tr("Retry", "पुनः प्रयास")}
+                  </Text>
                 </Pressable>
               ) : null}
               {effectiveUrl ? (
                 <Pressable
-                  onPress={() => void Linking.openURL(effectiveUrl).catch(() => {})}
-                  style={styles.externalBtn}
+                  onPress={() =>
+                    void Linking.openURL(effectiveUrl).catch(() => {})
+                  }
+                  style={({ pressed }) => [
+                    styles.externalBtn,
+                    pressed && { opacity: 0.75 },
+                  ]}
                 >
-                  <ExternalLink size={14} color={colors.white} />
+                  <ExternalLink size={15} color={colors.white} />
                   <Text style={styles.externalBtnText}>
-                    {tr('Open Externally', 'बाहर खोलें')}
+                    {tr("Open Externally", "बाहर खोलें")}
                   </Text>
                 </Pressable>
               ) : null}
@@ -749,21 +854,31 @@ export function InAppVideoPlayer({
         {isYt && embedUrl ? (
           isWeb ? (
             <View style={styles.fallbackOverlay}>
+              <View style={styles.fallbackIconWrap}>
+                <ExternalLink size={24} color={colors.white} />
+              </View>
               <Text style={styles.fallbackTitle}>
-                {tr('Open match stream in browser', 'ब्राउज़र में मैच स्ट्रीम खोलें')}
+                {tr(
+                  "Open match stream in browser",
+                  "ब्राउज़र में मैच स्ट्रीम खोलें",
+                )}
               </Text>
               <Pressable
-                onPress={() => void Linking.openURL(effectiveUrl).catch(() => {})}
+                onPress={() =>
+                  void Linking.openURL(effectiveUrl).catch(() => {})
+                }
                 style={styles.externalBtn}
               >
-                <ExternalLink size={14} color={colors.white} />
-                <Text style={styles.externalBtnText}>{tr('Watch Live', 'लाइव देखें')}</Text>
+                <ExternalLink size={15} color={colors.white} />
+                <Text style={styles.externalBtnText}>
+                  {tr("Watch Live", "लाइव देखें")}
+                </Text>
               </Pressable>
             </View>
           ) : (
             <WebView
               ref={webViewRef}
-              key={`yt-${reloadNonce}-${ytSeekSeconds ?? 'live'}`}
+              key={`yt-${reloadNonce}-${ytSeekSeconds ?? "live"}`}
               source={{ uri: embedUrl }}
               style={StyleSheet.absoluteFill}
               javaScriptEnabled
@@ -801,9 +916,12 @@ export function InAppVideoPlayer({
           />
         )}
 
-        {/* Transparent tap layer for direct video (leaves YouTube iframe interactive unless locked) */}
+        {/* Tap layer */}
         {!isYt ? (
-          <Pressable style={StyleSheet.absoluteFill} onPress={handleSurfaceTap} />
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={handleSurfaceTap}
+          />
         ) : locked ? (
           <Pressable
             style={StyleSheet.absoluteFill}
@@ -814,68 +932,84 @@ export function InAppVideoPlayer({
           />
         ) : null}
 
-        {/* Loading / Reconnecting Pill */}
-        {(loading || reconnecting) ? (
+        {/* Loading / Reconnecting */}
+        {loading || reconnecting ? (
           <View pointerEvents="none" style={styles.loaderOverlay}>
-            <ActivityIndicator size="large" color={colors.brand} />
-            {reconnecting ? (
-              <Text style={styles.reconnectingText}>
-                {tr(
-                  `Reconnecting (${reconnectAttempt + 1}/${MAX_RECONNECT_ATTEMPTS})...`,
-                  `फिर से जुड़ रहा है (${reconnectAttempt + 1}/${MAX_RECONNECT_ATTEMPTS})...`
-                )}
+            <View style={styles.loaderCard}>
+              <ActivityIndicator size="large" color={colors.brand} />
+              <Text style={styles.loaderTitle}>
+                {reconnecting
+                  ? tr("Reconnecting…", "फिर से जुड़ रहा है…")
+                  : tr("Loading stream…", "स्ट्रीम लोड हो रही है…")}
               </Text>
-            ) : null}
+              {reconnecting ? (
+                <Text style={styles.reconnectingText}>
+                  {tr(
+                    `Attempt ${reconnectAttempt + 1}/${MAX_RECONNECT_ATTEMPTS}`,
+                    `प्रयास ${reconnectAttempt + 1}/${MAX_RECONNECT_ATTEMPTS}`,
+                  )}
+                </Text>
+              ) : null}
+            </View>
           </View>
         ) : null}
 
-        {/* Double-Tap Seek Ripple Feedback */}
+        {/* Double-tap seek ripple */}
         {seekRipple ? (
-          <View
+          <Animated.View
             pointerEvents="none"
             style={[
               styles.rippleBadge,
-              seekRipple === 'left' ? styles.rippleLeft : styles.rippleRight,
+              seekRipple === "left" ? styles.rippleLeft : styles.rippleRight,
+              {
+                opacity: rippleOpacity,
+                transform: [{ scale: rippleScale }],
+              },
             ]}
           >
-            {seekRipple === 'left' ? (
-              <RotateCcw size={22} color={colors.white} />
+            {seekRipple === "left" ? (
+              <RotateCcw size={26} color={colors.white} strokeWidth={2.4} />
             ) : (
-              <RotateCw size={22} color={colors.white} />
+              <RotateCw size={26} color={colors.white} strokeWidth={2.4} />
             )}
             <Text style={styles.rippleText}>
-              {seekRipple === 'left' ? '-10s' : '+10s'}
+              {seekRipple === "left" ? "-10s" : "+10s"}
             </Text>
-          </View>
+          </Animated.View>
         ) : null}
 
-        {/* Brightness / Volume / Info HUD */}
+        {/* Brightness / Volume HUD */}
         {hudType ? (
           <Animated.View
             pointerEvents="none"
             style={[styles.hudCard, { opacity: hudOpacity }]}
           >
-            {hudType === 'brightness' ? (
-              <Sun size={18} color={colors.amber} />
-            ) : hudType === 'volume' ? (
+            {hudType === "brightness" ? (
+              <Sun size={20} color={colors.amber} />
+            ) : hudType === "volume" ? (
               hudValue <= 0.02 ? (
-                <VolumeX size={18} color={colors.white} />
+                <VolumeX size={20} color={colors.white} />
               ) : (
-                <Volume2 size={18} color={colors.white} />
+                <Volume2 size={20} color={colors.white} />
               )
             ) : (
-              <Sparkles size={15} color={colors.brand} />
+              <Sparkles size={17} color={colors.brand} />
             )}
-            {hudType !== 'info' ? (
+            {hudType !== "info" ? (
               <View style={styles.hudTrack}>
-                <View style={[styles.hudFill, { width: `${Math.round(hudValue * 100)}%` }]} />
+                <View
+                  style={[
+                    styles.hudFill,
+                    { width: `${Math.round(hudValue * 100)}%` },
+                  ]}
+                />
               </View>
             ) : null}
             <Text style={styles.hudLabel}>{hudText}</Text>
           </Animated.View>
         ) : null}
 
-        {/* Locked Mode Floating Unlock Chip */}
+        {/* Locked mode chip */}
         {locked ? (
           controlsVisible ? (
             <Pressable
@@ -887,13 +1021,15 @@ export function InAppVideoPlayer({
               style={styles.unlockChip}
               accessibilityLabel="Unlock player controls"
             >
-              <Unlock size={15} color={colors.white} />
-              <Text style={styles.unlockText}>{tr('Tap to Unlock', 'अनलॉक करें')}</Text>
+              <Unlock size={16} color={colors.white} />
+              <Text style={styles.unlockText}>
+                {tr("Tap to Unlock", "अनलॉक करें")}
+              </Text>
             </Pressable>
           ) : null
         ) : (
           <>
-            {/* Always-lightweight Live Score & Status Corner Pill (when chrome hidden in fullscreen) */}
+            {/* Mini score corner pill when chrome hidden */}
             {!controlsVisible && (isLive || scoreText) && isModal ? (
               <View pointerEvents="none" style={styles.miniCornerScore}>
                 {isLive ? <View style={styles.liveDot} /> : null}
@@ -907,7 +1043,7 @@ export function InAppVideoPlayer({
               </View>
             ) : null}
 
-            {/* Top Chrome Bar */}
+            {/* Top bar */}
             {controlsVisible || isYt ? (
               <View style={[styles.topBar, isModal && styles.topBarModal]}>
                 <View style={styles.topLeft}>
@@ -936,14 +1072,18 @@ export function InAppVideoPlayer({
                 </View>
 
                 <View style={styles.topRight}>
-                  {isCellular && hasSaverVariant && preferredQuality !== 'saver' ? (
+                  {isCellular &&
+                  hasSaverVariant &&
+                  preferredQuality !== "saver" ? (
                     <Pressable
-                      onPress={() => handleSelectQuality('saver')}
+                      onPress={() => handleSelectQuality("saver")}
                       style={styles.saverHintBtn}
                       accessibilityLabel="Switch to Data Saver"
                     >
-                      <Wifi size={12} color={colors.amber} />
-                      <Text style={styles.saverHintText}>{tr('Saver', 'सेवर')}</Text>
+                      <Wifi size={13} color={colors.amber} />
+                      <Text style={styles.saverHintText}>
+                        {tr("Saver", "सेवर")}
+                      </Text>
                     </Pressable>
                   ) : null}
 
@@ -958,7 +1098,7 @@ export function InAppVideoPlayer({
                       style={styles.iconBtn}
                       accessibilityLabel="Lock screen controls"
                     >
-                      <Lock size={14} color={colors.white} />
+                      <Lock size={15} color={colors.white} />
                     </Pressable>
                   ) : null}
 
@@ -968,7 +1108,7 @@ export function InAppVideoPlayer({
                       style={styles.iconBtn}
                       accessibilityLabel="Minimize to floating mini-player"
                     >
-                      <PictureInPicture2 size={14} color={colors.white} />
+                      <PictureInPicture2 size={15} color={colors.white} />
                     </Pressable>
                   ) : null}
 
@@ -976,12 +1116,14 @@ export function InAppVideoPlayer({
                     <Pressable
                       onPress={isModal ? exitFullscreen : enterFullscreen}
                       style={styles.iconBtn}
-                      accessibilityLabel={isModal ? 'Exit fullscreen' : 'Enter fullscreen'}
+                      accessibilityLabel={
+                        isModal ? "Exit fullscreen" : "Enter fullscreen"
+                      }
                     >
                       {isModal ? (
-                        <Minimize2 size={15} color={colors.white} />
+                        <Minimize2 size={16} color={colors.white} />
                       ) : (
-                        <Maximize2 size={14} color={colors.white} />
+                        <Maximize2 size={15} color={colors.white} />
                       )}
                     </Pressable>
                   ) : null}
@@ -996,7 +1138,9 @@ export function InAppVideoPlayer({
                       accessibilityLabel="Video quality"
                     >
                       <Text style={styles.hdPillText}>
-                        {preferredQuality === 'saver' || dataSaver ? 'SD' : 'HD'}
+                        {preferredQuality === "saver" || dataSaver
+                          ? "SD"
+                          : "HD"}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -1007,14 +1151,14 @@ export function InAppVideoPlayer({
                       style={styles.iconBtn}
                       accessibilityLabel="Close player"
                     >
-                      <X size={15} color={colors.white} />
+                      <X size={16} color={colors.white} />
                     </Pressable>
                   ) : null}
                 </View>
               </View>
             ) : null}
 
-            {/* Center Transport Controls for direct HLS/MP4 */}
+            {/* Center transport controls */}
             {!isYt && controlsVisible ? (
               <View pointerEvents="box-none" style={styles.centerControls}>
                 <Pressable
@@ -1022,21 +1166,27 @@ export function InAppVideoPlayer({
                     triggerLightHaptic();
                     void seekByMs(-10_000);
                   }}
-                  style={styles.seekCircle}
+                  style={({ pressed }) => [
+                    styles.seekCircle,
+                    pressed && { opacity: 0.75 },
+                  ]}
                   accessibilityLabel="Rewind 10 seconds"
                 >
-                  <RotateCcw size={18} color={colors.white} />
+                  <RotateCcw size={20} color={colors.white} strokeWidth={2.2} />
                   <Text style={styles.seekCircleLabel}>10</Text>
                 </Pressable>
                 <Pressable
                   onPress={() => void togglePlay()}
-                  style={styles.playMainCircle}
-                  accessibilityLabel={playing ? 'Pause' : 'Play'}
+                  style={({ pressed }) => [
+                    styles.playMainCircle,
+                    pressed && { opacity: 0.8, transform: [{ scale: 0.96 }] },
+                  ]}
+                  accessibilityLabel={playing ? "Pause" : "Play"}
                 >
                   {playing ? (
-                    <Pause size={24} color={colors.white} fill={colors.white} />
+                    <Pause size={28} color={colors.white} fill={colors.white} />
                   ) : (
-                    <Play size={24} color={colors.white} fill={colors.white} />
+                    <Play size={28} color={colors.white} fill={colors.white} />
                   )}
                 </Pressable>
                 <Pressable
@@ -1044,19 +1194,24 @@ export function InAppVideoPlayer({
                     triggerLightHaptic();
                     void seekByMs(10_000);
                   }}
-                  style={styles.seekCircle}
+                  style={({ pressed }) => [
+                    styles.seekCircle,
+                    pressed && { opacity: 0.75 },
+                  ]}
                   accessibilityLabel="Forward 10 seconds"
                 >
-                  <RotateCw size={18} color={colors.white} />
+                  <RotateCw size={20} color={colors.white} strokeWidth={2.2} />
                   <Text style={styles.seekCircleLabel}>10</Text>
                 </Pressable>
               </View>
             ) : null}
 
-            {/* Bottom Controls Bar for HLS/MP4 */}
+            {/* Bottom controls */}
             {!isYt && controlsVisible ? (
-              <View style={[styles.bottomBar, isModal && styles.bottomBarModal]}>
-                {/* Key Moments strip inside fullscreen */}
+              <View
+                style={[styles.bottomBar, isModal && styles.bottomBarModal]}
+              >
+                {/* Moments rail inside fullscreen */}
                 {isModal && sortedMoments.length > 0 ? (
                   <ScrollView
                     horizontal
@@ -1067,9 +1222,16 @@ export function InAppVideoPlayer({
                       <Pressable
                         key={m.id}
                         onPress={() => void jumpToSeconds(m.seconds)}
-                        style={styles.momentChip}
+                        style={({ pressed }) => [
+                          styles.momentChip,
+                          pressed && { opacity: 0.75 },
+                        ]}
                       >
-                        <Text style={styles.momentTime}>{formatTime(m.seconds * 1000)}</Text>
+                        <View style={styles.momentTimeBadge}>
+                          <Text style={styles.momentTime}>
+                            {formatTime(m.seconds * 1000)}
+                          </Text>
+                        </View>
                         <Text style={styles.momentLabel} numberOfLines={1}>
                           {m.label}
                         </Text>
@@ -1078,7 +1240,7 @@ export function InAppVideoPlayer({
                   </ScrollView>
                 ) : null}
 
-                {/* Scrubber with Key Moment markers */}
+                {/* Scrubber */}
                 {durationMs > 0 ? (
                   <View
                     style={styles.scrubberHit}
@@ -1109,7 +1271,7 @@ export function InAppVideoPlayer({
                       {sortedMoments.map((m) => {
                         const pct = Math.max(
                           0,
-                          Math.min(100, (m.seconds * 1000 * 100) / durationMs)
+                          Math.min(100, (m.seconds * 1000 * 100) / durationMs),
                         );
                         return (
                           <View
@@ -1121,6 +1283,7 @@ export function InAppVideoPlayer({
                       <View
                         style={[
                           styles.scrubberThumb,
+                          scrubbing && styles.scrubberThumbActive,
                           { left: `${Math.round(progressRatio * 100)}%` },
                         ]}
                       />
@@ -1132,22 +1295,39 @@ export function InAppVideoPlayer({
                   <View style={styles.bottomLeft}>
                     <Pressable
                       onPress={() => void togglePlay()}
-                      hitSlop={8}
-                      accessibilityLabel={playing ? 'Pause' : 'Play'}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.barIconBtn,
+                        pressed && { opacity: 0.7 },
+                      ]}
+                      accessibilityLabel={playing ? "Pause" : "Play"}
                     >
                       {playing ? (
-                        <Pause size={17} color={colors.white} fill={colors.white} />
+                        <Pause
+                          size={19}
+                          color={colors.white}
+                          fill={colors.white}
+                        />
                       ) : (
-                        <Play size={17} color={colors.white} fill={colors.white} />
+                        <Play
+                          size={19}
+                          color={colors.white}
+                          fill={colors.white}
+                        />
                       )}
                     </Pressable>
                     {behindLiveEdge ? (
-                      <Pressable onPress={() => void goLive()} style={styles.goLiveBtn}>
+                      <Pressable
+                        onPress={() => void goLive()}
+                        style={styles.goLiveBtn}
+                      >
                         <View style={styles.liveDot} />
                         <Text style={styles.goLiveText}>GO LIVE</Text>
                       </Pressable>
                     ) : isLive && durationMs === 0 ? (
-                      <Text style={styles.timeText}>{tr('LIVE EDGE', 'लाइव')}</Text>
+                      <Text style={styles.timeText}>
+                        {tr("LIVE EDGE", "लाइव")}
+                      </Text>
                     ) : (
                       <Text style={styles.timeText}>
                         {formatTime(positionMs)} / {formatTime(durationMs)}
@@ -1166,13 +1346,17 @@ export function InAppVideoPlayer({
                     ) : null}
                     <Pressable
                       onPress={() => void toggleMute()}
-                      hitSlop={8}
-                      accessibilityLabel={muted ? 'Unmute' : 'Mute'}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.barIconBtn,
+                        pressed && { opacity: 0.7 },
+                      ]}
+                      accessibilityLabel={muted ? "Unmute" : "Mute"}
                     >
                       {muted ? (
-                        <VolumeX size={17} color={colors.white} />
+                        <VolumeX size={19} color={colors.white} />
                       ) : (
-                        <Volume2 size={17} color={colors.white} />
+                        <Volume2 size={19} color={colors.white} />
                       )}
                     </Pressable>
                     <Pressable
@@ -1180,10 +1364,14 @@ export function InAppVideoPlayer({
                         triggerLightHaptic();
                         setSettingsOpen(true);
                       }}
-                      hitSlop={8}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.barIconBtn,
+                        pressed && { opacity: 0.7 },
+                      ]}
                       accessibilityLabel="Playback settings"
                     >
-                      <Settings2 size={16} color={colors.white} />
+                      <Settings2 size={18} color={colors.white} />
                     </Pressable>
                     {isModal ? (
                       <Pressable
@@ -1191,7 +1379,7 @@ export function InAppVideoPlayer({
                         style={styles.miniPill}
                         accessibilityLabel="Change video aspect ratio"
                       >
-                        <Scan size={11} color={colors.white} />
+                        <Scan size={12} color={colors.white} />
                         <Text style={styles.miniPillText}>
                           {ASPECT_MODES[aspectIdx].label}
                         </Text>
@@ -1202,7 +1390,7 @@ export function InAppVideoPlayer({
               </View>
             ) : null}
 
-            {/* YouTube Fullscreen Key Moments quick-jump rail */}
+            {/* YouTube moments rail */}
             {isYt && isModal && sortedMoments.length > 0 ? (
               <View style={styles.ytMomentsBar}>
                 <ScrollView
@@ -1216,7 +1404,11 @@ export function InAppVideoPlayer({
                       onPress={() => void jumpToSeconds(m.seconds)}
                       style={styles.momentChip}
                     >
-                      <Text style={styles.momentTime}>{formatTime(m.seconds * 1000)}</Text>
+                      <View style={styles.momentTimeBadge}>
+                        <Text style={styles.momentTime}>
+                          {formatTime(m.seconds * 1000)}
+                        </Text>
+                      </View>
                       <Text style={styles.momentLabel} numberOfLines={1}>
                         {m.label}
                       </Text>
@@ -1228,12 +1420,12 @@ export function InAppVideoPlayer({
           </>
         )}
 
-        {/* Quality / Data Saver & Speed Settings Sheet */}
+        {/* Settings sheet */}
         <Modal
           visible={settingsOpen}
           transparent
           animationType="fade"
-          supportedOrientations={['portrait', 'landscape']}
+          supportedOrientations={["portrait", "landscape"]}
           onRequestClose={() => setSettingsOpen(false)}
         >
           <Pressable
@@ -1243,31 +1435,43 @@ export function InAppVideoPlayer({
             <Pressable style={styles.sheetCard} onPress={() => {}}>
               <View style={styles.sheetHeader}>
                 <View style={styles.sheetTitleRow}>
-                  <Gauge size={16} color={colors.brand} />
+                  <View style={styles.sheetTitleIcon}>
+                    <Gauge size={17} color={colors.brand} />
+                  </View>
                   <Text style={styles.sheetTitle}>
-                    {tr('Playback Settings', 'प्लेबैक सेटिंग्स')}
+                    {tr("Playback Settings", "प्लेबैक सेटिंग्स")}
                   </Text>
                 </View>
-                <Pressable onPress={() => setSettingsOpen(false)} hitSlop={8}>
+                <Pressable
+                  onPress={() => setSettingsOpen(false)}
+                  hitSlop={10}
+                  style={styles.sheetCloseBtn}
+                >
                   <X size={18} color={colors.muted} />
                 </Pressable>
               </View>
 
               <Text style={styles.sheetSectionLabel}>
-                {tr('Stream Quality', 'वीडियो क्वालिटी')}
+                {tr("Stream Quality", "वीडियो क्वालिटी")}
               </Text>
               <View style={styles.sheetRow}>
-                {([
-                  { key: 'auto', label: tr('Auto', 'ऑटो') },
-                  { key: 'hd', label: 'HD' },
-                  { key: 'saver', label: tr('Data Saver', 'डेटा सेवर') },
-                ] as const).map((opt) => {
+                {(
+                  [
+                    { key: "auto", label: tr("Auto", "ऑटो") },
+                    { key: "hd", label: "HD" },
+                    { key: "saver", label: tr("Data Saver", "डेटा सेवर") },
+                  ] as const
+                ).map((opt) => {
                   const active = preferredQuality === opt.key;
                   return (
                     <Pressable
                       key={opt.key}
                       onPress={() => handleSelectQuality(opt.key)}
-                      style={[styles.sheetChip, active && styles.sheetChipActive]}
+                      style={({ pressed }) => [
+                        styles.sheetChip,
+                        active && styles.sheetChipActive,
+                        pressed && { opacity: 0.8 },
+                      ]}
                     >
                       <Text
                         style={[
@@ -1284,8 +1488,8 @@ export function InAppVideoPlayer({
               {!hasSaverVariant ? (
                 <Text style={styles.sheetHint}>
                   {tr(
-                    'Single source stream provided — Data Saver saves bandwidth when alternate streams exist.',
-                    'इस मैच के लिए एक ही स्ट्रीम सोर्स उपलब्ध है।'
+                    "Single source stream provided — Data Saver saves bandwidth when alternate streams exist.",
+                    "इस मैच के लिए एक ही स्ट्रीम सोर्स उपलब्ध है।",
                   )}
                 </Text>
               ) : null}
@@ -1293,7 +1497,7 @@ export function InAppVideoPlayer({
               {!isLive ? (
                 <>
                   <Text style={styles.sheetSectionLabel}>
-                    {tr('Playback Speed', 'प्लेबैक स्पीड')}
+                    {tr("Playback Speed", "प्लेबैक स्पीड")}
                   </Text>
                   <View style={styles.sheetRow}>
                     {SPEED_OPTIONS.map((sp) => {
@@ -1302,7 +1506,11 @@ export function InAppVideoPlayer({
                         <Pressable
                           key={sp}
                           onPress={() => void applySpeed(sp)}
-                          style={[styles.sheetChip, active && styles.sheetChipActive]}
+                          style={({ pressed }) => [
+                            styles.sheetChip,
+                            active && styles.sheetChipActive,
+                            pressed && { opacity: 0.8 },
+                          ]}
                         >
                           <Text
                             style={[
@@ -1333,7 +1541,7 @@ export function InAppVideoPlayer({
         visible={fullscreen}
         animationType="fade"
         statusBarTranslucent
-        supportedOrientations={['landscape', 'portrait']}
+        supportedOrientations={["landscape", "portrait"]}
         onRequestClose={exitFullscreen}
       >
         <View style={styles.modalRoot}>{renderInner(true)}</View>
@@ -1366,13 +1574,13 @@ export function VideoPlayerModal({
     <Modal
       visible={visible}
       animationType="slide"
-      supportedOrientations={['portrait', 'landscape']}
+      supportedOrientations={["portrait", "landscape"]}
       onRequestClose={onClose}
     >
       <View style={styles.modalRoot}>
         <View style={styles.modalTopBar}>
           <Text style={styles.modalTitle} numberOfLines={1}>
-            {title || 'Video Player'}
+            {title || "Video Player"}
           </Text>
           <View style={styles.modalActions}>
             {url ? (
@@ -1381,7 +1589,7 @@ export function VideoPlayerModal({
                 style={styles.modalIconBtn}
                 accessibilityLabel="Open externally"
               >
-                <ExternalLink size={17} color={colors.white} />
+                <ExternalLink size={18} color={colors.white} />
               </Pressable>
             ) : null}
             <Pressable
@@ -1389,7 +1597,7 @@ export function VideoPlayerModal({
               style={styles.modalIconBtn}
               accessibilityLabel="Close video"
             >
-              <X size={21} color={colors.white} />
+              <X size={22} color={colors.white} />
             </Pressable>
           </View>
         </View>
@@ -1411,158 +1619,191 @@ export function VideoPlayerModal({
 const createStyles = (colors: ThemePalette) =>
   StyleSheet.create({
     wrapper: {
-      width: '100%',
-      position: 'relative',
+      width: "100%",
+      position: "relative",
     },
     stage: {
-      width: '100%',
+      width: "100%",
       backgroundColor: colors.black,
-      overflow: 'hidden',
-      position: 'relative',
-      justifyContent: 'center',
+      overflow: "hidden",
+      position: "relative",
+      justifyContent: "center",
     },
     modalVideoStage: {
       flex: 1,
-      width: '100%',
+      width: "100%",
       backgroundColor: colors.black,
-      justifyContent: 'center',
+      justifyContent: "center",
     },
+
+    /* Loader */
     loaderOverlay: {
       ...StyleSheet.absoluteFillObject,
-      alignItems: 'center',
-      justifyContent: 'center',
+      alignItems: "center",
+      justifyContent: "center",
       backgroundColor: colors.scrim,
-      gap: 8,
+    },
+    loaderCard: {
+      alignItems: "center",
+      gap: 10,
+      paddingHorizontal: 24,
+      paddingVertical: 20,
+      borderRadius: 16,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+    },
+    loaderTitle: {
+      color: colors.white,
+      fontSize: 13,
+      fontWeight: "800",
+      letterSpacing: 0.2,
     },
     reconnectingText: {
       color: colors.white,
-      fontSize: 12,
-      fontWeight: '700',
+      fontSize: 11,
+      fontWeight: "700",
+      opacity: 0.75,
     },
+
+    /* Seek ripple */
     rippleBadge: {
-      position: 'absolute',
-      top: '38%',
-      alignItems: 'center',
-      justifyContent: 'center',
-      width: 72,
-      height: 72,
-      borderRadius: 36,
+      position: "absolute",
+      top: "38%",
+      alignItems: "center",
+      justifyContent: "center",
+      width: 80,
+      height: 80,
+      borderRadius: 40,
       backgroundColor: colors.glassBg,
-      borderWidth: 1,
+      borderWidth: 1.5,
       borderColor: colors.glassBorder,
     },
     rippleLeft: { left: 28 },
     rippleRight: { right: 28 },
     rippleText: {
       color: colors.white,
-      fontSize: 11,
-      fontWeight: '800',
-      marginTop: 2,
+      fontSize: 12,
+      fontWeight: "900",
+      marginTop: 3,
+      letterSpacing: 0.3,
     },
+
+    /* HUD */
     hudCard: {
-      position: 'absolute',
-      alignSelf: 'center',
-      top: '34%',
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
-      paddingHorizontal: 14,
-      paddingVertical: 10,
-      borderRadius: 12,
+      position: "absolute",
+      alignSelf: "center",
+      top: "34%",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      borderRadius: 14,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.glassBorder,
     },
     hudTrack: {
-      width: 76,
-      height: 4,
-      borderRadius: 2,
+      width: 90,
+      height: 5,
+      borderRadius: 3,
       backgroundColor: colors.glassBorder,
-      overflow: 'hidden',
+      overflow: "hidden",
     },
     hudFill: {
-      height: '100%',
+      height: "100%",
       backgroundColor: colors.brand,
     },
     hudLabel: {
       color: colors.white,
-      fontSize: 12,
-      fontWeight: '800',
-      fontVariant: ['tabular-nums'],
+      fontSize: 12.5,
+      fontWeight: "800",
+      fontVariant: ["tabular-nums"],
+      minWidth: 34,
     },
+
+    /* Unlock */
     unlockChip: {
-      position: 'absolute',
-      alignSelf: 'center',
-      bottom: 24,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: 20,
+      position: "absolute",
+      alignSelf: "center",
+      bottom: 28,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 24,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.glassBorder,
     },
     unlockText: {
       color: colors.white,
-      fontSize: 12,
-      fontWeight: '800',
+      fontSize: 13,
+      fontWeight: "800",
+      letterSpacing: 0.2,
     },
+
+    /* Mini corner score */
     miniCornerScore: {
-      position: 'absolute',
-      top: 16,
-      left: 20,
-      flexDirection: 'row',
-      alignItems: 'center',
+      position: "absolute",
+      top: 18,
+      left: 22,
+      flexDirection: "row",
+      alignItems: "center",
       gap: 6,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 8,
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 9,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.glassBorder,
     },
     miniCornerScoreText: {
       color: colors.white,
-      fontSize: 11,
-      fontWeight: '800',
-      fontVariant: ['tabular-nums'],
+      fontSize: 11.5,
+      fontWeight: "800",
+      fontVariant: ["tabular-nums"],
     },
+
+    /* Top bar */
     topBar: {
-      position: 'absolute',
-      top: 8,
-      left: 10,
-      right: 10,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
+      position: "absolute",
+      top: 10,
+      left: 12,
+      right: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
       gap: 8,
       zIndex: 12,
     },
     topBarModal: {
-      top: 16,
-      left: 20,
-      right: 20,
+      top: 18,
+      left: 22,
+      right: 22,
     },
     topLeft: {
       flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      minWidth: 0,
     },
     topRight: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      flexShrink: 0,
     },
     liveBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      borderRadius: 5,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 7,
       backgroundColor: colors.live,
     },
     liveDot: {
@@ -1573,15 +1814,15 @@ const createStyles = (colors: ThemePalette) =>
     },
     liveBadgeText: {
       color: colors.white,
-      fontSize: 9,
-      fontWeight: '900',
-      letterSpacing: 0.6,
+      fontSize: 10,
+      fontWeight: "900",
+      letterSpacing: 0.7,
     },
     replayBadge: {
-      flexDirection: 'row',
-      alignItems: 'center',
+      flexDirection: "row",
+      alignItems: "center",
       gap: 5,
-      paddingHorizontal: 10,
+      paddingHorizontal: 11,
       paddingVertical: 5,
       borderRadius: 999,
       backgroundColor: colors.glassBg,
@@ -1590,28 +1831,28 @@ const createStyles = (colors: ThemePalette) =>
     },
     replayBadgeText: {
       color: colors.white,
-      fontSize: 10,
-      fontWeight: '800',
+      fontSize: 10.5,
+      fontWeight: "800",
       letterSpacing: 0.7,
     },
     hdPillBtn: {
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 7,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.glassBorder,
     },
     hdPillText: {
       color: colors.white,
-      fontSize: 10,
-      fontWeight: '900',
-      letterSpacing: 0.4,
+      fontSize: 10.5,
+      fontWeight: "900",
+      letterSpacing: 0.5,
     },
     scorePill: {
-      paddingHorizontal: 9,
-      paddingVertical: 3,
-      borderRadius: 6,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 7,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.brand,
@@ -1619,314 +1860,404 @@ const createStyles = (colors: ThemePalette) =>
     },
     scorePillText: {
       color: colors.white,
-      fontSize: 11,
-      fontWeight: '800',
-      fontVariant: ['tabular-nums'],
+      fontSize: 11.5,
+      fontWeight: "800",
+      fontVariant: ["tabular-nums"],
     },
     modalTitleText: {
       flex: 1,
       color: colors.white,
-      fontSize: 13,
-      fontWeight: '800',
+      fontSize: 14,
+      fontWeight: "800",
+      letterSpacing: 0.1,
     },
     iconBtn: {
-      width: 30,
-      height: 30,
-      borderRadius: 15,
+      width: 34,
+      height: 34,
+      borderRadius: 17,
       backgroundColor: colors.glassBg,
-      alignItems: 'center',
-      justifyContent: 'center',
+      alignItems: "center",
+      justifyContent: "center",
       borderWidth: 1,
       borderColor: colors.glassBorder,
     },
     saverHintBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 5,
-      borderRadius: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 14,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.amber,
     },
     saverHintText: {
       color: colors.amber,
-      fontSize: 10,
-      fontWeight: '800',
+      fontSize: 10.5,
+      fontWeight: "800",
     },
+
+    /* Center controls — properly vertically centered */
     centerControls: {
-      position: 'absolute',
+      position: "absolute",
       left: 0,
       right: 0,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 28,
+      top: "50%",
+      marginTop: -32, // half of playMainCircle height
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 32,
       zIndex: 10,
     },
     playMainCircle: {
-      width: 56,
-      height: 56,
-      borderRadius: 28,
+      width: 64,
+      height: 64,
+      borderRadius: 32,
       backgroundColor: colors.brand,
-      alignItems: 'center',
-      justifyContent: 'center',
-      opacity: 0.92,
+      alignItems: "center",
+      justifyContent: "center",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.35,
+      shadowRadius: 10,
+      elevation: 6,
     },
     seekCircle: {
-      width: 42,
-      height: 42,
-      borderRadius: 21,
+      width: 48,
+      height: 48,
+      borderRadius: 24,
       backgroundColor: colors.glassBg,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 1.5,
       borderColor: colors.glassBorder,
     },
     seekCircleLabel: {
       color: colors.white,
-      fontSize: 8,
-      fontWeight: '800',
+      fontSize: 9,
+      fontWeight: "800",
       marginTop: -2,
     },
+
+    /* Bottom bar */
     bottomBar: {
-      position: 'absolute',
-      left: 10,
-      right: 10,
-      bottom: 8,
-      gap: 6,
+      position: "absolute",
+      left: 12,
+      right: 12,
+      bottom: 10,
+      gap: 8,
       zIndex: 12,
     },
     bottomBarModal: {
-      left: 20,
-      right: 20,
-      bottom: 16,
+      left: 22,
+      right: 22,
+      bottom: 18,
     },
+
+    /* Moments rail */
     momentsRail: {
-      gap: 6,
-      paddingBottom: 2,
+      gap: 8,
+      paddingBottom: 4,
     },
     momentChip: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 5,
-      paddingHorizontal: 9,
-      paddingVertical: 5,
-      borderRadius: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 10,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.brand,
-      maxWidth: 160,
+      maxWidth: 190,
+    },
+    momentTimeBadge: {
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 5,
+      backgroundColor: `${colors.brand}25`,
     },
     momentTime: {
       color: colors.brand,
       fontSize: 10,
-      fontWeight: '800',
-      fontVariant: ['tabular-nums'],
+      fontWeight: "800",
+      fontVariant: ["tabular-nums"],
     },
     momentLabel: {
       color: colors.white,
-      fontSize: 10,
-      fontWeight: '700',
+      fontSize: 11,
+      fontWeight: "700",
       flexShrink: 1,
     },
     ytMomentsBar: {
-      position: 'absolute',
-      left: 20,
-      right: 20,
-      bottom: 44,
+      position: "absolute",
+      left: 22,
+      right: 22,
+      bottom: 46,
       zIndex: 15,
     },
+
+    /* Scrubber */
     scrubberHit: {
-      height: 22,
-      justifyContent: 'center',
+      height: 26,
+      justifyContent: "center",
     },
     scrubberTrack: {
-      height: 4,
-      borderRadius: 2,
+      height: 5,
+      borderRadius: 3,
       backgroundColor: colors.glassBorder,
-      position: 'relative',
-      justifyContent: 'center',
+      position: "relative",
+      justifyContent: "center",
     },
     scrubberBuffer: {
-      position: 'absolute',
+      position: "absolute",
       left: 0,
       top: 0,
       bottom: 0,
-      borderRadius: 2,
+      borderRadius: 3,
       backgroundColor: colors.white,
       opacity: 0.42,
     },
     scrubberFill: {
-      position: 'absolute',
+      position: "absolute",
       left: 0,
       top: 0,
       bottom: 0,
-      borderRadius: 2,
+      borderRadius: 3,
       backgroundColor: colors.brand,
     },
     momentDot: {
-      position: 'absolute',
-      width: 6,
-      height: 6,
-      borderRadius: 3,
+      position: "absolute",
+      width: 7,
+      height: 7,
+      borderRadius: 4,
       backgroundColor: colors.amber,
-      marginLeft: -3,
+      marginLeft: -3.5,
     },
     scrubberThumb: {
-      position: 'absolute',
-      width: 12,
-      height: 12,
-      borderRadius: 6,
+      position: "absolute",
+      width: 14,
+      height: 14,
+      borderRadius: 7,
       backgroundColor: colors.brand,
-      borderWidth: 1.5,
+      borderWidth: 2,
       borderColor: colors.white,
-      marginLeft: -6,
+      marginLeft: -7,
+      shadowColor: "#000",
+      shadowOpacity: 0.35,
+      shadowRadius: 4,
+      shadowOffset: { width: 0, height: 1 },
+      elevation: 4,
     },
+    scrubberThumbActive: {
+      transform: [{ scale: 1.25 }],
+    },
+
+    /* Bottom actions */
     bottomActionsRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
     },
     bottomLeft: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 10,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
     },
     bottomRight: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    barIconBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(2,6,23,0.35)",
     },
     timeText: {
       color: colors.white,
-      fontSize: 11,
-      fontWeight: '700',
-      fontVariant: ['tabular-nums'],
+      fontSize: 12,
+      fontWeight: "700",
+      fontVariant: ["tabular-nums"],
     },
     goLiveBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
+      flexDirection: "row",
+      alignItems: "center",
       gap: 5,
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 7,
       backgroundColor: colors.live,
     },
     goLiveText: {
       color: colors.white,
-      fontSize: 10,
-      fontWeight: '900',
+      fontSize: 10.5,
+      fontWeight: "900",
+      letterSpacing: 0.3,
     },
     miniPill: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 4,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 6,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 5,
+      borderRadius: 7,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.glassBorder,
     },
     miniPillText: {
       color: colors.white,
-      fontSize: 10,
-      fontWeight: '800',
+      fontSize: 11,
+      fontWeight: "800",
     },
+
+    /* Fallback */
     fallbackOverlay: {
       ...StyleSheet.absoluteFillObject,
       backgroundColor: colors.overlay,
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 10,
-      padding: 16,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 12,
+      padding: 24,
+    },
+    fallbackIconWrap: {
+      width: 60,
+      height: 60,
+      borderRadius: 30,
+      backgroundColor: colors.glassBg,
+      borderWidth: 1,
+      borderColor: colors.glassBorder,
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 4,
     },
     fallbackTitle: {
       color: colors.white,
-      fontSize: 13,
-      fontWeight: '700',
-      textAlign: 'center',
+      fontSize: 15,
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    fallbackSub: {
+      color: colors.white,
+      fontSize: 12.5,
+      fontWeight: "500",
+      textAlign: "center",
+      opacity: 0.75,
+      lineHeight: 18,
+      paddingHorizontal: 12,
+      marginBottom: 4,
     },
     fallbackBtns: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      marginTop: 6,
     },
     retryBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
+      flexDirection: "row",
+      alignItems: "center",
       gap: 6,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.glassBorder,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
-      borderRadius: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+      borderRadius: 12,
     },
     externalBtn: {
-      flexDirection: 'row',
-      alignItems: 'center',
+      flexDirection: "row",
+      alignItems: "center",
       gap: 6,
       backgroundColor: colors.brand,
-      paddingHorizontal: 14,
-      paddingVertical: 9,
-      borderRadius: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 11,
+      borderRadius: 12,
     },
     externalBtnText: {
       color: colors.white,
-      fontSize: 12,
-      fontWeight: '800',
+      fontSize: 13,
+      fontWeight: "800",
+      letterSpacing: 0.1,
     },
+
+    /* Settings sheet */
     sheetBackdrop: {
       flex: 1,
       backgroundColor: colors.overlay,
-      justifyContent: 'center',
-      alignItems: 'center',
+      justifyContent: "center",
+      alignItems: "center",
       padding: 24,
     },
     sheetCard: {
-      width: '100%',
-      maxWidth: 340,
+      width: "100%",
+      maxWidth: 360,
       backgroundColor: colors.surfaceElevated,
-      borderRadius: 18,
-      padding: 18,
+      borderRadius: 20,
+      padding: 20,
       borderWidth: 1,
       borderColor: colors.border,
-      gap: 12,
+      gap: 14,
     },
     sheetHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
     },
     sheetTitleRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+      flex: 1,
+      minWidth: 0,
+    },
+    sheetTitleIcon: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      backgroundColor: `${colors.brand}18`,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
     },
     sheetTitle: {
       color: colors.text,
-      fontSize: 15,
-      fontWeight: '800',
+      fontSize: 16,
+      fontWeight: "800",
+      letterSpacing: 0.1,
+    },
+    sheetCloseBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 17,
+      backgroundColor: colors.surfaceMuted,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
     },
     sheetSectionLabel: {
       color: colors.muted,
       fontSize: 11,
-      fontWeight: '800',
-      textTransform: 'uppercase',
-      letterSpacing: 0.6,
+      fontWeight: "800",
+      textTransform: "uppercase",
+      letterSpacing: 0.7,
+      marginTop: 2,
     },
     sheetRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
+      flexDirection: "row",
+      flexWrap: "wrap",
       gap: 8,
     },
     sheetChip: {
-      paddingHorizontal: 13,
-      paddingVertical: 8,
-      borderRadius: 9,
+      paddingHorizontal: 15,
+      paddingVertical: 10,
+      borderRadius: 11,
       backgroundColor: colors.surfaceMuted,
       borderWidth: 1,
       borderColor: colors.border,
@@ -1937,50 +2268,53 @@ const createStyles = (colors: ThemePalette) =>
     },
     sheetChipText: {
       color: colors.textBody,
-      fontSize: 12,
-      fontWeight: '700',
+      fontSize: 13,
+      fontWeight: "700",
     },
     sheetChipTextActive: {
       color: colors.white,
     },
     sheetHint: {
       color: colors.muted,
-      fontSize: 11,
+      fontSize: 11.5,
       lineHeight: 16,
     },
+
+    /* Modal */
     modalRoot: {
       flex: 1,
       backgroundColor: colors.black,
-      justifyContent: 'center',
+      justifyContent: "center",
     },
     modalTopBar: {
-      position: 'absolute',
+      position: "absolute",
       top: 40,
-      left: 14,
-      right: 14,
+      left: 16,
+      right: 16,
       zIndex: 20,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
       gap: 12,
     },
     modalTitle: {
       flex: 1,
       color: colors.white,
-      fontSize: 14,
-      fontWeight: '800',
+      fontSize: 15,
+      fontWeight: "800",
+      letterSpacing: 0.1,
     },
     modalActions: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
     },
     modalIconBtn: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
+      width: 40,
+      height: 40,
+      borderRadius: 20,
       backgroundColor: colors.glassBg,
-      alignItems: 'center',
-      justifyContent: 'center',
+      alignItems: "center",
+      justifyContent: "center",
     },
   });

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -11,10 +11,10 @@ import {
   StyleSheet,
   Text,
   View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { ResizeMode, Video } from 'expo-av';
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { ResizeMode, Video } from "expo-av";
 import {
   AlertCircle,
   Film,
@@ -29,36 +29,46 @@ import {
   Volume2,
   VolumeX,
   X,
-} from 'lucide-react-native';
-import { reelsApi } from '../../src/services/reelsApi';
+} from "lucide-react-native";
+import { reelsApi } from "../../src/services/reelsApi";
 import {
   extractApiError,
   getStoredToken,
   resolveApiMediaUrl,
-} from '../../src/api/client';
-import { ReelItem } from '../../src/types/models';
-import { COLORS as BASE_COLORS } from '../../src/theme/colors';
-import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
-import { formatCompactCount } from '../../src/utils/formatters';
-import { TeamAvatar } from '../../src/components/home/TeamAvatar';
-import { ReelCommentsSheet } from '../../src/components/reels/ReelCommentsSheet';
-import { SwipeTabWrapper } from '../../src/components/layout/SwipeTabWrapper';
-import { useIsInsidePagerSlot } from '../../src/context/PrimaryPagerContext';
-import { useLanguage } from '../../src/context/LanguageContext';
-import { usePreferences } from '../../src/context/PreferencesContext';
-import { triggerLightHaptic } from '../../src/utils/haptics';
-import { VideoPlayerModal } from '../../src/components/common/InAppVideoPlayer';
+} from "../../src/api/client";
+import { ReelItem } from "../../src/types/models";
+import { COLORS as BASE_COLORS } from "../../src/theme/colors";
+import {
+  useThemedColors,
+  type LegacyThemedColors,
+} from "../../src/theme/themedPalette";
+import { formatCompactCount } from "../../src/utils/formatters";
+import { TeamAvatar } from "../../src/components/home/TeamAvatar";
+import { ReelCommentsSheet } from "../../src/components/reels/ReelCommentsSheet";
+import { SwipeTabWrapper } from "../../src/components/layout/SwipeTabWrapper";
+import { useIsInsidePagerSlot } from "../../src/context/PrimaryPagerContext";
+import { useLanguage } from "../../src/context/LanguageContext";
+import { usePreferences } from "../../src/context/PreferencesContext";
+import { triggerLightHaptic } from "../../src/utils/haptics";
+import { VideoPlayerModal } from "../../src/components/common/InAppVideoPlayer";
 
-type FeedMode = 'for-you' | 'verified' | 'following';
-const SPORTS = ['ALL', 'Cricket', 'Kabaddi', 'Football', 'Volleyball', 'Other'] as const;
+type FeedMode = "for-you" | "verified" | "following";
+const SPORTS = [
+  "ALL",
+  "Cricket",
+  "Kabaddi",
+  "Football",
+  "Volleyball",
+  "Other",
+] as const;
 
 export function ReelsScreenContent() {
   const { COLORS } = useThemedColors();
   const styles = useScreenStyles();
   const { tr } = useLanguage();
   const { dataSaver } = usePreferences();
-  const [feedMode, setFeedMode] = useState<FeedMode>('for-you');
-  const [sportFilter, setSportFilter] = useState<string>('ALL');
+  const [feedMode, setFeedMode] = useState<FeedMode>("for-you");
+  const [sportFilter, setSportFilter] = useState<string>("ALL");
   const [filterOpen, setFilterOpen] = useState(false);
   const [stageHeight, setStageHeight] = useState(0);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -66,11 +76,20 @@ export function ReelsScreenContent() {
   const [signedIn, setSignedIn] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
-  const [activeVideo, setActiveVideo] = useState<{ url: string; posterUrl?: string; title?: string } | null>(null);
+  const [activeVideo, setActiveVideo] = useState<{
+    url: string;
+    posterUrl?: string;
+    title?: string;
+  } | null>(null);
   const [overrides, setOverrides] = useState<
     Record<
       string,
-      { likedByMe?: boolean; likesCount?: number; commentsCount?: number; sharesCount?: number }
+      {
+        likedByMe?: boolean;
+        likesCount?: number;
+        commentsCount?: number;
+        sharesCount?: number;
+      }
     >
   >({});
   const [muted, setMuted] = useState(false);
@@ -80,7 +99,10 @@ export function ReelsScreenContent() {
   const [burstReelId, setBurstReelId] = useState<string | null>(null);
   const burstScale = useRef(new Animated.Value(0.4)).current;
   const burstOpacity = useRef(new Animated.Value(0)).current;
-  const lastReelTapRef = useRef<{ id: string; time: number }>({ id: '', time: 0 });
+  const lastReelTapRef = useRef<{ id: string; time: number }>({
+    id: "",
+    time: 0,
+  });
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const viewedIdsRef = useRef<Set<string>>(new Set());
@@ -109,7 +131,7 @@ export function ReelsScreenContent() {
         setBurstReelId((cur) => (cur === reelId ? null : cur));
       });
     },
-    [burstScale, burstOpacity]
+    [burstScale, burstOpacity],
   );
 
   const showNotice = useCallback((msg: string) => {
@@ -127,9 +149,9 @@ export function ReelsScreenContent() {
   }, []);
 
   const feedQuery = useInfiniteQuery({
-    queryKey: ['reels-tab', feedMode, sportFilter],
+    queryKey: ["reels-tab", feedMode, sportFilter],
     initialPageParam: null as string | null,
-    enabled: !(feedMode === 'following' && !signedIn),
+    enabled: !(feedMode === "following" && !signedIn),
     queryFn: ({ pageParam }) =>
       reelsApi.listReels({
         cursor: pageParam,
@@ -137,7 +159,8 @@ export function ReelsScreenContent() {
         feedMode,
         sportType: sportFilter,
       }),
-    getNextPageParam: (lastPage) => (lastPage?.hasMore ? lastPage.nextCursor : undefined),
+    getNextPageParam: (lastPage) =>
+      lastPage?.hasMore ? lastPage.nextCursor : undefined,
     staleTime: 25_000,
   });
 
@@ -176,14 +199,21 @@ export function ReelsScreenContent() {
     async (reel: ReelItem) => {
       const token = await getStoredToken();
       if (!token) {
-        showNotice('Sign in from the Profile tab to like reels.');
+        showNotice("Sign in from the Profile tab to like reels.");
         return;
       }
       const nextLiked = !reel.likedByMe;
-      const nextCount = Math.max(0, (reel.likesCount || 0) + (nextLiked ? 1 : -1));
+      const nextCount = Math.max(
+        0,
+        (reel.likesCount || 0) + (nextLiked ? 1 : -1),
+      );
       setOverrides((prev) => ({
         ...prev,
-        [reel.id]: { ...prev[reel.id], likedByMe: nextLiked, likesCount: nextCount },
+        [reel.id]: {
+          ...prev[reel.id],
+          likedByMe: nextLiked,
+          likesCount: nextCount,
+        },
       }));
       try {
         const res = await reelsApi.toggleLike(reel.id);
@@ -204,10 +234,10 @@ export function ReelsScreenContent() {
             likesCount: reel.likesCount,
           },
         }));
-        showNotice(extractApiError(err, 'Could not update like.'));
+        showNotice(extractApiError(err, "Could not update like."));
       }
     },
-    [showNotice]
+    [showNotice],
   );
 
   const handleShare = useCallback(async (reel: ReelItem) => {
@@ -215,9 +245,9 @@ export function ReelsScreenContent() {
     try {
       await Share.share({
         title: reel.caption || `${reel.sportType} Reel`,
-        message: `${reel.caption || `${reel.sportType} highlight`} · MaidanLive${
-          url ? `\n${url}` : ''
-        }`,
+        message: `${
+          reel.caption || `${reel.sportType} highlight`
+        } · MaidanLive${url ? `\n${url}` : ""}`,
       });
       const nextShares = await reelsApi.recordShare(reel.id);
       if (nextShares !== null) {
@@ -233,7 +263,9 @@ export function ReelsScreenContent() {
 
   const handleOpenVideo = useCallback(
     (reel: ReelItem) => {
-      const videoUrl = resolveApiMediaUrl(reel.playbackUrl || reel.dataSaverUrl);
+      const videoUrl = resolveApiMediaUrl(
+        reel.playbackUrl || reel.dataSaverUrl,
+      );
       if (/^https?:\/\//i.test(videoUrl)) {
         setActiveVideo({
           url: videoUrl,
@@ -241,25 +273,28 @@ export function ReelsScreenContent() {
           title: reel.caption || `${reel.sportType} Reel`,
         });
       } else {
-        showNotice('Video link is unavailable for this reel.');
+        showNotice("Video link is unavailable for this reel.");
       }
     },
-    [showNotice]
+    [showNotice],
   );
 
   const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
   const onViewableItemsChanged = useRef(
     ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
-      if (viewableItems.length > 0 && typeof viewableItems[0].index === 'number') {
+      if (
+        viewableItems.length > 0 &&
+        typeof viewableItems[0].index === "number"
+      ) {
         setActiveIndex(viewableItems[0].index);
       }
-    }
+    },
   ).current;
 
   const isLoading = feedQuery.isPending && reels.length === 0;
   const errorMessage =
     feedQuery.isError && reels.length === 0
-      ? extractApiError(feedQuery.error, 'Could not load reels.')
+      ? extractApiError(feedQuery.error, "Could not load reels.")
       : null;
 
   const renderReel = ({ item, index }: { item: ReelItem; index: number }) => {
@@ -280,7 +315,7 @@ export function ReelsScreenContent() {
     const cardHeight = stageHeight > 0 ? stageHeight : 560;
     const authorLabel = item.author?.username
       ? `@${item.author.username}`
-      : item.author?.name || 'Athlete';
+      : item.author?.name || "Athlete";
 
     const handleStagePress = () => {
       const now = Date.now();
@@ -289,7 +324,7 @@ export function ReelsScreenContent() {
         now - lastReelTapRef.current.time < 280
       ) {
         if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
-        lastReelTapRef.current = { id: '', time: 0 };
+        lastReelTapRef.current = { id: "", time: 0 };
         triggerLightHaptic();
         triggerHeartBurst(item.id);
         if (!item.likedByMe) {
@@ -332,7 +367,11 @@ export function ReelsScreenContent() {
             }}
           />
         ) : thumb ? (
-          <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+          <Image
+            source={{ uri: thumb }}
+            style={StyleSheet.absoluteFill}
+            resizeMode="cover"
+          />
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.fallbackBg]}>
             <Film size={44} color={COLORS.textMuted} />
@@ -356,24 +395,26 @@ export function ReelsScreenContent() {
               setBufferingMap((prev) => ({ ...prev, [item.id]: true }));
             }}
             style={[styles.playOverlayBtn, { zIndex: 7 }]}
-            accessibilityLabel={tr('Retry reel video', 'रील फिर से चलाएं')}
+            accessibilityLabel={tr("Retry reel video", "रील फिर से चलाएं")}
           >
             <View
               style={{
-                flexDirection: 'row',
-                alignItems: 'center',
+                flexDirection: "row",
+                alignItems: "center",
                 gap: 6,
-                backgroundColor: 'rgba(2,6,23,0.82)',
+                backgroundColor: "rgba(2,6,23,0.82)",
                 paddingHorizontal: 14,
                 paddingVertical: 10,
                 borderRadius: 12,
                 borderWidth: 1,
-                borderColor: 'rgba(255,255,255,0.22)',
+                borderColor: "rgba(255,255,255,0.22)",
               }}
             >
               <RefreshCw size={15} color={COLORS.white} />
-              <Text style={{ color: COLORS.white, fontSize: 12, fontWeight: '800' }}>
-                {tr('Tap to retry', 'पुनः प्रयास करें')}
+              <Text
+                style={{ color: COLORS.white, fontSize: 12, fontWeight: "800" }}
+              >
+                {tr("Tap to retry", "पुनः प्रयास करें")}
               </Text>
             </View>
           </Pressable>
@@ -382,11 +423,20 @@ export function ReelsScreenContent() {
           <Pressable
             onPress={handleStagePress}
             style={styles.playOverlayBtn}
-            accessibilityLabel={isDirectVideo ? 'Toggle playback or double tap to like' : 'Play reel video'}
+            accessibilityLabel={
+              isDirectVideo
+                ? "Toggle playback or double tap to like"
+                : "Play reel video"
+            }
           >
             {!isDirectVideo || isPaused ? (
               <View style={styles.playCircle}>
-                <Play size={28} color={COLORS.white} fill={COLORS.white} style={{ marginLeft: 3 }} />
+                <Play
+                  size={28}
+                  color={COLORS.white}
+                  fill={COLORS.white}
+                  style={{ marginLeft: 3 }}
+                />
               </View>
             ) : null}
           </Pressable>
@@ -414,19 +464,19 @@ export function ReelsScreenContent() {
           <Pressable
             onPress={() => setMuted((m) => !m)}
             style={{
-              position: 'absolute',
+              position: "absolute",
               top: 72,
               right: 16,
               width: 36,
               height: 36,
               borderRadius: 18,
-              backgroundColor: 'rgba(15,23,42,0.6)',
-              alignItems: 'center',
-              justifyContent: 'center',
+              backgroundColor: "rgba(15,23,42,0.6)",
+              alignItems: "center",
+              justifyContent: "center",
               zIndex: 6,
             }}
             hitSlop={8}
-            accessibilityLabel={muted ? 'Unmute reel' : 'Mute reel'}
+            accessibilityLabel={muted ? "Unmute reel" : "Mute reel"}
           >
             {muted ? (
               <VolumeX size={18} color={COLORS.white} />
@@ -441,20 +491,22 @@ export function ReelsScreenContent() {
           <View
             pointerEvents="none"
             style={{
-              position: 'absolute',
+              position: "absolute",
               top: 72,
               left: 16,
-              flexDirection: 'row',
-              alignItems: 'center',
+              flexDirection: "row",
+              alignItems: "center",
               gap: 5,
               paddingHorizontal: 10,
               paddingVertical: 5,
               borderRadius: 99,
-              backgroundColor: 'rgba(15,23,42,0.6)',
+              backgroundColor: "rgba(15,23,42,0.6)",
             }}
           >
             <Pause size={12} color={COLORS.white} />
-            <Text style={{ color: COLORS.white, fontSize: 11, fontWeight: '700' }}>
+            <Text
+              style={{ color: COLORS.white, fontSize: 11, fontWeight: "700" }}
+            >
               Paused
             </Text>
           </View>
@@ -465,7 +517,7 @@ export function ReelsScreenContent() {
           <View style={styles.authorBlock}>
             <View style={styles.authorLine}>
               <TeamAvatar
-                name={item.author?.name || 'Athlete'}
+                name={item.author?.name || "Athlete"}
                 logoUrl={item.author?.avatarUrl}
                 size={34}
               />
@@ -479,7 +531,7 @@ export function ReelsScreenContent() {
                   ) : null}
                 </View>
                 <Text style={styles.authorSub}>
-                  {[item.sportType, item.skillTag].filter(Boolean).join(' · ')}
+                  {[item.sportType, item.skillTag].filter(Boolean).join(" · ")}
                 </Text>
               </View>
             </View>
@@ -492,7 +544,9 @@ export function ReelsScreenContent() {
 
             <Text style={styles.viewsText}>
               {formatCompactCount(item.viewsCount)} views
-              {item.durationSeconds ? ` · ${Math.round(item.durationSeconds)}s` : ''}
+              {item.durationSeconds
+                ? ` · ${Math.round(item.durationSeconds)}s`
+                : ""}
             </Text>
           </View>
 
@@ -505,9 +559,11 @@ export function ReelsScreenContent() {
               <Heart
                 size={26}
                 color={item.likedByMe ? COLORS.live : COLORS.white}
-                fill={item.likedByMe ? COLORS.live : 'transparent'}
+                fill={item.likedByMe ? COLORS.live : "transparent"}
               />
-              <Text style={styles.railCount}>{formatCompactCount(item.likesCount)}</Text>
+              <Text style={styles.railCount}>
+                {formatCompactCount(item.likesCount)}
+              </Text>
             </Pressable>
 
             <Pressable
@@ -516,7 +572,9 @@ export function ReelsScreenContent() {
               accessibilityLabel="Open comments"
             >
               <MessageCircle size={25} color={COLORS.white} />
-              <Text style={styles.railCount}>{formatCompactCount(item.commentsCount)}</Text>
+              <Text style={styles.railCount}>
+                {formatCompactCount(item.commentsCount)}
+              </Text>
             </Pressable>
 
             <Pressable
@@ -525,7 +583,9 @@ export function ReelsScreenContent() {
               accessibilityLabel="Share reel"
             >
               <Share2 size={24} color={COLORS.white} />
-              <Text style={styles.railCount}>{formatCompactCount(item.sharesCount)}</Text>
+              <Text style={styles.railCount}>
+                {formatCompactCount(item.sharesCount)}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -534,210 +594,242 @@ export function ReelsScreenContent() {
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={['top']}>
+    <SafeAreaView style={styles.container} edges={["top"]}>
       <SwipeTabWrapper currentTab="skills">
-      {/* Top Overlay Header */}
-      <View style={styles.topBar}>
-        <View style={styles.modeTabs}>
-          {([
-            { key: 'for-you', label: tr('For You', 'आपके लिए') },
-            { key: 'verified', label: tr('Verified', 'सत्यापित') },
-            { key: 'following', label: tr('Following', 'फ़ॉलोइंग') },
-          ] as const).map((tab) => {
-            const active = feedMode === tab.key;
-            return (
+        {/* Top Overlay Header */}
+        <View style={styles.topBar}>
+          <View style={styles.modeTabs}>
+            {(
+              [
+                { key: "for-you", label: tr("For You", "आपके लिए") },
+                { key: "verified", label: tr("Verified", "सत्यापित") },
+                { key: "following", label: tr("Following", "फ़ॉलोइंग") },
+              ] as const
+            ).map((tab) => {
+              const active = feedMode === tab.key;
+              return (
+                <Pressable
+                  key={tab.key}
+                  onPress={() => {
+                    setFeedMode(tab.key);
+                    setActiveIndex(0);
+                  }}
+                  style={[styles.modeBtn, active && styles.modeBtnActive]}
+                >
+                  <Text
+                    style={[styles.modeText, active && styles.modeTextActive]}
+                  >
+                    {tab.label}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          <Pressable
+            onPress={() => setFilterOpen(true)}
+            style={[
+              styles.filterBtn,
+              sportFilter !== "ALL" && styles.filterBtnActive,
+            ]}
+            accessibilityLabel="Filter reels by sport"
+          >
+            <SlidersHorizontal
+              size={17}
+              color={sportFilter !== "ALL" ? COLORS.white : COLORS.textPrimary}
+            />
+          </Pressable>
+        </View>
+
+        {notice ? (
+          <View style={styles.noticeToast}>
+            <Text style={styles.noticeText}>{notice}</Text>
+          </View>
+        ) : null}
+
+        {/* Full-height Paged Stage */}
+        <View
+          style={styles.stage}
+          onLayout={(e) => {
+            const h = Math.round(e.nativeEvent.layout.height);
+            if (h > 0 && h !== stageHeight) setStageHeight(h);
+          }}
+        >
+          {feedMode === "following" && !signedIn ? (
+            <View style={styles.centerBox}>
+              <Film size={28} color={COLORS.brand} />
+              <Text style={styles.emptyTitle}>
+                {tr(
+                  "Sign in to view Following",
+                  "फ़ॉलोइंग देखने के लिए साइन इन करें",
+                )}
+              </Text>
+              <Text style={styles.emptyDesc}>
+                {tr(
+                  "Switch to For You or Verified to browse reels publicly.",
+                  "पब्लिक रील्स देखने के लिए आपके लिए या सत्यापित पर जाएं।",
+                )}
+              </Text>
+            </View>
+          ) : isLoading ? (
+            <View style={styles.centerBox}>
+              <ActivityIndicator size="small" color={COLORS.brand} />
+              <Text style={styles.emptyDesc}>
+                {tr("Loading reels...", "रील्स लोड हो रही हैं...")}
+              </Text>
+            </View>
+          ) : errorMessage ? (
+            <View style={styles.centerBox}>
+              <AlertCircle size={24} color={COLORS.live} />
+              <Text style={styles.emptyTitle}>
+                {tr("Couldn't load reels", "रील्स लोड नहीं हो सकीं")}
+              </Text>
+              <Text style={styles.emptyDesc}>{errorMessage}</Text>
               <Pressable
-                key={tab.key}
-                onPress={() => {
-                  setFeedMode(tab.key);
-                  setActiveIndex(0);
-                }}
-                style={[styles.modeBtn, active && styles.modeBtnActive]}
+                onPress={() => void feedQuery.refetch()}
+                style={styles.retryBtn}
               >
-                <Text style={[styles.modeText, active && styles.modeTextActive]}>
-                  {tab.label}
+                <RefreshCw size={14} color={COLORS.white} />
+                <Text style={styles.retryBtnText}>
+                  {tr("Retry", "पुनः प्रयास करें")}
                 </Text>
               </Pressable>
-            );
-          })}
-        </View>
-
-        <Pressable
-          onPress={() => setFilterOpen(true)}
-          style={[
-            styles.filterBtn,
-            sportFilter !== 'ALL' && styles.filterBtnActive,
-          ]}
-          accessibilityLabel="Filter reels by sport"
-        >
-          <SlidersHorizontal
-            size={17}
-            color={sportFilter !== 'ALL' ? COLORS.white : COLORS.textPrimary}
-          />
-        </Pressable>
-      </View>
-
-      {notice ? (
-        <View style={styles.noticeToast}>
-          <Text style={styles.noticeText}>{notice}</Text>
-        </View>
-      ) : null}
-
-      {/* Full-height Paged Stage */}
-      <View
-        style={styles.stage}
-        onLayout={(e) => {
-          const h = Math.round(e.nativeEvent.layout.height);
-          if (h > 0 && h !== stageHeight) setStageHeight(h);
-        }}
-      >
-        {feedMode === 'following' && !signedIn ? (
-          <View style={styles.centerBox}>
-            <Film size={28} color={COLORS.brand} />
-            <Text style={styles.emptyTitle}>
-              {tr('Sign in to view Following', 'फ़ॉलोइंग देखने के लिए साइन इन करें')}
-            </Text>
-            <Text style={styles.emptyDesc}>
-              {tr(
-                'Switch to For You or Verified to browse reels publicly.',
-                'पब्लिक रील्स देखने के लिए आपके लिए या सत्यापित पर जाएं।'
-              )}
-            </Text>
-          </View>
-        ) : isLoading ? (
-          <View style={styles.centerBox}>
-            <ActivityIndicator size="small" color={COLORS.brand} />
-            <Text style={styles.emptyDesc}>{tr('Loading reels...', 'रील्स लोड हो रही हैं...')}</Text>
-          </View>
-        ) : errorMessage ? (
-          <View style={styles.centerBox}>
-            <AlertCircle size={24} color={COLORS.live} />
-            <Text style={styles.emptyTitle}>
-              {tr("Couldn't load reels", 'रील्स लोड नहीं हो सकीं')}
-            </Text>
-            <Text style={styles.emptyDesc}>{errorMessage}</Text>
-            <Pressable onPress={() => void feedQuery.refetch()} style={styles.retryBtn}>
-              <RefreshCw size={14} color={COLORS.white} />
-              <Text style={styles.retryBtnText}>{tr('Retry', 'पुनः प्रयास करें')}</Text>
-            </Pressable>
-          </View>
-        ) : reels.length === 0 ? (
-          <View style={styles.centerBox}>
-            <Film size={26} color={COLORS.textMuted} />
-            <Text style={styles.emptyTitle}>{tr('No reels found', 'कोई रील नहीं मिली')}</Text>
-            <Text style={styles.emptyDesc}>
-              {sportFilter === 'ALL'
-                ? tr(
-                    'Pull down to refresh for newly uploaded clips.',
-                    'नई अपलोड की गई क्लिप्स के लिए नीचे खींचकर रिफ्रेश करें।'
-                  )
-                : tr(
-                    `No ${sportFilter} reels published yet.`,
-                    `अभी ${sportFilter} की कोई रील नहीं है।`
-                  )}
-            </Text>
-            {sportFilter !== 'ALL' ? (
-              <Pressable onPress={() => setSportFilter('ALL')} style={styles.retryBtn}>
-                <Text style={styles.retryBtnText}>{tr('All Sports', 'सभी खेल')}</Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : (
-          <FlatList
-            data={reels}
-            keyExtractor={(item) => item.id}
-            renderItem={renderReel}
-            pagingEnabled
-            showsVerticalScrollIndicator={false}
-            decelerationRate="fast"
-            onViewableItemsChanged={onViewableItemsChanged}
-            viewabilityConfig={viewabilityConfig}
-            onEndReached={() => {
-              if (feedQuery.hasNextPage && !feedQuery.isFetchingNextPage) {
-                void feedQuery.fetchNextPage();
-              }
-            }}
-            onEndReachedThreshold={0.4}
-            refreshControl={
-              <RefreshControl
-                refreshing={refreshing}
-                onRefresh={onRefresh}
-                tintColor={COLORS.brand}
-                colors={[COLORS.brand]}
-              />
-            }
-          />
-        )}
-      </View>
-
-      {/* Comments Drawer Modal */}
-      <ReelCommentsSheet
-        reel={commentsReel}
-        onClose={() => setCommentsReel(null)}
-        onCommentsCountChange={(reelId, nextCount) => {
-          setOverrides((prev) => ({
-            ...prev,
-            [reelId]: { ...prev[reelId], commentsCount: nextCount },
-          }));
-          setCommentsReel((prev) =>
-            prev && prev.id === reelId ? { ...prev, commentsCount: nextCount } : prev
-          );
-        }}
-      />
-
-      {/* Sport Filter Sheet */}
-      <Modal
-        visible={filterOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setFilterOpen(false)}
-      >
-        <Pressable style={styles.modalOverlay} onPress={() => setFilterOpen(false)}>
-          <Pressable style={styles.modalSheet} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {tr('Filter Reels by Sport', 'खेल के अनुसार रील्स फ़िल्टर करें')}
-              </Text>
-              <Pressable onPress={() => setFilterOpen(false)} hitSlop={8}>
-                <X size={20} color={COLORS.textSecondary} />
-              </Pressable>
             </View>
-            <View style={styles.modalGrid}>
-              {SPORTS.map((sp) => {
-                const active = sportFilter === sp;
-                return (
-                  <Pressable
-                    key={sp}
-                    onPress={() => {
-                      setSportFilter(sp);
-                      setActiveIndex(0);
-                      setFilterOpen(false);
-                    }}
-                    style={[styles.modalOption, active && styles.modalOptionActive]}
-                  >
-                    <Text
+          ) : reels.length === 0 ? (
+            <View style={styles.centerBox}>
+              <Film size={26} color={COLORS.textMuted} />
+              <Text style={styles.emptyTitle}>
+                {tr("No reels found", "कोई रील नहीं मिली")}
+              </Text>
+              <Text style={styles.emptyDesc}>
+                {sportFilter === "ALL"
+                  ? tr(
+                      "Pull down to refresh for newly uploaded clips.",
+                      "नई अपलोड की गई क्लिप्स के लिए नीचे खींचकर रिफ्रेश करें।",
+                    )
+                  : tr(
+                      `No ${sportFilter} reels published yet.`,
+                      `अभी ${sportFilter} की कोई रील नहीं है।`,
+                    )}
+              </Text>
+              {sportFilter !== "ALL" ? (
+                <Pressable
+                  onPress={() => setSportFilter("ALL")}
+                  style={styles.retryBtn}
+                >
+                  <Text style={styles.retryBtnText}>
+                    {tr("All Sports", "सभी खेल")}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : (
+            <FlatList
+              data={reels}
+              keyExtractor={(item) => item.id}
+              renderItem={renderReel}
+              pagingEnabled
+              showsVerticalScrollIndicator={false}
+              decelerationRate="fast"
+              onViewableItemsChanged={onViewableItemsChanged}
+              viewabilityConfig={viewabilityConfig}
+              onEndReached={() => {
+                if (feedQuery.hasNextPage && !feedQuery.isFetchingNextPage) {
+                  void feedQuery.fetchNextPage();
+                }
+              }}
+              onEndReachedThreshold={0.4}
+              refreshControl={
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={onRefresh}
+                  tintColor={COLORS.brand}
+                  colors={[COLORS.brand]}
+                />
+              }
+            />
+          )}
+        </View>
+
+        {/* Comments Drawer Modal */}
+        <ReelCommentsSheet
+          reel={commentsReel}
+          onClose={() => setCommentsReel(null)}
+          onCommentsCountChange={(reelId, nextCount) => {
+            setOverrides((prev) => ({
+              ...prev,
+              [reelId]: { ...prev[reelId], commentsCount: nextCount },
+            }));
+            setCommentsReel((prev) =>
+              prev && prev.id === reelId
+                ? { ...prev, commentsCount: nextCount }
+                : prev,
+            );
+          }}
+        />
+
+        {/* Sport Filter Sheet */}
+        <Modal
+          visible={filterOpen}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setFilterOpen(false)}
+        >
+          <Pressable
+            style={styles.modalOverlay}
+            onPress={() => setFilterOpen(false)}
+          >
+            <Pressable style={styles.modalSheet} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {tr(
+                    "Filter Reels by Sport",
+                    "खेल के अनुसार रील्स फ़िल्टर करें",
+                  )}
+                </Text>
+                <Pressable onPress={() => setFilterOpen(false)} hitSlop={8}>
+                  <X size={20} color={COLORS.textSecondary} />
+                </Pressable>
+              </View>
+              <View style={styles.modalGrid}>
+                {SPORTS.map((sp) => {
+                  const active = sportFilter === sp;
+                  return (
+                    <Pressable
+                      key={sp}
+                      onPress={() => {
+                        setSportFilter(sp);
+                        setActiveIndex(0);
+                        setFilterOpen(false);
+                      }}
                       style={[
-                        styles.modalOptionText,
-                        active && styles.modalOptionTextActive,
+                        styles.modalOption,
+                        active && styles.modalOptionActive,
                       ]}
                     >
-                      {sp === 'ALL' ? 'All Sports' : sp}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+                      <Text
+                        style={[
+                          styles.modalOptionText,
+                          active && styles.modalOptionTextActive,
+                        ]}
+                      >
+                        {sp === "ALL" ? "All Sports" : sp}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </Pressable>
           </Pressable>
-        </Pressable>
-      </Modal>
-      <VideoPlayerModal
-        visible={Boolean(activeVideo)}
-        url={activeVideo?.url || ''}
-        posterUrl={activeVideo?.posterUrl}
-        title={activeVideo?.title}
-        loop
-        onClose={() => setActiveVideo(null)}
-      />
+        </Modal>
+        <VideoPlayerModal
+          visible={Boolean(activeVideo)}
+          url={activeVideo?.url || ""}
+          posterUrl={activeVideo?.posterUrl}
+          title={activeVideo?.title}
+          loop
+          onClose={() => setActiveVideo(null)}
+        />
       </SwipeTabWrapper>
     </SafeAreaView>
   );
@@ -750,276 +842,277 @@ function useScreenStyles() {
 
 const createStyles = (COLORS: LegacyThemedColors) =>
   StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    backgroundColor: COLORS.bg,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-  },
-  modeTabs: {
-    flex: 1,
-    flexDirection: 'row',
-    gap: 6,
-  },
-  modeBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  modeBtnActive: {
-    backgroundColor: COLORS.brandSoft,
-    borderColor: COLORS.brand,
-  },
-  modeText: {
-    color: COLORS.textSecondary,
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  modeTextActive: {
-    color: COLORS.brand,
-  },
-  filterBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  filterBtnActive: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
-  },
-  noticeToast: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.brand,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-  },
-  noticeText: {
-    color: COLORS.textPrimary,
-    fontSize: 12,
-    fontWeight: '600',
-    textAlign: 'center',
-  },
-  stage: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  centerBox: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 28,
-    gap: 10,
-    backgroundColor: COLORS.bg,
-  },
-  emptyTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 17,
-    fontWeight: '800',
-  },
-  emptyDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  retryBtn: {
-    marginTop: 6,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.brand,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 10,
-  },
-  retryBtnText: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  reelSlide: {
-    width: '100%',
-    backgroundColor: COLORS.surface,
-    justifyContent: 'flex-end',
-    overflow: 'hidden',
-  },
-  fallbackBg: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  reelScrim: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(7,13,26,0.34)',
-  },
-  playOverlayBtn: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '38%',
-    alignItems: 'center',
-    gap: 8,
-  },
-  playCircle: {
-    width: 68,
-    height: 68,
-    borderRadius: 34,
-    backgroundColor: 'rgba(7,13,26,0.72)',
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.75)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  playCaptionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(7,13,26,0.72)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 8,
-  },
-  playCaption: {
-    color: COLORS.white,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  bottomRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingBottom: 22,
-    paddingTop: 18,
-    gap: 14,
-    backgroundColor: 'rgba(7,13,26,0.58)',
-  },
-  authorBlock: {
-    flex: 1,
-    gap: 8,
-  },
-  authorLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  authorNameWrap: {
-    flex: 1,
-    gap: 1,
-  },
-  authorTitleLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  authorName: {
-    color: BASE_COLORS.white,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  authorSub: {
-    color: COLORS.brand,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  caption: {
-    color: '#F8FAFC',
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  viewsText: {
-    color: '#CBD5E1',
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  actionRail: {
-    alignItems: 'center',
-    gap: 18,
-    paddingBottom: 2,
-  },
-  railBtn: {
-    alignItems: 'center',
-    gap: 3,
-  },
-  railCount: {
-    color: COLORS.white,
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(2,6,23,0.72)',
-    justifyContent: 'flex-end',
-  },
-  modalSheet: {
-    backgroundColor: COLORS.surface,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    borderTopWidth: 1,
-    borderColor: COLORS.borderStrong,
-    padding: 20,
-    paddingBottom: 32,
-    gap: 16,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  modalTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  modalGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  modalOption: {
-    width: '48%',
-    paddingVertical: 13,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    alignItems: 'center',
-  },
-  modalOptionActive: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
-  },
-  modalOptionText: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  modalOptionTextActive: {
-    color: COLORS.white,
-  },
-});
+    container: {
+      flex: 1,
+      backgroundColor: COLORS.bg,
+    },
+    topBar: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
+      backgroundColor: COLORS.bg,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: COLORS.border,
+    },
+    modeTabs: {
+      flex: 1,
+      flexDirection: "row",
+      gap: 7,
+    },
+    modeBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 11,
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+    },
+    modeBtnActive: {
+      backgroundColor: COLORS.brandSoft,
+      borderColor: COLORS.brand,
+    },
+    modeText: {
+      color: COLORS.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    modeTextActive: {
+      color: COLORS.brand,
+    },
+    filterBtn: {
+      width: 42,
+      height: 42,
+      borderRadius: 12,
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    filterBtnActive: {
+      backgroundColor: COLORS.brand,
+      borderColor: COLORS.brand,
+    },
+    noticeToast: {
+      backgroundColor: COLORS.surfaceElevated,
+      borderBottomWidth: 1,
+      borderBottomColor: COLORS.brand,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+    },
+    noticeText: {
+      color: COLORS.textPrimary,
+      fontSize: 12,
+      fontWeight: "600",
+      textAlign: "center",
+    },
+    stage: {
+      flex: 1,
+      backgroundColor: COLORS.bg,
+    },
+    centerBox: {
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 30,
+      gap: 12,
+      backgroundColor: COLORS.bg,
+    },
+    emptyTitle: {
+      color: COLORS.textPrimary,
+      fontSize: 18,
+      fontWeight: "800",
+    },
+    emptyDesc: {
+      color: COLORS.textSecondary,
+      fontSize: 13,
+      textAlign: "center",
+      lineHeight: 19,
+    },
+    retryBtn: {
+      marginTop: 6,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      backgroundColor: COLORS.brand,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 10,
+    },
+    retryBtnText: {
+      color: COLORS.white,
+      fontSize: 13,
+      fontWeight: "700",
+    },
+    reelSlide: {
+      width: "100%",
+      backgroundColor: COLORS.surface,
+      justifyContent: "flex-end",
+      overflow: "hidden",
+    },
+    fallbackBg: {
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: COLORS.surfaceElevated,
+    },
+    reelScrim: {
+      position: "absolute",
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: "rgba(7,13,26,0.34)",
+    },
+    playOverlayBtn: {
+      position: "absolute",
+      alignSelf: "center",
+      top: "38%",
+      alignItems: "center",
+      gap: 8,
+    },
+    playCircle: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: "rgba(7,13,26,0.72)",
+      borderWidth: 2,
+      borderColor: "rgba(255,255,255,0.75)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    playCaptionRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      backgroundColor: "rgba(7,13,26,0.72)",
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 8,
+    },
+    playCaption: {
+      color: COLORS.white,
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    bottomRow: {
+      flexDirection: "row",
+      alignItems: "flex-end",
+      justifyContent: "space-between",
+      paddingHorizontal: 18,
+      paddingBottom: 26,
+      paddingTop: 22,
+      gap: 16,
+      backgroundColor: "rgba(7,13,26,0.68)",
+    },
+    authorBlock: {
+      flex: 1,
+      gap: 8,
+    },
+    authorLine: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 9,
+    },
+    authorNameWrap: {
+      flex: 1,
+      gap: 1,
+    },
+    authorTitleLine: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+    },
+    authorName: {
+      color: BASE_COLORS.white,
+      fontSize: 15,
+      fontWeight: "800",
+    },
+    authorSub: {
+      color: COLORS.brand,
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    caption: {
+      color: "#F8FAFC",
+      fontSize: 13,
+      lineHeight: 19,
+    },
+    viewsText: {
+      color: "#E2E8F0",
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    actionRail: {
+      alignItems: "center",
+      gap: 20,
+      paddingBottom: 4,
+    },
+    railBtn: {
+      alignItems: "center",
+      gap: 5,
+      minWidth: 42,
+    },
+    railCount: {
+      color: COLORS.white,
+      fontSize: 11,
+      fontWeight: "700",
+      fontVariant: ["tabular-nums"],
+    },
+    modalOverlay: {
+      flex: 1,
+      backgroundColor: "rgba(2,6,23,0.72)",
+      justifyContent: "flex-end",
+    },
+    modalSheet: {
+      backgroundColor: COLORS.surface,
+      borderTopLeftRadius: 26,
+      borderTopRightRadius: 26,
+      borderTopWidth: 1,
+      borderColor: COLORS.borderStrong,
+      padding: 22,
+      paddingBottom: 34,
+      gap: 18,
+    },
+    modalHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    modalTitle: {
+      color: COLORS.textPrimary,
+      fontSize: 16,
+      fontWeight: "800",
+    },
+    modalGrid: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 10,
+    },
+    modalOption: {
+      width: "48%",
+      paddingVertical: 13,
+      borderRadius: 12,
+      backgroundColor: COLORS.surfaceElevated,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      alignItems: "center",
+    },
+    modalOptionActive: {
+      backgroundColor: COLORS.brand,
+      borderColor: COLORS.brand,
+    },
+    modalOptionText: {
+      color: COLORS.textPrimary,
+      fontSize: 13,
+      fontWeight: "700",
+    },
+    modalOptionTextActive: {
+      color: COLORS.white,
+    },
+  });
 
 export default function ReelsScreenRoute() {
   const inPager = useIsInsidePagerSlot();

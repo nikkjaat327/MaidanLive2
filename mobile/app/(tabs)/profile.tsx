@@ -1,10 +1,8 @@
-import { useCallback, useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo, useRef } from "react";
 import {
   ActivityIndicator,
+  Animated,
   ImageBackground,
-  LayoutAnimation,
-  Modal,
-  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,11 +11,10 @@ import {
   Switch,
   Text,
   TextInput,
-  UIManager,
   View,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
-import { router } from 'expo-router';
+} from "react-native";
+import { SafeAreaView } from "react-native-safe-area-context";
+import { router } from "expo-router";
 import {
   Archive,
   ArrowRight,
@@ -60,36 +57,41 @@ import {
   UserPlus,
   Users,
   Wifi,
-} from 'lucide-react-native';
-import { useAuth } from '../../src/context/AuthContext';
-import { usePreferences } from '../../src/context/PreferencesContext';
-import {
-  ACCENT_PRESETS,
-  useTheme,
-} from '../../src/context/ThemeContext';
-import { useLanguage } from '../../src/context/LanguageContext';
-import { useToast } from '../../src/context/ToastContext';
-import { authApi } from '../../src/services/authApi';
+} from "lucide-react-native";
+import { useAuth } from "../../src/context/AuthContext";
+import { usePreferences } from "../../src/context/PreferencesContext";
+import { ACCENT_PRESETS, useTheme } from "../../src/context/ThemeContext";
+import { useLanguage } from "../../src/context/LanguageContext";
+import { useToast } from "../../src/context/ToastContext";
+import { authApi } from "../../src/services/authApi";
 import {
   communityApi,
   type FollowRequestItem,
-} from '../../src/services/communityApi';
-import { academiesApi } from '../../src/services/academiesApi';
-import { playersApi, type MyPlayerSummary } from '../../src/services/playersApi';
-import { teamsApi } from '../../src/services/teamsApi';
+} from "../../src/services/communityApi";
+import { academiesApi } from "../../src/services/academiesApi";
+import {
+  playersApi,
+  type MyPlayerSummary,
+} from "../../src/services/playersApi";
+import { teamsApi } from "../../src/services/teamsApi";
 import {
   notificationsApi,
   type NotificationPreferences,
-} from '../../src/services/notificationsApi';
-import { extractApiError } from '../../src/api/client';
-import { COLORS } from '../../src/theme/colors';
-import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
-import { TeamAvatar } from '../../src/components/home/TeamAvatar';
-import { EditProfileModal } from '../../src/components/profile/EditProfileModal';
-import { SavedItemsModal } from '../../src/components/profile/SavedItemsModal';
+} from "../../src/services/notificationsApi";
+import { extractApiError } from "../../src/api/client";
+import { COLORS } from "../../src/theme/colors";
+import {
+  useThemedColors,
+  type LegacyThemedColors,
+} from "../../src/theme/themedPalette";
+import { TeamAvatar } from "../../src/components/home/TeamAvatar";
+import { EditProfileModal } from "../../src/components/profile/EditProfileModal";
+import { SavedItemsModal } from "../../src/components/profile/SavedItemsModal";
 
-const STADIUM_BANNER = require('../../assets/profile-stadium-banner.jpg');
-const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
+const STADIUM_BANNER = require("../../assets/profile-stadium-banner.jpg");
+const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || "")
+  .trim()
+  .replace(/\/+$/, "");
 
 const DEFAULT_PREFS: NotificationPreferences = {
   matchStart: true,
@@ -116,22 +118,54 @@ const ALERT_PREF_ROWS: Array<{
   label: string;
   labelHi: string;
 }> = [
-  { key: 'matchLive', label: 'Live match start alerts', labelHi: 'लाइव मैच शुरू होने के अलर्ट' },
-  { key: 'matchResults', label: 'Match results & finals', labelHi: 'मैच के परिणाम और फ़ाइनल' },
-  { key: 'scoreUpdates', label: 'Ball-by-ball score alerts', labelHi: 'बॉल-बाय-बॉल स्कोर अलर्ट' },
-  { key: 'followedTeams', label: 'Followed teams updates', labelHi: 'फ़ॉलो की गई टीमों के अपडेट' },
-  { key: 'tournamentUpdates', label: 'Tournament announcements', labelHi: 'टूर्नामेंट घोषणाएं' },
-  { key: 'directMessages', label: 'Direct messages', labelHi: 'डायरेक्ट मैसेज' },
-  { key: 'socialFollows', label: 'New followers & requests', labelHi: 'नए फ़ॉलोअर्स और अनुरोध' },
-  { key: 'socialComments', label: 'Likes & comments', labelHi: 'लाइक्स और कमेंट्स' },
-  { key: 'teamInvites', label: 'Team & squad invites', labelHi: 'टीम और स्क्वाड आमंत्रण' },
+  {
+    key: "matchLive",
+    label: "Live match start alerts",
+    labelHi: "लाइव मैच शुरू होने के अलर्ट",
+  },
+  {
+    key: "matchResults",
+    label: "Match results & finals",
+    labelHi: "मैच के परिणाम और फ़ाइनल",
+  },
+  {
+    key: "scoreUpdates",
+    label: "Ball-by-ball score alerts",
+    labelHi: "बॉल-बाय-बॉल स्कोर अलर्ट",
+  },
+  {
+    key: "followedTeams",
+    label: "Followed teams updates",
+    labelHi: "फ़ॉलो की गई टीमों के अपडेट",
+  },
+  {
+    key: "tournamentUpdates",
+    label: "Tournament announcements",
+    labelHi: "टूर्नामेंट घोषणाएं",
+  },
+  {
+    key: "directMessages",
+    label: "Direct messages",
+    labelHi: "डायरेक्ट मैसेज",
+  },
+  {
+    key: "socialFollows",
+    label: "New followers & requests",
+    labelHi: "नए फ़ॉलोअर्स और अनुरोध",
+  },
+  {
+    key: "socialComments",
+    label: "Likes & comments",
+    labelHi: "लाइक्स और कमेंट्स",
+  },
+  {
+    key: "teamInvites",
+    label: "Team & squad invites",
+    labelHi: "टीम और स्क्वाड आमंत्रण",
+  },
 ];
 
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
-
-type AccordionKey = 'alerts' | 'appearance' | 'explore' | 'security';
+type AccordionKey = "alerts" | "appearance" | "explore" | "security";
 
 export default function ProfileTabScreen() {
   const { COLORS } = useThemedColors();
@@ -145,49 +179,62 @@ export default function ProfileTabScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [savedOpen, setSavedOpen] = useState(false);
-  const [banner, setBanner] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [banner, setBanner] = useState<{
+    type: "ok" | "err";
+    text: string;
+  } | null>(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
 
   // Live summary counts matching web ProfilePage
   const [savedCount, setSavedCount] = useState(0);
   const [myTeamsCount, setMyTeamsCount] = useState(0);
-  const [archivedTeams, setArchivedTeams] = useState<Array<{ id: string; name: string; sportType?: string }>>([]);
-  const [deletedTeams, setDeletedTeams] = useState<Array<{ id: string; name: string; sportType?: string; scheduledPermanentDeleteAt?: string | null }>>([]);
+  const [archivedTeams, setArchivedTeams] = useState<
+    Array<{ id: string; name: string; sportType?: string }>
+  >([]);
+  const [deletedTeams, setDeletedTeams] = useState<
+    Array<{
+      id: string;
+      name: string;
+      sportType?: string;
+      scheduledPermanentDeleteAt?: string | null;
+    }>
+  >([]);
   const [teamActionId, setTeamActionId] = useState<string | null>(null);
-  const [playerSummary, setPlayerSummary] = useState<MyPlayerSummary | null>(null);
+  const [playerSummary, setPlayerSummary] = useState<MyPlayerSummary | null>(
+    null,
+  );
   const [academyOwnedCount, setAcademyOwnedCount] = useState(0);
   const [academyUnread, setAcademyUnread] = useState(0);
   const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
 
   // Single-open animated accordion (only ONE expandable tab open at a time)
   const [openAccordion, setOpenAccordion] = useState<AccordionKey | null>(null);
-  const alertPrefsOpen = openAccordion === 'alerts';
-  const appearanceOpen = openAccordion === 'appearance';
-  const exploreOpen = openAccordion === 'explore';
-  const securityOpen = openAccordion === 'security';
+  const alertPrefsOpen = openAccordion === "alerts";
+  const appearanceOpen = openAccordion === "appearance";
+  const exploreOpen = openAccordion === "explore";
+  const securityOpen = openAccordion === "security";
 
   const toggleAccordion = useCallback((key: AccordionKey) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
     setOpenAccordion((prev) => (prev === key ? null : key));
   }, []);
 
   // Preferences state
   const [prefs, setPrefs] = useState<NotificationPreferences>(DEFAULT_PREFS);
   const [savingPrefKey, setSavingPrefKey] = useState<string | null>(null);
-  const { spoilerFree, setSpoilerFree, dataSaver, setDataSaver } = usePreferences();
+  const { spoilerFree, setSpoilerFree, dataSaver, setDataSaver } =
+    usePreferences();
 
   // Password form
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
   const [pwBusy, setPwBusy] = useState(false);
 
   const loadSummaries = useCallback(async () => {
     if (!user) return;
-    const [savedPostsRes, savedAcadRes, allTeamsRes, teamsRes, playerRes, acadRes, reqsRes] =
+    const [savedPostsRes, savedAcadRes, teamsRes, playerRes, acadRes, reqsRes] =
       await Promise.allSettled([
         communityApi.listPosts({ savedOnly: true, limit: 1 }),
         academiesApi.getMyBookmarks(),
-        teamsApi.listTeams(),
         teamsApi.getMyTeams(),
         playersApi.getMyPlayerSummary(),
         academiesApi.getMySummary(),
@@ -195,31 +242,24 @@ export default function ProfileTabScreen() {
       ]);
 
     const postSaved =
-      savedPostsRes.status === 'fulfilled' ? savedPostsRes.value.total : 0;
+      savedPostsRes.status === "fulfilled" ? savedPostsRes.value.total : 0;
     const acadSaved =
-      savedAcadRes.status === 'fulfilled' ? savedAcadRes.value.length : 0;
-    const followedSet = new Set(user.followedTeamIds || []);
-    const teamSaved =
-      followedSet.size === 0
-        ? 0
-        : allTeamsRes.status === 'fulfilled'
-          ? allTeamsRes.value.filter((t) => followedSet.has(t.id)).length
-          : followedSet.size;
-    setSavedCount(postSaved + acadSaved + teamSaved);
+      savedAcadRes.status === "fulfilled" ? savedAcadRes.value.length : 0;
+    setSavedCount(postSaved + acadSaved);
 
-    if (teamsRes.status === 'fulfilled') {
+    if (teamsRes.status === "fulfilled") {
       setMyTeamsCount(teamsRes.value.teams?.length || 0);
       setArchivedTeams(teamsRes.value.archivedTeams || []);
       setDeletedTeams(teamsRes.value.deletedTeams || []);
     }
-    if (playerRes.status === 'fulfilled') {
+    if (playerRes.status === "fulfilled") {
       setPlayerSummary(playerRes.value);
     }
-    if (acadRes.status === 'fulfilled') {
+    if (acadRes.status === "fulfilled") {
       setAcademyOwnedCount(acadRes.value.ownedCount || 0);
       setAcademyUnread(acadRes.value.unreadEnquiries || 0);
     }
-    if (reqsRes.status === 'fulfilled') {
+    if (reqsRes.status === "fulfilled") {
       setFollowRequests(reqsRes.value);
     }
   }, [user]);
@@ -249,7 +289,7 @@ export default function ProfileTabScreen() {
   const handleShareProfile = async () => {
     if (!user) return;
     const handle = user.username || user.id;
-    const url = ORIGIN_BASE ? `${ORIGIN_BASE}/u/${handle}` : '';
+    const url = ORIGIN_BASE ? `${ORIGIN_BASE}/u/${handle}` : "";
     try {
       await Share.share({
         title: user.name,
@@ -270,24 +310,26 @@ export default function ProfileTabScreen() {
 
   const handleRespondFollowReq = async (
     followerUserId: string,
-    action: 'ACCEPT' | 'REJECT'
+    action: "ACCEPT" | "REJECT",
   ) => {
     const prevList = followRequests;
     // Instant optimistic update
-    setFollowRequests((prev) => prev.filter((r) => r.userId !== followerUserId));
+    setFollowRequests((prev) =>
+      prev.filter((r) => r.userId !== followerUserId),
+    );
     try {
       await communityApi.respondFollowRequest(followerUserId, action);
       showToast(
-        action === 'ACCEPT'
-          ? tr('Follow request accepted.', 'फ़ॉलो अनुरोध स्वीकार किया गया।')
-          : tr('Follow request declined.', 'फ़ॉलो अनुरोध अस्वीकार किया गया।'),
-        'ok',
-        3000
+        action === "ACCEPT"
+          ? tr("Follow request accepted.", "फ़ॉलो अनुरोध स्वीकार किया गया।")
+          : tr("Follow request declined.", "फ़ॉलो अनुरोध अस्वीकार किया गया।"),
+        "ok",
+        3000,
       );
     } catch (err) {
       setFollowRequests(prevList);
-      const msg = extractApiError(err, 'Could not update follow request.');
-      showToast(msg, 'err', 3800);
+      const msg = extractApiError(err, "Could not update follow request.");
+      showToast(msg, "err", 3800);
     }
   };
 
@@ -304,17 +346,19 @@ export default function ProfileTabScreen() {
       setPrefs({ ...DEFAULT_PREFS, ...saved });
       setUser({
         ...user,
-        notificationPreferences: saved as unknown as Partial<Record<string, boolean>>,
+        notificationPreferences: saved as unknown as Partial<
+          Record<string, boolean>
+        >,
       });
       showToast(
-        tr('Alert preferences updated.', 'अलर्ट प्राथमिकता अपडेट की गई।'),
-        'ok',
-        2600
+        tr("Alert preferences updated.", "अलर्ट प्राथमिकता अपडेट की गई।"),
+        "ok",
+        2600,
       );
     } catch (err) {
       setPrefs(prev);
-      const msg = extractApiError(err, 'Failed to save preferences.');
-      showToast(msg, 'err', 3800);
+      const msg = extractApiError(err, "Failed to save preferences.");
+      showToast(msg, "err", 3800);
     } finally {
       setSavingPrefKey(null);
     }
@@ -324,29 +368,35 @@ export default function ProfileTabScreen() {
     if (!currentPassword || newPassword.length < 6) {
       showToast(
         tr(
-          'Enter current password and a new password (min 6 chars).',
-          'वर्तमान पासवर्ड और नया पासवर्ड (कम से कम 6 अक्षर) दर्ज करें।'
+          "Enter current password and a new password (min 6 chars).",
+          "वर्तमान पासवर्ड और नया पासवर्ड (कम से कम 6 अक्षर) दर्ज करें।",
         ),
-        'err',
-        3800
+        "err",
+        3800,
       );
       return;
     }
     setPwBusy(true);
     setBanner(null);
     try {
-      const res = await authApi.changePassword({ currentPassword, newPassword });
-      setCurrentPassword('');
-      setNewPassword('');
-      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      const res = await authApi.changePassword({
+        currentPassword,
+        newPassword,
+      });
+      setCurrentPassword("");
+      setNewPassword("");
       setOpenAccordion(null);
       showToast(
-        res.message || tr('Password updated.', 'पासवर्ड अपडेट हो गया।'),
-        'ok',
-        3200
+        res.message || tr("Password updated.", "पासवर्ड अपडेट हो गया।"),
+        "ok",
+        3200,
       );
     } catch (err) {
-      showToast(extractApiError(err, 'Could not change password.'), 'err', 3800);
+      showToast(
+        extractApiError(err, "Could not change password."),
+        "err",
+        3800,
+      );
     } finally {
       setPwBusy(false);
     }
@@ -354,7 +404,7 @@ export default function ProfileTabScreen() {
 
   if (loading) {
     return (
-      <SafeAreaView style={styles.center} edges={['top']}>
+      <SafeAreaView style={styles.center} edges={["top"]}>
         <ActivityIndicator size="small" color={COLORS.brand} />
       </SafeAreaView>
     );
@@ -363,7 +413,7 @@ export default function ProfileTabScreen() {
   return (
     <SafeAreaView
       style={[styles.container, { backgroundColor: colors.bg }]}
-      edges={['top']}
+      edges={["top"]}
     >
       <ScrollView
         showsVerticalScrollIndicator={false}
@@ -435,14 +485,16 @@ export default function ProfileTabScreen() {
                   <Pressable
                     onPress={() =>
                       router.push(
-                        `/users/${encodeURIComponent(user.username || user.id)}`
+                        `/users/${encodeURIComponent(
+                          user.username || user.id,
+                        )}`,
                       )
                     }
                     style={styles.myProfilePill}
                   >
                     <User size={13} color="#C2410C" />
                     <Text style={styles.myProfilePillText}>
-                      {tr('My Profile', 'मेरी प्रोफ़ाइल')}
+                      {tr("My Profile", "मेरी प्रोफ़ाइल")}
                     </Text>
                     <ArrowRight size={13} color="#C2410C" />
                   </Pressable>
@@ -455,7 +507,7 @@ export default function ProfileTabScreen() {
                 onPress={() => setBanner(null)}
                 style={[
                   styles.banner,
-                  banner.type === 'ok' ? styles.bannerOk : styles.bannerErr,
+                  banner.type === "ok" ? styles.bannerOk : styles.bannerErr,
                 ]}
               >
                 <Text
@@ -463,7 +515,7 @@ export default function ProfileTabScreen() {
                     styles.bannerText,
                     {
                       color:
-                        banner.type === 'ok' ? '#047857' : COLORS.dangerText,
+                        banner.type === "ok" ? "#047857" : COLORS.dangerText,
                     },
                   ]}
                 >
@@ -480,7 +532,8 @@ export default function ProfileTabScreen() {
                     <UserPlus size={15} color={COLORS.brandOrangeDark} />
                   </View>
                   <Text style={styles.reqTitle}>
-                    {tr('Pending Follow Requests', 'लंबित फ़ॉलो अनुरोध')} ({followRequests.length})
+                    {tr("Pending Follow Requests", "लंबित फ़ॉलो अनुरोध")} (
+                    {followRequests.length})
                   </Text>
                 </View>
                 <View style={{ gap: 8 }}>
@@ -489,7 +542,9 @@ export default function ProfileTabScreen() {
                       <Pressable
                         onPress={() =>
                           router.push(
-                            `/users/${encodeURIComponent(req.username || req.userId)}`
+                            `/users/${encodeURIComponent(
+                              req.username || req.userId,
+                            )}`,
                           )
                         }
                         style={styles.reqUserRow}
@@ -513,23 +568,23 @@ export default function ProfileTabScreen() {
                       <View style={styles.reqBtns}>
                         <Pressable
                           onPress={() =>
-                            void handleRespondFollowReq(req.userId, 'ACCEPT')
+                            void handleRespondFollowReq(req.userId, "ACCEPT")
                           }
                           style={styles.acceptBtn}
                         >
                           <Check size={13} color="#FFFFFF" />
                           <Text style={styles.acceptBtnText}>
-                            {tr('Accept', 'स्वीकार करें')}
+                            {tr("Accept", "स्वीकार करें")}
                           </Text>
                         </Pressable>
                         <Pressable
                           onPress={() =>
-                            void handleRespondFollowReq(req.userId, 'REJECT')
+                            void handleRespondFollowReq(req.userId, "REJECT")
                           }
                           style={styles.declineBtn}
                         >
                           <Text style={styles.declineBtnText}>
-                            {tr('Decline', 'अस्वीकार')}
+                            {tr("Decline", "अस्वीकार")}
                           </Text>
                         </Pressable>
                       </View>
@@ -555,12 +610,12 @@ export default function ProfileTabScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.cardTitle}>
-                    {tr('Saved', 'सेव किया गया')}
+                    {tr("Saved", "सेव किया गया")}
                   </Text>
                   <Text style={styles.cardSub} numberOfLines={1}>
                     {tr(
-                      'Your saved posts, reels, highlights and more.',
-                      'आपकी सेव पोस्ट, रील्स, हाइलाइट्स और बहुत कुछ।'
+                      "Your saved posts, reels, highlights and more.",
+                      "आपकी सेव पोस्ट, रील्स, हाइलाइट्स और बहुत कुछ।",
                     )}
                   </Text>
                 </View>
@@ -586,19 +641,19 @@ export default function ProfileTabScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.cardTitle}>
-                    {tr('Tournament Applications', 'टूर्नामेंट आवेदन')}
+                    {tr("Tournament Applications", "टूर्नामेंट आवेदन")}
                   </Text>
                   <Text style={styles.cardSub} numberOfLines={2}>
                     {tr(
-                      'Track, verify and get refund updates.',
-                      'ट्रैक करें, सत्यापित करें और रिफंड अपडेट पाएं।'
+                      "Track, verify and get refund updates.",
+                      "ट्रैक करें, सत्यापित करें और रिफंड अपडेट पाएं।",
                     )}
                   </Text>
                 </View>
               </View>
               <Pressable
                 onPress={() =>
-                  router.push('/(tabs)/tournaments?tab=my-applications')
+                  router.push("/(tabs)/tournaments?tab=my-applications")
                 }
                 style={styles.squareBtnNeutral}
                 accessibilityLabel="Tournament Applications"
@@ -620,23 +675,23 @@ export default function ProfileTabScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.cardTitle}>
-                    {tr('My Teams & Squad Invites', 'मेरी टीमें और आमंत्रण')}
+                    {tr("My Teams & Squad Invites", "मेरी टीमें और आमंत्रण")}
                   </Text>
                   <Text style={styles.cardSub} numberOfLines={2}>
                     {myTeamsCount > 0
                       ? tr(
                           `View and manage ${myTeamsCount} squad(s) & invites.`,
-                          `${myTeamsCount} टीम और आमंत्रण देखें व प्रबंधित करें।`
+                          `${myTeamsCount} टीम और आमंत्रण देखें व प्रबंधित करें।`,
                         )
                       : tr(
-                          'View and manage team invitations.',
-                          'टीम आमंत्रण देखें और प्रबंधित करें।'
+                          "View and manage team invitations.",
+                          "टीम आमंत्रण देखें और प्रबंधित करें।",
                         )}
                   </Text>
                 </View>
               </View>
               <Pressable
-                onPress={() => router.push('/teams?tab=my-teams')}
+                onPress={() => router.push("/teams?tab=my-teams")}
                 style={styles.squareBtnOrange}
                 accessibilityLabel="My Teams"
               >
@@ -646,25 +701,63 @@ export default function ProfileTabScreen() {
 
             {/* Archived Teams */}
             {archivedTeams.length > 0 ? (
-              <View style={[styles.uniformCard, { flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
+              <View
+                style={[
+                  styles.uniformCard,
+                  { flexDirection: "column", alignItems: "stretch", gap: 10 },
+                ]}
+              >
                 <View style={styles.cardLeft}>
-                  <View style={[styles.cardIconBox, { backgroundColor: colors.surfaceMuted }]}>
+                  <View
+                    style={[
+                      styles.cardIconBox,
+                      { backgroundColor: colors.surfaceMuted },
+                    ]}
+                  >
                     <Archive size={18} color={colors.textBody} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>
-                      {tr(`Archived Teams (${archivedTeams.length})`, `आर्काइव टीमें (${archivedTeams.length})`)}
+                      {tr(
+                        `Archived Teams (${archivedTeams.length})`,
+                        `आर्काइव टीमें (${archivedTeams.length})`,
+                      )}
                     </Text>
                     <Text style={styles.cardSub}>
-                      {tr('Tap Unarchive to bring a team back active.', 'टीम को सक्रिय करने के लिए अनआर्काइव करें।')}
+                      {tr(
+                        "Tap Unarchive to bring a team back active.",
+                        "टीम को सक्रिय करने के लिए अनआर्काइव करें।",
+                      )}
                     </Text>
                   </View>
                 </View>
                 {archivedTeams.map((t) => (
-                  <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: colors.border }}>
-                    <Pressable onPress={() => router.push(`/teams/${encodeURIComponent(t.id)}`)} style={{ flex: 1 }}>
-                      <Text style={[styles.cardTitle, { fontSize: 13 }]} numberOfLines={1}>{t.name}</Text>
-                      {t.sportType ? <Text style={styles.cardSub}>{t.sportType}</Text> : null}
+                  <View
+                    key={t.id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      paddingTop: 6,
+                      borderTopWidth: 1,
+                      borderTopColor: colors.border,
+                    }}
+                  >
+                    <Pressable
+                      onPress={() =>
+                        router.push(`/teams/${encodeURIComponent(t.id)}`)
+                      }
+                      style={{ flex: 1 }}
+                    >
+                      <Text
+                        style={[styles.cardTitle, { fontSize: 13 }]}
+                        numberOfLines={1}
+                      >
+                        {t.name}
+                      </Text>
+                      {t.sportType ? (
+                        <Text style={styles.cardSub}>{t.sportType}</Text>
+                      ) : null}
                     </Pressable>
                     <Pressable
                       disabled={teamActionId === t.id}
@@ -672,18 +765,35 @@ export default function ProfileTabScreen() {
                         setTeamActionId(t.id);
                         try {
                           await teamsApi.unarchiveTeam(t.id);
-                          showToast(`${t.name} unarchived!`, 'ok', 2800);
+                          showToast(`${t.name} unarchived!`, "ok", 2800);
                           await loadSummaries();
                         } catch (err) {
-                          showToast(extractApiError(err, 'Unable to unarchive team.'), 'err', 3500);
+                          showToast(
+                            extractApiError(err, "Unable to unarchive team."),
+                            "err",
+                            3500,
+                          );
                         } finally {
                           setTeamActionId(null);
                         }
                       }}
-                      style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.brandSoft }}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        borderRadius: 8,
+                        backgroundColor: colors.brandSoft,
+                      }}
                     >
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: colors.brand }}>
-                        {teamActionId === t.id ? '...' : tr('Unarchive', 'अनआर्काइव')}
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: "800",
+                          color: colors.brand,
+                        }}
+                      >
+                        {teamActionId === t.id
+                          ? "..."
+                          : tr("Unarchive", "अनआर्काइव")}
                       </Text>
                     </Pressable>
                   </View>
@@ -693,25 +803,58 @@ export default function ProfileTabScreen() {
 
             {/* Deleted Teams (7-day Restore Window) */}
             {deletedTeams.length > 0 ? (
-              <View style={[styles.uniformCard, { flexDirection: 'column', alignItems: 'stretch', gap: 10 }]}>
+              <View
+                style={[
+                  styles.uniformCard,
+                  { flexDirection: "column", alignItems: "stretch", gap: 10 },
+                ]}
+              >
                 <View style={styles.cardLeft}>
-                  <View style={[styles.cardIconBox, { backgroundColor: colors.dangerBg }]}>
+                  <View
+                    style={[
+                      styles.cardIconBox,
+                      { backgroundColor: colors.dangerBg },
+                    ]}
+                  >
                     <Trash2 size={18} color={colors.dangerText} />
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>
-                      {tr(`Deleted Teams (${deletedTeams.length})`, `हटाई गई टीमें (${deletedTeams.length})`)}
+                      {tr(
+                        `Deleted Teams (${deletedTeams.length})`,
+                        `हटाई गई टीमें (${deletedTeams.length})`,
+                      )}
                     </Text>
                     <Text style={styles.cardSub}>
-                      {tr('Auto-deleted after 7 days. Restore anytime before expiry.', '7 दिनों में स्थायी रूप से हट जाएगी।')}
+                      {tr(
+                        "Auto-deleted after 7 days. Restore anytime before expiry.",
+                        "7 दिनों में स्थायी रूप से हट जाएगी।",
+                      )}
                     </Text>
                   </View>
                 </View>
                 {deletedTeams.map((t) => (
-                  <View key={t.id} style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 6, borderTopWidth: 1, borderTopColor: colors.border }}>
+                  <View
+                    key={t.id}
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      paddingTop: 6,
+                      borderTopWidth: 1,
+                      borderTopColor: colors.border,
+                    }}
+                  >
                     <View style={{ flex: 1 }}>
-                      <Text style={[styles.cardTitle, { fontSize: 13 }]} numberOfLines={1}>{t.name}</Text>
-                      {t.sportType ? <Text style={styles.cardSub}>{t.sportType}</Text> : null}
+                      <Text
+                        style={[styles.cardTitle, { fontSize: 13 }]}
+                        numberOfLines={1}
+                      >
+                        {t.name}
+                      </Text>
+                      {t.sportType ? (
+                        <Text style={styles.cardSub}>{t.sportType}</Text>
+                      ) : null}
                     </View>
                     <Pressable
                       disabled={teamActionId === t.id}
@@ -719,19 +862,39 @@ export default function ProfileTabScreen() {
                         setTeamActionId(t.id);
                         try {
                           await teamsApi.restoreTeam(t.id);
-                          showToast(`${t.name} restored!`, 'ok', 2800);
+                          showToast(`${t.name} restored!`, "ok", 2800);
                           await loadSummaries();
                         } catch (err) {
-                          showToast(extractApiError(err, 'Unable to restore team.'), 'err', 3500);
+                          showToast(
+                            extractApiError(err, "Unable to restore team."),
+                            "err",
+                            3500,
+                          );
                         } finally {
                           setTeamActionId(null);
                         }
                       }}
-                      style={{ flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.emeraldSoft }}
+                      style={{
+                        flexDirection: "row",
+                        alignItems: "center",
+                        gap: 4,
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        borderRadius: 8,
+                        backgroundColor: colors.emeraldSoft,
+                      }}
                     >
                       <RotateCcw size={12} color={colors.emerald} />
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: colors.emerald }}>
-                        {teamActionId === t.id ? '...' : tr('Restore', 'रीस्टोर')}
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: "800",
+                          color: colors.emerald,
+                        }}
+                      >
+                        {teamActionId === t.id
+                          ? "..."
+                          : tr("Restore", "रीस्टोर")}
                       </Text>
                     </Pressable>
                   </View>
@@ -758,9 +921,9 @@ export default function ProfileTabScreen() {
                   <Text style={styles.cardTitle}>
                     {playerSummary?.isApproved
                       ? playerSummary.hasVerificationBadge
-                        ? tr('Verified Player ID', 'सत्यापित प्लेयर आईडी')
-                        : tr('Player ID', 'प्लेयर आईडी')
-                      : tr('Register as a Player', 'खिलाड़ी के रूप में जुड़ें')}
+                        ? tr("Verified Player ID", "सत्यापित प्लेयर आईडी")
+                        : tr("Player ID", "प्लेयर आईडी")
+                      : tr("Register as a Player", "खिलाड़ी के रूप में जुड़ें")}
                   </Text>
                   {playerSummary?.isApproved && playerSummary.uniquePlayerId ? (
                     <View style={styles.playerIdPill}>
@@ -775,12 +938,16 @@ export default function ProfileTabScreen() {
                     <Text style={styles.cardSub} numberOfLines={2}>
                       {playerSummary?.hasProfile
                         ? tr(
-                            `Status: ${(playerSummary.approvalStatus || '').replace(/_/g, ' ')}`,
-                            `स्थिति: ${(playerSummary.approvalStatus || '').replace(/_/g, ' ')}`
+                            `Status: ${(
+                              playerSummary.approvalStatus || ""
+                            ).replace(/_/g, " ")}`,
+                            `स्थिति: ${(
+                              playerSummary.approvalStatus || ""
+                            ).replace(/_/g, " ")}`,
                           )
                         : tr(
-                            'Get your MLP ID & verified QR card.',
-                            'अपनी MLP आईडी और सत्यापित QR कार्ड पाएं।'
+                            "Get your MLP ID & verified QR card.",
+                            "अपनी MLP आईडी और सत्यापित QR कार्ड पाएं।",
                           )}
                     </Text>
                   )}
@@ -789,7 +956,7 @@ export default function ProfileTabScreen() {
               {playerSummary?.isApproved ? (
                 <View style={styles.pairBtns}>
                   <Pressable
-                    onPress={() => router.push('/my-player-id')}
+                    onPress={() => router.push("/my-player-id")}
                     style={[
                       styles.squareBtnNeutral,
                       { backgroundColor: COLORS.emeraldLightBg },
@@ -799,7 +966,7 @@ export default function ProfileTabScreen() {
                     <IdCard size={16} color={COLORS.emeraldLightText} />
                   </Pressable>
                   <Pressable
-                    onPress={() => router.push('/players/register')}
+                    onPress={() => router.push("/players/register")}
                     style={styles.squareBtnBorder}
                     accessibilityLabel="Edit Player Profile"
                   >
@@ -808,7 +975,7 @@ export default function ProfileTabScreen() {
                 </View>
               ) : (
                 <Pressable
-                  onPress={() => router.push('/players/register')}
+                  onPress={() => router.push("/players/register")}
                   style={styles.squareBtnNeutral}
                   accessibilityLabel="Register as Player"
                 >
@@ -834,28 +1001,32 @@ export default function ProfileTabScreen() {
                 </View>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.cardTitle}>
-                    {tr('Sports Academy Portal', 'स्पोर्ट्स एकेडमी पोर्टल')}
+                    {tr("Sports Academy Portal", "स्पोर्ट्स एकेडमी पोर्टल")}
                   </Text>
                   <Text style={styles.cardSub} numberOfLines={2}>
                     {academyOwnedCount > 0
                       ? tr(
                           `Managing ${academyOwnedCount} listing(s)${
-                            academyUnread > 0 ? ` · ${academyUnread} unread` : ''
+                            academyUnread > 0
+                              ? ` · ${academyUnread} unread`
+                              : ""
                           }.`,
                           `${academyOwnedCount} एकेडमी प्रबंधित${
-                            academyUnread > 0 ? ` · ${academyUnread} अपठित` : ''
-                          }।`
+                            academyUnread > 0 ? ` · ${academyUnread} अपठित` : ""
+                          }।`,
                         )
                       : tr(
-                          'Explore verified academies and register for training.',
-                          'सत्यापित एकेडमी खोजें और ट्रेनिंग के लिए जुड़ें।'
+                          "Explore verified academies and register for training.",
+                          "सत्यापित एकेडमी खोजें और ट्रेनिंग के लिए जुड़ें।",
                         )}
                   </Text>
                 </View>
               </View>
               <Pressable
                 onPress={() =>
-                  router.push(academyOwnedCount > 0 ? '/my-academy' : '/academies')
+                  router.push(
+                    academyOwnedCount > 0 ? "/my-academy" : "/academies",
+                  )
                 }
                 style={
                   academyOwnedCount > 0
@@ -866,7 +1037,7 @@ export default function ProfileTabScreen() {
               >
                 <ArrowRight
                   size={16}
-                  color={academyOwnedCount > 0 ? '#FFFFFF' : COLORS.lightText}
+                  color={academyOwnedCount > 0 ? "#FFFFFF" : COLORS.lightText}
                 />
               </Pressable>
             </View>
@@ -874,7 +1045,7 @@ export default function ProfileTabScreen() {
             {/* Collapsible: Alert Preferences */}
             <View style={styles.accordionCard}>
               <Pressable
-                onPress={() => toggleAccordion('alerts')}
+                onPress={() => toggleAccordion("alerts")}
                 style={styles.accordionHeader}
               >
                 <View style={styles.cardLeft}>
@@ -888,12 +1059,12 @@ export default function ProfileTabScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>
-                      {tr('Alert Preferences', 'अलर्ट प्राथमिकताएं')}
+                      {tr("Alert Preferences", "अलर्ट प्राथमिकताएं")}
                     </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
                       {tr(
-                        'Choose what updates you want to receive.',
-                        'चुनें कि आप कौन से अपडेट पाना चाहते हैं।'
+                        "Choose what updates you want to receive.",
+                        "चुनें कि आप कौन से अपडेट पाना चाहते हैं।",
                       )}
                     </Text>
                   </View>
@@ -903,13 +1074,13 @@ export default function ProfileTabScreen() {
                   color={COLORS.lightMuted}
                   style={
                     alertPrefsOpen
-                      ? { transform: [{ rotate: '180deg' }] }
+                      ? { transform: [{ rotate: "180deg" }] }
                       : undefined
                   }
                 />
               </Pressable>
 
-              {alertPrefsOpen ? (
+              <AccordionContent expanded={alertPrefsOpen}>
                 <View style={styles.accordionBody}>
                   {ALERT_PREF_ROWS.map((row) => (
                     <View key={row.key} style={styles.prefRow}>
@@ -920,19 +1091,22 @@ export default function ProfileTabScreen() {
                         value={Boolean(prefs[row.key])}
                         disabled={savingPrefKey === row.key}
                         onValueChange={() => void handleTogglePref(row.key)}
-                        trackColor={{ false: colors.borderStrong, true: '#1CA32D' }}
+                        trackColor={{
+                          false: colors.borderStrong,
+                          true: "#1CA32D",
+                        }}
                         thumbColor="#FFFFFF"
                       />
                     </View>
                   ))}
                 </View>
-              ) : null}
+</AccordionContent>
             </View>
 
             {/* Collapsible: Appearance & Language */}
             <View style={styles.accordionCard}>
               <Pressable
-                onPress={() => toggleAccordion('appearance')}
+                onPress={() => toggleAccordion("appearance")}
                 style={styles.accordionHeader}
               >
                 <View style={styles.cardLeft}>
@@ -946,12 +1120,12 @@ export default function ProfileTabScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>
-                      {tr('Appearance & Language', 'दिखावट और भाषा')}
+                      {tr("Appearance & Language", "दिखावट और भाषा")}
                     </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
                       {tr(
-                        'Theme, language and spoiler-free mode.',
-                        'थीम, भाषा और स्पॉइलर-फ़्री मोड।'
+                        "Theme, language and spoiler-free mode.",
+                        "थीम, भाषा और स्पॉइलर-फ़्री मोड।",
                       )}
                     </Text>
                   </View>
@@ -961,13 +1135,13 @@ export default function ProfileTabScreen() {
                   color={COLORS.lightMuted}
                   style={
                     appearanceOpen
-                      ? { transform: [{ rotate: '180deg' }] }
+                      ? { transform: [{ rotate: "180deg" }] }
                       : undefined
                   }
                 />
               </Pressable>
 
-              {appearanceOpen ? (
+              <AccordionContent expanded={appearanceOpen}>
                 <View style={styles.accordionBody}>
                   <View style={styles.settingSubRow}>
                     <View style={styles.settingSubLeft}>
@@ -980,18 +1154,22 @@ export default function ProfileTabScreen() {
                         <Sun size={18} color={colors.brand} />
                       </View>
                       <View style={{ flex: 1 }}>
-                        <Text style={[styles.settingTitle, { color: colors.text }]}>
-                          {tr('Theme Mode', 'थीम मोड')}
+                        <Text
+                          style={[styles.settingTitle, { color: colors.text }]}
+                        >
+                          {tr("Theme Mode", "थीम मोड")}
                         </Text>
-                        <Text style={[styles.settingSub, { color: colors.muted }]}>
+                        <Text
+                          style={[styles.settingSub, { color: colors.muted }]}
+                        >
                           {isDark
-                            ? tr('Dark Arena', 'डार्क एरीना')
-                            : tr('Light Arena', 'लाइट एरीना')}
+                            ? tr("Dark Arena", "डार्क एरीना")
+                            : tr("Light Arena", "लाइट एरीना")}
                         </Text>
                       </View>
                     </View>
                     <Pressable
-                      onPress={() => setMode(isDark ? 'light' : 'dark')}
+                      onPress={() => setMode(isDark ? "light" : "dark")}
                       style={[
                         styles.langToggle,
                         {
@@ -1003,24 +1181,24 @@ export default function ProfileTabScreen() {
                       <Text
                         style={[
                           styles.langChip,
-                          { color: !isDark ? '#FFFFFF' : colors.muted },
+                          { color: !isDark ? "#FFFFFF" : colors.muted },
                           !isDark && {
                             backgroundColor: colors.brand,
                           },
                         ]}
                       >
-                        {tr('Light', 'लाइट')}
+                        {tr("Light", "लाइट")}
                       </Text>
                       <Text
                         style={[
                           styles.langChip,
-                          { color: isDark ? '#FFFFFF' : colors.muted },
+                          { color: isDark ? "#FFFFFF" : colors.muted },
                           isDark && {
                             backgroundColor: colors.brand,
                           },
                         ]}
                       >
-                        {tr('Dark', 'डार्क')}
+                        {tr("Dark", "डार्क")}
                       </Text>
                     </Pressable>
                   </View>
@@ -1035,9 +1213,15 @@ export default function ProfileTabScreen() {
                     }}
                   >
                     <Text style={[styles.settingTitle, { color: colors.text }]}>
-                      {tr('Accent Color', 'एक्सेंट रंग')} ({accent.label})
+                      {tr("Accent Color", "एक्सेंट रंग")} ({accent.label})
                     </Text>
-                    <View style={{ flexDirection: 'row', gap: 10, alignItems: 'center' }}>
+                    <View
+                      style={{
+                        flexDirection: "row",
+                        gap: 10,
+                        alignItems: "center",
+                      }}
+                    >
                       {ACCENT_PRESETS.map((preset) => {
                         const selected = preset.key === accentKey;
                         return (
@@ -1049,15 +1233,19 @@ export default function ProfileTabScreen() {
                               height: 34,
                               borderRadius: 17,
                               backgroundColor: preset.brand,
-                              alignItems: 'center',
-                              justifyContent: 'center',
+                              alignItems: "center",
+                              justifyContent: "center",
                               borderWidth: selected ? 2.5 : 0,
-                              borderColor: isDark ? '#FFFFFF' : '#0B162B',
+                              borderColor: isDark ? "#FFFFFF" : "#0B162B",
                             }}
                             accessibilityLabel={`Set theme color ${preset.label}`}
                           >
                             {selected ? (
-                              <Check size={16} color="#FFFFFF" strokeWidth={3} />
+                              <Check
+                                size={16}
+                                color="#FFFFFF"
+                                strokeWidth={3}
+                              />
                             ) : null}
                           </Pressable>
                         );
@@ -1077,26 +1265,26 @@ export default function ProfileTabScreen() {
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.settingTitle}>
-                          {tr('Language', 'भाषा')}
+                          {tr("Language", "भाषा")}
                         </Text>
                         <Text style={styles.settingSub}>
                           {tr(
-                            'Select your preferred language',
-                            'अपनी पसंदीदा भाषा चुनें'
+                            "Select your preferred language",
+                            "अपनी पसंदीदा भाषा चुनें",
                           )}
                         </Text>
                       </View>
                     </View>
                     <Pressable
                       onPress={() =>
-                        setLanguage(language === 'en' ? 'hi' : 'en')
+                        setLanguage(language === "en" ? "hi" : "en")
                       }
                       style={styles.langToggle}
                     >
                       <Text
                         style={[
                           styles.langChip,
-                          language === 'en' && styles.langChipActive,
+                          language === "en" && styles.langChipActive,
                         ]}
                       >
                         EN
@@ -1104,7 +1292,7 @@ export default function ProfileTabScreen() {
                       <Text
                         style={[
                           styles.langChip,
-                          language === 'hi' && styles.langChipActive,
+                          language === "hi" && styles.langChipActive,
                         ]}
                       >
                         हि
@@ -1128,12 +1316,12 @@ export default function ProfileTabScreen() {
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.settingTitle}>
-                          {tr('Spoiler-Free', 'स्पॉइलर-फ़्री')}
+                          {tr("Spoiler-Free", "स्पॉइलर-फ़्री")}
                         </Text>
                         <Text style={styles.settingSub}>
                           {tr(
-                            'Hide scores on completed replays',
-                            'पूरे हुए रीप्ले पर स्कोर छुपाएं'
+                            "Hide scores on completed replays",
+                            "पूरे हुए रीप्ले पर स्कोर छुपाएं",
                           )}
                         </Text>
                       </View>
@@ -1141,7 +1329,10 @@ export default function ProfileTabScreen() {
                     <Switch
                       value={spoilerFree}
                       onValueChange={setSpoilerFree}
-                      trackColor={{ false: colors.borderStrong, true: '#1CA32D' }}
+                      trackColor={{
+                        false: colors.borderStrong,
+                        true: "#1CA32D",
+                      }}
                       thumbColor="#FFFFFF"
                     />
                   </View>
@@ -1158,12 +1349,12 @@ export default function ProfileTabScreen() {
                       </View>
                       <View style={{ flex: 1 }}>
                         <Text style={styles.settingTitle}>
-                          {tr('Data Saver', 'डेटा सेवर')}
+                          {tr("Data Saver", "डेटा सेवर")}
                         </Text>
                         <Text style={styles.settingSub}>
                           {tr(
-                            'Use lower-data video streams on mobile data',
-                            'मोबाइल डेटा पर कम डेटा वाले वीडियो चलाएं'
+                            "Use lower-data video streams on mobile data",
+                            "मोबाइल डेटा पर कम डेटा वाले वीडियो चलाएं",
                           )}
                         </Text>
                       </View>
@@ -1171,18 +1362,21 @@ export default function ProfileTabScreen() {
                     <Switch
                       value={dataSaver}
                       onValueChange={setDataSaver}
-                      trackColor={{ false: colors.borderStrong, true: '#1CA32D' }}
+                      trackColor={{
+                        false: colors.borderStrong,
+                        true: "#1CA32D",
+                      }}
                       thumbColor="#FFFFFF"
                     />
                   </View>
                 </View>
-              ) : null}
+</AccordionContent>
             </View>
 
             {/* Collapsible: More Explore & App Links */}
             <View style={styles.accordionCard}>
               <Pressable
-                onPress={() => toggleAccordion('explore')}
+                onPress={() => toggleAccordion("explore")}
                 style={styles.accordionHeader}
               >
                 <View style={styles.cardLeft}>
@@ -1196,12 +1390,12 @@ export default function ProfileTabScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>
-                      {tr('Explore & Shortcuts', 'एक्सप्लोर और शॉर्टकट')}
+                      {tr("Explore & Shortcuts", "एक्सप्लोर और शॉर्टकट")}
                     </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
                       {tr(
-                        'Replays, calendar, leaderboards, updates & chat.',
-                        'रीप्ले, कैलेंडर, लीडरबोर्ड, अपडेट और चैट।'
+                        "Replays, calendar, leaderboards, updates & chat.",
+                        "रीप्ले, कैलेंडर, लीडरबोर्ड, अपडेट और चैट।",
                       )}
                     </Text>
                   </View>
@@ -1211,67 +1405,72 @@ export default function ProfileTabScreen() {
                   color={COLORS.lightMuted}
                   style={
                     exploreOpen
-                      ? { transform: [{ rotate: '180deg' }] }
+                      ? { transform: [{ rotate: "180deg" }] }
                       : undefined
                   }
                 />
               </Pressable>
-              {exploreOpen ? (
+              <AccordionContent expanded={exploreOpen}>
                 <View style={styles.accordionBody}>
                   <MenuLink
                     icon={<QrCode size={17} color={COLORS.brand} />}
-                    label={tr('Scan QR Code', 'QR कोड स्कैन करें')}
-                    onPress={() => router.push('/qr-scanner')}
+                    label={tr("Scan QR Code", "QR कोड स्कैन करें")}
+                    onPress={() => router.push("/qr-scanner")}
                   />
                   <MenuLink
                     icon={<Film size={17} color={COLORS.brand} />}
-                    label={tr('Replays & Highlights', 'रीप्ले और हाइलाइट्स')}
-                    onPress={() => router.push('/replays')}
+                    label={tr("Replays & Highlights", "रीप्ले और हाइलाइट्स")}
+                    onPress={() => router.push("/replays")}
                   />
                   <MenuLink
                     icon={<CalendarDays size={17} color={COLORS.brand} />}
-                    label={tr('Match Calendar', 'मैच कैलेंडर')}
-                    onPress={() => router.push('/calendar')}
+                    label={tr("Match Calendar", "मैच कैलेंडर")}
+                    onPress={() => router.push("/calendar")}
                   />
                   <MenuLink
                     icon={<Award size={17} color={COLORS.brand} />}
-                    label={tr('Leaderboards', 'लीडरबोर्ड')}
-                    onPress={() => router.push('/leaderboards')}
+                    label={tr("Leaderboards", "लीडरबोर्ड")}
+                    onPress={() => router.push("/leaderboards")}
                   />
                   <MenuLink
                     icon={<Heart size={17} color={COLORS.brand} />}
-                    label={tr('Following & Favorites', 'फ़ॉलोइंग और पसंदीदा')}
-                    onPress={() => router.push('/following')}
+                    label={tr("Following & Favorites", "फ़ॉलोइंग और पसंदीदा")}
+                    onPress={() => router.push("/following")}
                   />
                   <MenuLink
                     icon={<Newspaper size={17} color={COLORS.brand} />}
-                    label={tr('Community Updates', 'कम्युनिटी अपडेट')}
-                    onPress={() => router.push('/updates')}
+                    label={tr("Community Updates", "कम्युनिटी अपडेट")}
+                    onPress={() => router.push("/updates")}
                   />
                   <MenuLink
-                    icon={<MessageCircle size={17} color={COLORS.emeraldLightText} />}
-                    label={tr('Messages', 'मैसेज')}
-                    onPress={() => router.push('/messages')}
+                    icon={
+                      <MessageCircle
+                        size={17}
+                        color={COLORS.emeraldLightText}
+                      />
+                    }
+                    label={tr("Messages", "मैसेज")}
+                    onPress={() => router.push("/messages")}
                   />
                   <MenuLink
                     icon={<Bell size={17} color={COLORS.brand} />}
-                    label={tr('Notifications', 'सूचनाएं')}
-                    onPress={() => router.push('/notifications')}
+                    label={tr("Notifications", "सूचनाएं")}
+                    onPress={() => router.push("/notifications")}
                   />
                   <MenuLink
                     icon={<Search size={17} color={COLORS.brand} />}
-                    label={tr('Global Search', 'खोजें')}
-                    onPress={() => router.push('/search')}
+                    label={tr("Global Search", "खोजें")}
+                    onPress={() => router.push("/search")}
                     last
                   />
                 </View>
-              ) : null}
+</AccordionContent>
             </View>
 
             {/* Collapsible: Security & Password */}
             <View style={styles.accordionCard}>
               <Pressable
-                onPress={() => toggleAccordion('security')}
+                onPress={() => toggleAccordion("security")}
                 style={styles.accordionHeader}
               >
                 <View style={styles.cardLeft}>
@@ -1285,13 +1484,13 @@ export default function ProfileTabScreen() {
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.cardTitle}>
-                      {tr('Security & Privacy', 'सुरक्षा और प्राइवेसी')}
+                      {tr("Security & Privacy", "सुरक्षा और प्राइवेसी")}
                     </Text>
                     <Text style={styles.cardSub} numberOfLines={1}>
-                      {tr('Change password', 'पासवर्ड बदलें')} ·{' '}
+                      {tr("Change password", "पासवर्ड बदलें")} ·{" "}
                       {user.isPrivateProfile
-                        ? tr('Private account', 'प्राइवेट अकाउंट')
-                        : tr('Public account', 'पब्लिक अकाउंट')}
+                        ? tr("Private account", "प्राइवेट अकाउंट")
+                        : tr("Public account", "पब्लिक अकाउंट")}
                     </Text>
                   </View>
                 </View>
@@ -1300,18 +1499,18 @@ export default function ProfileTabScreen() {
                   color={COLORS.lightMuted}
                   style={
                     securityOpen
-                      ? { transform: [{ rotate: '180deg' }] }
+                      ? { transform: [{ rotate: "180deg" }] }
                       : undefined
                   }
                 />
               </Pressable>
 
-              {securityOpen ? (
+              <AccordionContent expanded={securityOpen}>
                 <View style={styles.accordionBody}>
                   <TextInput
                     value={currentPassword}
                     onChangeText={setCurrentPassword}
-                    placeholder={tr('Current password', 'वर्तमान पासवर्ड')}
+                    placeholder={tr("Current password", "वर्तमान पासवर्ड")}
                     placeholderTextColor={colors.muted}
                     secureTextEntry
                     style={styles.input}
@@ -1320,8 +1519,8 @@ export default function ProfileTabScreen() {
                     value={newPassword}
                     onChangeText={setNewPassword}
                     placeholder={tr(
-                      'New password (min 6 chars)',
-                      'नया पासवर्ड (कम से कम 6 अक्षर)'
+                      "New password (min 6 chars)",
+                      "नया पासवर्ड (कम से कम 6 अक्षर)",
                     )}
                     placeholderTextColor={colors.muted}
                     secureTextEntry
@@ -1338,78 +1537,58 @@ export default function ProfileTabScreen() {
                       <>
                         <Lock size={15} color="#FFFFFF" />
                         <Text style={styles.primaryBtnText}>
-                          {tr('Update Password', 'पासवर्ड अपडेट करें')}
+                          {tr("Update Password", "पासवर्ड अपडेट करें")}
                         </Text>
                       </>
                     )}
                   </Pressable>
                 </View>
-              ) : null}
+</AccordionContent>
             </View>
 
             {/* Sign Out */}
-            <Pressable
-              onPress={() => setConfirmLogout(true)}
-              style={styles.logoutBtn}
-            >
-              <LogOut size={17} color={COLORS.dangerText} />
-              <Text style={styles.logoutText}>
-                {tr('Sign Out', 'साइन आउट')}
-              </Text>
-            </Pressable>
-
-            <Modal
-              visible={confirmLogout}
-              transparent
-              animationType="fade"
-              statusBarTranslucent
-              onRequestClose={() => setConfirmLogout(false)}
-            >
+            {confirmLogout ? (
+              <View style={styles.confirmCard}>
+                <Text style={styles.confirmText}>
+                  {tr(
+                    "Sign out from this device?",
+                    "इस डिवाइस से साइन आउट करें?",
+                  )}
+                </Text>
+                <View style={styles.pairBtns}>
+                  <Pressable
+                    onPress={() => setConfirmLogout(false)}
+                    style={[styles.cancelBtn, { flex: 1 }]}
+                  >
+                    <Text style={styles.cancelBtnText}>
+                      {tr("Cancel", "रद्द करें")}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => {
+                      setConfirmLogout(false);
+                      void logout();
+                    }}
+                    style={[styles.logoutBtn, { flex: 1 }]}
+                  >
+                    <LogOut size={16} color={COLORS.dangerText} />
+                    <Text style={styles.logoutText}>
+                      {tr("Confirm", "पुष्टि करें")}
+                    </Text>
+                  </Pressable>
+                </View>
+              </View>
+            ) : (
               <Pressable
-                style={styles.modalBackdrop}
-                onPress={() => setConfirmLogout(false)}
+                onPress={() => setConfirmLogout(true)}
+                style={styles.logoutBtn}
               >
-                <Pressable
-                  style={styles.confirmModalCard}
-                  onPress={() => {}}
-                >
-                  <View style={styles.confirmIconCircle}>
-                    <LogOut size={22} color={COLORS.dangerText} />
-                  </View>
-                  <Text style={styles.confirmModalTitle}>
-                    {tr('Sign Out?', 'साइन आउट करें?')}
-                  </Text>
-                  <Text style={styles.confirmModalSub}>
-                    {tr(
-                      'Are you sure you want to sign out from this device?',
-                      'क्या आप वाकई इस डिवाइस से साइन आउट करना चाहते हैं?'
-                    )}
-                  </Text>
-                  <View style={styles.pairBtns}>
-                    <Pressable
-                      onPress={() => setConfirmLogout(false)}
-                      style={[styles.cancelBtn, { flex: 1 }]}
-                    >
-                      <Text style={styles.cancelBtnText}>
-                        {tr('Cancel', 'रद्द करें')}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      onPress={() => {
-                        setConfirmLogout(false);
-                        void logout();
-                      }}
-                      style={[styles.logoutBtn, { flex: 1, height: 46, borderRadius: 14 }]}
-                    >
-                      <LogOut size={16} color={COLORS.dangerText} />
-                      <Text style={styles.logoutText}>
-                        {tr('Sign Out', 'साइन आउट')}
-                      </Text>
-                    </Pressable>
-                  </View>
-                </Pressable>
+                <LogOut size={17} color={COLORS.dangerText} />
+                <Text style={styles.logoutText}>
+                  {tr("Sign Out", "साइन आउट")}
+                </Text>
               </Pressable>
-            </Modal>
+            )}
 
             <EditProfileModal
               visible={editOpen}
@@ -1418,10 +1597,10 @@ export default function ProfileTabScreen() {
               onSaved={(updated) => {
                 setUser(updated);
                 setBanner({
-                  type: 'ok',
+                  type: "ok",
                   text: tr(
-                    'Profile updated successfully.',
-                    'प्रोफ़ाइल सफलतापूर्वक अपडेट हो गई।'
+                    "Profile updated successfully.",
+                    "प्रोफ़ाइल सफलतापूर्वक अपडेट हो गई।",
                   ),
                 });
               }}
@@ -1429,82 +1608,79 @@ export default function ProfileTabScreen() {
 
             <SavedItemsModal
               visible={savedOpen}
-              onClose={() => {
-                setSavedOpen(false);
-                void loadSummaries();
-              }}
+              onClose={() => setSavedOpen(false)}
             />
           </>
         ) : (
           <>
             <View style={styles.guestCard}>
               <Text style={styles.guestTitle}>
-                {tr('Join MaidanLive', 'MaidanLive से जुड़ें')}
+                {tr("Join MaidanLive", "MaidanLive से जुड़ें")}
               </Text>
               <Text style={styles.guestDesc}>
                 {tr(
-                  'Sign in to manage your player ID, create teams or tournaments, follow athletes, chat, and upload highlights.',
-                  'अपनी प्लेयर आईडी प्रबंधित करने, टीम या टूर्नामेंट बनाने, खिलाड़ियों को फ़ॉलो करने, चैट और हाइलाइट्स अपलोड करने के लिए साइन इन करें।'
+                  "Sign in to manage your player ID, create teams or tournaments, follow athletes, chat, and upload highlights.",
+                  "अपनी प्लेयर आईडी प्रबंधित करने, टीम या टूर्नामेंट बनाने, खिलाड़ियों को फ़ॉलो करने, चैट और हाइलाइट्स अपलोड करने के लिए साइन इन करें।",
                 )}
               </Text>
               <Pressable
-                onPress={() => router.push('/login')}
+                onPress={() => router.push("/login")}
                 style={styles.primaryBtn}
               >
                 <LogIn size={16} color="#FFFFFF" />
                 <Text style={styles.primaryBtnText}>
-                  {tr('Sign In', 'साइन इन')}
+                  {tr("Sign In", "साइन इन")}
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => router.push('/register')}
+                onPress={() => router.push("/register")}
                 style={styles.secondaryBtn}
               >
                 <UserPlus size={16} color={COLORS.lightText} />
                 <Text style={styles.secondaryBtnText}>
-                  {tr('Create Account', 'अकाउंट बनाएं')}
+                  {tr("Create Account", "अकाउंट बनाएं")}
                 </Text>
               </Pressable>
             </View>
 
             <View style={styles.sectionCard}>
               <Text style={styles.sectionLabel}>
-                {tr('Explore', 'एक्सप्लोर')}
+                {tr("Explore", "एक्सप्लोर")}
               </Text>
               <MenuLink
                 icon={<Film size={17} color={COLORS.brand} />}
-                label={tr('Replays & Highlights', 'रीप्ले और हाइलाइट्स')}
-                onPress={() => router.push('/replays')}
+                label={tr("Replays & Highlights", "रीप्ले और हाइलाइट्स")}
+                onPress={() => router.push("/replays")}
               />
               <MenuLink
                 icon={<CalendarDays size={17} color={COLORS.brand} />}
-                label={tr('Match Calendar', 'मैच कैलेंडर')}
-                onPress={() => router.push('/calendar')}
+                label={tr("Match Calendar", "मैच कैलेंडर")}
+                onPress={() => router.push("/calendar")}
               />
               <MenuLink
                 icon={<Award size={17} color={COLORS.brand} />}
-                label={tr('Leaderboards', 'लीडरबोर्ड')}
-                onPress={() => router.push('/leaderboards')}
+                label={tr("Leaderboards", "लीडरबोर्ड")}
+                onPress={() => router.push("/leaderboards")}
               />
               <MenuLink
                 icon={<Users size={17} color={COLORS.brand} />}
-                label={tr('Teams & Clubs', 'टीमें और क्लब')}
-                onPress={() => router.push('/teams')}
+                label={tr("Teams & Clubs", "टीमें और क्लब")}
+                onPress={() => router.push("/teams")}
               />
               <MenuLink
                 icon={<UserCheck size={17} color={COLORS.brand} />}
-                label={tr('Players Directory', 'खिलाड़ी डायरेक्टरी')}
-                onPress={() => router.push('/players')}
+                label={tr("Players Directory", "खिलाड़ी डायरेक्टरी")}
+                onPress={() => router.push("/players")}
               />
               <MenuLink
                 icon={<GraduationCap size={17} color={COLORS.indigoText} />}
-                label={tr('Sports Academies', 'स्पोर्ट्स एकेडमी')}
-                onPress={() => router.push('/academies')}
+                label={tr("Sports Academies", "स्पोर्ट्स एकेडमी")}
+                onPress={() => router.push("/academies")}
               />
               <MenuLink
                 icon={<Newspaper size={17} color={COLORS.brand} />}
-                label={tr('Community Updates', 'कम्युनिटी अपडेट')}
-                onPress={() => router.push('/updates')}
+                label={tr("Community Updates", "कम्युनिटी अपडेट")}
+                onPress={() => router.push("/updates")}
                 last
               />
             </View>
@@ -1512,6 +1688,53 @@ export default function ProfileTabScreen() {
         )}
       </ScrollView>
     </SafeAreaView>
+  );
+}
+
+/**
+ * Height-based accordion animation. Content stays mounted while collapsed,
+ * so controls keep their state and are measured consistently on Android/iOS.
+ */
+function AccordionContent({
+  expanded,
+  children,
+}: {
+  expanded: boolean;
+  children: React.ReactNode;
+}) {
+  // Animate a max-height cap rather than measuring a child inside a
+  // zero-height parent. This keeps the original options mounted and visible.
+  const progress = useRef(new Animated.Value(expanded ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(progress, {
+      toValue: expanded ? 1 : 0,
+      duration: 500,
+      useNativeDriver: false,
+    }).start();
+  }, [expanded, progress]);
+
+  const maxHeight = progress.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 2000],
+  });
+
+  const opacity = progress.interpolate({
+    inputRange: [0, 0.15, 1],
+    outputRange: [0, 0.2, 1],
+  });
+
+  return (
+    <Animated.View
+      pointerEvents={expanded ? "auto" : "none"}
+      style={{
+        maxHeight,
+        opacity,
+        overflow: "hidden",
+      }}
+    >
+      {children}
+    </Animated.View>
   );
 }
 
@@ -1547,605 +1770,560 @@ function useScreenStyles() {
   return useMemo(() => createStyles(COLORS), [COLORS]);
 }
 
-const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
-  center: {
-    flex: 1,
-    backgroundColor: COLORS.lightBg,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.lightBg,
-  },
-  scrollContent: {
-    padding: 14,
-    paddingBottom: 30,
-    gap: 11,
-  },
-  heroCard: {
-    borderRadius: 22,
-    overflow: 'hidden',
-    backgroundColor: '#0F172A',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.16,
-    shadowRadius: 16,
-    elevation: 6,
-  },
-  heroBgImage: {
-    borderRadius: 22,
-  },
-  heroOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(8, 15, 32, 0.72)',
-  },
-  heroInner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 14,
-    padding: 16,
-  },
-  heroAvatarRing: {
-    borderRadius: 36,
-    borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.35)',
-    overflow: 'hidden',
-  },
-  heroBody: {
-    flex: 1,
-    gap: 9,
-  },
-  heroTopLine: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  nameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  heroName: {
-    color: COLORS.white,
-    fontSize: 19,
-    fontWeight: '800',
-    letterSpacing: -0.3,
-    flexShrink: 1,
-  },
-  heroSub: {
-    color: 'rgba(226, 232, 240, 0.9)',
-    fontSize: 12.5,
-    marginTop: 1,
-  },
-  heroIconActions: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  glassIconBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    backgroundColor: 'rgba(255,255,255,0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.28)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  myProfilePill: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    paddingHorizontal: 13,
-    paddingVertical: 7,
-    borderRadius: 999,
-    backgroundColor: '#FFF4EA',
-  },
-  myProfilePillText: {
-    color: '#C2410C',
-    fontSize: 12.5,
-    fontWeight: '800',
-  },
-  banner: {
-    borderRadius: 12,
-    padding: 11,
-    borderWidth: 1,
-  },
-  bannerOk: {
-    backgroundColor: COLORS.emeraldLightBg,
-    borderColor: '#A7F3D0',
-  },
-  bannerErr: {
-    backgroundColor: COLORS.dangerLightBg,
-    borderColor: COLORS.dangerLightBorder,
-  },
-  bannerText: {
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  sectionCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorderSoft,
-    padding: 14,
-    gap: 10,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  reqTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  reqIconBadge: {
-    width: 30,
-    height: 30,
-    borderRadius: 9,
-    backgroundColor: COLORS.brandOrangeSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reqTitle: {
-    color: COLORS.lightText,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  reqItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-    padding: 9,
-    borderRadius: 13,
-    backgroundColor: COLORS.lightSubtle,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-  },
-  reqUserRow: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-  },
-  reqName: {
-    color: COLORS.lightText,
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  reqHandle: {
-    color: COLORS.lightMuted,
-    fontSize: 11,
-  },
-  reqBtns: {
-    flexDirection: 'row',
-    gap: 6,
-  },
-  acceptBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: COLORS.brand,
-  },
-  acceptBtnText: {
-    color: '#FFFFFF',
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  declineBtn: {
-    height: 32,
-    paddingHorizontal: 10,
-    borderRadius: 8,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    justifyContent: 'center',
-  },
-  declineBtnText: {
-    color: COLORS.lightTextBody,
-    fontSize: 11.5,
-    fontWeight: '600',
-  },
-  uniformCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorderSoft,
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  cardLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-  },
-  cardIconBox: {
-    width: 44,
-    height: 44,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cardTitle: {
-    color: COLORS.lightText,
-    fontSize: 14.5,
-    fontWeight: '800',
-    letterSpacing: -0.2,
-  },
-  cardSub: {
-    color: COLORS.lightMuted,
-    fontSize: 12,
-    marginTop: 1,
-    lineHeight: 16,
-  },
-  cardRightRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  countPill: {
-    minWidth: 26,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: COLORS.brandOrangeSoft,
-    paddingHorizontal: 7,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  countPillText: {
-    color: COLORS.brand,
-    fontSize: 11.5,
-    fontWeight: '800',
-  },
-  playerIdPill: {
-    alignSelf: 'flex-start',
-    marginTop: 4,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: COLORS.lightBorderSoft,
-  },
-  playerIdPillText: {
-    color: COLORS.lightTextBody,
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  pairBtns: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-  },
-  squareBtnNeutral: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  squareBtnBorder: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  squareBtnOrange: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: COLORS.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#FF6B00',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.25,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  squareBtnDark: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    backgroundColor: COLORS.surfaceMuted,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  accordionCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorderSoft,
-    overflow: 'hidden',
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  accordionHeader: {
-    paddingHorizontal: 14,
-    paddingVertical: 13,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  accordionBody: {
-    borderTopWidth: 1,
-    borderTopColor: COLORS.lightBorderSoft,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    gap: 9,
-  },
-  prefRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingVertical: 3,
-  },
-  prefLabel: {
-    color: COLORS.lightTextBody,
-    fontSize: 13.5,
-    fontWeight: '600',
-    flex: 1,
-  },
-  settingSubRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    backgroundColor: COLORS.lightSubtle,
-    borderRadius: 14,
-    padding: 10,
-  },
-  settingSubLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  settingIconBox: {
-    width: 36,
-    height: 36,
-    borderRadius: 11,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  settingTitle: {
-    color: COLORS.lightText,
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  settingSub: {
-    color: COLORS.lightMuted,
-    fontSize: 11.5,
-  },
-  langToggle: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    borderRadius: 10,
-    padding: 2,
-  },
-  langChip: {
-    paddingHorizontal: 9,
-    paddingVertical: 5,
-    borderRadius: 8,
-    color: COLORS.lightMuted,
-    fontSize: 11.5,
-    fontWeight: '800',
-    overflow: 'hidden',
-  },
-  langChipActive: {
-    backgroundColor: COLORS.brand,
-    color: '#FFFFFF',
-  },
-  menuRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingVertical: 10,
-  },
-  menuRowBorder: {
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.lightBorder,
-  },
-  menuRowLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  menuLabel: {
-    color: COLORS.lightText,
-    fontSize: 13.5,
-    fontWeight: '600',
-  },
-  input: {
-    height: 44,
-    borderRadius: 11,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    backgroundColor: COLORS.lightSubtle,
-    paddingHorizontal: 12,
-    color: COLORS.lightText,
-    fontSize: 13.5,
-  },
-  primaryBtn: {
-    height: 46,
-    borderRadius: 13,
-    backgroundColor: COLORS.brand,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  primaryBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  secondaryBtn: {
-    height: 46,
-    borderRadius: 13,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorder,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 7,
-  },
-  secondaryBtnText: {
-    color: COLORS.lightText,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(2, 6, 23, 0.62)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 24,
-  },
-  confirmModalCard: {
-    width: '100%',
-    maxWidth: 360,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorderSoft,
-    borderRadius: 22,
-    padding: 20,
-    alignItems: 'center',
-    gap: 12,
-    shadowColor: '#020617',
-    shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.28,
-    shadowRadius: 24,
-    elevation: 18,
-  },
-  confirmIconCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: COLORS.dangerLightBg,
-    borderWidth: 1,
-    borderColor: COLORS.dangerLightBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  confirmModalTitle: {
-    color: COLORS.lightText,
-    fontSize: 18,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  confirmModalSub: {
-    color: COLORS.lightMuted,
-    fontSize: 13.5,
-    lineHeight: 19,
-    textAlign: 'center',
-    marginBottom: 4,
-  },
-  confirmCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.dangerLightBorder,
-    borderRadius: 18,
-    padding: 14,
-    gap: 10,
-  },
-  confirmText: {
-    color: COLORS.lightText,
-    fontSize: 14,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  cancelBtn: {
-    height: 46,
-    borderRadius: 14,
-    backgroundColor: COLORS.lightBorderSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  cancelBtnText: {
-    color: COLORS.lightTextBody,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  logoutBtn: {
-    height: 52,
-    borderRadius: 18,
-    backgroundColor: COLORS.dangerLightBg,
-    borderWidth: 1,
-    borderColor: COLORS.dangerLightBorder,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  logoutText: {
-    color: COLORS.dangerText,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  guestCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: 20,
-    borderWidth: 1,
-    borderColor: COLORS.lightBorderSoft,
-    padding: 18,
-    gap: 12,
-    shadowColor: '#0F172A',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.04,
-    shadowRadius: 10,
-    elevation: 2,
-  },
-  guestTitle: {
-    color: COLORS.lightText,
-    fontSize: 20,
-    fontWeight: '800',
-  },
-  guestDesc: {
-    color: COLORS.lightMuted,
-    fontSize: 13,
-    lineHeight: 19,
-  },
-  sectionLabel: {
-    color: COLORS.lightMuted,
-    fontSize: 12,
-    fontWeight: '800',
-    letterSpacing: 0.3,
-  },
-});
+const createStyles = (COLORS: LegacyThemedColors) =>
+  StyleSheet.create({
+    center: {
+      flex: 1,
+      backgroundColor: COLORS.lightBg,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    container: {
+      flex: 1,
+      backgroundColor: COLORS.lightBg,
+    },
+    scrollContent: {
+      padding: 14,
+      paddingBottom: 30,
+      gap: 11,
+    },
+    heroCard: {
+      borderRadius: 22,
+      overflow: "hidden",
+      backgroundColor: "#0F172A",
+      shadowColor: "#0F172A",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.16,
+      shadowRadius: 16,
+      elevation: 6,
+    },
+    heroBgImage: {
+      borderRadius: 22,
+    },
+    heroOverlay: {
+      position: "absolute",
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: "rgba(8, 15, 32, 0.72)",
+    },
+    heroInner: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      padding: 16,
+    },
+    heroAvatarRing: {
+      borderRadius: 36,
+      borderWidth: 2,
+      borderColor: "rgba(255,255,255,0.35)",
+      overflow: "hidden",
+    },
+    heroBody: {
+      flex: 1,
+      gap: 9,
+    },
+    heroTopLine: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      justifyContent: "space-between",
+      gap: 8,
+    },
+    nameRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+    },
+    heroName: {
+      color: COLORS.white,
+      fontSize: 19,
+      fontWeight: "800",
+      letterSpacing: -0.3,
+      flexShrink: 1,
+    },
+    heroSub: {
+      color: "rgba(226, 232, 240, 0.9)",
+      fontSize: 12.5,
+      marginTop: 1,
+    },
+    heroIconActions: {
+      flexDirection: "row",
+      gap: 6,
+    },
+    glassIconBtn: {
+      width: 36,
+      height: 36,
+      borderRadius: 11,
+      backgroundColor: "rgba(255,255,255,0.14)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.28)",
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    myProfilePill: {
+      alignSelf: "flex-start",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 13,
+      paddingVertical: 7,
+      borderRadius: 999,
+      backgroundColor: "#FFF4EA",
+    },
+    myProfilePillText: {
+      color: "#C2410C",
+      fontSize: 12.5,
+      fontWeight: "800",
+    },
+    banner: {
+      borderRadius: 12,
+      padding: 11,
+      borderWidth: 1,
+    },
+    bannerOk: {
+      backgroundColor: COLORS.emeraldLightBg,
+      borderColor: "#A7F3D0",
+    },
+    bannerErr: {
+      backgroundColor: COLORS.dangerLightBg,
+      borderColor: COLORS.dangerLightBorder,
+    },
+    bannerText: {
+      fontSize: 12.5,
+      fontWeight: "700",
+    },
+    sectionCard: {
+      backgroundColor: COLORS.surface,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorderSoft,
+      padding: 14,
+      gap: 10,
+      shadowColor: "#0F172A",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.04,
+      shadowRadius: 10,
+      elevation: 2,
+    },
+    reqTitleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+    },
+    reqIconBadge: {
+      width: 30,
+      height: 30,
+      borderRadius: 9,
+      backgroundColor: COLORS.brandOrangeSoft,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    reqTitle: {
+      color: COLORS.lightText,
+      fontSize: 14,
+      fontWeight: "800",
+    },
+    reqItem: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 8,
+      padding: 9,
+      borderRadius: 13,
+      backgroundColor: COLORS.lightSubtle,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorder,
+    },
+    reqUserRow: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 9,
+    },
+    reqName: {
+      color: COLORS.lightText,
+      fontSize: 12.5,
+      fontWeight: "700",
+    },
+    reqHandle: {
+      color: COLORS.lightMuted,
+      fontSize: 11,
+    },
+    reqBtns: {
+      flexDirection: "row",
+      gap: 6,
+    },
+    acceptBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      height: 32,
+      paddingHorizontal: 10,
+      borderRadius: 8,
+      backgroundColor: COLORS.brand,
+    },
+    acceptBtnText: {
+      color: "#FFFFFF",
+      fontSize: 11.5,
+      fontWeight: "700",
+    },
+    declineBtn: {
+      height: 32,
+      paddingHorizontal: 10,
+      borderRadius: 8,
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorder,
+      justifyContent: "center",
+    },
+    declineBtnText: {
+      color: COLORS.lightTextBody,
+      fontSize: 11.5,
+      fontWeight: "600",
+    },
+    uniformCard: {
+      backgroundColor: COLORS.surface,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorderSoft,
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      shadowColor: "#0F172A",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.04,
+      shadowRadius: 10,
+      elevation: 2,
+    },
+    cardLeft: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    },
+    cardIconBox: {
+      width: 44,
+      height: 44,
+      borderRadius: 14,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    cardTitle: {
+      color: COLORS.lightText,
+      fontSize: 14.5,
+      fontWeight: "800",
+      letterSpacing: -0.2,
+    },
+    cardSub: {
+      color: COLORS.lightMuted,
+      fontSize: 12,
+      marginTop: 1,
+      lineHeight: 16,
+    },
+    cardRightRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+    },
+    countPill: {
+      minWidth: 26,
+      height: 22,
+      borderRadius: 11,
+      backgroundColor: COLORS.brandOrangeSoft,
+      paddingHorizontal: 7,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    countPillText: {
+      color: COLORS.brand,
+      fontSize: 11.5,
+      fontWeight: "800",
+    },
+    playerIdPill: {
+      alignSelf: "flex-start",
+      marginTop: 4,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      paddingHorizontal: 8,
+      paddingVertical: 3,
+      borderRadius: 8,
+      backgroundColor: COLORS.lightBorderSoft,
+    },
+    playerIdPillText: {
+      color: COLORS.lightTextBody,
+      fontSize: 11.5,
+      fontWeight: "700",
+    },
+    pairBtns: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+    },
+    squareBtnNeutral: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: COLORS.surfaceMuted,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    squareBtnBorder: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorder,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    squareBtnOrange: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: COLORS.brand,
+      alignItems: "center",
+      justifyContent: "center",
+      shadowColor: "#FF6B00",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.25,
+      shadowRadius: 6,
+      elevation: 3,
+    },
+    squareBtnDark: {
+      width: 38,
+      height: 38,
+      borderRadius: 12,
+      backgroundColor: COLORS.surfaceMuted,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    accordionCard: {
+      backgroundColor: COLORS.surface,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorderSoft,
+      overflow: "hidden",
+      shadowColor: "#0F172A",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.04,
+      shadowRadius: 10,
+      elevation: 2,
+    },
+    accordionHeader: {
+      paddingHorizontal: 14,
+      paddingVertical: 13,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+    },
+    accordionBody: {
+      borderTopWidth: 1,
+      borderTopColor: COLORS.lightBorderSoft,
+      paddingHorizontal: 14,
+      paddingVertical: 12,
+      gap: 9,
+    },
+    prefRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      paddingVertical: 3,
+    },
+    prefLabel: {
+      color: COLORS.lightTextBody,
+      fontSize: 13.5,
+      fontWeight: "600",
+      flex: 1,
+    },
+    settingSubRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      backgroundColor: COLORS.lightSubtle,
+      borderRadius: 14,
+      padding: 10,
+    },
+    settingSubLeft: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    settingIconBox: {
+      width: 36,
+      height: 36,
+      borderRadius: 11,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    settingTitle: {
+      color: COLORS.lightText,
+      fontSize: 13.5,
+      fontWeight: "700",
+    },
+    settingSub: {
+      color: COLORS.lightMuted,
+      fontSize: 11.5,
+    },
+    langToggle: {
+      flexDirection: "row",
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorder,
+      borderRadius: 10,
+      padding: 2,
+    },
+    langChip: {
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 8,
+      color: COLORS.lightMuted,
+      fontSize: 11.5,
+      fontWeight: "800",
+      overflow: "hidden",
+    },
+    langChipActive: {
+      backgroundColor: COLORS.brand,
+      color: "#FFFFFF",
+    },
+    menuRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 10,
+    },
+    menuRowBorder: {
+      borderBottomWidth: StyleSheet.hairlineWidth,
+      borderBottomColor: COLORS.lightBorder,
+    },
+    menuRowLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 10,
+    },
+    menuLabel: {
+      color: COLORS.lightText,
+      fontSize: 13.5,
+      fontWeight: "600",
+    },
+    input: {
+      height: 44,
+      borderRadius: 11,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorder,
+      backgroundColor: COLORS.lightSubtle,
+      paddingHorizontal: 12,
+      color: COLORS.lightText,
+      fontSize: 13.5,
+    },
+    primaryBtn: {
+      height: 46,
+      borderRadius: 13,
+      backgroundColor: COLORS.brand,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 7,
+    },
+    primaryBtnText: {
+      color: "#FFFFFF",
+      fontSize: 14,
+      fontWeight: "800",
+    },
+    secondaryBtn: {
+      height: 46,
+      borderRadius: 13,
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorder,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 7,
+    },
+    secondaryBtnText: {
+      color: COLORS.lightText,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    confirmCard: {
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.dangerLightBorder,
+      borderRadius: 18,
+      padding: 14,
+      gap: 10,
+    },
+    confirmText: {
+      color: COLORS.lightText,
+      fontSize: 14,
+      fontWeight: "700",
+      textAlign: "center",
+    },
+    cancelBtn: {
+      height: 46,
+      borderRadius: 14,
+      backgroundColor: COLORS.lightBorderSoft,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    cancelBtnText: {
+      color: COLORS.lightTextBody,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    logoutBtn: {
+      height: 52,
+      borderRadius: 18,
+      backgroundColor: COLORS.dangerLightBg,
+      borderWidth: 1,
+      borderColor: COLORS.dangerLightBorder,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+    },
+    logoutText: {
+      color: COLORS.dangerText,
+      fontSize: 15,
+      fontWeight: "800",
+    },
+    guestCard: {
+      backgroundColor: COLORS.surface,
+      borderRadius: 20,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorderSoft,
+      padding: 18,
+      gap: 12,
+      shadowColor: "#0F172A",
+      shadowOffset: { width: 0, height: 3 },
+      shadowOpacity: 0.04,
+      shadowRadius: 10,
+      elevation: 2,
+    },
+    guestTitle: {
+      color: COLORS.lightText,
+      fontSize: 20,
+      fontWeight: "800",
+    },
+    guestDesc: {
+      color: COLORS.lightMuted,
+      fontSize: 13,
+      lineHeight: 19,
+    },
+    sectionLabel: {
+      color: COLORS.lightMuted,
+      fontSize: 12,
+      fontWeight: "800",
+      letterSpacing: 0.3,
+    },
+  });

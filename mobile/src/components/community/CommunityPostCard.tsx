@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   type GestureResponderEvent,
   Image,
+  LayoutAnimation,
   Linking,
   Modal,
+  Platform,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   PanResponder,
@@ -13,8 +15,9 @@ import {
   StyleSheet,
   Text,
   useWindowDimensions,
+  UIManager,
   View,
-} from 'react-native';
+} from "react-native";
 import {
   BadgeCheck,
   Bookmark,
@@ -37,18 +40,26 @@ import {
   UserPlus,
   Users,
   X,
-} from 'lucide-react-native';
-import { MediaLightboxModal } from './MediaLightboxModal';
-import { VideoPlayerModal } from '../common/InAppVideoPlayer';
-import { resolveApiMediaUrl } from '../../api/client';
-import { openLocationInMaps } from '../../utils/mapLink';
+} from "lucide-react-native";
+import { MediaLightboxModal } from "./MediaLightboxModal";
+import { VideoPlayerModal } from "../common/InAppVideoPlayer";
+import { resolveApiMediaUrl } from "../../api/client";
+import { openLocationInMaps } from "../../utils/mapLink";
 import {
   POST_CATEGORY_LABELS,
   type SocialMediaItem,
   type SocialPostData,
-} from '../../services/communityApi';
-import { TeamAvatar } from '../home/TeamAvatar';
-import { useTheme } from '../../context/ThemeContext';
+} from "../../services/communityApi";
+import { TeamAvatar } from "../home/TeamAvatar";
+import { useTheme } from "../../context/ThemeContext";
+import { triggerLightHaptic } from "../../utils/haptics";
+
+if (
+  Platform.OS === "android" &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 function isSafeHttpUrl(raw?: string | null): boolean {
   if (!raw) return false;
@@ -56,35 +67,29 @@ function isSafeHttpUrl(raw?: string | null): boolean {
 }
 
 export function formatRelativeTime(iso?: string | null): string {
-  if (!iso) return '';
+  if (!iso) return "";
   const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return '';
+  if (Number.isNaN(d.getTime())) return "";
   const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (diffSec < 60) return 'Just now';
+  if (diffSec < 60) return "Just now";
   const mins = Math.floor(diffSec / 60);
   if (mins < 60) return `${mins}m ago`;
   const hrs = Math.floor(mins / 60);
   if (hrs < 24) return `${hrs}h ago`;
   const days = Math.floor(hrs / 24);
   if (days < 7) return `${days}d ago`;
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
 }
 
 function getTouchDistance(
   t0: { pageX: number; pageY: number },
-  t1: { pageX: number; pageY: number }
+  t1: { pageX: number; pageY: number },
 ): number {
   const dx = t0.pageX - t1.pageX;
   const dy = t0.pageY - t1.pageY;
   return Math.sqrt(dx * dx + dy * dy);
 }
 
-/**
- * Edge-to-edge post media tile with:
- * - Full-bleed natural aspect ratio clamped between 0.75 and 1.91 (no side bars)
- * - Double-tap to like with animated heart burst at the exact tap coordinates
- * - Two-finger pinch-to-zoom that springs back on release
- */
 function ZoomablePostMedia({
   item,
   width,
@@ -105,7 +110,9 @@ function ZoomablePostMedia({
   const { colors } = useTheme();
   const [resolvedRatio, setResolvedRatio] = useState(aspectRatio);
   const [isZooming, setIsZooming] = useState(false);
-  const [heartPoint, setHeartPoint] = useState<{ x: number; y: number } | null>(null);
+  const [heartPoint, setHeartPoint] = useState<{ x: number; y: number } | null>(
+    null,
+  );
 
   const scale = useRef(new Animated.Value(1)).current;
   const translateX = useRef(new Animated.Value(0)).current;
@@ -115,7 +122,11 @@ function ZoomablePostMedia({
 
   const initialPinchDistRef = useRef<number | null>(null);
   const initialMidRef = useRef<{ x: number; y: number } | null>(null);
-  const lastTapRef = useRef<{ time: number; x: number; y: number }>({ time: 0, x: 0, y: 0 });
+  const lastTapRef = useRef<{ time: number; x: number; y: number }>({
+    time: 0,
+    x: 0,
+    y: 0,
+  });
   const singleTapTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const uri = resolveApiMediaUrl(item.url) || item.url;
@@ -123,14 +134,12 @@ function ZoomablePostMedia({
 
   useEffect(() => {
     return () => {
-      if (singleTapTimerRef.current) {
-        clearTimeout(singleTapTimerRef.current);
-      }
+      if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
-    if (item.type === 'image') {
+    if (item.type === "image") {
       if (item.width && item.height && item.width > 0 && item.height > 0) {
         const ratio = Math.max(0.75, Math.min(1.91, item.width / item.height));
         setResolvedRatio(ratio);
@@ -147,7 +156,7 @@ function ZoomablePostMedia({
           },
           () => {
             // Keep default aspect ratio
-          }
+          },
         );
         return () => {
           active = false;
@@ -156,7 +165,9 @@ function ZoomablePostMedia({
     }
   }, [item.type, item.width, item.height, uri]);
 
-  const height = Math.round(width / Math.max(0.75, Math.min(1.91, resolvedRatio)));
+  const height = Math.round(
+    width / Math.max(0.75, Math.min(1.91, resolvedRatio)),
+  );
 
   const triggerHeartBurst = useCallback(
     (x: number, y: number) => {
@@ -197,7 +208,7 @@ function ZoomablePostMedia({
         ]),
       ]).start();
     },
-    [heartOpacity, heartScale, height, width]
+    [heartOpacity, heartScale, height, width],
   );
 
   const handleTap = useCallback(
@@ -218,9 +229,12 @@ function ZoomablePostMedia({
         onDoubleTapLike();
       } else {
         lastTapRef.current = { time: now, x: tapX, y: tapY };
-        if (item.type === 'video') {
+        if (item.type === "video") {
           singleTapTimerRef.current = setTimeout(() => {
-            if (lastTapRef.current.time !== 0 && Date.now() - lastTapRef.current.time >= 280) {
+            if (
+              lastTapRef.current.time !== 0 &&
+              Date.now() - lastTapRef.current.time >= 280
+            ) {
               lastTapRef.current = { time: 0, x: 0, y: 0 };
               onPressVideo();
             }
@@ -228,7 +242,14 @@ function ZoomablePostMedia({
         }
       }
     },
-    [height, item.type, onDoubleTapLike, onPressVideo, triggerHeartBurst, width]
+    [
+      height,
+      item.type,
+      onDoubleTapLike,
+      onPressVideo,
+      triggerHeartBurst,
+      width,
+    ],
   );
 
   const resetZoom = useCallback(() => {
@@ -261,12 +282,17 @@ function ZoomablePostMedia({
   const panResponder = useMemo(
     () =>
       PanResponder.create({
-        onStartShouldSetPanResponder: (evt) => evt.nativeEvent.touches.length >= 2,
-        onMoveShouldSetPanResponder: (evt) => evt.nativeEvent.touches.length >= 2,
+        onStartShouldSetPanResponder: (evt) =>
+          evt.nativeEvent.touches.length >= 2,
+        onMoveShouldSetPanResponder: (evt) =>
+          evt.nativeEvent.touches.length >= 2,
         onPanResponderGrant: (evt) => {
           const touches = evt.nativeEvent.touches;
           if (touches.length >= 2) {
-            initialPinchDistRef.current = getTouchDistance(touches[0], touches[1]);
+            initialPinchDistRef.current = getTouchDistance(
+              touches[0],
+              touches[1],
+            );
             initialMidRef.current = {
               x: (touches[0].pageX + touches[1].pageX) / 2,
               y: (touches[0].pageY + touches[1].pageY) / 2,
@@ -292,7 +318,7 @@ function ZoomablePostMedia({
             }
             const nextScale = Math.max(
               1,
-              Math.min(3.5, dist / Math.max(10, initialPinchDistRef.current))
+              Math.min(3.5, dist / Math.max(10, initialPinchDistRef.current)),
             );
             scale.setValue(nextScale);
             if (initialMidRef.current) {
@@ -304,7 +330,7 @@ function ZoomablePostMedia({
         onPanResponderRelease: () => resetZoom(),
         onPanResponderTerminate: () => resetZoom(),
       }),
-    [onZoomChange, resetZoom, scale, translateX, translateY]
+    [onZoomChange, resetZoom, scale, translateX, translateY],
   );
 
   const heartSize = 86;
@@ -328,12 +354,10 @@ function ZoomablePostMedia({
         <Animated.View
           style={[
             StyleSheet.absoluteFill,
-            {
-              transform: [{ translateX }, { translateY }, { scale }],
-            },
+            { transform: [{ translateX }, { translateY }, { scale }] },
           ]}
         >
-          {item.type === 'video' ? (
+          {item.type === "video" ? (
             <>
               {thumbUri ? (
                 <Image
@@ -342,13 +366,19 @@ function ZoomablePostMedia({
                   resizeMode="cover"
                 />
               ) : (
-                <View style={[styles.fullMedia, { backgroundColor: '#0F172A' }]} />
+                <View
+                  style={[
+                    styles.fullMedia,
+                    { backgroundColor: colors.black || "#0F172A" },
+                  ]}
+                />
               )}
               <View style={styles.videoOverlay}>
-                <View style={[styles.playCircle, { backgroundColor: colors.brand }]}>
-                  <Play size={24} color="#FFFFFF" fill="#FFFFFF" />
+                <View
+                  style={[styles.playCircle, { backgroundColor: colors.brand }]}
+                >
+                  <Play size={26} color="#FFFFFF" fill="#FFFFFF" />
                 </View>
-                <Text style={styles.videoHint}>Tap to play · Double tap to like</Text>
               </View>
             </>
           ) : (
@@ -360,7 +390,6 @@ function ZoomablePostMedia({
           )}
         </Animated.View>
 
-        {/* Double-Tap Heart Burst positioned at exact tap coordinates */}
         <Animated.View
           pointerEvents="none"
           style={[
@@ -375,14 +404,27 @@ function ZoomablePostMedia({
             },
           ]}
         >
-          <Heart size={heartSize} color="#FFFFFF" fill="#EF4444" strokeWidth={1.6} />
+          <Heart
+            size={heartSize}
+            color="#FFFFFF"
+            fill="#EF4444"
+            strokeWidth={1.6}
+          />
         </Animated.View>
       </Pressable>
-      {item.type === 'image' && onOpenLightbox ? (
+
+      {item.type === "video" ? (
+        <View style={styles.videoBadge}>
+          <Play size={10} color="#FFFFFF" fill="#FFFFFF" />
+          <Text style={styles.videoBadgeText}>VIDEO</Text>
+        </View>
+      ) : null}
+
+      {item.type === "image" && onOpenLightbox ? (
         <Pressable
           onPress={onOpenLightbox}
           style={styles.expandMediaBtn}
-          hitSlop={8}
+          hitSlop={10}
           accessibilityLabel="View full screen"
         >
           <Maximize2 size={13} color="#FFFFFF" />
@@ -433,30 +475,42 @@ export function CommunityPostCard({
   const [menuOpen, setMenuOpen] = useState(false);
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const [taggedSheetOpen, setTaggedSheetOpen] = useState(false);
+  const [captionExpanded, setCaptionExpanded] = useState(false);
+  const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
 
   const isOwner = Boolean(currentUserId && post.authorUserId === currentUserId);
-  const authorName = post.author?.name || 'Community Member';
+  const authorName = post.author?.name || "Community Member";
   const categoryLabel =
-    POST_CATEGORY_LABELS[post.category] || post.category.replace(/_/g, ' ');
+    POST_CATEGORY_LABELS[post.category] || post.category.replace(/_/g, " ");
   const media = (post.mediaItems || []).filter(
-    (m) => m.type === 'image' || m.type === 'video'
+    (m) => m.type === "image" || m.type === "video",
   );
   const imageUrls = media
-    .filter((m) => m.type === 'image' && m.url)
+    .filter((m) => m.type === "image" && m.url)
     .map((m) => m.url);
   const postMediaWidth = Math.max(280, width);
   const isVerifiedPlayer = Boolean(post.linkedPlayer?.isVerified);
+  const showPendingBadge = post.approvalStatus === "PENDING";
+
+  // Semantic colors
+  const danger = (colors as any).danger || "#EF4444";
+  const emerald = (colors as any).emerald || "#059669";
+  const amber = (colors as any).amber || "#D97706";
+  const amberSoft =
+    (colors as any).amberSoft || (isDark ? "rgba(217,119,6,0.16)" : "#FFFBEB");
+  const emeraldSoft =
+    (colors as any).emeraldSoft ||
+    (isDark ? "rgba(5,150,105,0.16)" : "#ECFDF5");
 
   const handleDoubleTapLike = useCallback(() => {
     if (!post.likedByMe) {
+      triggerLightHaptic();
       onToggleLike(post.id);
     }
   }, [onToggleLike, post.id, post.likedByMe]);
 
-  const [activeVideoUrl, setActiveVideoUrl] = useState<string | null>(null);
-
   const openExternalVideo = (rawUrl?: string) => {
-    const resolved = resolveApiMediaUrl(rawUrl || '') || rawUrl || '';
+    const resolved = resolveApiMediaUrl(rawUrl || "") || rawUrl || "";
     if (isSafeHttpUrl(resolved)) {
       setActiveVideoUrl(resolved);
     }
@@ -466,6 +520,78 @@ export function CommunityPostCard({
     const idx = Math.round(e.nativeEvent.contentOffset.x / postMediaWidth);
     setSlideIdx(Math.max(0, Math.min(media.length - 1, idx)));
   };
+
+  const toggleMenu = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setMenuOpen((v) => !v);
+  };
+
+  const toggleCaption = () => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setCaptionExpanded((v) => !v);
+  };
+
+  const handleLikePress = () => {
+    triggerLightHaptic();
+    onToggleLike(post.id);
+  };
+
+  // Related entities grouped
+  const relatedEntities = useMemo(() => {
+    const list: Array<{
+      key: string;
+      icon: React.ReactNode;
+      label: string;
+      route: string;
+      verified?: boolean;
+    }> = [];
+    if (post.linkedTournament) {
+      list.push({
+        key: "tournament",
+        icon: <Trophy size={14} color={colors.brand} />,
+        label: post.linkedTournament.name,
+        route: `/tournament/${post.linkedTournament.id}`,
+      });
+    }
+    if (post.linkedAcademy) {
+      list.push({
+        key: "academy",
+        icon: <Building2 size={14} color={emerald} />,
+        label: post.linkedAcademy.name,
+        route: `/academies/${post.linkedAcademy.id}`,
+      });
+    }
+    if (post.linkedTeam) {
+      list.push({
+        key: "team",
+        icon: <Users size={14} color={colors.brand} />,
+        label: post.linkedTeam.name,
+        route: `/teams/${post.linkedTeam.id}`,
+      });
+    }
+    if (post.linkedPlayer) {
+      list.push({
+        key: "player",
+        icon: <UserCheck size={14} color={emerald} />,
+        label: post.linkedPlayer.name,
+        route: `/players/${post.linkedPlayer.id}`,
+        verified: post.linkedPlayer.isVerified,
+      });
+    }
+    return list;
+  }, [post, colors.brand, emerald]);
+
+  const hasFooterContent =
+    Boolean(post.caption) ||
+    (post.taggedUsers && post.taggedUsers.length > 0) ||
+    showPendingBadge ||
+    relatedEntities.length > 0 ||
+    (post.commentsCount > 0 && !isDetailView);
+
+  const captionIsLong = (post.caption || "").length > 140;
+  const showCollapsedCaption =
+    !isDetailView && captionIsLong && !captionExpanded;
+  const hasExpandableCaption = !isDetailView && captionIsLong && onOpenDetail;
 
   return (
     <View
@@ -478,7 +604,7 @@ export function CommunityPostCard({
         },
       ]}
     >
-      {/* Author Header (matching webapp & attached screenshot) */}
+      {/* Header */}
       <View style={styles.headerRow}>
         <Pressable
           onPress={() => {
@@ -489,9 +615,9 @@ export function CommunityPostCard({
           <TeamAvatar
             name={authorName}
             logoUrl={post.author?.avatarUrl}
-            size={40}
+            size={44}
           />
-          <View style={{ flex: 1 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
             <View style={styles.authorNameRow}>
               <Text
                 style={[styles.authorName, { color: colors.text }]}
@@ -507,13 +633,20 @@ export function CommunityPostCard({
               <Text style={[styles.authorMeta, { color: colors.muted }]}>
                 {formatRelativeTime(post.createdAt)}
               </Text>
-              <Text style={[styles.authorMeta, { color: colors.muted }]}>·</Text>
-              <Globe size={12} color={colors.muted} />
+              <Text style={[styles.authorMeta, { color: colors.muted }]}>
+                ·
+              </Text>
+              <Globe size={11} color={colors.muted} />
               {post.sportType ? (
                 <>
-                  <Text style={[styles.authorMeta, { color: colors.muted }]}>·</Text>
+                  <Text style={[styles.authorMeta, { color: colors.muted }]}>
+                    ·
+                  </Text>
                   <Text
-                    style={[styles.authorMeta, { color: colors.textBody, fontWeight: '500' }]}
+                    style={[
+                      styles.authorMeta,
+                      { color: colors.textBody, fontWeight: "600" },
+                    ]}
                     numberOfLines={1}
                   >
                     {post.sportType}
@@ -527,22 +660,28 @@ export function CommunityPostCard({
         <View style={styles.headerRight}>
           {!isOwner && post.author && onFollowAuthor ? (
             <Pressable
-              onPress={() => onFollowAuthor(post.authorUserId)}
-              style={[
+              onPress={() => {
+                triggerLightHaptic();
+                onFollowAuthor(post.authorUserId);
+              }}
+              style={({ pressed }) => [
                 styles.followBtn,
-                post.author.isFollowedByMe
+                post.author!.isFollowedByMe
                   ? {
                       backgroundColor: colors.surfaceMuted,
                       borderColor: colors.border,
-                      borderWidth: 1,
                     }
-                  : { backgroundColor: colors.brand },
+                  : {
+                      backgroundColor: colors.brand,
+                      borderColor: colors.brand,
+                    },
+                { opacity: pressed ? 0.8 : 1 },
               ]}
             >
               {post.author.isFollowedByMe ? (
-                <UserCheck size={13.5} color={colors.emerald} />
+                <UserCheck size={14} color={emerald} />
               ) : (
-                <UserPlus size={13.5} color="#FFFFFF" />
+                <UserPlus size={14} color="#FFFFFF" />
               )}
               <Text
                 style={[
@@ -550,27 +689,28 @@ export function CommunityPostCard({
                   {
                     color: post.author.isFollowedByMe
                       ? colors.textBody
-                      : '#FFFFFF',
+                      : "#FFFFFF",
                   },
                 ]}
+                numberOfLines={1}
               >
                 {post.author.isFollowedByMe
-                  ? 'Following'
+                  ? "Following"
                   : post.author.followsMe
-                    ? 'Follow Back'
-                    : 'Follow'}
+                  ? "Follow Back"
+                  : "Follow"}
               </Text>
             </Pressable>
           ) : null}
 
           <View style={styles.menuAnchor}>
             <Pressable
-              onPress={() => setMenuOpen((v) => !v)}
+              onPress={toggleMenu}
               style={styles.moreBtn}
-              hitSlop={8}
+              hitSlop={10}
               accessibilityLabel="Post options"
             >
-              <MoreVertical size={20} color={colors.icon} />
+              <MoreVertical size={20} color={colors.icon || colors.text} />
             </Pressable>
 
             {menuOpen ? (
@@ -578,8 +718,8 @@ export function CommunityPostCard({
                 style={[
                   styles.popoverMenu,
                   {
-                    backgroundColor: colors.surfaceElevated,
-                    borderColor: colors.borderStrong,
+                    backgroundColor: colors.surfaceElevated || colors.surface,
+                    borderColor: colors.borderStrong || colors.border,
                   },
                 ]}
               >
@@ -591,11 +731,11 @@ export function CommunityPostCard({
                     }}
                     style={[
                       styles.popoverItem,
-                      { borderBottomColor: colors.borderSoft },
+                      { borderBottomColor: colors.borderSoft || colors.border },
                     ]}
                   >
-                    <UserMinus size={15} color={colors.live} />
-                    <Text style={[styles.popoverText, { color: colors.live }]}>
+                    <UserMinus size={15} color={danger} />
+                    <Text style={[styles.popoverText, { color: danger }]}>
                       Unfollow
                     </Text>
                   </Pressable>
@@ -608,29 +748,12 @@ export function CommunityPostCard({
                     }}
                     style={[
                       styles.popoverItem,
-                      { borderBottomColor: colors.borderSoft },
+                      { borderBottomColor: colors.borderSoft || colors.border },
                     ]}
                   >
-                    <Pencil size={15} color={colors.textBody} />
+                    <Pencil size={15} color={colors.textBody || colors.text} />
                     <Text style={[styles.popoverText, { color: colors.text }]}>
                       Edit Post
-                    </Text>
-                  </Pressable>
-                ) : null}
-                {isOwner && onDelete ? (
-                  <Pressable
-                    onPress={() => {
-                      setMenuOpen(false);
-                      onDelete(post);
-                    }}
-                    style={[
-                      styles.popoverItem,
-                      { borderBottomColor: colors.borderSoft },
-                    ]}
-                  >
-                    <Trash2 size={15} color={colors.live} />
-                    <Text style={[styles.popoverText, { color: colors.live }]}>
-                      Delete Post
                     </Text>
                   </Pressable>
                 ) : null}
@@ -642,12 +765,29 @@ export function CommunityPostCard({
                     }}
                     style={[
                       styles.popoverItem,
-                      { borderBottomColor: colors.borderSoft },
+                      { borderBottomColor: colors.borderSoft || colors.border },
                     ]}
                   >
-                    <EyeOff size={15} color={colors.textBody} />
+                    <EyeOff size={15} color={colors.textBody || colors.text} />
                     <Text style={[styles.popoverText, { color: colors.text }]}>
                       Hide Post
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {isOwner && onDelete ? (
+                  <Pressable
+                    onPress={() => {
+                      setMenuOpen(false);
+                      onDelete(post);
+                    }}
+                    style={[
+                      styles.popoverItem,
+                      { borderBottomColor: colors.borderSoft || colors.border },
+                    ]}
+                  >
+                    <Trash2 size={15} color={danger} />
+                    <Text style={[styles.popoverText, { color: danger }]}>
+                      Delete Post
                     </Text>
                   </Pressable>
                 ) : null}
@@ -659,8 +799,8 @@ export function CommunityPostCard({
                     }}
                     style={[styles.popoverItem, { borderBottomWidth: 0 }]}
                   >
-                    <Flag size={15} color={colors.live} />
-                    <Text style={[styles.popoverText, { color: colors.live }]}>
+                    <Flag size={15} color={danger} />
+                    <Text style={[styles.popoverText, { color: danger }]}>
                       Report Post
                     </Text>
                   </Pressable>
@@ -671,7 +811,7 @@ export function CommunityPostCard({
         </View>
       </View>
 
-      {/* Transparent overlay inside card to dismiss popover when tapping elsewhere */}
+      {/* Tap-away menu dismiss */}
       {menuOpen ? (
         <Pressable
           onPress={() => setMenuOpen(false)}
@@ -679,7 +819,7 @@ export function CommunityPostCard({
         />
       ) : null}
 
-      {/* Full-Bleed Edge-to-Edge Media */}
+      {/* Media */}
       {media.length === 1 ? (
         <ZoomablePostMedia
           item={media[0]}
@@ -687,7 +827,9 @@ export function CommunityPostCard({
           aspectRatio={0.85}
           onDoubleTapLike={handleDoubleTapLike}
           onPressVideo={() => openExternalVideo(media[0].url)}
-          onOpenLightbox={media[0].type === 'image' ? () => setLightboxIdx(0) : undefined}
+          onOpenLightbox={
+            media[0].type === "image" ? () => setLightboxIdx(0) : undefined
+          }
           onZoomChange={onZoomChange}
         />
       ) : media.length > 1 ? (
@@ -707,14 +849,17 @@ export function CommunityPostCard({
                 onDoubleTapLike={handleDoubleTapLike}
                 onPressVideo={() => openExternalVideo(m.url)}
                 onOpenLightbox={
-                  m.type === 'image'
-                    ? () => setLightboxIdx(Math.max(0, imageUrls.indexOf(m.url)))
+                  m.type === "image"
+                    ? () =>
+                        setLightboxIdx(Math.max(0, imageUrls.indexOf(m.url)))
                     : undefined
                 }
                 onZoomChange={onZoomChange}
               />
             ))}
           </ScrollView>
+
+          {/* Counter badge */}
           <View style={styles.counterBadge}>
             <Text style={styles.counterBadgeText}>
               {slideIdx + 1}/{media.length}
@@ -723,130 +868,137 @@ export function CommunityPostCard({
         </View>
       ) : null}
 
-      {/* Action Bar (matching screenshot: Heart + count, Comment, Share ... Bookmark) */}
+      {/* Dots overlay on media (carousel) */}
+      {media.length > 1 ? (
+        <View style={styles.dotsOverlay} pointerEvents="none">
+          {media.map((m, idx) => (
+            <View
+              key={`dot-${m.url}-${idx}`}
+              style={[
+                styles.dot,
+                {
+                  width: idx === slideIdx ? 14 : 6,
+                  backgroundColor:
+                    idx === slideIdx ? colors.brand : "rgba(255,255,255,0.72)",
+                },
+              ]}
+            />
+          ))}
+        </View>
+      ) : null}
+
+      {/* Actions bar */}
       <View style={styles.actionsRow}>
         <View style={styles.actionsLeft}>
           <Pressable
-            onPress={() => onToggleLike(post.id)}
+            onPress={handleLikePress}
             style={styles.actionItem}
-            hitSlop={6}
-            accessibilityLabel={post.likedByMe ? 'Unlike post' : 'Like post'}
+            hitSlop={8}
+            accessibilityLabel={post.likedByMe ? "Unlike post" : "Like post"}
           >
             <Heart
-              size={22}
-              color={post.likedByMe ? '#EF4444' : colors.text}
-              fill={post.likedByMe ? '#EF4444' : 'transparent'}
+              size={23}
+              color={post.likedByMe ? danger : colors.text}
+              fill={post.likedByMe ? danger : "transparent"}
               strokeWidth={1.9}
             />
             {post.likesCount > 0 ? (
               <Text
                 style={[
                   styles.actionCount,
-                  { color: post.likedByMe ? '#EF4444' : colors.text },
+                  { color: post.likedByMe ? danger : colors.text },
                 ]}
               >
-                {post.likesCount.toLocaleString('en-IN')}
+                {post.likesCount.toLocaleString("en-IN")}
               </Text>
             ) : null}
           </Pressable>
           <Pressable
             onPress={() => onOpenComments(post)}
             style={styles.actionItem}
-            hitSlop={6}
+            hitSlop={8}
             accessibilityLabel="Comments"
           >
-            <MessageCircle size={22} color={colors.text} strokeWidth={1.9} />
+            <MessageCircle size={23} color={colors.text} strokeWidth={1.9} />
             {post.commentsCount > 0 ? (
               <Text style={[styles.actionCount, { color: colors.text }]}>
-                {post.commentsCount.toLocaleString('en-IN')}
+                {post.commentsCount.toLocaleString("en-IN")}
               </Text>
             ) : null}
           </Pressable>
           <Pressable
             onPress={() => onShare(post)}
             style={styles.actionItem}
-            hitSlop={6}
+            hitSlop={8}
             accessibilityLabel="Share post"
           >
-            <Send size={20} color={colors.text} strokeWidth={1.9} />
+            <Send size={21} color={colors.text} strokeWidth={1.9} />
           </Pressable>
         </View>
-
-        {media.length > 1 ? (
-          <View style={styles.dotsRow}>
-            {media.map((m, idx) => (
-              <View
-                key={`dot-${m.url}-${idx}`}
-                style={[
-                  styles.dot,
-                  {
-                    width: idx === slideIdx ? 12 : 6,
-                    backgroundColor:
-                      idx === slideIdx
-                        ? colors.brand
-                        : isDark
-                          ? 'rgba(255,255,255,0.28)'
-                          : '#CBD5E1',
-                  },
-                ]}
-              />
-            ))}
-          </View>
-        ) : (
-          <View />
-        )}
 
         <Pressable
           onPress={() => onToggleBookmark(post.id)}
           style={styles.actionItem}
-          hitSlop={6}
-          accessibilityLabel={post.bookmarkedByMe ? 'Remove bookmark' : 'Save post'}
+          hitSlop={8}
+          accessibilityLabel={
+            post.bookmarkedByMe ? "Remove bookmark" : "Save post"
+          }
         >
           <Bookmark
-            size={22}
+            size={23}
             color={post.bookmarkedByMe ? colors.brand : colors.text}
-            fill={post.bookmarkedByMe ? colors.brand : 'transparent'}
+            fill={post.bookmarkedByMe ? colors.brand : "transparent"}
             strokeWidth={1.9}
           />
         </Pressable>
       </View>
 
-      {/* Post Details & Caption (compact & clean) */}
-      {(post.caption ||
-        (post.taggedUsers && post.taggedUsers.length > 0) ||
-        post.approvalStatus === 'PENDING' ||
-        post.linkedTournament ||
-        post.linkedAcademy ||
-        post.linkedTeam ||
-        post.linkedPlayer ||
-        post.commentsCount > 0) ? (
+      {/* Footer content */}
+      {hasFooterContent ? (
         <View style={styles.footerBody}>
-          {post.approvalStatus === 'PENDING' ? (
-            <View style={[styles.pendingBadge, { backgroundColor: colors.amberSoft }]}>
-              <Text style={[styles.pendingBadgeText, { color: colors.amber }]}>
+          {/* Pending badge */}
+          {showPendingBadge ? (
+            <View
+              style={[
+                styles.pendingBadge,
+                { backgroundColor: amberSoft, borderColor: `${amber}50` },
+              ]}
+            >
+              <View style={[styles.pendingDot, { backgroundColor: amber }]} />
+              <Text style={[styles.pendingBadgeText, { color: amber }]}>
                 Pending Admin Review
               </Text>
             </View>
           ) : null}
 
+          {/* Caption */}
           {post.caption ? (
-            <Pressable
-              disabled={isDetailView || !onOpenDetail}
-              onPress={() => onOpenDetail?.(post)}
-            >
-              <Text
-                style={[styles.caption, { color: colors.text }]}
-                numberOfLines={isDetailView ? undefined : 3}
+            <View>
+              <Pressable
+                disabled={isDetailView || !onOpenDetail}
+                onPress={() => onOpenDetail?.(post)}
               >
-                <Text style={styles.captionAuthor}>{authorName} </Text>
-                {post.caption}
-              </Text>
-              {!isDetailView && post.caption.length > 140 && onOpenDetail ? (
-                <Text style={[styles.moreText, { color: colors.muted }]}>more</Text>
+                <Text
+                  style={[styles.caption, { color: colors.text }]}
+                  numberOfLines={
+                    isDetailView || captionExpanded ? undefined : 3
+                  }
+                >
+                  <Text style={styles.captionAuthor}>{authorName} </Text>
+                  {post.caption}
+                </Text>
+              </Pressable>
+              {showCollapsedCaption && hasExpandableCaption ? (
+                <Pressable onPress={toggleCaption} hitSlop={8}>
+                  <Text style={[styles.moreText, { color: colors.muted }]}>
+                    more
+                  </Text>
+                </Pressable>
               ) : null}
-            </Pressable>
+            </View>
           ) : null}
 
+          {/* Tagged users */}
           {post.taggedUsers && post.taggedUsers.length > 0 ? (
             <Pressable
               onPress={() => {
@@ -861,7 +1013,7 @@ export function CommunityPostCard({
                 styles.taggedRow,
                 {
                   backgroundColor: colors.brandSoft,
-                  borderColor: colors.brandBorder,
+                  borderColor: colors.brandBorder || colors.brand,
                 },
               ]}
             >
@@ -871,84 +1023,75 @@ export function CommunityPostCard({
                 numberOfLines={1}
               >
                 {post.taggedUsers.length === 1
-                  ? `Tagged @${post.taggedUsers[0].username || post.taggedUsers[0].name}`
-                  : `With @${post.taggedUsers[0].username || post.taggedUsers[0].name} and ${post.taggedUsers.length - 1} ${post.taggedUsers.length - 1 === 1 ? 'other' : 'others'}`}
+                  ? `Tagged @${
+                      post.taggedUsers[0].username || post.taggedUsers[0].name
+                    }`
+                  : `With @${
+                      post.taggedUsers[0].username || post.taggedUsers[0].name
+                    } and ${post.taggedUsers.length - 1} ${
+                      post.taggedUsers.length - 1 === 1 ? "other" : "others"
+                    }`}
               </Text>
             </Pressable>
           ) : null}
 
-          {post.linkedTournament && onOpenEntity ? (
-            <Pressable
-              onPress={() => onOpenEntity(`/tournament/${post.linkedTournament!.id}`)}
-              style={[
-                styles.entityCard,
-                { backgroundColor: colors.inputBg, borderColor: colors.border },
-              ]}
-            >
-              <Trophy size={14} color={colors.brand} />
-              <Text style={[styles.entityTitle, { color: colors.text }]} numberOfLines={1}>
-                {post.linkedTournament.name}
-              </Text>
-            </Pressable>
-          ) : null}
-          {post.linkedAcademy && onOpenEntity ? (
-            <Pressable
-              onPress={() => onOpenEntity(`/academies/${post.linkedAcademy!.id}`)}
-              style={[
-                styles.entityCard,
-                { backgroundColor: colors.inputBg, borderColor: colors.border },
-              ]}
-            >
-              <Building2 size={14} color={colors.emerald} />
-              <Text style={[styles.entityTitle, { color: colors.text }]} numberOfLines={1}>
-                {post.linkedAcademy.name}
-              </Text>
-            </Pressable>
-          ) : null}
-          {post.linkedTeam && onOpenEntity ? (
-            <Pressable
-              onPress={() => onOpenEntity(`/teams/${post.linkedTeam!.id}`)}
-              style={[
-                styles.entityCard,
-                { backgroundColor: colors.inputBg, borderColor: colors.border },
-              ]}
-            >
-              <Users size={14} color={colors.brand} />
-              <Text style={[styles.entityTitle, { color: colors.text }]} numberOfLines={1}>
-                {post.linkedTeam.name}
-              </Text>
-            </Pressable>
-          ) : null}
-          {post.linkedPlayer && onOpenEntity ? (
-            <Pressable
-              onPress={() => onOpenEntity(`/players/${post.linkedPlayer!.id}`)}
-              style={[
-                styles.entityCard,
-                { backgroundColor: colors.inputBg, borderColor: colors.border },
-              ]}
-            >
-              <UserCheck size={14} color={colors.emerald} />
-              <Text style={[styles.entityTitle, { color: colors.text }]} numberOfLines={1}>
-                {post.linkedPlayer.name}
-              </Text>
-              {post.linkedPlayer.isVerified ? (
-                <BadgeCheck size={13} color={colors.brand} />
-              ) : null}
-            </Pressable>
+          {/* Related entities — grouped */}
+          {relatedEntities.length > 0 && onOpenEntity ? (
+            <View style={styles.relatedGroup}>
+              {relatedEntities.map((entity) => (
+                <Pressable
+                  key={entity.key}
+                  onPress={() => onOpenEntity(entity.route)}
+                  style={({ pressed }) => [
+                    styles.entityCard,
+                    {
+                      backgroundColor: colors.inputBg || colors.bg,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  {entity.icon}
+                  <Text
+                    style={[styles.entityTitle, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {entity.label}
+                  </Text>
+                  {entity.verified ? (
+                    <BadgeCheck size={13} color={colors.brand} />
+                  ) : null}
+                </Pressable>
+              ))}
+            </View>
           ) : null}
 
+          {/* View comments */}
           {post.commentsCount > 0 && !isDetailView ? (
-            <Pressable onPress={() => onOpenComments(post)}>
+            <Pressable
+              onPress={() => onOpenComments(post)}
+              hitSlop={6}
+              style={styles.viewCommentsRow}
+            >
               <Text style={[styles.viewComments, { color: colors.muted }]}>
-                View all {post.commentsCount} comments
+                View all {post.commentsCount}{" "}
+                {post.commentsCount === 1 ? "comment" : "comments"}
               </Text>
             </Pressable>
           ) : null}
 
-          {post.category !== 'SPORTS_POST' && post.category !== 'GENERAL' ? (
+          {/* Category + location */}
+          {post.category !== "SPORTS_POST" && post.category !== "GENERAL" ? (
             <View style={styles.metaBottomRow}>
-              <View style={[styles.categoryChip, { backgroundColor: colors.brandSoft }]}>
-                <Text style={[styles.categoryChipText, { color: colors.brand }]}>
+              <View
+                style={[
+                  styles.categoryChip,
+                  { backgroundColor: colors.brandSoft },
+                ]}
+              >
+                <Text
+                  style={[styles.categoryChipText, { color: colors.brand }]}
+                >
                   {categoryLabel}
                 </Text>
               </View>
@@ -956,11 +1099,11 @@ export function CommunityPostCard({
                 <Pressable
                   onPress={() => void openLocationInMaps(post.location!)}
                   style={styles.locInline}
-                  hitSlop={6}
+                  hitSlop={8}
                 >
                   <MapPin size={11} color={colors.muted} />
                   <Text
-                    style={[styles.locInlineText, { color: colors.muted, textDecorationLine: 'underline' }]}
+                    style={[styles.locInlineText, { color: colors.muted }]}
                     numberOfLines={1}
                   >
                     {post.location}
@@ -972,11 +1115,11 @@ export function CommunityPostCard({
             <Pressable
               onPress={() => void openLocationInMaps(post.location!)}
               style={styles.locInline}
-              hitSlop={6}
+              hitSlop={8}
             >
               <MapPin size={11} color={colors.muted} />
               <Text
-                style={[styles.locInlineText, { color: colors.muted, textDecorationLine: 'underline' }]}
+                style={[styles.locInlineText, { color: colors.muted }]}
                 numberOfLines={1}
               >
                 {post.location}
@@ -985,12 +1128,16 @@ export function CommunityPostCard({
           ) : null}
         </View>
       ) : null}
+
+      {/* Video player */}
       <VideoPlayerModal
         visible={Boolean(activeVideoUrl)}
-        url={activeVideoUrl || ''}
-        title={authorName ? `${authorName} · Video` : 'Post Video'}
+        url={activeVideoUrl || ""}
+        title={authorName ? `${authorName} · Video` : "Post Video"}
         onClose={() => setActiveVideoUrl(null)}
       />
+
+      {/* Lightbox */}
       <MediaLightboxModal
         visible={lightboxIdx !== null}
         images={imageUrls}
@@ -998,6 +1145,8 @@ export function CommunityPostCard({
         caption={post.caption || undefined}
         onClose={() => setLightboxIdx(null)}
       />
+
+      {/* Tagged users sheet */}
       <Modal
         visible={taggedSheetOpen}
         transparent
@@ -1005,25 +1154,69 @@ export function CommunityPostCard({
         onRequestClose={() => setTaggedSheetOpen(false)}
       >
         <Pressable
-          style={[styles.taggedModalOverlay, { backgroundColor: colors.overlay }]}
+          style={[
+            styles.taggedModalOverlay,
+            { backgroundColor: colors.overlay || "rgba(2,6,23,0.65)" },
+          ]}
           onPress={() => setTaggedSheetOpen(false)}
         >
           <Pressable
             onPress={() => {}}
             style={[
               styles.taggedModalSheet,
-              { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderStrong || colors.border,
+              },
             ]}
           >
-            <View style={[styles.taggedModalHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.taggedModalTitle, { color: colors.text }]}>
-                In This Post ({(post.taggedUsers || []).length})
-              </Text>
-              <Pressable onPress={() => setTaggedSheetOpen(false)} hitSlop={8}>
-                <X size={20} color={colors.muted} />
+            <View style={styles.taggedModalHandleWrap}>
+              <View
+                style={[
+                  styles.taggedModalHandle,
+                  { backgroundColor: colors.borderStrong || colors.border },
+                ]}
+              />
+            </View>
+            <View
+              style={[
+                styles.taggedModalHeader,
+                { borderBottomColor: colors.border },
+              ]}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[styles.taggedModalTitle, { color: colors.text }]}
+                  numberOfLines={1}
+                >
+                  In This Post
+                </Text>
+                <Text
+                  style={[styles.taggedModalSub, { color: colors.muted }]}
+                  numberOfLines={1}
+                >
+                  {(post.taggedUsers || []).length}{" "}
+                  {(post.taggedUsers || []).length === 1 ? "person" : "people"}{" "}
+                  tagged
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setTaggedSheetOpen(false)}
+                hitSlop={10}
+                style={[
+                  styles.taggedModalClose,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
+              >
+                <X size={18} color={colors.muted} />
               </Pressable>
             </View>
-            <ScrollView contentContainerStyle={{ paddingHorizontal: 14, paddingVertical: 8 }}>
+            <ScrollView
+              contentContainerStyle={{
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+              }}
+            >
               {(post.taggedUsers || []).map((u) => (
                 <Pressable
                   key={`in-post-${u.id}`}
@@ -1031,15 +1224,24 @@ export function CommunityPostCard({
                     setTaggedSheetOpen(false);
                     onOpenEntity?.(`/users/${encodeURIComponent(u.id)}`);
                   }}
-                  style={[styles.taggedUserItem, { borderBottomColor: colors.border }]}
+                  style={[
+                    styles.taggedUserItem,
+                    { borderBottomColor: colors.border },
+                  ]}
                 >
-                  <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={38} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }} numberOfLines={1}>
+                  <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={40} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      style={[styles.taggedUserName, { color: colors.text }]}
+                      numberOfLines={1}
+                    >
                       {u.name}
                     </Text>
                     {u.username ? (
-                      <Text style={{ fontSize: 12, color: colors.muted }} numberOfLines={1}>
+                      <Text
+                        style={[styles.taggedUserMeta, { color: colors.muted }]}
+                        numberOfLines={1}
+                      >
                         @{u.username}
                       </Text>
                     ) : null}
@@ -1056,318 +1258,408 @@ export function CommunityPostCard({
 
 const styles = StyleSheet.create({
   card: {
-    borderBottomWidth: 1,
-    paddingBottom: 10,
-    position: 'relative',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingBottom: 12,
+    position: "relative",
   },
+
+  /* Header */
   headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 14,
-    paddingVertical: 10,
+    paddingVertical: 12,
     gap: 10,
     zIndex: 30,
   },
   authorLeft: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    minWidth: 0,
   },
   authorNameRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
   },
   authorName: {
     fontSize: 15,
-    fontWeight: '800',
+    fontWeight: "800",
     flexShrink: 1,
+    letterSpacing: 0.1,
   },
   authorSubRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
-    marginTop: 1,
+    marginTop: 2,
   },
   authorMeta: {
     fontSize: 12,
   },
   headerRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
+    flexShrink: 0,
   },
   followBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
     paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 9,
+    paddingVertical: 8,
+    borderRadius: 10,
+    borderWidth: 1,
   },
   followBtnText: {
     fontSize: 12.5,
-    fontWeight: '800',
+    fontWeight: "800",
+    letterSpacing: 0.1,
   },
   menuAnchor: {
-    position: 'relative',
+    position: "relative",
     zIndex: 50,
   },
   moreBtn: {
-    padding: 4,
+    padding: 6,
   },
   popoverMenu: {
-    position: 'absolute',
-    top: 34,
+    position: "absolute",
+    top: 36,
     right: 0,
-    width: 172,
-    borderRadius: 12,
+    width: 184,
+    borderRadius: 14,
     borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000000',
+    overflow: "hidden",
+    shadowColor: "#000000",
     shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.22,
-    shadowRadius: 14,
+    shadowOpacity: 0.24,
+    shadowRadius: 16,
     elevation: 18,
     zIndex: 99,
   },
   popoverItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     paddingHorizontal: 14,
-    paddingVertical: 11,
+    paddingVertical: 12,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   popoverText: {
     fontSize: 13.5,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   menuDismissLayer: {
-    position: 'absolute',
+    position: "absolute",
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
     zIndex: 20,
   },
+
+  /* Media */
   carouselWrap: {
-    position: 'relative',
+    position: "relative",
   },
   mediaContainer: {
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
+    overflow: "hidden",
+    alignItems: "center",
+    justifyContent: "center",
   },
   fullMedia: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
   },
   heartBurstAtPoint: {
-    position: 'absolute',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
+    position: "absolute",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.35,
     shadowRadius: 8,
   },
+  videoOverlay: {
+    position: "absolute",
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
+    backgroundColor: "rgba(0,0,0,0.28)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  playCircle: {
+    width: 58,
+    height: 58,
+    borderRadius: 29,
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.35,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
+  },
+  videoBadge: {
+    position: "absolute",
+    top: 10,
+    left: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 7,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: "rgba(2,6,23,0.72)",
+  },
+  videoBadgeText: {
+    color: "#FFFFFF",
+    fontSize: 9,
+    fontWeight: "800",
+    letterSpacing: 0.5,
+  },
   counterBadge: {
-    position: 'absolute',
-    top: 12,
-    right: 12,
-    backgroundColor: 'rgba(15,23,42,0.72)',
+    position: "absolute",
+    top: 10,
+    right: 10,
+    backgroundColor: "rgba(2,6,23,0.72)",
     paddingHorizontal: 9,
     paddingVertical: 4,
     borderRadius: 999,
   },
   counterBadgeText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 11,
-    fontWeight: '800',
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
   },
   expandMediaBtn: {
-    position: 'absolute',
+    position: "absolute",
     bottom: 10,
     right: 10,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(15,23,42,0.62)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: "rgba(2,6,23,0.72)",
+    alignItems: "center",
+    justifyContent: "center",
   },
-  videoOverlay: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
+  dotsOverlay: {
+    position: "absolute",
+    bottom: 12,
     left: 0,
-    backgroundColor: 'rgba(0,0,0,0.34)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-  },
-  playCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  videoHint: {
-    color: '#FFFFFF',
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  actionsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 14,
-    paddingTop: 10,
-    paddingBottom: 6,
-  },
-  actionsLeft: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 18,
-  },
-  actionItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    right: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     gap: 5,
-    paddingVertical: 2,
-  },
-  actionCount: {
-    fontSize: 13.5,
-    fontWeight: '700',
-  },
-  dotsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
+    paddingHorizontal: 14,
   },
   dot: {
     height: 6,
     borderRadius: 3,
   },
+
+  /* Actions */
+  actionsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 14,
+    paddingTop: 12,
+    paddingBottom: 6,
+  },
+  actionsLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 20,
+  },
+  actionItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingVertical: 4,
+  },
+  actionCount: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    fontVariant: ["tabular-nums"],
+  },
+
+  /* Footer */
   footerBody: {
     paddingHorizontal: 14,
-    paddingTop: 2,
-    gap: 5,
+    paddingTop: 4,
+    gap: 8,
   },
   pendingBadge: {
-    alignSelf: 'flex-start',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 8,
+    borderWidth: 1,
+  },
+  pendingDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   pendingBadgeText: {
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   caption: {
     fontSize: 13.5,
-    lineHeight: 19,
+    lineHeight: 19.5,
   },
   captionAuthor: {
-    fontWeight: '800',
+    fontWeight: "800",
   },
   moreText: {
     fontSize: 13,
-    fontWeight: '600',
-    marginTop: 2,
+    fontWeight: "600",
+    marginTop: 3,
+  },
+  taggedRow: {
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  taggedRowText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+
+  /* Related entities */
+  relatedGroup: {
+    gap: 6,
   },
   entityCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 7,
-    marginTop: 2,
+    borderRadius: 11,
+    paddingHorizontal: 11,
+    paddingVertical: 9,
   },
   entityTitle: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: "700",
     flex: 1,
+  },
+
+  viewCommentsRow: {
+    paddingVertical: 2,
   },
   viewComments: {
     fontSize: 13,
-    fontWeight: '500',
-    marginTop: 1,
+    fontWeight: "500",
   },
+
+  /* Meta */
   metaBottomRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
     gap: 8,
-    marginTop: 3,
   },
   categoryChip: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 6,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 7,
   },
   categoryChipText: {
     fontSize: 10.5,
-    fontWeight: '800',
+    fontWeight: "800",
+    letterSpacing: 0.2,
   },
   locInline: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
     flexShrink: 1,
   },
   locInlineText: {
     fontSize: 11.5,
   },
-  taggedRow: {
-    alignSelf: 'flex-start',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 9,
-    paddingVertical: 4,
-    borderRadius: 99,
-    borderWidth: 1,
-    marginTop: 4,
-  },
-  taggedRowText: {
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
+
+  /* Tagged sheet */
   taggedModalOverlay: {
     flex: 1,
-    justifyContent: 'flex-end',
+    justifyContent: "flex-end",
   },
   taggedModalSheet: {
-    maxHeight: '65%',
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
+    maxHeight: "65%",
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderTopWidth: 1,
+    overflow: "hidden",
+  },
+  taggedModalHandleWrap: {
+    alignItems: "center",
+    paddingTop: 10,
+    paddingBottom: 4,
+  },
+  taggedModalHandle: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
   },
   taggedModalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     paddingHorizontal: 16,
     paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
+    gap: 10,
   },
   taggedModalTitle: {
     fontSize: 16,
-    fontWeight: '800',
+    fontWeight: "800",
+    letterSpacing: 0.1,
+  },
+  taggedModalSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+  taggedModalClose: {
+    width: 34,
+    height: 34,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   taggedUserItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 11,
-    paddingVertical: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    paddingVertical: 11,
     borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  taggedUserName: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  taggedUserMeta: {
+    fontSize: 12,
+    marginTop: 1,
   },
 });

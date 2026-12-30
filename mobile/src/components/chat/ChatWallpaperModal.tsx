@@ -1,9 +1,24 @@
-import { Modal, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  LayoutAnimation,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  UIManager,
+  View,
+} from 'react-native';
 import * as SecureStore from 'expo-secure-store';
 import Svg, { Circle, Defs, G, Line, Path, Pattern, Rect } from 'react-native-svg';
-import { Check, Palette, X } from 'lucide-react-native';
+import { Check, Palette, Sparkles, X } from 'lucide-react-native';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
+
+if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 export interface ChatWallpaperPreset {
   key: string;
@@ -91,7 +106,9 @@ const STORAGE_KEY = 'maidanlive_chat_wallpaper_v2';
 export async function loadChatWallpaperKey(): Promise<string> {
   try {
     if (Platform.OS === 'web') {
-      const g = globalThis as unknown as { localStorage?: { getItem(k: string): string | null } };
+      const g = globalThis as unknown as {
+        localStorage?: { getItem(k: string): string | null };
+      };
       return g.localStorage?.getItem(STORAGE_KEY) || 'default';
     }
     return (await SecureStore.getItemAsync(STORAGE_KEY)) || 'default';
@@ -103,7 +120,9 @@ export async function loadChatWallpaperKey(): Promise<string> {
 export async function saveChatWallpaperKey(key: string): Promise<void> {
   try {
     if (Platform.OS === 'web') {
-      const g = globalThis as unknown as { localStorage?: { setItem(k: string, v: string): void } };
+      const g = globalThis as unknown as {
+        localStorage?: { setItem(k: string, v: string): void };
+      };
       g.localStorage?.setItem(STORAGE_KEY, key);
       return;
     }
@@ -123,10 +142,6 @@ export function resolveChatWallpaperColor(
   return isDark ? preset.darkBg : preset.lightBg;
 }
 
-/**
- * Renders MaidanLive's sporty court / volleyball silhouette SVG watermark behind chat messages
- * (matching webapp `src/components/messages/ChatWallpaperModal.tsx`).
- */
 export function ChatWallpaperBackdrop({
   wallpaperKey,
   isDark,
@@ -174,10 +189,14 @@ export function ChatWallpaperBackdrop({
       pointerEvents="none"
       style={[StyleSheet.absoluteFill, { backgroundColor: baseBg }]}
     >
-      <Svg width="100%" height="100%" preserveAspectRatio="xMaxYMid slice" viewBox="0 0 420 760">
+      <Svg
+        width="100%"
+        height="100%"
+        preserveAspectRatio="xMaxYMid slice"
+        viewBox="0 0 420 760"
+      >
         {preset.pattern === 'court' ? (
           <>
-            {/* Repeating subtle court grid in background */}
             <Defs>
               <Pattern
                 id="mlCourtTile"
@@ -218,15 +237,23 @@ export function ChatWallpaperBackdrop({
             </Defs>
             <Rect width="420" height="760" fill="url(#mlCourtTile)" />
 
-            {/* Volleyball / Sports Silhouette Watermark matching webapp */}
-            <G fill="none" stroke={ballStroke} strokeWidth={2} opacity={darkSurface ? 0.65 : 0.62}>
+            <G
+              fill="none"
+              stroke={ballStroke}
+              strokeWidth={2}
+              opacity={darkSurface ? 0.65 : 0.62}
+            >
               <Circle cx={348} cy={176} r={34} />
               <Path d="M318 160c20 4 38 2 58-10M316 188c22 6 42 2 62-12M348 142c-12 20-12 46 0 68M332 145c16 14 26 32 30 62" />
             </G>
             <G fill={silFill} opacity={darkSurface ? 0.9 : 0.72}>
               <Path d="M282 264c-8 2-12 10-9 18l10 22c-6 12-10 24-12 36l-36-22c-5-3-12-1-15 4s-1 12 4 15l44 27c2 1 5 2 8 2l14 68c-14 22-30 46-46 68-4 5-3 13 2 17 5 4 13 3 17-2 18-24 35-50 49-74l32 58c3 6 10 8 16 5s8-10 5-16l-34-68c-2-4-4-8-6-12l16-54c16 18 36 28 58 26 7-1 12-7 11-14s-7-12-14-11c-16 1-30-6-42-22l-12-20c4-12 4-24 0-36l24-30c4-5 3-13-2-17s-13-3-17 2l-20 26c-4-10-12-16-20-14z" />
             </G>
-            <G stroke={lineStroke} strokeWidth={1.5} opacity={darkSurface ? 0.75 : 0.55}>
+            <G
+              stroke={lineStroke}
+              strokeWidth={1.5}
+              opacity={darkSurface ? 0.75 : 0.55}
+            >
               <Line x1={210} y1={416} x2={420} y2={326} />
               <Line x1={210} y1={441} x2={420} y2={351} />
               <Line x1={210} y1={466} x2={420} y2={376} />
@@ -301,16 +328,72 @@ export function ChatWallpaperModal({
   const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
 
+  const activePreset =
+    CHAT_WALLPAPER_PRESETS.find((p) => p.key === selectedKey) ||
+    CHAT_WALLPAPER_PRESETS[0];
+
+  // Local state so preview updates immediately on tap, before parent callback settles
+  const [previewKey, setPreviewKey] = useState(selectedKey);
+  useEffect(() => {
+    if (visible) setPreviewKey(selectedKey);
+  }, [visible, selectedKey]);
+
+  const handleSelect = (key: string) => {
+    if (key === previewKey) return;
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setPreviewKey(key);
+    onSelect(key);
+    void saveChatWallpaperKey(key);
+  };
+
+  const previewPreset =
+    CHAT_WALLPAPER_PRESETS.find((p) => p.key === previewKey) || activePreset;
+
+  const previewIsDark =
+    isDark || previewPreset.pattern === 'midnight';
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={[styles.backdrop, { backgroundColor: colors.overlay }]} onPress={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={onClose}
+    >
+      <Pressable
+        style={[styles.backdrop, { backgroundColor: colors.overlay || 'rgba(2,6,23,0.65)' }]}
+        onPress={onClose}
+      >
         <Pressable
-          style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.surface,
+              borderColor: colors.borderStrong || colors.border,
+            },
+          ]}
           onPress={() => {}}
         >
+          {/* Handle */}
+          <View style={styles.handleWrap}>
+            <View
+              style={[
+                styles.handle,
+                { backgroundColor: colors.borderStrong || colors.border },
+              ]}
+            />
+          </View>
+
+          {/* Header */}
           <View style={[styles.header, { borderBottomColor: colors.border }]}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Palette size={18} color={colors.brand} />
+              <View
+                style={[
+                  styles.headerIconWrap,
+                  { backgroundColor: colors.brandSoft },
+                ]}
+              >
+                <Palette size={16} color={colors.brand} />
+              </View>
               <Text style={[styles.title, { color: colors.text }]}>
                 {tr('Chat Wallpaper', 'चैट वॉलपेपर')}
               </Text>
@@ -318,92 +401,184 @@ export function ChatWallpaperModal({
             <Pressable
               onPress={onClose}
               style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
-              hitSlop={8}
+              hitSlop={10}
             >
-              <X size={17} color={colors.textBody} />
+              <X size={17} color={colors.muted} />
             </Pressable>
           </View>
 
-          <View style={styles.grid}>
-            {CHAT_WALLPAPER_PRESETS.map((preset) => {
-              const active = selectedKey === preset.key;
-              const swatchBg = isDark ? preset.darkBg : preset.lightBg;
-              return (
-                <Pressable
-                  key={preset.key}
-                  onPress={() => {
-                    onSelect(preset.key);
-                    void saveChatWallpaperKey(preset.key);
-                  }}
+          {/* Live preview strip */}
+          <View style={styles.previewStripWrap}>
+            <View
+              style={[
+                styles.previewStrip,
+                {
+                  borderColor: previewPreset.previewBorder,
+                  borderWidth: 2,
+                },
+              ]}
+            >
+              <ChatWallpaperBackdrop
+                wallpaperKey={previewKey}
+                isDark={isDark}
+              />
+              {/* Chat bubbles overlay */}
+              <View style={styles.previewBubbles}>
+                <View
                   style={[
-                    styles.tile,
+                    styles.previewBubbleLeft,
                     {
-                      backgroundColor: swatchBg,
-                      borderColor: active ? colors.brand : colors.border,
-                      borderWidth: active ? 2 : 1,
-                      overflow: 'hidden',
+                      backgroundColor: previewIsDark
+                        ? 'rgba(255,255,255,0.18)'
+                        : '#FFFFFF',
+                      borderColor: 'rgba(148,163,184,0.3)',
                     },
                   ]}
                 >
-                  <ChatWallpaperBackdrop wallpaperKey={preset.key} isDark={isDark} />
                   <View
                     style={[
-                      styles.bubblePreview,
+                      styles.previewBubbleLine,
                       {
-                        backgroundColor:
-                          isDark || preset.pattern === 'midnight'
-                            ? 'rgba(255,255,255,0.16)'
-                            : '#FFFFFF',
-                        borderColor: 'rgba(148,163,184,0.28)',
-                        borderWidth: 1,
+                        backgroundColor: previewIsDark
+                          ? 'rgba(255,255,255,0.5)'
+                          : 'rgba(15,23,42,0.35)',
                       },
                     ]}
                   />
                   <View
                     style={[
-                      styles.bubblePreviewRight,
-                      { backgroundColor: '#111C2D' },
+                      styles.previewBubbleLine,
+                      {
+                        width: '60%',
+                        backgroundColor: previewIsDark
+                          ? 'rgba(255,255,255,0.35)'
+                          : 'rgba(15,23,42,0.22)',
+                      },
                     ]}
                   />
-                  <View style={styles.tileFooter}>
-                    <View style={{ flex: 1 }}>
-                      <Text
+                </View>
+                <View
+                  style={[
+                    styles.previewBubbleRight,
+                    {
+                      backgroundColor: colors.brand,
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.previewBubbleLine,
+                      { backgroundColor: 'rgba(255,255,255,0.85)' },
+                    ]}
+                  />
+                </View>
+              </View>
+              {/* Active badge */}
+              <View
+                style={[
+                  styles.previewBadge,
+                  { backgroundColor: previewPreset.previewBorder },
+                ]}
+              >
+                <Sparkles size={11} color="#FFFFFF" />
+                <Text style={styles.previewBadgeText}>
+                  {tr('Active', 'सक्रिय')}
+                </Text>
+              </View>
+            </View>
+
+            <View style={{ marginTop: 10, paddingHorizontal: 2 }}>
+              <Text
+                style={[styles.previewLabel, { color: colors.text }]}
+                numberOfLines={1}
+              >
+                {tr(previewPreset.label, previewPreset.labelHi)}
+              </Text>
+              <Text
+                style={[styles.previewSubtitle, { color: colors.muted }]}
+                numberOfLines={1}
+              >
+                {tr(previewPreset.subtitle, previewPreset.subtitleHi)}
+              </Text>
+            </View>
+          </View>
+
+          {/* Preset grid */}
+          <ScrollView
+            contentContainerStyle={styles.grid}
+            showsVerticalScrollIndicator={false}
+          >
+            {CHAT_WALLPAPER_PRESETS.map((preset) => {
+              const active = previewKey === preset.key;
+              const tileIsDark = isDark || preset.pattern === 'midnight';
+              return (
+                <Pressable
+                  key={preset.key}
+                  onPress={() => handleSelect(preset.key)}
+                  style={({ pressed }) => [
+                    styles.tile,
+                    {
+                      borderColor: active
+                        ? colors.brand
+                        : colors.border,
+                      borderWidth: active ? 2 : 1,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                >
+                  <View style={styles.tilePreview}>
+                    <ChatWallpaperBackdrop
+                      wallpaperKey={preset.key}
+                      isDark={isDark}
+                    />
+                    {/* Mini bubbles */}
+                    <View style={styles.tileBubbles}>
+                      <View
                         style={[
-                          styles.tileLabel,
+                          styles.tileBubbleLeft,
                           {
-                            color:
-                              isDark || preset.pattern === 'midnight'
-                                ? '#F8FAFC'
-                                : '#0F172A',
+                            backgroundColor: tileIsDark
+                              ? 'rgba(255,255,255,0.18)'
+                              : '#FFFFFF',
                           },
                         ]}
-                        numberOfLines={1}
-                      >
-                        {tr(preset.label, preset.labelHi)}
-                      </Text>
-                      <Text
-                        style={{
-                          fontSize: 10,
-                          color:
-                            isDark || preset.pattern === 'midnight'
-                              ? '#94A3B8'
-                              : '#64748B',
-                        }}
-                        numberOfLines={1}
-                      >
-                        {tr(preset.subtitle, preset.subtitleHi)}
-                      </Text>
+                      />
+                      <View
+                        style={[
+                          styles.tileBubbleRight,
+                          { backgroundColor: colors.brand },
+                        ]}
+                      />
                     </View>
                     {active ? (
-                      <View style={[styles.checkDot, { backgroundColor: colors.brand }]}>
-                        <Check size={11} color="#FFFFFF" />
+                      <View
+                        style={[
+                          styles.tileCheckOverlay,
+                          { backgroundColor: colors.brand },
+                        ]}
+                      >
+                        <Check size={14} color="#FFFFFF" strokeWidth={3} />
                       </View>
                     ) : null}
+                  </View>
+                  <View style={styles.tileFooter}>
+                    <Text
+                      style={[styles.tileLabel, { color: colors.text }]}
+                      numberOfLines={1}
+                    >
+                      {tr(preset.label, preset.labelHi)}
+                    </Text>
+                    <Text
+                      style={[styles.tileSubtitle, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {tr(preset.subtitle, preset.subtitleHi)}
+                    </Text>
                   </View>
                 </Pressable>
               );
             })}
-          </View>
+          </ScrollView>
         </Pressable>
       </Pressable>
     </Modal>
@@ -411,12 +586,27 @@ export function ChatWallpaperModal({
 }
 
 const styles = StyleSheet.create({
-  backdrop: { flex: 1, justifyContent: 'flex-end' },
+  backdrop: {
+    flex: 1,
+    justifyContent: 'flex-end',
+  },
   sheet: {
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    maxHeight: '92%',
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderTopWidth: 1,
-    paddingBottom: 28,
+    overflow: 'hidden',
+    paddingBottom: 24,
+  },
+  handleWrap: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 4,
+  },
+  handle: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
   },
   header: {
     flexDirection: 'row',
@@ -426,52 +616,151 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  title: { fontSize: 16, fontWeight: '800' },
-  closeBtn: {
+  headerIconWrap: {
     width: 32,
     height: 32,
-    borderRadius: 16,
+    borderRadius: 10,
     alignItems: 'center',
     justifyContent: 'center',
   },
+  title: {
+    fontSize: 17,
+    fontWeight: '800',
+    letterSpacing: 0.2,
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  /* Live preview strip */
+  previewStripWrap: {
+    paddingHorizontal: 16,
+    paddingTop: 14,
+    paddingBottom: 6,
+  },
+  previewStrip: {
+    height: 132,
+    borderRadius: 18,
+    overflow: 'hidden',
+    position: 'relative',
+  },
+  previewBubbles: {
+    ...StyleSheet.absoluteFillObject,
+    padding: 14,
+    justifyContent: 'space-between',
+  },
+  previewBubbleLeft: {
+    width: '68%',
+    borderRadius: 14,
+    padding: 9,
+    gap: 5,
+    borderWidth: 1,
+    alignSelf: 'flex-start',
+  },
+  previewBubbleRight: {
+    width: '54%',
+    borderRadius: 14,
+    padding: 9,
+    alignSelf: 'flex-end',
+  },
+  previewBubbleLine: {
+    height: 5,
+    borderRadius: 3,
+    width: '85%',
+  },
+  previewBadge: {
+    position: 'absolute',
+    top: 10,
+    right: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  previewBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 0.3,
+    textTransform: 'uppercase',
+  },
+  previewLabel: {
+    fontSize: 15,
+    fontWeight: '800',
+    marginTop: 2,
+  },
+  previewSubtitle: {
+    fontSize: 12,
+    marginTop: 2,
+  },
+
+  /* Grid */
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: 20,
     gap: 12,
   },
   tile: {
-    width: '47%',
+    width: '47.8%',
     borderRadius: 16,
-    padding: 12,
-    gap: 7,
-    position: 'relative',
+    overflow: 'hidden',
   },
-  bubblePreview: {
-    width: '62%',
-    height: 12,
-    borderRadius: 6,
+  tilePreview: {
+    height: 92,
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  tileBubbles: {
+    ...StyleSheet.absoluteFillObject,
+    padding: 10,
+    justifyContent: 'space-between',
+  },
+  tileBubbleLeft: {
+    width: '58%',
+    height: 10,
+    borderRadius: 5,
     alignSelf: 'flex-start',
   },
-  bubblePreviewRight: {
-    width: '54%',
-    height: 12,
-    borderRadius: 6,
+  tileBubbleRight: {
+    width: '48%',
+    height: 10,
+    borderRadius: 5,
     alignSelf: 'flex-end',
   },
-  tileFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: 4,
-    gap: 6,
-  },
-  tileLabel: { fontSize: 12.5, fontWeight: '800' },
-  checkDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
+  tileCheckOverlay: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
     alignItems: 'center',
     justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
+  },
+  tileFooter: {
+    paddingHorizontal: 10,
+    paddingVertical: 9,
+    gap: 2,
+  },
+  tileLabel: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  tileSubtitle: {
+    fontSize: 10.5,
   },
 });

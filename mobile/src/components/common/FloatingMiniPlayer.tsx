@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Animated,
   Image,
@@ -9,11 +9,11 @@ import {
   Text,
   useWindowDimensions,
   View,
-} from 'react-native';
-import { usePathname } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ResizeMode, Video } from 'expo-av';
-import { WebView } from 'react-native-webview';
+} from "react-native";
+import { usePathname } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { ResizeMode, Video } from "expo-av";
+import { WebView } from "react-native-webview";
 import {
   Maximize2,
   Pause,
@@ -21,33 +21,39 @@ import {
   Volume2,
   VolumeX,
   X,
-} from 'lucide-react-native';
-import { useMiniPlayer } from '../../context/MiniPlayerContext';
-import { usePreferences } from '../../context/PreferencesContext';
-import { useTheme } from '../../context/ThemeContext';
-import { getSocketClient, retainMatchRoom } from '../../socket/client';
-import { buildYouTubeEmbedUrl, isYouTubeUrl } from './InAppVideoPlayer';
-import { triggerLightHaptic } from '../../utils/haptics';
+} from "lucide-react-native";
+import { useMiniPlayer } from "../../context/MiniPlayerContext";
+import { usePreferences } from "../../context/PreferencesContext";
+import { useTheme } from "../../context/ThemeContext";
+import { getSocketClient, retainMatchRoom } from "../../socket/client";
+import { buildYouTubeEmbedUrl, isYouTubeUrl } from "./InAppVideoPlayer";
+import { triggerLightHaptic } from "../../utils/haptics";
 
 function formatMiniScoreLine(score: any): string {
-  if (!score) return '';
-  if (typeof score.finalSummary === 'string' && score.finalSummary.trim()) {
+  if (!score) return "";
+  if (typeof score.finalSummary === "string" && score.finalSummary.trim()) {
     return score.finalSummary.trim();
   }
   const a = score.teamAScore;
   const b = score.teamBScore;
   const details = score.sportSpecificDetails || {};
-  if (typeof a === 'number' && typeof b === 'number') {
-    const wA = typeof details.teamAWickets === 'number' ? `/${details.teamAWickets}` : '';
-    const wB = typeof details.teamBWickets === 'number' ? `/${details.teamBWickets}` : '';
+  if (typeof a === "number" && typeof b === "number") {
+    const wA =
+      typeof details.teamAWickets === "number"
+        ? `/${details.teamAWickets}`
+        : "";
+    const wB =
+      typeof details.teamBWickets === "number"
+        ? `/${details.teamBWickets}`
+        : "";
     return `${a}${wA} - ${b}${wB}`;
   }
-  return '';
+  return "";
 }
 
-const MINI_W = 212;
-const MINI_VIDEO_H = 118;
-const MARGIN = 12;
+const MINI_W = 232;
+const MINI_VIDEO_H = 130;
+const MARGIN = 14;
 
 export function FloatingMiniPlayer() {
   const {
@@ -59,29 +65,40 @@ export function FloatingMiniPlayer() {
     updateScoreText,
   } = useMiniPlayer();
   const { dataSaver } = usePreferences();
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const insets = useSafeAreaInsets();
   const { width: screenW, height: screenH } = useWindowDimensions();
-  const pathname = usePathname() || '/';
+  const pathname = usePathname() || "/";
 
-  // Hide mini-player when the user is already inside that exact match page
+  const [dismissing, setDismissing] = useState(false);
+
   const isSameMatchRoute =
     Boolean(session?.matchId) && pathname === `/match/${session?.matchId}`;
 
   const bottomSafe = Math.max(insets.bottom, 8) + 84;
   const maxX = Math.max(MARGIN, screenW - MINI_W - MARGIN);
   const minY = Math.max(insets.top + 56, 68);
-  const maxY = Math.max(minY, screenH - bottomSafe - MINI_VIDEO_H - 44);
+  const maxY = Math.max(minY, screenH - bottomSafe - MINI_VIDEO_H - 60);
 
   const pos = useRef(new Animated.ValueXY({ x: maxX, y: maxY })).current;
   const lastPosRef = useRef({ x: maxX, y: maxY });
+  const opacity = useRef(new Animated.Value(1)).current;
 
+  // Clamp position on screen size change
   useEffect(() => {
     const clampedX = Math.min(Math.max(lastPosRef.current.x, MARGIN), maxX);
     const clampedY = Math.min(Math.max(lastPosRef.current.y, minY), maxY);
     lastPosRef.current = { x: clampedX, y: clampedY };
     pos.setValue({ x: clampedX, y: clampedY });
   }, [maxX, minY, maxY, pos]);
+
+  // Reset dismissal state when a new session appears
+  useEffect(() => {
+    if (session) {
+      setDismissing(false);
+      opacity.setValue(1);
+    }
+  }, [session, opacity]);
 
   // Keep minimized score ticker live via match socket
   useEffect(() => {
@@ -91,32 +108,49 @@ export function FloatingMiniPlayer() {
     const release = retainMatchRoom(matchId);
 
     const onScore = (payload: any) => {
-      const targetId = String(payload?.liveStreamId || payload?.streamId || payload?.id || '');
+      const targetId = String(
+        payload?.liveStreamId || payload?.streamId || payload?.id || "",
+      );
       if (targetId && targetId !== matchId) return;
-      const incoming = payload?.score || (payload?.teamAScore != null ? payload : null);
+      const incoming =
+        payload?.score || (payload?.teamAScore != null ? payload : null);
       if (incoming) {
         const nextText = formatMiniScoreLine(incoming);
         if (nextText) updateScoreText(matchId, nextText);
       }
     };
 
-    socket.on('score:updated', onScore);
-    socket.on('score:event:created', onScore);
-    socket.on('kabaddi:state', onScore);
+    socket.on("score:updated", onScore);
+    socket.on("score:event:created", onScore);
+    socket.on("kabaddi:state", onScore);
 
     return () => {
       release();
-      socket.off('score:updated', onScore);
-      socket.off('score:event:created', onScore);
-      socket.off('kabaddi:state', onScore);
+      socket.off("score:updated", onScore);
+      socket.off("score:event:created", onScore);
+      socket.off("kabaddi:state", onScore);
     };
   }, [session?.matchId, isSameMatchRoute, updateScoreText]);
+
+  const handleDismiss = () => {
+    if (dismissing) return;
+    setDismissing(true);
+    triggerLightHaptic();
+    Animated.timing(opacity, {
+      toValue: 0,
+      duration: 180,
+      useNativeDriver: true,
+    }).start(() => {
+      closeMiniPlayer();
+      setDismissing(false);
+    });
+  };
 
   const panResponder = useMemo(
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_, g) =>
-          Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6,
+          Math.abs(g.dx) > 8 || Math.abs(g.dy) > 8,
         onPanResponderGrant: () => {
           pos.setOffset({ x: lastPosRef.current.x, y: lastPosRef.current.y });
           pos.setValue({ x: 0, y: 0 });
@@ -126,21 +160,40 @@ export function FloatingMiniPlayer() {
         }),
         onPanResponderRelease: (_, g) => {
           pos.flattenOffset();
+
+          // Swipe down far → dismiss
+          if (g.dy > 120 && Math.abs(g.dy) > Math.abs(g.dx) * 1.4) {
+            handleDismiss();
+            return;
+          }
+
           const rawX = lastPosRef.current.x + g.dx;
           const rawY = lastPosRef.current.y + g.dy;
-          // Snap smoothly to left or right edge
+          // Snap smoothly to nearest edge
           const snapX = rawX + MINI_W / 2 < screenW / 2 ? MARGIN : maxX;
           const snapY = Math.min(Math.max(rawY, minY), maxY);
           lastPosRef.current = { x: snapX, y: snapY };
           Animated.spring(pos, {
             toValue: { x: snapX, y: snapY },
-            damping: 20,
-            stiffness: 220,
+            damping: 22,
+            stiffness: 240,
+            mass: 0.9,
+            useNativeDriver: false,
+          }).start();
+        },
+        onPanResponderTerminate: () => {
+          pos.flattenOffset();
+          Animated.spring(pos, {
+            toValue: {
+              x: lastPosRef.current.x,
+              y: lastPosRef.current.y,
+            },
             useNativeDriver: false,
           }).start();
         },
       }),
-    [pos, screenW, maxX, minY, maxY]
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pos, screenW, maxX, minY, maxY, dismissing],
   );
 
   if (!session || isSameMatchRoute) return null;
@@ -149,8 +202,16 @@ export function FloatingMiniPlayer() {
     dataSaver && session.dataSaverUrl ? session.dataSaverUrl : session.url;
   const yt = isYouTubeUrl(activeUrl);
   const embedUrl = yt
-    ? buildYouTubeEmbedUrl(activeUrl, !session.paused, session.startSeconds, false)
+    ? buildYouTubeEmbedUrl(
+        activeUrl,
+        !session.paused,
+        session.startSeconds,
+        false,
+      )
     : null;
+
+  const scrimColor = "rgba(2,6,23,0.68)";
+  const cardBg = isDark ? colors.card || "#0F172A" : colors.card || "#FFFFFF";
 
   return (
     <Animated.View
@@ -158,22 +219,26 @@ export function FloatingMiniPlayer() {
       style={[
         styles.wrapper,
         {
-          backgroundColor: colors.card,
-          borderColor: colors.borderStrong,
+          backgroundColor: cardBg,
+          borderColor: colors.borderStrong || colors.border,
+          opacity,
           transform: pos.getTranslateTransform(),
         },
       ]}
     >
+      {/* Video area */}
       <Pressable
         onPress={() => {
           triggerLightHaptic();
           expandMiniPlayer();
         }}
+        onLongPress={handleDismiss}
+        delayLongPress={400}
         style={styles.videoBox}
         accessibilityRole="button"
         accessibilityLabel={`Expand ${session.title}`}
       >
-        {yt && embedUrl && Platform.OS !== 'web' ? (
+        {yt && embedUrl && Platform.OS !== "web" ? (
           <View pointerEvents="none" style={StyleSheet.absoluteFill}>
             <WebView
               source={{ uri: embedUrl }}
@@ -187,12 +252,15 @@ export function FloatingMiniPlayer() {
         ) : !yt && activeUrl ? (
           <Video
             source={{ uri: activeUrl }}
-            posterSource={session.posterUrl ? { uri: session.posterUrl } : undefined}
+            posterSource={
+              session.posterUrl ? { uri: session.posterUrl } : undefined
+            }
             usePoster={Boolean(session.posterUrl)}
             style={styles.fill}
             resizeMode={ResizeMode.COVER}
             shouldPlay={!session.paused}
             isMuted={Boolean(session.muted)}
+            isLooping
           />
         ) : session.posterUrl ? (
           <Image
@@ -201,61 +269,72 @@ export function FloatingMiniPlayer() {
             resizeMode="cover"
           />
         ) : (
-          <View style={[styles.fill, { backgroundColor: '#0F172A' }]} />
+          <View style={[styles.fill, { backgroundColor: "#0F172A" }]} />
         )}
 
-        <View style={styles.topScrim}>
-          {session.isLive ? (
-            <View style={styles.liveChip}>
-              <View style={styles.liveDot} />
-              <Text style={styles.liveText}>LIVE</Text>
-            </View>
-          ) : (
-            <View />
-          )}
+        {/* Top scrim + controls */}
+        <View style={[styles.topScrim, { backgroundColor: scrimColor }]}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            {session.isLive ? (
+              <View style={styles.liveChip}>
+                <View style={styles.liveDot} />
+                <Text style={styles.liveText}>LIVE</Text>
+              </View>
+            ) : null}
+            {session.paused && !yt ? (
+              <View style={styles.pausedChip}>
+                <Pause size={9} color="#FFFFFF" fill="#FFFFFF" />
+                <Text style={styles.pausedText}>PAUSED</Text>
+              </View>
+            ) : null}
+          </View>
           <View style={styles.topActions}>
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
                 expandMiniPlayer();
               }}
-              hitSlop={8}
+              hitSlop={10}
               style={styles.iconCircle}
               accessibilityLabel="Expand player"
             >
-              <Maximize2 size={12} color="#FFFFFF" />
+              <Maximize2 size={13} color="#FFFFFF" />
             </Pressable>
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
-                triggerLightHaptic();
-                closeMiniPlayer();
+                handleDismiss();
               }}
-              hitSlop={8}
+              hitSlop={10}
               style={styles.iconCircle}
               accessibilityLabel="Close mini-player"
             >
-              <X size={13} color="#FFFFFF" />
+              <X size={14} color="#FFFFFF" />
             </Pressable>
           </View>
         </View>
 
+        {/* Bottom controls (non-YouTube) */}
         {!yt ? (
-          <View style={styles.bottomControls}>
+          <View
+            style={[styles.bottomControls, { backgroundColor: scrimColor }]}
+          >
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
                 triggerLightHaptic();
                 togglePaused();
               }}
-              hitSlop={8}
+              hitSlop={10}
               style={styles.iconCircle}
-              accessibilityLabel={session.paused ? 'Play stream' : 'Pause stream'}
+              accessibilityLabel={
+                session.paused ? "Play stream" : "Pause stream"
+              }
             >
               {session.paused ? (
-                <Play size={12} color="#FFFFFF" fill="#FFFFFF" />
+                <Play size={14} color="#FFFFFF" fill="#FFFFFF" />
               ) : (
-                <Pause size={12} color="#FFFFFF" fill="#FFFFFF" />
+                <Pause size={14} color="#FFFFFF" fill="#FFFFFF" />
               )}
             </Pressable>
             <Pressable
@@ -263,34 +342,71 @@ export function FloatingMiniPlayer() {
                 e.stopPropagation();
                 toggleMuted();
               }}
-              hitSlop={8}
+              hitSlop={10}
               style={styles.iconCircle}
-              accessibilityLabel={session.muted ? 'Unmute stream' : 'Mute stream'}
+              accessibilityLabel={
+                session.muted ? "Unmute stream" : "Mute stream"
+              }
             >
               {session.muted ? (
-                <VolumeX size={12} color="#FFFFFF" />
+                <VolumeX size={13} color="#FFFFFF" />
               ) : (
-                <Volume2 size={12} color="#FFFFFF" />
+                <Volume2 size={13} color="#FFFFFF" />
               )}
             </Pressable>
           </View>
         ) : null}
+
+        {/* Live progress bar (only for non-YT) */}
+        {!yt && !session.paused ? (
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                { backgroundColor: colors.brand || "#EA580C" },
+              ]}
+            />
+          </View>
+        ) : null}
       </Pressable>
 
-      <Pressable onPress={expandMiniPlayer} style={styles.metaBar}>
+      {/* Meta bar */}
+      <Pressable
+        onPress={() => {
+          triggerLightHaptic();
+          expandMiniPlayer();
+        }}
+        style={styles.metaBar}
+      >
         <View style={styles.metaTextWrap}>
-          <Text style={[styles.title, { color: colors.text }]} numberOfLines={1}>
+          <Text
+            style={[styles.title, { color: colors.text }]}
+            numberOfLines={1}
+          >
             {session.title}
           </Text>
           {session.scoreText ? (
-            <Text style={styles.scoreText} numberOfLines={1}>
-              {session.scoreText}
-            </Text>
+            <View style={styles.scorePill}>
+              <Text style={styles.scoreText} numberOfLines={1}>
+                {session.scoreText}
+              </Text>
+            </View>
           ) : session.subtitle ? (
-            <Text style={[styles.subText, { color: colors.textMuted }]} numberOfLines={1}>
+            <Text
+              style={[styles.subText, { color: colors.muted || "#94A3B8" }]}
+              numberOfLines={1}
+            >
               {session.subtitle}
             </Text>
           ) : null}
+        </View>
+        <View
+          style={[
+            styles.expandHint,
+            { backgroundColor: `${colors.brand || "#EA580C"}22` },
+          ]}
+        >
+          <Maximize2 size={11} color={colors.brand || "#EA580C"} />
         </View>
       </Pressable>
     </Animated.View>
@@ -299,103 +415,156 @@ export function FloatingMiniPlayer() {
 
 const styles = StyleSheet.create({
   wrapper: {
-    position: 'absolute',
+    position: "absolute",
     top: 0,
     left: 0,
     width: MINI_W,
-    borderRadius: 14,
-    overflow: 'hidden',
+    borderRadius: 18,
+    overflow: "hidden",
     borderWidth: 1,
     zIndex: 950,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.34,
-    shadowRadius: 14,
-    elevation: 14,
+    shadowColor: "#000",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.36,
+    shadowRadius: 18,
+    elevation: 18,
   },
   videoBox: {
-    width: '100%',
+    width: "100%",
     height: MINI_VIDEO_H,
-    backgroundColor: '#020617',
-    justifyContent: 'space-between',
+    backgroundColor: "#020617",
+    justifyContent: "space-between",
   },
   fill: {
-    position: 'absolute',
+    position: "absolute",
     top: 0,
     right: 0,
     bottom: 0,
     left: 0,
   },
+
+  /* Top scrim */
   topScrim: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 7,
-    paddingTop: 7,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 8,
+    paddingVertical: 6,
   },
   topActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
   },
   liveChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 5,
-    backgroundColor: '#EF4444',
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: "#EF4444",
   },
   liveDot: {
     width: 5,
     height: 5,
     borderRadius: 3,
-    backgroundColor: '#FFFFFF',
+    backgroundColor: "#FFFFFF",
   },
   liveText: {
-    color: '#FFFFFF',
+    color: "#FFFFFF",
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: "800",
+    letterSpacing: 0.6,
+  },
+  pausedChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: "rgba(148,163,184,0.55)",
+  },
+  pausedText: {
+    color: "#FFFFFF",
+    fontSize: 8.5,
+    fontWeight: "800",
     letterSpacing: 0.5,
   },
   iconCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(2,6,23,0.72)',
-    alignItems: 'center',
-    justifyContent: 'center',
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "rgba(2,6,23,0.72)",
+    alignItems: "center",
+    justifyContent: "center",
   },
+
+  /* Bottom controls */
   bottomControls: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 7,
-    paddingBottom: 7,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 8,
+    paddingVertical: 6,
   },
+
+  /* Progress bar */
+  progressTrack: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: 3,
+    backgroundColor: "rgba(255,255,255,0.14)",
+  },
+  progressFill: {
+    width: "28%", // static preview — replace with real progress if you wire a callback
+    height: "100%",
+  },
+
+  /* Meta bar */
   metaBar: {
-    paddingHorizontal: 9,
-    paddingVertical: 7,
-    flexDirection: 'row',
-    alignItems: 'center',
+    paddingHorizontal: 11,
+    paddingVertical: 9,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
   },
   metaTextWrap: {
     flex: 1,
-    gap: 1,
+    gap: 3,
+    minWidth: 0,
   },
   title: {
-    fontSize: 11,
-    fontWeight: '800',
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 0.1,
+  },
+  scorePill: {
+    alignSelf: "flex-start",
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+    backgroundColor: "rgba(255,107,0,0.14)",
   },
   scoreText: {
-    color: '#FF6B00',
-    fontSize: 10,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
+    color: "#FF6B00",
+    fontSize: 11,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
   },
   subText: {
-    fontSize: 10,
-    fontWeight: '600',
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+  expandHint: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
 });

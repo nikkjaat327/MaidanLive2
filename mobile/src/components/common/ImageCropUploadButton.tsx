@@ -1,14 +1,21 @@
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
-import { Camera, ImagePlus } from 'lucide-react-native';
-import { useTheme } from '../../context/ThemeContext';
-import { useToast } from '../../context/ToastContext';
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  Image,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import { Camera, ImagePlus } from "lucide-react-native";
+import { useTheme } from "../../context/ThemeContext";
+import { useToast } from "../../context/ToastContext";
 import {
   captureMediaWithCamera,
   pickMediaFromLibrary,
   uploadPublicImageAsset,
-} from '../../utils/mediaPicker';
-import { communityApi } from '../../services/communityApi';
+} from "../../utils/mediaPicker";
+import { communityApi } from "../../services/communityApi";
 
 export interface UploadedImageResult {
   url: string;
@@ -19,26 +26,38 @@ export interface UploadedImageResult {
 export function ImageCropUploadButtons({
   label,
   aspect = [1, 1],
-  target = 'community_avatar',
+  target = "community_avatar",
   disabled = false,
   compact = false,
   onUploaded,
 }: {
   label?: string;
   aspect?: [number, number];
-  target?: 'community_avatar' | 'community_post' | 'PLAYER_AVATAR' | 'ACADEMY_IMAGE' | 'TOURNAMENT_IMAGE';
+  target?:
+    | "community_avatar"
+    | "community_post"
+    | "PLAYER_AVATAR"
+    | "ACADEMY_IMAGE"
+    | "TOURNAMENT_IMAGE";
   disabled?: boolean;
   compact?: boolean;
   onUploaded: (result: UploadedImageResult) => void | Promise<void>;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { showToast } = useToast();
   const [uploading, setUploading] = useState(false);
+  const [lastUploadedUrl, setLastUploadedUrl] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const runUpload = async (source: 'library' | 'camera') => {
+  // Semantic fallbacks
+  const danger = (colors as any).danger || (isDark ? "#FCA5A5" : "#DC2626");
+
+  const runUpload = async (source: "library" | "camera") => {
     if (disabled || uploading) return;
+    setErrorMsg(null);
+
     const picked =
-      source === 'camera'
+      source === "camera"
         ? await captureMediaWithCamera({
             allowVideos: false,
             allowsEditing: true,
@@ -56,7 +75,8 @@ export function ImageCropUploadButtons({
           });
 
     if (picked.error) {
-      showToast(picked.error, 'err', 3500);
+      setErrorMsg(picked.error);
+      showToast(picked.error, "err", 3500);
       return;
     }
     const asset = picked.assets[0];
@@ -66,9 +86,9 @@ export function ImageCropUploadButtons({
     try {
       let uploaded: UploadedImageResult;
       if (
-        target === 'PLAYER_AVATAR' ||
-        target === 'ACADEMY_IMAGE' ||
-        target === 'TOURNAMENT_IMAGE'
+        target === "PLAYER_AVATAR" ||
+        target === "ACADEMY_IMAGE" ||
+        target === "TOURNAMENT_IMAGE"
       ) {
         const res = await uploadPublicImageAsset({
           uri: asset.uri,
@@ -82,118 +102,174 @@ export function ImageCropUploadButtons({
           uri: asset.uri,
           name: asset.name,
           mimeType: asset.mimeType,
-          context: target === 'community_post' ? 'post' : 'avatar',
+          context: target === "community_post" ? "post" : "avatar",
         });
         uploaded = { url: res.url, id: res.publicId };
       }
+      setLastUploadedUrl(uploaded.url);
       await onUploaded(uploaded);
-      showToast('Photo uploaded!', 'ok', 2400);
+      showToast("Photo uploaded!", "ok", 2400);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to upload photo.';
-      showToast(msg, 'err', 3600);
+      const msg =
+        err instanceof Error ? err.message : "Unable to upload photo.";
+      setErrorMsg(msg);
+      showToast(msg, "err", 3600);
     } finally {
       setUploading(false);
     }
   };
 
+  const btnHeight = compact ? 34 : 40;
+  const iconSize = compact ? 14 : 16;
+  const textSize = compact ? 12 : 13;
+
+  const isDisabled = disabled || uploading;
+
   return (
     <View style={styles.wrap}>
-      {label ? (
-        <Text style={[styles.label, { color: colors.textBody }]}>{label}</Text>
+      {/* Label row with preview thumbnail */}
+      {label || lastUploadedUrl ? (
+        <View style={styles.labelRow}>
+          {lastUploadedUrl ? (
+            <Image
+              source={{ uri: lastUploadedUrl }}
+              style={[
+                styles.preview,
+                {
+                  borderColor: colors.border,
+                  backgroundColor: colors.surfaceMuted,
+                },
+              ]}
+            />
+          ) : null}
+          {label ? (
+            <Text
+              style={[styles.label, { color: colors.textBody || colors.text }]}
+            >
+              {label}
+            </Text>
+          ) : null}
+        </View>
       ) : null}
+
+      {/* Button row */}
       <View style={styles.row}>
+        {/* Gallery button */}
         <Pressable
-          disabled={disabled || uploading}
-          onPress={() => void runUpload('library')}
-          style={[
+          disabled={isDisabled}
+          onPress={() => void runUpload("library")}
+          style={({ pressed }) => [
             styles.btn,
-            compact && styles.btnCompact,
             {
-              backgroundColor: colors.brandSoft,
-              borderColor: colors.brandBorder,
-              opacity: disabled || uploading ? 0.6 : 1,
+              height: btnHeight,
+              backgroundColor: colors.brandSoft || `${colors.brand}18`,
+              borderColor: colors.brandBorder || colors.brand,
+              opacity: disabled ? 0.5 : uploading ? 0.85 : pressed ? 0.75 : 1,
             },
           ]}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Pick image from gallery"
+          accessibilityState={{ disabled: isDisabled, busy: uploading }}
         >
           {uploading ? (
             <ActivityIndicator size="small" color={colors.brand} />
           ) : (
-            <ImagePlus size={compact ? 14 : 15} color={colors.brand} />
+            <ImagePlus size={iconSize} color={colors.brand} />
           )}
           <Text
             style={[
               styles.btnText,
-              compact && styles.btnTextCompact,
-              { color: colors.brand },
+              { fontSize: textSize, color: colors.brand },
             ]}
+            numberOfLines={1}
           >
-            {uploading ? 'Uploading...' : 'Gallery'}
+            {uploading ? "Uploading…" : "Gallery"}
           </Text>
         </Pressable>
 
+        {/* Camera button */}
         <Pressable
-          disabled={disabled || uploading}
-          onPress={() => void runUpload('camera')}
-          style={[
+          disabled={isDisabled}
+          onPress={() => void runUpload("camera")}
+          style={({ pressed }) => [
             styles.btn,
-            compact && styles.btnCompact,
             {
+              height: btnHeight,
               backgroundColor: colors.surfaceMuted,
               borderColor: colors.border,
-              opacity: disabled || uploading ? 0.6 : 1,
+              opacity: disabled ? 0.5 : uploading ? 0.85 : pressed ? 0.75 : 1,
             },
           ]}
+          hitSlop={4}
+          accessibilityRole="button"
+          accessibilityLabel="Capture image with camera"
+          accessibilityState={{ disabled: isDisabled, busy: uploading }}
         >
-          <Camera size={compact ? 14 : 15} color={colors.textBody} />
+          <Camera size={iconSize} color={colors.textBody || colors.text} />
           <Text
             style={[
               styles.btnText,
-              compact && styles.btnTextCompact,
-              { color: colors.textBody },
+              { fontSize: textSize, color: colors.textBody || colors.text },
             ]}
+            numberOfLines={1}
           >
             Camera
           </Text>
         </Pressable>
       </View>
+
+      {/* Inline error */}
+      {errorMsg ? (
+        <Text style={[styles.errorText, { color: danger }]} numberOfLines={2}>
+          {errorMsg}
+        </Text>
+      ) : null}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: 6,
+    gap: 8,
+  },
+  labelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  preview: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    borderWidth: 1,
   },
   label: {
-    fontSize: 12,
-    fontWeight: '700',
+    fontSize: 12.5,
+    fontWeight: "700",
   },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
-    flexWrap: 'wrap',
+    flexWrap: "wrap",
   },
   btn: {
-    minHeight: 36,
-    paddingHorizontal: 12,
-    borderRadius: 10,
+    paddingHorizontal: 14,
+    borderRadius: 12,
     borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  btnCompact: {
-    minHeight: 32,
-    paddingHorizontal: 10,
-    borderRadius: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
   },
   btnText: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontWeight: "700",
+    letterSpacing: 0.1,
   },
-  btnTextCompact: {
+  errorText: {
     fontSize: 11.5,
+    fontWeight: "600",
+    lineHeight: 15,
   },
 });
