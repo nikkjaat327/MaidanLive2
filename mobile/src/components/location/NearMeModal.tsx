@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -10,12 +10,21 @@ import {
   Text,
   TextInput,
   View,
-} from 'react-native';
-import { Crosshair, MapPin, Navigation, X } from 'lucide-react-native';
-import { useTheme } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
-import { useNearMe } from '../../context/LocationContext';
-import { useToast } from '../../context/ToastContext';
+} from "react-native";
+import {
+  AlertCircle,
+  Check,
+  Crosshair,
+  MapPin,
+  Navigation,
+  Search,
+  X,
+} from "lucide-react-native";
+import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
+import { useNearMe } from "../../context/LocationContext";
+import { useToast } from "../../context/ToastContext";
+import { triggerLightHaptic } from "../../utils/haptics";
 
 interface PlaceSuggestion {
   id: string;
@@ -26,19 +35,26 @@ interface PlaceSuggestion {
   longitude: number;
 }
 
-const RADIUS_PRESETS: Array<{ labelEn: string; labelHi: string; value: number | null }> = [
-  { labelEn: 'Any km', labelHi: 'सभी किमी', value: null },
-  { labelEn: '10 km', labelHi: '10 किमी', value: 10 },
-  { labelEn: '25 km', labelHi: '25 किमी', value: 25 },
-  { labelEn: '50 km', labelHi: '50 किमी', value: 50 },
-  { labelEn: '100 km', labelHi: '100 किमी', value: 100 },
+const RADIUS_PRESETS: Array<{
+  labelEn: string;
+  labelHi: string;
+  value: number | null;
+}> = [
+  { labelEn: "Any km", labelHi: "सभी किमी", value: null },
+  { labelEn: "10 km", labelHi: "10 किमी", value: 10 },
+  { labelEn: "25 km", labelHi: "25 किमी", value: 25 },
+  { labelEn: "50 km", labelHi: "50 किमी", value: 50 },
+  { labelEn: "100 km", labelHi: "100 किमी", value: 100 },
 ];
 
-function joinUniqueParts(parts: Array<string | undefined | null>, max = 3): string {
+function joinUniqueParts(
+  parts: Array<string | undefined | null>,
+  max = 3,
+): string {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const raw of parts) {
-    const clean = String(raw || '').trim();
+    const clean = String(raw || "").trim();
     if (!clean) continue;
     const key = clean.toLowerCase();
     if (seen.has(key)) continue;
@@ -46,16 +62,16 @@ function joinUniqueParts(parts: Array<string | undefined | null>, max = 3): stri
     out.push(clean);
     if (out.length >= max) break;
   }
-  return out.join(', ');
+  return out.join(", ");
 }
 
 async function reverseGeocodeCoords(lat: number, lng: number): Promise<string> {
   try {
     const resp = await fetch(
       `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(
-        String(lat)
+        String(lat),
       )}&lon=${encodeURIComponent(String(lng))}&zoom=18&addressdetails=1`,
-      { headers: { Accept: 'application/json' } }
+      { headers: { Accept: "application/json" } },
     );
     if (resp.ok) {
       const data = (await resp.json()) as {
@@ -74,19 +90,19 @@ async function reverseGeocodeCoords(lat: number, lng: number): Promise<string> {
         addr.residential ||
         addr.locality ||
         addr.amenity ||
-        '';
+        "";
       const cityPart =
         addr.town ||
         addr.city ||
         addr.city_district ||
         addr.state_district ||
         addr.county ||
-        '';
+        "";
       const joined = joinUniqueParts([villageOrArea, cityPart, addr.state], 3);
       if (joined) return joined;
       if (data?.display_name) {
         const cleaned = data.display_name
-          .split(',')
+          .split(",")
           .map((s) => s.trim())
           .filter((s) => s && !/^\d{5,6}$/.test(s))
           .slice(0, 3);
@@ -100,9 +116,9 @@ async function reverseGeocodeCoords(lat: number, lng: number): Promise<string> {
   try {
     const resp = await fetch(
       `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(
-        String(lat)
+        String(lat),
       )}&longitude=${encodeURIComponent(String(lng))}&localityLanguage=en`,
-      { headers: { Accept: 'application/json' } }
+      { headers: { Accept: "application/json" } },
     );
     if (resp.ok) {
       const bdc = (await resp.json()) as {
@@ -112,7 +128,7 @@ async function reverseGeocodeCoords(lat: number, lng: number): Promise<string> {
       };
       const joined = joinUniqueParts(
         [bdc.locality, bdc.city, bdc.principalSubdivision],
-        3
+        3,
       );
       if (joined) return joined;
     }
@@ -127,9 +143,9 @@ async function fetchSuggestions(query: string): Promise<PlaceSuggestion[]> {
   try {
     const resp = await fetch(
       `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
-        query
+        query,
       )}&limit=6&addressdetails=1&countrycodes=in`,
-      { headers: { Accept: 'application/json' } }
+      { headers: { Accept: "application/json" } },
     );
     if (!resp.ok) return [];
     const list = (await resp.json()) as Array<{
@@ -149,15 +165,18 @@ async function fetchSuggestions(query: string): Promise<PlaceSuggestion[]> {
           addr.neighbourhood ||
           addr.town ||
           addr.city ||
-          item.display_name.split(',')[0]?.trim() ||
-          '';
+          item.display_name.split(",")[0]?.trim() ||
+          "";
         const secondary = joinUniqueParts(
-          [addr.city || addr.town || addr.county || addr.state_district, addr.state],
-          2
+          [
+            addr.city || addr.town || addr.county || addr.state_district,
+            addr.state,
+          ],
+          2,
         );
         const shortLabel = joinUniqueParts(
           [primary, addr.city || addr.town || addr.state_district],
-          2
+          2,
         );
         return {
           id: String(item.place_id),
@@ -168,7 +187,12 @@ async function fetchSuggestions(query: string): Promise<PlaceSuggestion[]> {
           longitude: Number(item.lon),
         };
       })
-      .filter((s) => Number.isFinite(s.latitude) && Number.isFinite(s.longitude) && s.shortLabel);
+      .filter(
+        (s) =>
+          Number.isFinite(s.latitude) &&
+          Number.isFinite(s.longitude) &&
+          s.shortLabel,
+      );
   } catch {
     return [];
   }
@@ -177,12 +201,12 @@ async function fetchSuggestions(query: string): Promise<PlaceSuggestion[]> {
 async function getCurrentDeviceCoords(): Promise<{ lat: number; lng: number }> {
   return new Promise((resolve, reject) => {
     const geo =
-      typeof navigator !== 'undefined' ? navigator.geolocation : undefined;
-    if (!geo || typeof geo.getCurrentPosition !== 'function') {
+      typeof navigator !== "undefined" ? navigator.geolocation : undefined;
+    if (!geo || typeof geo.getCurrentPosition !== "function") {
       reject(
         new Error(
-          'GPS is not available in this runtime. Please search your village, area, or city below.'
-        )
+          "GPS is not available in this runtime. Please search your village, area, or city below.",
+        ),
       );
       return;
     }
@@ -197,12 +221,12 @@ async function getCurrentDeviceCoords(): Promise<{ lat: number; lng: number }> {
         reject(
           new Error(
             err?.code === 1
-              ? 'Location permission denied. Enable location access or search your area below.'
-              : 'Unable to detect exact GPS location. Please try again or search manually.'
-          )
+              ? "Location permission denied. Enable location access or search your area below."
+              : "Unable to detect exact GPS location. Please try again or search manually.",
+          ),
         );
       },
-      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 }
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 },
     );
   });
 }
@@ -210,23 +234,34 @@ async function getCurrentDeviceCoords(): Promise<{ lat: number; lng: number }> {
 export function NearMeModal() {
   const { colors, isDark } = useTheme();
   const { isHi, tr } = useLanguage();
-  const { pref, isActive, pickerOpen, closePicker, setPreference, clearPreference } =
-    useNearMe();
+  const {
+    pref,
+    isActive,
+    pickerOpen,
+    closePicker,
+    setPreference,
+    clearPreference,
+  } = useNearMe();
   const { showToast } = useToast();
 
-  const [cityInput, setCityInput] = useState(pref.city || '');
-  const [radiusInput, setRadiusInput] = useState(pref.radiusKm ? String(pref.radiusKm) : '');
+  const [cityInput, setCityInput] = useState(pref.city || "");
+  const [radiusInput, setRadiusInput] = useState(
+    pref.radiusKm ? String(pref.radiusKm) : "",
+  );
   const [locating, setLocating] = useState(false);
   const [geocoding, setGeocoding] = useState(false);
   const [loadingSug, setLoadingSug] = useState(false);
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([]);
   const [feedbackError, setFeedbackError] = useState<string | null>(null);
-  const pickedRef = useRef<{ label: string; lat: number; lng: number } | null>(null);
+  const pickedRef = useRef<{ label: string; lat: number; lng: number } | null>(
+    null,
+  );
+  const cityInputRef = useRef<TextInput | null>(null);
 
   useEffect(() => {
     if (pickerOpen) {
-      setCityInput(pref.city || '');
-      setRadiusInput(pref.radiusKm ? String(pref.radiusKm) : '');
+      setCityInput(pref.city || "");
+      setRadiusInput(pref.radiusKm ? String(pref.radiusKm) : "");
       setFeedbackError(null);
       setSuggestions([]);
     }
@@ -238,7 +273,8 @@ export function NearMeModal() {
     if (
       q.length < 2 ||
       (pref.city && q.toLowerCase() === pref.city.toLowerCase()) ||
-      (pickedRef.current && pickedRef.current.label.toLowerCase() === q.toLowerCase())
+      (pickedRef.current &&
+        pickedRef.current.label.toLowerCase() === q.toLowerCase())
     ) {
       setSuggestions([]);
       setLoadingSug(false);
@@ -270,6 +306,7 @@ export function NearMeModal() {
   };
 
   const handleUseCurrentLocation = async () => {
+    triggerLightHaptic();
     setFeedbackError(null);
     setSuggestions([]);
     setLocating(true);
@@ -288,14 +325,17 @@ export function NearMeModal() {
       });
       showToast(
         tr(`Location set: ${label}`, `स्थान सेट हो गया: ${label}`),
-        'ok',
-        3200
+        "ok",
+        3200,
       );
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : tr('Unable to detect your location.', 'आपका स्थान पता नहीं चल सका।');
+          : tr(
+              "Unable to detect your location.",
+              "आपका स्थान पता नहीं चल सका।",
+            );
       setFeedbackError(msg);
     } finally {
       setLocating(false);
@@ -303,6 +343,7 @@ export function NearMeModal() {
   };
 
   const handlePickSuggestion = (item: PlaceSuggestion) => {
+    triggerLightHaptic();
     const label = item.shortLabel || item.label;
     pickedRef.current = { label, lat: item.latitude, lng: item.longitude };
     setCityInput(label);
@@ -318,7 +359,8 @@ export function NearMeModal() {
   };
 
   const handlePresetRadius = (val: number | null) => {
-    setRadiusInput(val ? String(val) : '');
+    triggerLightHaptic();
+    setRadiusInput(val ? String(val) : "");
     setFeedbackError(null);
     const trimmed = cityInput.trim();
     if (isActive || trimmed) {
@@ -341,15 +383,16 @@ export function NearMeModal() {
   };
 
   const handleApply = async () => {
+    triggerLightHaptic();
     setFeedbackError(null);
     const trimmed = cityInput.trim();
     const radiusKm = parseRadius(radiusInput);
     if (radiusInput.trim() && radiusKm === null) {
       setFeedbackError(
         tr(
-          'Enter a valid radius greater than 0 km.',
-          '0 किमी से अधिक की मान्य दूरी दर्ज करें।'
-        )
+          "Enter a valid radius greater than 0 km.",
+          "0 किमी से अधिक की मान्य दूरी दर्ज करें।",
+        ),
       );
       return;
     }
@@ -362,7 +405,7 @@ export function NearMeModal() {
 
     if (keepingGps) {
       setPreference({ radiusKm });
-      showToast(tr('Near Me updated.', 'मेरे पास अपडेट हो गया।'), 'ok', 2800);
+      showToast(tr("Near Me updated.", "मेरे पास अपडेट हो गया।"), "ok", 2800);
       closePicker();
       return;
     }
@@ -371,9 +414,9 @@ export function NearMeModal() {
       if (radiusKm !== null) {
         setFeedbackError(
           tr(
-            'Enter a location name or tap Use Current Location first.',
-            'पहले स्थान का नाम दर्ज करें या वर्तमान GPS चुनें।'
-          )
+            "Enter a location name or tap Use Current Location first.",
+            "पहले स्थान का नाम दर्ज करें या वर्तमान GPS चुनें।",
+          ),
         );
         return;
       }
@@ -408,8 +451,8 @@ export function NearMeModal() {
       });
       showToast(
         tr(`Location set: ${trimmed}`, `स्थान सेट हो गया: ${trimmed}`),
-        'ok',
-        3000
+        "ok",
+        3000,
       );
       closePicker();
     } finally {
@@ -418,15 +461,36 @@ export function NearMeModal() {
   };
 
   const handleClear = () => {
+    triggerLightHaptic();
     setFeedbackError(null);
-    setCityInput('');
-    setRadiusInput('');
+    setCityInput("");
+    setRadiusInput("");
     setSuggestions([]);
     pickedRef.current = null;
     clearPreference();
-    showToast(tr('Location filter cleared.', 'स्थान फ़िल्टर हटाया गया।'), 'info', 2500);
+    showToast(
+      tr("Location filter cleared.", "स्थान फ़िल्टर हटाया गया।"),
+      "info",
+      2500,
+    );
     closePicker();
   };
+
+  const danger = (colors as any).danger || (isDark ? "#FCA5A5" : "#DC2626");
+  const dangerSoft =
+    (colors as any).dangerSoft || (isDark ? "rgba(239,68,68,0.16)" : "#FEF2F2");
+  const dangerBorder =
+    (colors as any).dangerBorder ||
+    (isDark ? "rgba(239,68,68,0.38)" : "#FECACA");
+  const dangerText = (colors as any).dangerText || danger;
+
+  const gpsBg = isDark ? "rgba(16,185,129,0.16)" : "#ECFDF5";
+  const gpsBorder = isDark ? "rgba(16,185,129,0.38)" : "#A7F3D0";
+  const gpsText = isDark ? "#6EE7B7" : "#065F46";
+
+  const detectedBg = isDark ? "rgba(16,185,129,0.12)" : "#ECFDF5";
+  const detectedBorder = isDark ? "rgba(16,185,129,0.3)" : "#A7F3D0";
+  const detectedText = isDark ? "#A7F3D0" : "#064E3B";
 
   return (
     <Modal
@@ -434,10 +498,17 @@ export function NearMeModal() {
       transparent
       animationType="fade"
       onRequestClose={closePicker}
+      statusBarTranslucent
     >
-      <Pressable style={styles.backdrop} onPress={closePicker}>
+      <Pressable
+        style={[
+          styles.backdrop,
+          { backgroundColor: colors.overlay || "rgba(2,6,23,0.72)" },
+        ]}
+        onPress={closePicker}
+      >
         <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
           style={styles.kav}
         >
           <Pressable
@@ -446,76 +517,85 @@ export function NearMeModal() {
               styles.card,
               {
                 backgroundColor: colors.surface,
-                borderColor: colors.border,
+                borderColor: colors.borderStrong || colors.border,
               },
             ]}
           >
+            {/* Header — outside scroll for sticky behavior */}
+            <View
+              style={[styles.headerRow, { borderBottomColor: colors.border }]}
+            >
+              <View
+                style={[
+                  styles.headerIcon,
+                  { backgroundColor: colors.brandSoft },
+                ]}
+              >
+                <Crosshair size={18} color={colors.brand} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[styles.title, { color: colors.text }]}
+                  numberOfLines={1}
+                >
+                  {tr("Find Sports Near You", "अपने आस-पास के खेल खोजें")}
+                </Text>
+                <Text
+                  style={[styles.subtitle, { color: colors.muted }]}
+                  numberOfLines={2}
+                >
+                  {tr(
+                    "Filter by exact GPS location or area & km radius",
+                    "सटीक GPS स्थान या क्षेत्र और किमी दूरी के आधार पर खोजें",
+                  )}
+                </Text>
+              </View>
+              <Pressable
+                onPress={closePicker}
+                hitSlop={10}
+                style={[
+                  styles.closeBtn,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
+                accessibilityLabel={tr("Close Near Me options", "बंद करें")}
+              >
+                <X size={18} color={colors.muted} />
+              </Pressable>
+            </View>
+
             <ScrollView
               keyboardShouldPersistTaps="handled"
               contentContainerStyle={styles.cardBody}
+              showsVerticalScrollIndicator={false}
             >
-              {/* Header */}
-              <View style={styles.headerRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={[styles.title, { color: colors.text }]}>
-                    {tr('Find Sports Near You', 'अपने आस-पास के खेल खोजें')}
-                  </Text>
-                  <Text style={[styles.subtitle, { color: colors.muted }]}>
-                    {tr(
-                      'Filter by exact GPS location or area & km radius',
-                      'सटीक GPS स्थान या क्षेत्र और किमी दूरी के आधार पर खोजें'
-                    )}
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={closePicker}
-                  hitSlop={8}
-                  style={[
-                    styles.closeBtn,
-                    { backgroundColor: colors.surfaceMuted },
-                  ]}
-                  accessibilityLabel={tr('Close Near Me options', 'बंद करें')}
-                >
-                  <X size={18} color={colors.muted} />
-                </Pressable>
-              </View>
-
-              {/* Current GPS button */}
+              {/* GPS button */}
               <Pressable
                 disabled={locating}
                 onPress={() => void handleUseCurrentLocation()}
-                style={[
+                style={({ pressed }) => [
                   styles.gpsBtn,
-                  {
-                    backgroundColor: isDark
-                      ? 'rgba(16,185,129,0.16)'
-                      : '#ECFDF5',
-                    borderColor: isDark
-                      ? 'rgba(16,185,129,0.38)'
-                      : '#A7F3D0',
-                  },
-                  locating && { opacity: 0.7 },
+                  { backgroundColor: gpsBg, borderColor: gpsBorder },
+                  (locating || pressed) && { opacity: 0.78 },
                 ]}
+                accessibilityLabel={tr(
+                  "Use current GPS location",
+                  "वर्तमान GPS स्थान उपयोग करें",
+                )}
               >
                 {locating ? (
-                  <ActivityIndicator size="small" color={colors.emerald} />
+                  <ActivityIndicator size="small" color={gpsText} />
                 ) : (
-                  <Crosshair size={16} color={colors.emerald} />
+                  <Crosshair size={17} color={gpsText} strokeWidth={2.2} />
                 )}
-                <Text
-                  style={[
-                    styles.gpsBtnText,
-                    { color: isDark ? '#6EE7B7' : '#065F46' },
-                  ]}
-                >
+                <Text style={[styles.gpsBtnText, { color: gpsText }]}>
                   {locating
                     ? tr(
-                        'Detecting exact GPS location...',
-                        'सटीक GPS स्थान खोजा जा रहा है...'
+                        "Detecting exact GPS location...",
+                        "सटीक GPS स्थान खोजा जा रहा है...",
                       )
                     : tr(
-                        'Use Current Location (Exact GPS)',
-                        'वर्तमान स्थान उपयोग करें (सटीक GPS)'
+                        "Use Current Location (Exact GPS)",
+                        "वर्तमान स्थान उपयोग करें (सटीक GPS)",
                       )}
                 </Text>
               </Pressable>
@@ -526,62 +606,79 @@ export function NearMeModal() {
                   style={[
                     styles.detectedBox,
                     {
-                      backgroundColor: isDark
-                        ? 'rgba(16,185,129,0.12)'
-                        : '#ECFDF5',
-                      borderColor: isDark
-                        ? 'rgba(16,185,129,0.3)'
-                        : '#A7F3D0',
+                      backgroundColor: detectedBg,
+                      borderColor: detectedBorder,
                     },
                   ]}
                 >
-                  <Navigation size={14} color={colors.emerald} />
+                  <Navigation size={14} color={detectedText} />
                   <Text
-                    style={[
-                      styles.detectedText,
-                      { color: isDark ? '#A7F3D0' : '#064E3B' },
-                    ]}
+                    style={[styles.detectedText, { color: detectedText }]}
+                    numberOfLines={2}
                   >
                     {pref.city}
                   </Text>
+                  <View
+                    style={[
+                      styles.detectedBadge,
+                      { backgroundColor: detectedText },
+                    ]}
+                  >
+                    <Check size={10} color={detectedBg} strokeWidth={3} />
+                  </View>
                 </View>
               ) : null}
 
-              {/* Search Input */}
+              {/* Location search */}
               <View style={styles.field}>
                 <Text style={[styles.label, { color: colors.textBody }]}>
                   {tr(
-                    'Search Location / Village / City',
-                    'स्थान / गांव / क्षेत्र / शहर खोजें'
+                    "Search Location / Village / City",
+                    "स्थान / गांव / क्षेत्र / शहर खोजें",
                   )}
                 </Text>
-                <View style={styles.inputWrap}>
+                <View
+                  style={[
+                    styles.searchInputWrap,
+                    {
+                      backgroundColor: colors.inputBg || colors.bg,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
+                  {loadingSug ? (
+                    <ActivityIndicator size="small" color={colors.muted} />
+                  ) : (
+                    <Search size={16} color={colors.muted} />
+                  )}
                   <TextInput
+                    ref={cityInputRef}
                     value={cityInput}
                     onChangeText={(val) => {
                       pickedRef.current = null;
                       setCityInput(val);
                     }}
                     placeholder={tr(
-                      'e.g. Sector 62 Noida, Meerut, Pune...',
-                      'जैसे सेक्टर 62 नोएडा, मेरठ, पुणे...'
+                      "e.g. Sector 62 Noida, Meerut, Pune...",
+                      "जैसे सेक्टर 62 नोएडा, मेरठ, पुणे...",
                     )}
                     placeholderTextColor={colors.muted}
-                    style={[
-                      styles.input,
-                      {
-                        backgroundColor: colors.inputBg,
-                        borderColor: colors.border,
-                        color: colors.text,
-                      },
-                    ]}
+                    autoCorrect={false}
+                    autoCapitalize="words"
+                    returnKeyType="search"
+                    style={[styles.input, { color: colors.text }]}
                   />
-                  {loadingSug ? (
-                    <ActivityIndicator
-                      size="small"
-                      color={colors.muted}
-                      style={styles.inputSpinner}
-                    />
+                  {cityInput.length > 0 ? (
+                    <Pressable
+                      onPress={() => {
+                        pickedRef.current = null;
+                        setCityInput("");
+                        setSuggestions([]);
+                      }}
+                      hitSlop={8}
+                    >
+                      <X size={14} color={colors.muted} />
+                    </Pressable>
                   ) : null}
                 </View>
 
@@ -599,16 +696,31 @@ export function NearMeModal() {
                       <Pressable
                         key={item.id}
                         onPress={() => handlePickSuggestion(item)}
-                        style={[
+                        style={({ pressed }) => [
                           styles.sugRow,
                           idx < suggestions.length - 1 && {
                             borderBottomWidth: StyleSheet.hairlineWidth,
                             borderBottomColor: colors.border,
                           },
+                          pressed && { backgroundColor: colors.surfaceMuted },
                         ]}
+                        accessibilityLabel={`${item.shortLabel}${
+                          item.subtitle ? ", " + item.subtitle : ""
+                        }`}
                       >
-                        <MapPin size={14} color={colors.brand} style={{ marginTop: 2 }} />
-                        <View style={{ flex: 1 }}>
+                        <View
+                          style={[
+                            styles.sugIconWrap,
+                            { backgroundColor: colors.brandSoft },
+                          ]}
+                        >
+                          <MapPin
+                            size={13}
+                            color={colors.brand}
+                            strokeWidth={2.2}
+                          />
+                        </View>
+                        <View style={{ flex: 1, minWidth: 0 }}>
                           <Text
                             style={[styles.sugTitle, { color: colors.text }]}
                             numberOfLines={1}
@@ -634,31 +746,33 @@ export function NearMeModal() {
               <View style={styles.field}>
                 <Text style={[styles.label, { color: colors.textBody }]}>
                   {tr(
-                    'Radius Area (km) — Enter Any Distance',
-                    'दूरी सीमा (किमी) — कोई भी दूरी दर्ज करें'
+                    "Radius Area (km) — Enter Any Distance",
+                    "दूरी सीमा (किमी) — कोई भी दूरी दर्ज करें",
                   )}
                 </Text>
-                <View style={styles.radiusRow}>
+                <View
+                  style={[
+                    styles.radiusInputWrap,
+                    {
+                      backgroundColor: colors.inputBg || colors.bg,
+                      borderColor: colors.border,
+                    },
+                  ]}
+                >
                   <TextInput
                     value={radiusInput}
                     onChangeText={setRadiusInput}
                     keyboardType="numeric"
                     placeholder={tr(
-                      'Any km (e.g. 15, 45, 120)',
-                      'कोई भी किमी (जैसे 15, 45, 120)'
+                      "Any km (e.g. 15, 45, 120)",
+                      "कोई भी किमी (जैसे 15, 45, 120)",
                     )}
                     placeholderTextColor={colors.muted}
-                    style={[
-                      styles.input,
-                      {
-                        flex: 1,
-                        backgroundColor: colors.inputBg,
-                        borderColor: colors.border,
-                        color: colors.text,
-                      },
-                    ]}
+                    style={[styles.input, { color: colors.text, flex: 1 }]}
                   />
-                  <Text style={[styles.kmText, { color: colors.muted }]}>km</Text>
+                  <Text style={[styles.kmText, { color: colors.muted }]}>
+                    km
+                  </Text>
                 </View>
 
                 <View style={styles.presetRow}>
@@ -671,23 +785,29 @@ export function NearMeModal() {
                       <Pressable
                         key={preset.labelEn}
                         onPress={() => handlePresetRadius(preset.value)}
-                        style={[
+                        style={({ pressed }) => [
                           styles.presetChip,
                           selected
                             ? {
-                                backgroundColor: isDark ? colors.brand : '#0F172A',
-                                borderColor: isDark ? colors.brand : '#0F172A',
+                                backgroundColor: colors.brand,
+                                borderColor: colors.brand,
                               }
                             : {
                                 backgroundColor: colors.surfaceMuted,
                                 borderColor: colors.border,
                               },
+                          pressed && { opacity: 0.8 },
                         ]}
+                        accessibilityLabel={
+                          isHi ? preset.labelHi : preset.labelEn
+                        }
                       >
                         <Text
                           style={[
                             styles.presetText,
-                            { color: selected ? '#FFFFFF' : colors.textBody },
+                            {
+                              color: selected ? "#FFFFFF" : colors.textBody,
+                            },
                           ]}
                         >
                           {isHi ? preset.labelHi : preset.labelEn}
@@ -698,68 +818,80 @@ export function NearMeModal() {
                 </View>
               </View>
 
+              {/* Error banner */}
               {feedbackError ? (
                 <View
                   style={[
                     styles.errorBox,
                     {
-                      backgroundColor: isDark
-                        ? 'rgba(239,68,68,0.16)'
-                        : '#FEF2F2',
-                      borderColor: isDark
-                        ? 'rgba(239,68,68,0.38)'
-                        : '#FECACA',
+                      backgroundColor: dangerSoft,
+                      borderColor: dangerBorder,
                     },
                   ]}
                 >
+                  <AlertCircle size={15} color={dangerText} />
                   <Text
-                    style={[
-                      styles.errorText,
-                      { color: isDark ? '#FCA5A5' : '#B91C1C' },
-                    ]}
+                    style={[styles.errorText, { color: dangerText }]}
+                    numberOfLines={3}
                   >
                     {feedbackError}
                   </Text>
                 </View>
               ) : null}
+            </ScrollView>
 
-              {/* Footer */}
-              <View
-                style={[styles.footerRow, { borderTopColor: colors.border }]}
-              >
-                {isActive ? (
-                  <Pressable
-                    onPress={handleClear}
-                    style={[
-                      styles.clearBtn,
-                      { backgroundColor: colors.surfaceMuted },
-                    ]}
-                  >
-                    <Text style={[styles.clearText, { color: colors.textBody }]}>
-                      {tr('Clear', 'हटाएं')}
-                    </Text>
-                  </Pressable>
-                ) : (
-                  <View />
-                )}
+            {/* Sticky footer */}
+            <View
+              style={[
+                styles.footerRow,
+                {
+                  borderTopColor: colors.border,
+                  backgroundColor: colors.surface,
+                },
+              ]}
+            >
+              {isActive ? (
                 <Pressable
-                  disabled={geocoding}
-                  onPress={() => void handleApply()}
-                  style={[
-                    styles.applyBtn,
-                    { backgroundColor: colors.brand },
-                    geocoding && { opacity: 0.6 },
+                  onPress={handleClear}
+                  style={({ pressed }) => [
+                    styles.clearBtn,
+                    { backgroundColor: colors.surfaceMuted },
+                    pressed && { opacity: 0.75 },
                   ]}
+                  accessibilityLabel={tr(
+                    "Clear location filter",
+                    "स्थान फ़िल्टर हटाएं",
+                  )}
                 >
-                  {geocoding ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : null}
-                  <Text style={styles.applyText}>
-                    {tr('Apply Near Me', 'मेरे पास लागू करें')}
+                  <Text style={[styles.clearText, { color: colors.textBody }]}>
+                    {tr("Clear", "हटाएं")}
                   </Text>
                 </Pressable>
-              </View>
-            </ScrollView>
+              ) : (
+                <View />
+              )}
+              <Pressable
+                disabled={geocoding}
+                onPress={() => void handleApply()}
+                style={({ pressed }) => [
+                  styles.applyBtn,
+                  {
+                    backgroundColor: colors.brand,
+                    opacity: geocoding ? 0.6 : pressed ? 0.85 : 1,
+                  },
+                ]}
+                accessibilityLabel={tr("Apply Near Me", "मेरे पास लागू करें")}
+              >
+                {geocoding ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Check size={15} color="#FFFFFF" strokeWidth={2.6} />
+                )}
+                <Text style={styles.applyText}>
+                  {tr("Apply Near Me", "मेरे पास लागू करें")}
+                </Text>
+              </Pressable>
+            </View>
           </Pressable>
         </KeyboardAvoidingView>
       </Pressable>
@@ -770,189 +902,257 @@ export function NearMeModal() {
 const styles = StyleSheet.create({
   backdrop: {
     flex: 1,
-    backgroundColor: 'rgba(2,6,23,0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     padding: 16,
   },
   kav: {
-    width: '100%',
-    maxWidth: 400,
-    maxHeight: '88%',
+    width: "100%",
+    maxWidth: 420,
+    maxHeight: "90%",
   },
   card: {
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 1,
-    overflow: 'hidden',
-    shadowColor: '#000',
+    overflow: "hidden",
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 12 },
-    shadowOpacity: 0.28,
+    shadowOpacity: 0.32,
     shadowRadius: 24,
-    elevation: 16,
+    elevation: 18,
   },
-  cardBody: {
-    padding: 18,
-    gap: 14,
-  },
+
+  /* Header */
   headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   title: {
-    fontSize: 16,
-    fontWeight: '800',
+    fontSize: 16.5,
+    fontWeight: "800",
+    letterSpacing: 0.1,
   },
   subtitle: {
-    fontSize: 12,
+    fontSize: 11.5,
     marginTop: 2,
     lineHeight: 16,
   },
   closeBtn: {
-    width: 34,
-    height: 34,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gpsBtn: {
-    minHeight: 44,
+    width: 36,
+    height: 36,
     borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+
+  /* Body */
+  cardBody: {
+    padding: 16,
+    gap: 14,
+  },
+
+  /* GPS button */
+  gpsBtn: {
+    minHeight: 48,
+    borderRadius: 13,
     borderWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 9,
+    paddingHorizontal: 14,
   },
   gpsBtnText: {
-    fontSize: 12.5,
-    fontWeight: '800',
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 0.1,
   },
+
+  /* Detected GPS box */
   detectedBox: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    borderRadius: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
     borderWidth: 1,
   },
   detectedText: {
     flex: 1,
-    fontSize: 12,
-    fontWeight: '600',
-    lineHeight: 16,
+    fontSize: 12.5,
+    fontWeight: "700",
+    lineHeight: 17,
   },
+  detectedBadge: {
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+
+  /* Fields */
   field: {
-    gap: 6,
+    gap: 7,
   },
   label: {
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
+    letterSpacing: 0.1,
   },
-  inputWrap: {
-    position: 'relative',
-    justifyContent: 'center',
-  },
-  input: {
-    minHeight: 42,
-    borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
-  },
-  inputSpinner: {
-    position: 'absolute',
-    right: 10,
-  },
-  sugList: {
+
+  /* Search input */
+  searchInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    minHeight: 48,
     borderWidth: 1,
     borderRadius: 12,
-    maxHeight: 190,
-    overflow: 'hidden',
+    paddingHorizontal: 12,
+  },
+  input: {
+    fontSize: 13.5,
+    paddingVertical: 0,
+    minHeight: 44,
+  },
+
+  /* Suggestions */
+  sugList: {
+    borderWidth: 1,
+    borderRadius: 13,
+    overflow: "hidden",
+    marginTop: 4,
   },
   sugRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     paddingHorizontal: 12,
-    paddingVertical: 10,
+    paddingVertical: 11,
+  },
+  sugIconWrap: {
+    width: 28,
+    height: 28,
+    borderRadius: 9,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   sugTitle: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: "700",
   },
   sugSub: {
-    fontSize: 11,
+    fontSize: 11.5,
     marginTop: 1,
   },
-  radiusRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+
+  /* Radius */
+  radiusInputWrap: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8,
+    minHeight: 48,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 12,
   },
   kmText: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: "800",
+    letterSpacing: 0.2,
   },
   presetRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 7,
     marginTop: 2,
   },
   presetChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 7,
-    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
     borderWidth: 1,
   },
   presetText: {
-    fontSize: 11.5,
-    fontWeight: '700',
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.1,
   },
+
+  /* Error */
   errorBox: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 11,
-    paddingVertical: 8,
+    borderRadius: 11,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
   errorText: {
-    fontSize: 12,
-    fontWeight: '600',
+    fontSize: 12.5,
+    fontWeight: "700",
+    flex: 1,
+    lineHeight: 17,
   },
+
+  /* Footer */
   footerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     borderTopWidth: StyleSheet.hairlineWidth,
+    gap: 10,
   },
   clearBtn: {
-    minHeight: 40,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
+    minHeight: 44,
+    paddingHorizontal: 16,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
   },
   clearText: {
-    fontSize: 12.5,
-    fontWeight: '700',
+    fontSize: 13,
+    fontWeight: "800",
   },
   applyBtn: {
-    minHeight: 40,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    justifyContent: 'center',
+    minHeight: 46,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    justifyContent: "center",
+    flex: 1,
+    shadowColor: "#000",
+    shadowOpacity: 0.15,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
   },
   applyText: {
-    color: '#FFFFFF',
-    fontSize: 12.5,
-    fontWeight: '800',
+    color: "#FFFFFF",
+    fontSize: 13.5,
+    fontWeight: "800",
+    letterSpacing: 0.1,
   },
 });

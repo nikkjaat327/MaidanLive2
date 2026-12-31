@@ -19,6 +19,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSingleActiveForm } from "../../utils/formManager";
 import { ResizeMode, Video } from "expo-av";
 import {
+  AlertCircle,
   ArrowLeft,
   AtSign,
   Bookmark,
@@ -81,7 +82,11 @@ import {
 } from "../../utils/huddleDrafts";
 import { extractApiError } from "../../api/client";
 import { scrollTabIntoSmartView } from "../../utils/smartTabScroll";
+import { triggerLightHaptic } from "../../utils/haptics";
 
+/* ═══════════════════════════════════════════════════════════════
+ * TYPES
+ * ═══════════════════════════════════════════════════════════════ */
 type StudioPhase = "pick" | "compose";
 type ActiveSheet = "none" | "adjust" | "effects";
 type PresetTab = "effects" | "filters";
@@ -97,8 +102,64 @@ type StoryAdjustKey =
   | "sharpness"
   | "fade"
   | "vignette";
-
 type StoryAdjustValues = Record<StoryAdjustKey, number>;
+
+interface CanvasTextLayer {
+  id: string;
+  text: string;
+  color: string;
+  fontStyle: StoryFontStyle;
+  bgStyle: StoryTextBgStyle;
+  align: StoryTextAlign;
+  x: number;
+  y: number;
+  scale: number;
+  rotation: number;
+}
+
+interface EditorSnapshot {
+  zoomScale: number;
+  panOffset: { x: number; y: number };
+  rotation: number;
+  mediaShape: MediaShapeKey;
+  filterKey: string;
+  effectKey: string;
+  adjust: StoryAdjustValues;
+  textLayers: CanvasTextLayer[];
+}
+
+export interface PickedStoryMedia {
+  uri: string;
+  name?: string;
+  mimeType?: string;
+  mediaType: "image" | "video";
+  durationSeconds?: number | null;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+ * CONSTANTS
+ * ═══════════════════════════════════════════════════════════════ */
+const STUDIO = {
+  bg: "#05070D",
+  surface: "#0D1322",
+  surfaceElevated: "#111827",
+  brand: "#FF6B00",
+  brandSoft: "rgba(255,107,0,0.16)",
+  brandBorder: "rgba(255,107,0,0.45)",
+  brandLight: "#FF8C33",
+  brandBright: "#FF9A4D",
+  sky: "#38BDF8",
+  skySoft: "rgba(56,189,248,0.24)",
+  danger: "#EF4444",
+  dangerSoft: "rgba(239,68,68,0.9)",
+  text: "#FFFFFF",
+  textDim: "rgba(226,232,240,0.72)",
+  textMuted: "rgba(255,255,255,0.58)",
+  border: "rgba(255,255,255,0.14)",
+  borderStrong: "rgba(255,255,255,0.24)",
+  glassBg: "rgba(0,0,0,0.38)",
+  glassBgActive: "rgba(255,107,0,0.48)",
+} as const;
 
 const DEFAULT_ADJUST: StoryAdjustValues = {
   brightness: 0,
@@ -185,38 +246,9 @@ const MEDIA_SHAPE_LABELS: Record<MediaShapeKey, string> = {
   pill: "Pill",
 };
 
-interface CanvasTextLayer {
-  id: string;
-  text: string;
-  color: string;
-  fontStyle: StoryFontStyle;
-  bgStyle: StoryTextBgStyle;
-  align: StoryTextAlign;
-  x: number; // % 0..100
-  y: number; // % 0..100
-  scale: number;
-  rotation: number;
-}
-
-interface EditorSnapshot {
-  zoomScale: number;
-  panOffset: { x: number; y: number };
-  rotation: number;
-  mediaShape: MediaShapeKey;
-  filterKey: string;
-  effectKey: string;
-  adjust: StoryAdjustValues;
-  textLayers: CanvasTextLayer[];
-}
-
-export interface PickedStoryMedia {
-  uri: string;
-  name?: string;
-  mimeType?: string;
-  mediaType: "image" | "video";
-  durationSeconds?: number | null;
-}
-
+/* ═══════════════════════════════════════════════════════════════
+ * HELPERS
+ * ═══════════════════════════════════════════════════════════════ */
 function clamp(val: number, min: number, max: number) {
   return Math.max(min, Math.min(max, val));
 }
@@ -249,7 +281,9 @@ function getTextBgColor(key: string) {
   );
 }
 
-/* ──────────────── 33-Tick Ruler Touch Slider ──────────────── */
+/* ═══════════════════════════════════════════════════════════════
+ * 33-TICK RULER SLIDER
+ * ═══════════════════════════════════════════════════════════════ */
 function AdjustRulerSlider({
   min,
   max,
@@ -269,14 +303,12 @@ function AdjustRulerSlider({
   const startValRef = useRef(value);
   const minRef = useRef(min);
   const maxRef = useRef(max);
-  const valueRef = useRef(value);
   const onStartRef = useRef(onStart);
   const onChangeRef = useRef(onChange);
   const onEndRef = useRef(onEnd);
 
   minRef.current = min;
   maxRef.current = max;
-  valueRef.current = value;
   onStartRef.current = onStart;
   onChangeRef.current = onChange;
   onEndRef.current = onEnd;
@@ -287,6 +319,7 @@ function AdjustRulerSlider({
       onMoveShouldSetPanResponder: () => true,
       onPanResponderTerminationRequest: () => false,
       onPanResponderGrant: (evt) => {
+        triggerLightHaptic();
         onStartRef.current();
         const width = Math.max(80, trackWidthRef.current);
         const relX = clamp(evt.nativeEvent.locationX / width, 0, 1);
@@ -305,12 +338,8 @@ function AdjustRulerSlider({
         );
         onChangeRef.current(nextVal);
       },
-      onPanResponderRelease: () => {
-        onEndRef.current();
-      },
-      onPanResponderTerminate: () => {
-        onEndRef.current();
-      },
+      onPanResponderRelease: () => onEndRef.current(),
+      onPanResponderTerminate: () => onEndRef.current(),
     }),
   ).current;
 
@@ -344,7 +373,6 @@ function AdjustRulerSlider({
           />
         ))}
       </View>
-
       <View
         pointerEvents="none"
         style={[
@@ -352,7 +380,6 @@ function AdjustRulerSlider({
           { left: `${fillLeft}%`, width: `${fillWidth}%` },
         ]}
       />
-
       <View
         pointerEvents="none"
         style={[styles.rulerThumb, { left: `${valPct}%` }]}
@@ -361,7 +388,9 @@ function AdjustRulerSlider({
   );
 }
 
-/* ──────────────── Draggable Canvas Text Layer ──────────────── */
+/* ═══════════════════════════════════════════════════════════════
+ * DRAGGABLE TEXT LAYER
+ * ═══════════════════════════════════════════════════════════════ */
 function DraggableTextLayer({
   layer,
   selected,
@@ -438,9 +467,7 @@ function DraggableTextLayer({
         if (!movedRef.current) {
           setLivePos(null);
           const now = Date.now();
-          if (now - lastTapRef.current < 340) {
-            onEdit(currentId);
-          }
+          if (now - lastTapRef.current < 340) onEdit(currentId);
           lastTapRef.current = now;
           return;
         }
@@ -456,6 +483,7 @@ function DraggableTextLayer({
         );
         setLivePos(null);
         if (overTrashRef.current || ny > 81) {
+          triggerLightHaptic();
           onDelete(currentId);
         } else {
           onMoveEnd(currentId, nx, ny);
@@ -516,7 +544,7 @@ function DraggableTextLayer({
               textShadowColor:
                 layer.bgStyle === "neon"
                   ? layer.color === "#0F172A"
-                    ? "#FF6B00"
+                    ? STUDIO.brand
                     : layer.color
                   : layer.bgStyle === "none"
                   ? "rgba(0,0,0,0.78)"
@@ -541,7 +569,9 @@ function DraggableTextLayer({
   );
 }
 
-/* ──────────────── Main Huddle Studio Modal ──────────────── */
+/* ═══════════════════════════════════════════════════════════════
+ * MAIN COMPONENT
+ * ═══════════════════════════════════════════════════════════════ */
 export function HuddleStudioModal({
   open,
   initialMode = "pick",
@@ -555,16 +585,14 @@ export function HuddleStudioModal({
 }) {
   const insets = useSafeAreaInsets();
   useSingleActiveForm("huddle-studio", open, onClose);
+
   const [phase, setPhase] = useState<StudioPhase>("pick");
   const [mode, setMode] = useState<"media" | "text">("media");
   const [picked, setPicked] = useState<PickedStoryMedia | null>(null);
   const [textCardBody, setTextCardBody] = useState("");
   const [textBgKey, setTextBgKey] = useState("ember");
 
-  // Stage measurements
   const [stageSize, setStageSize] = useState({ width: 380, height: 620 });
-
-  // Base media transform
   const [zoomScale, setZoomScale] = useState(1);
   const [panOffset, setPanOffset] = useState({ x: 0, y: 0 });
   const [rotation, setRotation] = useState(0);
@@ -583,7 +611,6 @@ export function HuddleStudioModal({
     panOffsetRef.current = panOffset;
   }, [panOffset]);
 
-  // Filters, Effects, 9 Adjustments
   const [filterKey, setFilterKey] = useState("normal");
   const [effectKey, setEffectKey] = useState("none");
   const [adjustKey, setAdjustKey] = useState<StoryAdjustKey>("brightness");
@@ -592,7 +619,6 @@ export function HuddleStudioModal({
   });
   const [isAdjustDragging, setIsAdjustDragging] = useState(false);
 
-  // Bottom sheets & popovers
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>("none");
   const [presetTab, setPresetTab] = useState<PresetTab>("effects");
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -600,7 +626,6 @@ export function HuddleStudioModal({
   const [hideMentionsForOthers, setHideMentionsForOthers] = useState(false);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
 
-  // Adjust / Preset smart horizontal scroll refs
   const adjustScrollRef = useRef<ScrollView | null>(null);
   const adjustViewportRef = useRef(0);
   const adjustContentRef = useRef(0);
@@ -614,7 +639,6 @@ export function HuddleStudioModal({
     {},
   );
 
-  // Draggable text layers + fullscreen edit overlay
   const [textLayers, setTextLayers] = useState<CanvasTextLayer[]>([]);
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
   const [textEditOpen, setTextEditOpen] = useState(false);
@@ -630,7 +654,6 @@ export function HuddleStudioModal({
     overTrash: false,
   });
 
-  // Stickers & mentions modal
   const [stickersOpen, setStickersOpen] = useState(false);
   const [stickersInitialTab, setStickersInitialTab] =
     useState<HuddleStickerDrawerTab>("mentions");
@@ -641,15 +664,12 @@ export function HuddleStudioModal({
     HuddleStickerItem[]
   >([]);
 
-  // Undo / Redo history stack
   const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
 
-  // Drafts view
   const [drafts, setDrafts] = useState<SavedHuddleDraft[]>([]);
   const [draftsViewOpen, setDraftsViewOpen] = useState(false);
 
-  // Story metadata
   const [caption, setCaption] = useState("");
   const [sport, setSport] = useState("Cricket");
   const [privacy, setPrivacy] = useState<"public" | "followers" | "team_only">(
@@ -658,7 +678,6 @@ export function HuddleStudioModal({
   const [myTeams, setMyTeams] = useState<MyTeamItem[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string>("");
 
-  // Status / toast
   const [submitting, setSubmitting] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -748,9 +767,7 @@ export function HuddleStudioModal({
             setSelectedTeamId((curr) => curr || list[0].id);
           }
         })
-        .catch(() => {
-          setMyTeams([]);
-        });
+        .catch(() => setMyTeams([]));
     }
   }, [open, initialMode, resetAll]);
 
@@ -795,6 +812,7 @@ export function HuddleStudioModal({
 
   const handleUndo = useCallback(() => {
     if (historyPast.length === 0) return;
+    triggerLightHaptic();
     const previous = historyPast[historyPast.length - 1];
     setHistoryPast((prev) => prev.slice(0, -1));
     setHistoryFuture((prev) => [currentSnapshot(), ...prev.slice(0, 24)]);
@@ -803,6 +821,7 @@ export function HuddleStudioModal({
 
   const handleRedo = useCallback(() => {
     if (historyFuture.length === 0) return;
+    triggerLightHaptic();
     const next = historyFuture[0];
     setHistoryFuture((prev) => prev.slice(1));
     setHistoryPast((prev) => [...prev.slice(-24), currentSnapshot()]);
@@ -843,6 +862,7 @@ export function HuddleStudioModal({
   );
 
   const handleResetEdits = () => {
+    triggerLightHaptic();
     pushHistory();
     setZoomScale(1);
     setPanOffset({ x: 0, y: 0 });
@@ -856,7 +876,6 @@ export function HuddleStudioModal({
     showToast("Edits reset");
   };
 
-  // Base canvas pinch-zoom & pan when zoomed
   const canvasPanResponder = useRef(
     PanResponder.create({
       onStartShouldSetPanResponder: () => false,
@@ -908,8 +927,8 @@ export function HuddleStudioModal({
     }),
   ).current;
 
-  /* ───── Picker Handlers ───── */
   const handlePickGallery = async () => {
+    triggerLightHaptic();
     setError(null);
     const res = await pickMediaFromLibrary({
       allowsMultiple: false,
@@ -934,6 +953,7 @@ export function HuddleStudioModal({
   };
 
   const handleCaptureCamera = async () => {
+    triggerLightHaptic();
     setError(null);
     const res = await captureMediaWithCamera({ allowVideos: true });
     if (res.error) {
@@ -955,6 +975,7 @@ export function HuddleStudioModal({
   };
 
   const handleChooseTextStory = () => {
+    triggerLightHaptic();
     setMode("text");
     setPicked(null);
     setDraftsViewOpen(false);
@@ -970,9 +991,9 @@ export function HuddleStudioModal({
     }, 100);
   };
 
-  /* ───── Draft Handlers ───── */
   const handleSaveDraft = async () => {
     if (savingDraft) return;
+    triggerLightHaptic();
     setSavingDraft(true);
     try {
       const savedLayers: SavedHuddleDraftTextLayer[] = textLayers.map((l) => ({
@@ -1017,6 +1038,7 @@ export function HuddleStudioModal({
   };
 
   const handleRestoreDraft = (draft: SavedHuddleDraft) => {
+    triggerLightHaptic();
     setMode(draft.mode);
     if (draft.mode === "media" && draft.uri) {
       setPicked({
@@ -1064,12 +1086,13 @@ export function HuddleStudioModal({
   };
 
   const handleDeleteDraft = async (id: string) => {
+    triggerLightHaptic();
     const next = await deleteHuddleDraft(id);
     setDrafts(next);
   };
 
-  /* ───── Text Layer Overlay Handlers ───── */
   const openNewTextLayer = () => {
+    triggerLightHaptic();
     setActiveSheet("none");
     setSettingsOpen(false);
     setMentionedListOpen(false);
@@ -1095,6 +1118,7 @@ export function HuddleStudioModal({
   const openEditTextLayer = (id: string) => {
     const found = textLayers.find((l) => l.id === id);
     if (!found) return;
+    triggerLightHaptic();
     setActiveSheet("none");
     setEditingTextId(found.id);
     setTextDraftValue(found.text);
@@ -1171,7 +1195,6 @@ export function HuddleStudioModal({
     [textLayers, selectedLayerId],
   );
 
-  /* ───── Publish Handler ───── */
   const handlePublish = async () => {
     setError(null);
     if (mode === "text" && !textCardBody.trim()) {
@@ -1192,6 +1215,7 @@ export function HuddleStudioModal({
       return;
     }
 
+    triggerLightHaptic();
     setSubmitting(true);
     let trimCleanup: (() => void) | undefined;
     try {
@@ -1315,7 +1339,6 @@ export function HuddleStudioModal({
     }
   };
 
-  /* ───── Back / Discard Guard ───── */
   const handleBackPress = () => {
     if (textEditOpen) {
       setTextEditOpen(false);
@@ -1346,7 +1369,6 @@ export function HuddleStudioModal({
     }
   };
 
-  /* ───── Computed Visual Overlays for All 9 Adjustments ───── */
   const activeFilter =
     FILTER_PRESETS.find((f) => f.key === filterKey) || FILTER_PRESETS[0];
   const activeEffect =
@@ -1438,6 +1460,7 @@ export function HuddleStudioModal({
     100;
 
   const handleSelectAdjustKey = (key: StoryAdjustKey) => {
+    triggerLightHaptic();
     setAdjustKey(key);
     const layout = adjustLayoutsRef.current[key];
     if (layout) {
@@ -1454,6 +1477,7 @@ export function HuddleStudioModal({
   };
 
   const handleSelectPreset = (kind: PresetTab, key: string) => {
+    triggerLightHaptic();
     pushHistory();
     if (kind === "effects") setEffectKey(key);
     else setFilterKey(key);
@@ -1469,6 +1493,7 @@ export function HuddleStudioModal({
   };
 
   const cycleMediaShape = () => {
+    triggerLightHaptic();
     pushHistory();
     const idx = MEDIA_SHAPE_CYCLE.indexOf(mediaShape);
     const next = MEDIA_SHAPE_CYCLE[(idx + 1) % MEDIA_SHAPE_CYCLE.length];
@@ -1476,6 +1501,9 @@ export function HuddleStudioModal({
     showToast(`Shape: ${MEDIA_SHAPE_LABELS[next]}`);
   };
 
+  /* ═══════════════════════════════════════════════════════════════
+   * RENDER
+   * ═══════════════════════════════════════════════════════════════ */
   return (
     <Modal
       visible={open}
@@ -1492,44 +1520,49 @@ export function HuddleStudioModal({
           },
         ]}
       >
-        {/* ═══════════════ PHASE 1: PICKER (3 BOTTOM ICONS) ═══════════════ */}
+        {/* ═══════ PHASE 1: PICKER ═══════ */}
         {phase === "pick" ? (
           <View style={styles.pickerRoot}>
-            {/* Top Header */}
             <View style={styles.pickerHeader}>
               <Pressable
                 onPress={handleBackPress}
-                style={styles.dropletSm}
+                style={styles.headerIconBtn}
                 accessibilityLabel="Close huddle studio"
+                hitSlop={10}
               >
                 {draftsViewOpen ? (
-                  <ArrowLeft size={19} color="#FFFFFF" />
+                  <ArrowLeft size={20} color="#FFFFFF" />
                 ) : (
-                  <X size={19} color="#FFFFFF" />
+                  <X size={20} color="#FFFFFF" />
                 )}
               </Pressable>
 
-              <Text style={styles.pickerTitle}>
+              <Text style={styles.pickerTitle} numberOfLines={1}>
                 {draftsViewOpen
-                  ? `Drafts (${drafts.length})`
+                  ? `Drafts · ${drafts.length}`
                   : "Add to Your Huddle"}
               </Text>
 
               <Pressable
-                onPress={() => setDraftsViewOpen((v) => !v)}
+                onPress={() => {
+                  triggerLightHaptic();
+                  setDraftsViewOpen((v) => !v);
+                }}
                 style={[
                   styles.draftsPillBtn,
                   draftsViewOpen && styles.draftsPillBtnActive,
                 ]}
+                hitSlop={6}
+                accessibilityLabel={`Drafts, ${drafts.length} saved`}
               >
                 <Bookmark
-                  size={13}
-                  color={draftsViewOpen ? "#FF8C33" : "#FFFFFF"}
+                  size={14}
+                  color={draftsViewOpen ? STUDIO.brandLight : "#FFFFFF"}
                 />
                 <Text
                   style={[
                     styles.draftsPillText,
-                    draftsViewOpen && { color: "#FF8C33" },
+                    draftsViewOpen && { color: STUDIO.brandLight },
                   ]}
                 >
                   {drafts.length}
@@ -1539,16 +1572,23 @@ export function HuddleStudioModal({
 
             {error ? (
               <View style={styles.errorBanner}>
-                <Text style={styles.errorText}>{error}</Text>
+                <AlertCircle size={15} color="#FCA5A5" />
+                <Text style={styles.errorText} numberOfLines={2}>
+                  {error}
+                </Text>
               </View>
             ) : null}
 
-            {/* Center Stage */}
             {draftsViewOpen ? (
-              <ScrollView contentContainerStyle={styles.draftsGridWrap}>
+              <ScrollView
+                contentContainerStyle={styles.draftsGridWrap}
+                showsVerticalScrollIndicator={false}
+              >
                 {drafts.length === 0 ? (
                   <View style={styles.emptyDraftsBox}>
-                    <Bookmark size={30} color="rgba(255,255,255,0.38)" />
+                    <View style={styles.emptyDraftsIcon}>
+                      <Bookmark size={32} color="rgba(255,255,255,0.38)" />
+                    </View>
                     <Text style={styles.emptyDraftsTitle}>
                       No saved drafts yet
                     </Text>
@@ -1564,7 +1604,13 @@ export function HuddleStudioModal({
                         <Pressable
                           key={d.id}
                           onPress={() => handleRestoreDraft(d)}
-                          style={styles.draftTile}
+                          style={({ pressed }) => [
+                            styles.draftTile,
+                            pressed && {
+                              opacity: 0.82,
+                              transform: [{ scale: 0.97 }],
+                            },
+                          ]}
                         >
                           {d.mode === "media" && d.uri ? (
                             <Image
@@ -1595,7 +1641,8 @@ export function HuddleStudioModal({
                               void handleDeleteDraft(d.id);
                             }}
                             style={styles.draftDeleteBtn}
-                            hitSlop={8}
+                            hitSlop={10}
+                            accessibilityLabel="Delete draft"
                           >
                             <Trash2 size={13} color="#FFFFFF" />
                           </Pressable>
@@ -1621,10 +1668,18 @@ export function HuddleStudioModal({
               <View style={styles.pickerHeroStage}>
                 <Pressable
                   onPress={() => void handlePickGallery()}
-                  style={styles.pickerHeroFrame}
+                  style={({ pressed }) => [
+                    styles.pickerHeroFrame,
+                    pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] },
+                  ]}
+                  accessibilityLabel="Open gallery to create a huddle"
                 >
                   <View style={styles.pickerHeroGlowCircle}>
-                    <Sparkles size={34} color="#FF8C33" />
+                    <Sparkles
+                      size={36}
+                      color={STUDIO.brandLight}
+                      strokeWidth={2.2}
+                    />
                   </View>
                   <Text style={styles.pickerHeroTitle}>Create a Huddle</Text>
                   <Text style={styles.pickerHeroSub}>
@@ -1632,7 +1687,7 @@ export function HuddleStudioModal({
                     text cards for 24 hours.
                   </Text>
                   <View style={styles.pickerHeroTapHint}>
-                    <ImagePlus size={15} color="#FF8C33" />
+                    <ImagePlus size={15} color={STUDIO.brandLight} />
                     <Text style={styles.pickerHeroTapHintText}>
                       Tap to open Gallery
                     </Text>
@@ -1641,7 +1696,6 @@ export function HuddleStudioModal({
               </View>
             )}
 
-            {/* Bottom 3-Icon Dock: Gallery | Camera | Text */}
             <View style={styles.bottomDock}>
               <Pressable
                 onPress={() => void handlePickGallery()}
@@ -1649,9 +1703,10 @@ export function HuddleStudioModal({
                   styles.dockActionBtn,
                   pressed && styles.dockActionBtnPressed,
                 ]}
+                accessibilityLabel="Pick from gallery"
               >
                 <View style={[styles.dockIconCircle, styles.dockIconGallery]}>
-                  <ImagePlus size={22} color="#FFFFFF" />
+                  <ImagePlus size={24} color="#FFFFFF" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.dockLabel}>Gallery</Text>
               </Pressable>
@@ -1662,9 +1717,10 @@ export function HuddleStudioModal({
                   styles.dockActionBtn,
                   pressed && styles.dockActionBtnPressed,
                 ]}
+                accessibilityLabel="Capture with camera"
               >
                 <View style={[styles.dockIconCircle, styles.dockIconCamera]}>
-                  <Camera size={24} color="#FFFFFF" />
+                  <Camera size={26} color="#FFFFFF" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.dockLabel}>Camera</Text>
               </Pressable>
@@ -1675,18 +1731,18 @@ export function HuddleStudioModal({
                   styles.dockActionBtn,
                   pressed && styles.dockActionBtnPressed,
                 ]}
+                accessibilityLabel="Create text huddle"
               >
                 <View style={[styles.dockIconCircle, styles.dockIconText]}>
-                  <Type size={22} color="#FFFFFF" />
+                  <Type size={24} color="#FFFFFF" strokeWidth={2.2} />
                 </View>
                 <Text style={styles.dockLabel}>Text</Text>
               </Pressable>
             </View>
           </View>
         ) : (
-          /* ═══════════════ PHASE 2: FULLSCREEN STUDIO EDITOR ═══════════════ */
+          /* ═══════ PHASE 2: COMPOSE ═══════ */
           <View style={styles.composeRoot}>
-            {/* Main Fullscreen Rounded Stage */}
             <View
               onLayout={(e: LayoutChangeEvent) => {
                 setStageSize({
@@ -1696,7 +1752,6 @@ export function HuddleStudioModal({
               }}
               style={styles.stage}
             >
-              {/* Base Media or Text Card */}
               <Pressable
                 onPress={() => {
                   setSelectedLayerId(null);
@@ -1722,7 +1777,6 @@ export function HuddleStudioModal({
                       { backgroundColor: textCardTheme.color },
                     ]}
                   >
-                    {/* Subtle diagonal highlight matching web gradient feel */}
                     <View
                       pointerEvents="none"
                       style={[
@@ -1739,8 +1793,6 @@ export function HuddleStudioModal({
                       {textCardBody.trim() ||
                         "Tap anywhere to type your story..."}
                     </Text>
-
-                    {/* Background style dots */}
                     <View style={styles.textBgDotsRow}>
                       {TEXT_BG_STYLES.map((b) => {
                         const active = b.key === textBgKey;
@@ -1749,6 +1801,7 @@ export function HuddleStudioModal({
                             key={b.key}
                             onPress={(e) => {
                               e.stopPropagation();
+                              triggerLightHaptic();
                               setTextBgKey(b.key);
                             }}
                             style={[
@@ -1793,7 +1846,6 @@ export function HuddleStudioModal({
                       )}
                     </View>
 
-                    {/* Filter, Effect & All 9 Adjustments visual tint overlays */}
                     <View
                       pointerEvents="none"
                       style={[
@@ -1882,7 +1934,6 @@ export function HuddleStudioModal({
                 ) : null}
               </Pressable>
 
-              {/* Draggable Text Layers */}
               {textLayers.map((layer) => (
                 <DraggableTextLayer
                   key={layer.id}
@@ -1913,7 +1964,6 @@ export function HuddleStudioModal({
                 />
               ))}
 
-              {/* Interactive Sticker & Mention Badges on Canvas */}
               {(interactiveStickers.length > 0 ||
                 entityMentions.length > 0) && (
                 <View pointerEvents="box-none" style={styles.overlayChipsLayer}>
@@ -1927,9 +1977,10 @@ export function HuddleStudioModal({
                         @{m.username || m.name}
                       </Text>
                       <Pressable
-                        hitSlop={6}
+                        hitSlop={8}
                         onPress={(e) => {
                           e.stopPropagation();
+                          triggerLightHaptic();
                           setEntityMentions((prev) =>
                             prev.filter(
                               (item) =>
@@ -1941,7 +1992,11 @@ export function HuddleStudioModal({
                           );
                         }}
                       >
-                        <X size={11} color="#FF8C33" />
+                        <X
+                          size={11}
+                          color={STUDIO.brandLight}
+                          strokeWidth={2.6}
+                        />
                       </Pressable>
                     </Pressable>
                   ))}
@@ -1963,12 +2018,13 @@ export function HuddleStudioModal({
                           : stk.label || "Sticker"}
                       </Text>
                       <Pressable
-                        hitSlop={6}
-                        onPress={() =>
+                        hitSlop={8}
+                        onPress={() => {
+                          triggerLightHaptic();
                           setInteractiveStickers((prev) =>
                             prev.filter((s) => s.id !== stk.id),
-                          )
-                        }
+                          );
+                        }}
                       >
                         <X size={11} color="rgba(255,255,255,0.85)" />
                       </Pressable>
@@ -1977,15 +2033,15 @@ export function HuddleStudioModal({
                 </View>
               )}
 
-              {/* Top-Left Translucent Glass-Drop Controls: Back | Undo | Redo | Reset */}
               {!textEditOpen ? (
                 <View style={styles.topLeftControls}>
                   <Pressable
                     onPress={handleBackPress}
                     style={styles.dropletBtn}
                     accessibilityLabel="Back"
+                    hitSlop={6}
                   >
-                    <ArrowLeft size={20} color="#FFFFFF" />
+                    <ArrowLeft size={20} color="#FFFFFF" strokeWidth={2.2} />
                   </Pressable>
                   <Pressable
                     onPress={handleUndo}
@@ -1995,8 +2051,9 @@ export function HuddleStudioModal({
                       historyPast.length === 0 && styles.dropletDisabled,
                     ]}
                     accessibilityLabel="Undo"
+                    hitSlop={6}
                   >
-                    <Undo2 size={16} color="#FFFFFF" />
+                    <Undo2 size={16} color="#FFFFFF" strokeWidth={2.2} />
                   </Pressable>
                   <Pressable
                     onPress={handleRedo}
@@ -2006,148 +2063,190 @@ export function HuddleStudioModal({
                       historyFuture.length === 0 && styles.dropletDisabled,
                     ]}
                     accessibilityLabel="Redo"
+                    hitSlop={6}
                   >
-                    <Redo2 size={16} color="#FFFFFF" />
+                    <Redo2 size={16} color="#FFFFFF" strokeWidth={2.2} />
                   </Pressable>
                   {hasEdits ? (
                     <Pressable
                       onPress={handleResetEdits}
                       style={styles.dropletSm}
-                      accessibilityLabel="Reset edits"
+                      accessibilityLabel="Reset all edits"
+                      hitSlop={6}
                     >
-                      <RotateCcw size={15} color="#FFFFFF" />
+                      <RotateCcw size={15} color="#FFFFFF" strokeWidth={2.2} />
                     </Pressable>
                   ) : null}
                 </View>
               ) : null}
 
-              {/* Right-Side Vertical Translucent Glass-Drop Toolbar (Exact Web App Order, @ Last) */}
               {!textEditOpen ? (
                 <View style={styles.rightToolbar}>
-                  <Pressable
-                    onPress={openNewTextLayer}
-                    style={styles.dropletBtn}
-                    accessibilityLabel="Add text"
-                  >
-                    <Type size={20} color="#FFFFFF" />
-                  </Pressable>
+                  {/* CREATE GROUP */}
+                  <View style={styles.toolGroup}>
+                    <Pressable
+                      onPress={openNewTextLayer}
+                      style={styles.dropletBtn}
+                      hitSlop={6}
+                      accessibilityLabel="Add text"
+                    >
+                      <Type size={20} color="#FFFFFF" strokeWidth={2.2} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setActiveSheet("none");
+                        setStickersInitialTab("emoji");
+                        setStickersOpen(true);
+                      }}
+                      style={[
+                        styles.dropletBtn,
+                        interactiveStickers.length > 0 &&
+                          styles.dropletBtnActive,
+                      ]}
+                      hitSlop={6}
+                      accessibilityLabel="Add sticker"
+                    >
+                      <Smile size={20} color="#FFFFFF" strokeWidth={2.2} />
+                      {interactiveStickers.length > 0 ? (
+                        <View style={styles.toolBadge}>
+                          <Text style={styles.toolBadgeText}>
+                            {interactiveStickers.length}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setActiveSheet("none");
+                        setStickersInitialTab("mentions");
+                        setStickersOpen(true);
+                      }}
+                      style={[
+                        styles.dropletBtn,
+                        entityMentions.length > 0 && styles.dropletBtnActive,
+                      ]}
+                      hitSlop={6}
+                      accessibilityLabel="Mention people or teams"
+                    >
+                      <AtSign size={20} color="#FFFFFF" strokeWidth={2.2} />
+                      {entityMentions.length > 0 ? (
+                        <View style={styles.toolBadge}>
+                          <Text style={styles.toolBadgeText}>
+                            {entityMentions.length}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </Pressable>
+                  </View>
 
-                  <Pressable
-                    onPress={() => {
-                      setActiveSheet("none");
-                      setStickersInitialTab("emoji");
-                      setStickersOpen(true);
-                    }}
-                    style={[
-                      styles.dropletBtn,
-                      interactiveStickers.length > 0 && styles.dropletBtnActive,
-                    ]}
-                    accessibilityLabel="Stickers"
-                  >
-                    <Smile size={20} color="#FFFFFF" />
-                  </Pressable>
+                  <View style={styles.toolDivider} />
 
-                  <Pressable
-                    onPress={() => {
-                      setPresetTab("effects");
-                      setActiveSheet((prev) =>
-                        prev === "effects" ? "none" : "effects",
-                      );
-                      setSettingsOpen(false);
-                      setMentionedListOpen(false);
-                    }}
-                    style={[
-                      styles.dropletBtn,
-                      (effectKey !== "none" ||
-                        filterKey !== "normal" ||
-                        activeSheet === "effects") &&
-                        styles.dropletBtnActive,
-                    ]}
-                    accessibilityLabel="Effects and filters"
-                  >
-                    <Sparkles size={20} color="#FFFFFF" />
-                  </Pressable>
+                  {/* VISUAL GROUP */}
+                  <View style={styles.toolGroup}>
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setPresetTab("effects");
+                        setActiveSheet((prev) =>
+                          prev === "effects" ? "none" : "effects",
+                        );
+                        setSettingsOpen(false);
+                        setMentionedListOpen(false);
+                      }}
+                      style={[
+                        styles.dropletBtn,
+                        (effectKey !== "none" ||
+                          filterKey !== "normal" ||
+                          activeSheet === "effects") &&
+                          styles.dropletBtnActive,
+                      ]}
+                      hitSlop={6}
+                      accessibilityLabel="Effects and filters"
+                    >
+                      <Sparkles size={20} color="#FFFFFF" strokeWidth={2.2} />
+                    </Pressable>
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setActiveSheet((prev) =>
+                          prev === "adjust" ? "none" : "adjust",
+                        );
+                        setSettingsOpen(false);
+                        setMentionedListOpen(false);
+                      }}
+                      style={[
+                        styles.dropletBtn,
+                        (hasAnyAdjust || activeSheet === "adjust") &&
+                          styles.dropletBtnActive,
+                      ]}
+                      hitSlop={6}
+                      accessibilityLabel="Adjust"
+                    >
+                      <SlidersHorizontal
+                        size={19}
+                        color="#FFFFFF"
+                        strokeWidth={2.2}
+                      />
+                    </Pressable>
+                  </View>
 
-                  <Pressable
-                    onPress={() => {
-                      setActiveSheet((prev) =>
-                        prev === "adjust" ? "none" : "adjust",
-                      );
-                      setSettingsOpen(false);
-                      setMentionedListOpen(false);
-                    }}
-                    style={[
-                      styles.dropletBtn,
-                      (hasAnyAdjust || activeSheet === "adjust") &&
-                        styles.dropletBtnActive,
-                    ]}
-                    accessibilityLabel="Adjust"
-                  >
-                    <SlidersHorizontal size={19} color="#FFFFFF" />
-                  </Pressable>
-
+                  {/* MEDIA GROUP */}
                   {mode === "media" ? (
                     <>
-                      <Pressable
-                        onPress={() => {
-                          pushHistory();
-                          setRotation((r) => (r + 90) % 360);
-                        }}
-                        style={[
-                          styles.dropletBtn,
-                          rotation !== 0 && styles.dropletBtnActive,
-                        ]}
-                        accessibilityLabel="Rotate media"
-                      >
-                        <RotateCw size={18} color="#FFFFFF" />
-                      </Pressable>
-                      <Pressable
-                        onPress={cycleMediaShape}
-                        style={[
-                          styles.dropletBtn,
-                          mediaShape !== "rounded" && styles.dropletBtnActive,
-                        ]}
-                        accessibilityLabel="Media shape"
-                      >
-                        <Shapes size={18} color="#FFFFFF" />
-                      </Pressable>
+                      <View style={styles.toolDivider} />
+                      <View style={styles.toolGroup}>
+                        <Pressable
+                          onPress={() => {
+                            triggerLightHaptic();
+                            pushHistory();
+                            setRotation((r) => (r + 90) % 360);
+                          }}
+                          style={[
+                            styles.dropletBtn,
+                            rotation !== 0 && styles.dropletBtnActive,
+                          ]}
+                          hitSlop={6}
+                          accessibilityLabel="Rotate media"
+                        >
+                          <RotateCw
+                            size={18}
+                            color="#FFFFFF"
+                            strokeWidth={2.2}
+                          />
+                        </Pressable>
+                        <Pressable
+                          onPress={cycleMediaShape}
+                          style={[
+                            styles.dropletBtn,
+                            mediaShape !== "rounded" && styles.dropletBtnActive,
+                          ]}
+                          hitSlop={6}
+                          accessibilityLabel="Change media shape"
+                        >
+                          <Shapes size={18} color="#FFFFFF" strokeWidth={2.2} />
+                        </Pressable>
+                      </View>
                     </>
                   ) : null}
 
-                  <Pressable
-                    onPress={() => showToast("Music library coming soon")}
-                    style={styles.dropletBtn}
-                    accessibilityLabel="Music"
-                  >
-                    <Music size={19} color="#FFFFFF" />
-                  </Pressable>
-
-                  {/* @ Mention always LAST */}
+                  {/* AUDIO */}
+                  <View style={styles.toolDivider} />
                   <Pressable
                     onPress={() => {
-                      setActiveSheet("none");
-                      setStickersInitialTab("mentions");
-                      setStickersOpen(true);
+                      triggerLightHaptic();
+                      showToast("Music library coming soon");
                     }}
-                    style={[
-                      styles.dropletBtn,
-                      entityMentions.length > 0 && styles.dropletBtnActive,
-                    ]}
-                    accessibilityLabel="Mention people or teams"
+                    style={styles.dropletBtn}
+                    hitSlop={6}
+                    accessibilityLabel="Music"
                   >
-                    <AtSign size={20} color="#FFFFFF" />
-                    {entityMentions.length > 0 ? (
-                      <View style={styles.mentionBadge}>
-                        <Text style={styles.mentionBadgeText}>
-                          {entityMentions.length}
-                        </Text>
-                      </View>
-                    ) : null}
+                    <Music size={19} color="#FFFFFF" strokeWidth={2.2} />
                   </Pressable>
                 </View>
               ) : null}
 
-              {/* Live Center Indicator Bar while Dragging Adjust Ruler */}
               {isAdjustDragging ? (
                 <View pointerEvents="none" style={styles.adjustLiveFloat}>
                   <Text style={styles.adjustLiveLabel}>
@@ -2169,7 +2268,6 @@ export function HuddleStudioModal({
                 </View>
               ) : null}
 
-              {/* Selected Text Layer Quick Control Bar */}
               {selectedLayer &&
               !trashState.active &&
               activeSheet === "none" &&
@@ -2184,6 +2282,7 @@ export function HuddleStudioModal({
                   </Pressable>
                   <Pressable
                     onPress={() => {
+                      triggerLightHaptic();
                       pushHistory();
                       setTextLayers((prev) =>
                         prev.map((l) =>
@@ -2194,11 +2293,13 @@ export function HuddleStudioModal({
                       );
                     }}
                     style={styles.quickIconBtn}
+                    accessibilityLabel="Rotate left"
                   >
                     <RotateCcw size={13} color="#FFFFFF" />
                   </Pressable>
                   <Pressable
                     onPress={() => {
+                      triggerLightHaptic();
                       pushHistory();
                       setTextLayers((prev) =>
                         prev.map((l) =>
@@ -2209,11 +2310,13 @@ export function HuddleStudioModal({
                       );
                     }}
                     style={styles.quickIconBtn}
+                    accessibilityLabel="Rotate right"
                   >
                     <RotateCw size={13} color="#FFFFFF" />
                   </Pressable>
                   <Pressable
                     onPress={() => {
+                      triggerLightHaptic();
                       pushHistory();
                       setTextLayers((prev) =>
                         prev.map((l) =>
@@ -2224,11 +2327,13 @@ export function HuddleStudioModal({
                       );
                     }}
                     style={styles.quickIconBtn}
+                    accessibilityLabel="Smaller"
                   >
                     <Minus size={13} color="#FFFFFF" />
                   </Pressable>
                   <Pressable
                     onPress={() => {
+                      triggerLightHaptic();
                       pushHistory();
                       setTextLayers((prev) =>
                         prev.map((l) =>
@@ -2239,11 +2344,13 @@ export function HuddleStudioModal({
                       );
                     }}
                     style={styles.quickIconBtn}
+                    accessibilityLabel="Bigger"
                   >
                     <Plus size={13} color="#FFFFFF" />
                   </Pressable>
                   <Pressable
                     onPress={() => {
+                      triggerLightHaptic();
                       pushHistory();
                       setTextLayers((prev) =>
                         prev.filter((l) => l.id !== selectedLayer.id),
@@ -2254,13 +2361,13 @@ export function HuddleStudioModal({
                       styles.quickIconBtn,
                       { backgroundColor: "rgba(239,68,68,0.42)" },
                     ]}
+                    accessibilityLabel="Delete text"
                   >
                     <Trash2 size={13} color="#FFFFFF" />
                   </Pressable>
                 </View>
               ) : null}
 
-              {/* Drag-to-Trash Drop Zone */}
               {trashState.active ? (
                 <View
                   pointerEvents="none"
@@ -2278,28 +2385,29 @@ export function HuddleStudioModal({
                 </View>
               ) : null}
 
-              {/* Floating Toast */}
               {toast ? (
                 <View pointerEvents="none" style={styles.toastPill}>
                   <Text style={styles.toastText}>{toast}</Text>
                 </View>
               ) : null}
 
-              {/* Error Banner */}
               {error ? (
                 <Pressable
                   onPress={() => setError(null)}
                   style={styles.canvasErrorPill}
                 >
-                  <Text style={styles.errorText}>{error}</Text>
+                  <AlertCircle size={14} color="#FCA5A5" />
+                  <Text style={styles.errorText} numberOfLines={2}>
+                    {error}
+                  </Text>
                 </Pressable>
               ) : null}
 
-              {/* Bottom-Left Pills: Audience & N Tagged */}
               {activeSheet === "none" && !textEditOpen && !trashState.active ? (
                 <View style={styles.bottomLeftPills}>
                   <Pressable
                     onPress={() => {
+                      triggerLightHaptic();
                       setMentionedListOpen(false);
                       setSettingsOpen((v) => !v);
                     }}
@@ -2314,18 +2422,22 @@ export function HuddleStudioModal({
                   {entityMentions.length > 0 ? (
                     <Pressable
                       onPress={() => {
+                        triggerLightHaptic();
                         setSettingsOpen(false);
                         setMentionedListOpen((v) => !v);
                       }}
                       style={[styles.glassMetaPill, styles.glassMetaPillOrange]}
                     >
                       {hideMentionsForOthers ? (
-                        <EyeOff size={12} color="#FF8C33" />
+                        <EyeOff size={12} color={STUDIO.brandLight} />
                       ) : (
-                        <Eye size={12} color="#FF8C33" />
+                        <Eye size={12} color={STUDIO.brandLight} />
                       )}
                       <Text
-                        style={[styles.glassMetaPillText, { color: "#FF8C33" }]}
+                        style={[
+                          styles.glassMetaPillText,
+                          { color: STUDIO.brandLight },
+                        ]}
                       >
                         {entityMentions.length} tagged
                       </Text>
@@ -2334,7 +2446,6 @@ export function HuddleStudioModal({
                 </View>
               ) : null}
 
-              {/* Huddle Details Popover (Caption, Sport, Privacy) */}
               {settingsOpen ? (
                 <KeyboardAvoidingView
                   behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -2345,7 +2456,8 @@ export function HuddleStudioModal({
                       <Text style={styles.popoverTitle}>Huddle Details</Text>
                       <Pressable
                         onPress={() => setSettingsOpen(false)}
-                        hitSlop={8}
+                        hitSlop={10}
+                        style={styles.popoverClose}
                       >
                         <X size={16} color="rgba(255,255,255,0.75)" />
                       </Pressable>
@@ -2374,7 +2486,10 @@ export function HuddleStudioModal({
                         return (
                           <Pressable
                             key={key}
-                            onPress={() => setPrivacy(key)}
+                            onPress={() => {
+                              triggerLightHaptic();
+                              setPrivacy(key);
+                            }}
                             style={[
                               styles.privacyChip,
                               active && styles.privacyChipActive,
@@ -2382,12 +2497,12 @@ export function HuddleStudioModal({
                           >
                             <Icon
                               size={12}
-                              color={active ? "#FF8C33" : "#CBD5E1"}
+                              color={active ? STUDIO.brandLight : "#CBD5E1"}
                             />
                             <Text
                               style={[
                                 styles.privacyChipText,
-                                active && { color: "#FF8C33" },
+                                active && { color: STUDIO.brandLight },
                               ]}
                             >
                               {label}
@@ -2421,7 +2536,10 @@ export function HuddleStudioModal({
                               return (
                                 <Pressable
                                   key={tm.id}
-                                  onPress={() => setSelectedTeamId(tm.id)}
+                                  onPress={() => {
+                                    triggerLightHaptic();
+                                    setSelectedTeamId(tm.id);
+                                  }}
                                   style={[
                                     styles.sportChip,
                                     active && styles.sportChipActive,
@@ -2455,7 +2573,10 @@ export function HuddleStudioModal({
                         return (
                           <Pressable
                             key={sp}
-                            onPress={() => setSport(sp)}
+                            onPress={() => {
+                              triggerLightHaptic();
+                              setSport(sp);
+                            }}
                             style={[
                               styles.sportChip,
                               active && styles.sportChipActive,
@@ -2477,7 +2598,6 @@ export function HuddleStudioModal({
                 </KeyboardAvoidingView>
               ) : null}
 
-              {/* Mentioned People List + "Show Mentioned People to Others" Toggle */}
               {mentionedListOpen ? (
                 <View style={styles.popoverAnchor}>
                   <View style={styles.popoverCard}>
@@ -2487,33 +2607,37 @@ export function HuddleStudioModal({
                       </Text>
                       <Pressable
                         onPress={() => setMentionedListOpen(false)}
-                        hitSlop={8}
+                        hitSlop={10}
+                        style={styles.popoverClose}
                       >
                         <X size={16} color="rgba(255,255,255,0.75)" />
                       </Pressable>
                     </View>
 
                     <Pressable
-                      onPress={() => setHideMentionsForOthers((v) => !v)}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        setHideMentionsForOthers((v) => !v);
+                      }}
                       style={styles.showMentionsRow}
                     >
                       {hideMentionsForOthers ? (
-                        <EyeOff size={15} color="#FF6B00" />
+                        <EyeOff size={15} color={STUDIO.brand} />
                       ) : (
-                        <Eye size={15} color="#FF6B00" />
+                        <Eye size={15} color={STUDIO.brand} />
                       )}
-                      <View style={{ flex: 1 }}>
+                      <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={styles.showMentionsLabel}>
                           Show Mentioned People to Others
                         </Text>
                         <Text style={styles.showMentionsSub}>
-                          Teams, Academies &amp; Tournaments stay visible to all
+                          Teams, Academies & Tournaments stay visible to all
                         </Text>
                       </View>
                       <Switch
                         value={!hideMentionsForOthers}
                         onValueChange={(val) => setHideMentionsForOthers(!val)}
-                        trackColor={{ false: "#334155", true: "#FF6B00" }}
+                        trackColor={{ false: "#334155", true: STUDIO.brand }}
                         thumbColor="#FFFFFF"
                       />
                     </Pressable>
@@ -2529,7 +2653,7 @@ export function HuddleStudioModal({
                             logoUrl={m.avatarUrl}
                             size={28}
                           />
-                          <View style={{ flex: 1 }}>
+                          <View style={{ flex: 1, minWidth: 0 }}>
                             <Text
                               style={styles.mentionListName}
                               numberOfLines={1}
@@ -2544,8 +2668,9 @@ export function HuddleStudioModal({
                             </Text>
                           </View>
                           <Pressable
-                            hitSlop={8}
-                            onPress={() =>
+                            hitSlop={10}
+                            onPress={() => {
+                              triggerLightHaptic();
                               setEntityMentions((prev) =>
                                 prev.filter(
                                   (item) =>
@@ -2554,8 +2679,8 @@ export function HuddleStudioModal({
                                       item.entityId === m.entityId
                                     ),
                                 ),
-                              )
-                            }
+                              );
+                            }}
                           >
                             <Trash2 size={14} color="#F87171" />
                           </Pressable>
@@ -2565,13 +2690,14 @@ export function HuddleStudioModal({
 
                     <Pressable
                       onPress={() => {
+                        triggerLightHaptic();
                         setMentionedListOpen(false);
                         setStickersInitialTab("mentions");
                         setStickersOpen(true);
                       }}
                       style={styles.addMoreMentionBtn}
                     >
-                      <AtSign size={13} color="#FF8C33" />
+                      <AtSign size={13} color={STUDIO.brandLight} />
                       <Text style={styles.addMoreMentionText}>
                         Add more mentions
                       </Text>
@@ -2580,7 +2706,6 @@ export function HuddleStudioModal({
                 </View>
               ) : null}
 
-              {/* Adjust Compact Bottom Sheet (All 9 Adjustments + 33-Tick Ruler) */}
               {activeSheet === "adjust" ? (
                 <View style={styles.bottomSheet}>
                   <View style={styles.sheetHeader}>
@@ -2588,6 +2713,7 @@ export function HuddleStudioModal({
                     <View style={styles.sheetHeaderActions}>
                       <Pressable
                         onPress={() => {
+                          triggerLightHaptic();
                           pushHistory();
                           setAdjust({ ...DEFAULT_ADJUST });
                         }}
@@ -2597,6 +2723,7 @@ export function HuddleStudioModal({
                       <Pressable
                         onPress={() => setActiveSheet("none")}
                         style={styles.sheetCloseCircle}
+                        hitSlop={8}
                       >
                         <X size={14} color="#FFFFFF" />
                       </Pressable>
@@ -2641,7 +2768,7 @@ export function HuddleStudioModal({
                             style={[
                               styles.adjustChipText,
                               active
-                                ? { color: "#FF8C33" }
+                                ? { color: STUDIO.brandLight }
                                 : changed
                                 ? { color: "#FFFFFF" }
                                 : { color: "#CBD5E1" },
@@ -2657,13 +2784,14 @@ export function HuddleStudioModal({
                   <View style={styles.rulerRow}>
                     <Pressable
                       onPress={() => {
+                        triggerLightHaptic();
                         pushHistory();
                         setAdjust((prev) => ({ ...prev, [adjustKey]: 0 }));
                       }}
-                      hitSlop={8}
+                      hitSlop={10}
                       accessibilityLabel="Reset current adjustment"
                     >
-                      <RotateCcw size={15} color="#94A3B8" />
+                      <RotateCcw size={16} color="#94A3B8" />
                     </Pressable>
 
                     <AdjustRulerSlider
@@ -2689,13 +2817,15 @@ export function HuddleStudioModal({
                 </View>
               ) : null}
 
-              {/* Effects & Filters Compact Bottom Sheet */}
               {activeSheet === "effects" ? (
                 <View style={styles.bottomSheet}>
                   <View style={styles.sheetHeader}>
                     <View style={styles.presetToggleGroup}>
                       <Pressable
-                        onPress={() => setPresetTab("effects")}
+                        onPress={() => {
+                          triggerLightHaptic();
+                          setPresetTab("effects");
+                        }}
                         style={[
                           styles.presetTogglePill,
                           presetTab === "effects" &&
@@ -2712,7 +2842,10 @@ export function HuddleStudioModal({
                         </Text>
                       </Pressable>
                       <Pressable
-                        onPress={() => setPresetTab("filters")}
+                        onPress={() => {
+                          triggerLightHaptic();
+                          setPresetTab("filters");
+                        }}
                         style={[
                           styles.presetTogglePill,
                           presetTab === "filters" &&
@@ -2733,6 +2866,7 @@ export function HuddleStudioModal({
                     <View style={styles.sheetHeaderActions}>
                       <Pressable
                         onPress={() => {
+                          triggerLightHaptic();
                           pushHistory();
                           if (presetTab === "effects") setEffectKey("none");
                           else setFilterKey("normal");
@@ -2743,6 +2877,7 @@ export function HuddleStudioModal({
                       <Pressable
                         onPress={() => setActiveSheet("none")}
                         style={styles.sheetCloseCircle}
+                        hitSlop={8}
                       >
                         <X size={14} color="#FFFFFF" />
                       </Pressable>
@@ -2821,8 +2956,9 @@ export function HuddleStudioModal({
                           <Text
                             style={[
                               styles.presetLabel,
-                              active && { color: "#FF6B00" },
+                              active && { color: STUDIO.brand },
                             ]}
+                            numberOfLines={1}
                           >
                             {p.label}
                           </Text>
@@ -2833,7 +2969,6 @@ export function HuddleStudioModal({
                 </View>
               ) : null}
 
-              {/* Fullscreen Text Edit Overlay (Exact Web Port) */}
               <HuddleTextEditOverlay
                 open={textEditOpen}
                 value={textDraftValue}
@@ -2854,13 +2989,16 @@ export function HuddleStudioModal({
               />
             </View>
 
-            {/* Compact Bottom Sharing Bar: Save | Your Huddle */}
             {!textEditOpen ? (
               <View style={styles.shareBar}>
                 <Pressable
                   onPress={() => void handleSaveDraft()}
                   disabled={savingDraft || submitting}
-                  style={styles.saveDraftBtn}
+                  style={({ pressed }) => [
+                    styles.saveDraftBtn,
+                    pressed && { opacity: 0.85 },
+                  ]}
+                  accessibilityLabel="Save draft"
                 >
                   {savingDraft ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
@@ -2875,11 +3013,18 @@ export function HuddleStudioModal({
                 <Pressable
                   onPress={() => void handlePublish()}
                   disabled={submitting}
-                  style={[styles.yourHuddleBtn, submitting && { opacity: 0.7 }]}
+                  style={({ pressed }) => [
+                    styles.yourHuddleBtn,
+                    submitting && { opacity: 0.7 },
+                    pressed && { opacity: 0.9 },
+                  ]}
+                  accessibilityLabel="Publish huddle"
                 >
                   {submitting ? (
                     <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : null}
+                  ) : (
+                    <Sparkles size={16} color="#FFFFFF" />
+                  )}
                   <Text style={styles.yourHuddleText}>
                     {submitting ? "Sharing..." : "Your Huddle"}
                   </Text>
@@ -2889,7 +3034,7 @@ export function HuddleStudioModal({
           </View>
         )}
 
-        {/* Discard / Save Draft Confirm Modal */}
+        {/* Discard modal */}
         <Modal
           visible={discardConfirmOpen}
           transparent
@@ -2937,7 +3082,6 @@ export function HuddleStudioModal({
           </Pressable>
         </Modal>
 
-        {/* Stickers & Universal @Mentions Modal (multi-select enabled) */}
         <HuddleStickersModal
           visible={stickersOpen}
           initialTab={stickersInitialTab}
@@ -2982,9 +3126,10 @@ export function HuddleStudioModal({
 const styles = StyleSheet.create({
   root: {
     flex: 1,
-    backgroundColor: "#05070D",
+    backgroundColor: STUDIO.bg,
   },
-  /* ─── Picker Phase ─── */
+
+  /* ═══ PICKER PHASE ═══ */
   pickerRoot: {
     flex: 1,
     justifyContent: "space-between",
@@ -2994,33 +3139,68 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingVertical: 10,
+    paddingVertical: 12,
+    gap: 10,
+  },
+  headerIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(255,255,255,0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   pickerTitle: {
     color: "#FFFFFF",
-    fontSize: 16,
+    fontSize: 16.5,
     fontWeight: "800",
+    flex: 1,
+    textAlign: "center",
+    letterSpacing: 0.1,
   },
   draftsPillBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 5,
-    paddingHorizontal: 11,
-    height: 36,
-    borderRadius: 18,
+    gap: 6,
+    paddingHorizontal: 12,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: "rgba(255,255,255,0.12)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
+    borderColor: STUDIO.border,
+    flexShrink: 0,
   },
   draftsPillBtnActive: {
-    backgroundColor: "rgba(255,107,0,0.22)",
-    borderColor: "#FF6B00",
+    backgroundColor: STUDIO.brandSoft,
+    borderColor: STUDIO.brand,
   },
   draftsPillText: {
     color: "#FFFFFF",
-    fontSize: 12.5,
+    fontSize: 13,
     fontWeight: "800",
+    fontVariant: ["tabular-nums"],
   },
+  errorBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 9,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 12,
+    backgroundColor: "rgba(239,68,68,0.18)",
+    borderWidth: 1,
+    borderColor: "rgba(239,68,68,0.42)",
+    marginBottom: 8,
+  },
+  errorText: {
+    color: "#FCA5A5",
+    fontSize: 12.5,
+    fontWeight: "700",
+    flex: 1,
+    lineHeight: 17,
+  },
+
   pickerHeroStage: {
     flex: 1,
     justifyContent: "center",
@@ -3032,53 +3212,61 @@ const styles = StyleSheet.create({
     flex: 1,
     maxHeight: 540,
     borderRadius: 28,
-    backgroundColor: "#0D1322",
+    backgroundColor: STUDIO.surface,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderColor: STUDIO.border,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 28,
-    gap: 14,
+    gap: 16,
   },
   pickerHeroGlowCircle: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    backgroundColor: "rgba(255,107,0,0.16)",
+    width: 84,
+    height: 84,
+    borderRadius: 42,
+    backgroundColor: STUDIO.brandSoft,
     borderWidth: 1.5,
-    borderColor: "rgba(255,107,0,0.45)",
+    borderColor: STUDIO.brandBorder,
     alignItems: "center",
     justifyContent: "center",
+    shadowColor: STUDIO.brand,
+    shadowOpacity: 0.32,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: 10,
   },
   pickerHeroTitle: {
     color: "#FFFFFF",
-    fontSize: 23,
+    fontSize: 24,
     fontWeight: "900",
-    letterSpacing: -0.3,
+    letterSpacing: -0.4,
   },
   pickerHeroSub: {
-    color: "rgba(226,232,240,0.72)",
-    fontSize: 13.5,
-    lineHeight: 20,
+    color: STUDIO.textDim,
+    fontSize: 14,
+    lineHeight: 21,
     textAlign: "center",
+    paddingHorizontal: 4,
   },
   pickerHeroTapHint: {
     flexDirection: "row",
     alignItems: "center",
     gap: 7,
-    marginTop: 6,
-    paddingHorizontal: 14,
-    paddingVertical: 8,
+    marginTop: 8,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
     borderRadius: 99,
-    backgroundColor: "rgba(255,107,0,0.14)",
+    backgroundColor: STUDIO.brandSoft,
     borderWidth: 1,
-    borderColor: "rgba(255,107,0,0.38)",
+    borderColor: STUDIO.brandBorder,
   },
   pickerHeroTapHintText: {
-    color: "#FF8C33",
-    fontSize: 12.5,
+    color: STUDIO.brandLight,
+    fontSize: 13,
     fontWeight: "800",
+    letterSpacing: 0.1,
   },
+
   draftsGridWrap: {
     flexGrow: 1,
     paddingVertical: 12,
@@ -3087,8 +3275,17 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    gap: 8,
+    gap: 10,
     paddingVertical: 90,
+  },
+  emptyDraftsIcon: {
+    width: 72,
+    height: 72,
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.06)",
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
   },
   emptyDraftsTitle: {
     color: "#FFFFFF",
@@ -3096,10 +3293,11 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   emptyDraftsSub: {
-    color: "rgba(255,255,255,0.58)",
+    color: STUDIO.textMuted,
     fontSize: 13,
     textAlign: "center",
     paddingHorizontal: 28,
+    lineHeight: 19,
   },
   draftsGrid: {
     flexDirection: "row",
@@ -3109,11 +3307,11 @@ const styles = StyleSheet.create({
   draftTile: {
     width: "31.5%",
     aspectRatio: 0.65,
-    borderRadius: 16,
+    borderRadius: 18,
     overflow: "hidden",
-    backgroundColor: "#111827",
+    backgroundColor: STUDIO.surfaceElevated,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
+    borderColor: STUDIO.border,
   },
   draftTileImg: {
     width: "100%",
@@ -3123,22 +3321,23 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    padding: 8,
+    padding: 10,
   },
   draftTileTextPreview: {
     color: "#FFFFFF",
-    fontSize: 11,
+    fontSize: 11.5,
     fontWeight: "800",
     textAlign: "center",
+    lineHeight: 16,
   },
   draftDeleteBtn: {
     position: "absolute",
     top: 6,
     right: 6,
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: "rgba(0,0,0,0.6)",
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: "rgba(0,0,0,0.68)",
     alignItems: "center",
     justifyContent: "center",
   },
@@ -3147,65 +3346,72 @@ const styles = StyleSheet.create({
     bottom: 0,
     left: 0,
     right: 0,
-    paddingHorizontal: 7,
-    paddingVertical: 5,
-    backgroundColor: "rgba(0,0,0,0.58)",
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    backgroundColor: "rgba(0,0,0,0.62)",
   },
   draftLabelText: {
     color: "#FFFFFF",
     fontSize: 10.5,
     fontWeight: "700",
+    letterSpacing: 0.2,
   },
-  /* Bottom 3-Icon Dock */
+
   bottomDock: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-evenly",
-    paddingVertical: 14,
+    paddingVertical: 16,
     paddingHorizontal: 10,
     marginBottom: 4,
-    borderRadius: 26,
-    backgroundColor: "rgba(15,19,28,0.92)",
+    borderRadius: 28,
+    backgroundColor: "rgba(15,19,28,0.94)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
+    borderColor: STUDIO.border,
   },
   dockActionBtn: {
     alignItems: "center",
     justifyContent: "center",
-    gap: 6,
+    gap: 7,
     minWidth: 78,
   },
   dockActionBtnPressed: {
     opacity: 0.78,
-    transform: [{ scale: 0.96 }],
+    transform: [{ scale: 0.94 }],
   },
   dockIconCircle: {
-    width: 54,
-    height: 54,
-    borderRadius: 27,
+    width: 58,
+    height: 58,
+    borderRadius: 29,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1.5,
   },
   dockIconGallery: {
     backgroundColor: "rgba(255,107,0,0.28)",
-    borderColor: "#FF6B00",
+    borderColor: STUDIO.brand,
   },
   dockIconCamera: {
-    backgroundColor: "#FF6B00",
-    borderColor: "#FF9A4D",
+    backgroundColor: STUDIO.brand,
+    borderColor: STUDIO.brandBright,
+    shadowColor: STUDIO.brand,
+    shadowOpacity: 0.42,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 6,
   },
   dockIconText: {
-    backgroundColor: "rgba(56,189,248,0.24)",
-    borderColor: "#38BDF8",
+    backgroundColor: STUDIO.skySoft,
+    borderColor: STUDIO.sky,
   },
   dockLabel: {
     color: "#FFFFFF",
-    fontSize: 12,
+    fontSize: 12.5,
     fontWeight: "800",
+    letterSpacing: 0.1,
   },
 
-  /* ─── Compose Phase ─── */
+  /* ═══ COMPOSE PHASE ═══ */
   composeRoot: {
     flex: 1,
     paddingHorizontal: 8,
@@ -3270,14 +3476,14 @@ const styles = StyleSheet.create({
     borderWidth: 2.5,
     transform: [{ scale: 1.15 }],
   },
-  /* Glass-Drop Buttons */
+
   topLeftControls: {
     position: "absolute",
     top: 12,
     left: 12,
     flexDirection: "row",
     alignItems: "center",
-    gap: 7,
+    gap: 8,
     zIndex: 25,
   },
   rightToolbar: {
@@ -3285,37 +3491,20 @@ const styles = StyleSheet.create({
     top: 12,
     right: 12,
     alignItems: "center",
-    gap: 9,
+    gap: 8,
     zIndex: 25,
   },
-  dropletBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: "rgba(0,0,0,0.38)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.24)",
+  toolGroup: {
     alignItems: "center",
-    justifyContent: "center",
+    gap: 8,
   },
-  dropletBtnActive: {
-    backgroundColor: "rgba(255,107,0,0.48)",
-    borderColor: "#FF8C33",
+  toolDivider: {
+    width: 26,
+    height: 1,
+    backgroundColor: STUDIO.border,
+    marginVertical: 2,
   },
-  dropletSm: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: "rgba(0,0,0,0.38)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.24)",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  dropletDisabled: {
-    opacity: 0.36,
-  },
-  mentionBadge: {
+  toolBadge: {
     position: "absolute",
     top: -3,
     right: -3,
@@ -3323,18 +3512,47 @@ const styles = StyleSheet.create({
     height: 18,
     borderRadius: 9,
     paddingHorizontal: 4,
-    backgroundColor: "#FF6B00",
+    backgroundColor: STUDIO.brand,
     borderWidth: 1.5,
     borderColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
   },
-  mentionBadgeText: {
+  toolBadgeText: {
     color: "#FFFFFF",
     fontSize: 9.5,
     fontWeight: "900",
+    fontVariant: ["tabular-nums"],
   },
-  /* Canvas Text Layers */
+  dropletBtn: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: STUDIO.glassBg,
+    borderWidth: 1,
+    borderColor: STUDIO.borderStrong,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  dropletBtnActive: {
+    backgroundColor: STUDIO.glassBgActive,
+    borderColor: STUDIO.brandLight,
+  },
+  dropletSm: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: STUDIO.glassBg,
+    borderWidth: 1,
+    borderColor: STUDIO.borderStrong,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  dropletDisabled: {
+    opacity: 0.36,
+  },
+
   canvasLayerPos: {
     position: "absolute",
     zIndex: 18,
@@ -3353,18 +3571,18 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,255,255,0.34)",
   },
   layerBgWarm: {
-    backgroundColor: "#FF6B00",
+    backgroundColor: STUDIO.brand,
   },
   layerSelectedRing: {
     borderWidth: 1.5,
-    borderColor: "#FF8C33",
+    borderColor: STUDIO.brandLight,
     borderStyle: "dashed",
   },
   canvasLayerText: {
     fontSize: 24,
     lineHeight: 30,
   },
-  /* Stickers & Mention chips on canvas */
+
   overlayChipsLayer: {
     position: "absolute",
     top: 64,
@@ -3387,7 +3605,7 @@ const styles = StyleSheet.create({
     borderColor: "rgba(255,107,0,0.65)",
   },
   canvasMentionText: {
-    color: "#FF8C33",
+    color: STUDIO.brandLight,
     fontSize: 12,
     fontWeight: "800",
   },
@@ -3410,7 +3628,7 @@ const styles = StyleSheet.create({
   canvasEmojiText: {
     fontSize: 24,
   },
-  /* Selected Layer Quick Controls */
+
   layerQuickBar: {
     position: "absolute",
     bottom: 58,
@@ -3435,7 +3653,7 @@ const styles = StyleSheet.create({
     borderRadius: 99,
     backgroundColor: "rgba(255,107,0,0.34)",
     borderWidth: 1,
-    borderColor: "#FF6B00",
+    borderColor: STUDIO.brand,
   },
   quickActionText: {
     color: "#FFFFFF",
@@ -3443,14 +3661,14 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   quickIconBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: "rgba(255,255,255,0.14)",
     alignItems: "center",
     justifyContent: "center",
   },
-  /* Trash Drop Zone */
+
   trashZone: {
     position: "absolute",
     bottom: 24,
@@ -3467,7 +3685,7 @@ const styles = StyleSheet.create({
     zIndex: 35,
   },
   trashZoneActive: {
-    backgroundColor: "rgba(239,68,68,0.9)",
+    backgroundColor: STUDIO.dangerSoft,
     borderColor: "#FFFFFF",
     transform: [{ scale: 1.08 }],
   },
@@ -3476,7 +3694,7 @@ const styles = StyleSheet.create({
     fontSize: 12.5,
     fontWeight: "800",
   },
-  /* Adjust Live Floating Indicator */
+
   adjustLiveFloat: {
     position: "absolute",
     top: "44%",
@@ -3487,9 +3705,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 10,
     borderRadius: 16,
-    backgroundColor: "rgba(15,19,28,0.78)",
+    backgroundColor: "rgba(15,19,28,0.82)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
+    borderColor: STUDIO.borderStrong,
     zIndex: 40,
   },
   adjustLiveLabel: {
@@ -3498,7 +3716,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   adjustLiveValue: {
-    color: "#FF8C33",
+    color: STUDIO.brandLight,
     fontSize: 22,
     fontWeight: "900",
   },
@@ -3511,10 +3729,10 @@ const styles = StyleSheet.create({
   },
   adjustLiveBarFill: {
     height: "100%",
-    backgroundColor: "#FF6B00",
+    backgroundColor: STUDIO.brand,
     borderRadius: 2,
   },
-  /* Bottom-Left Pills */
+
   bottomLeftPills: {
     position: "absolute",
     left: 12,
@@ -3529,22 +3747,58 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 5,
     paddingHorizontal: 11,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "rgba(0,0,0,0.46)",
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: "rgba(0,0,0,0.5)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.24)",
+    borderColor: STUDIO.borderStrong,
   },
   glassMetaPillOrange: {
-    backgroundColor: "rgba(255,107,0,0.2)",
-    borderColor: "rgba(255,140,51,0.65)",
+    backgroundColor: STUDIO.brandSoft,
+    borderColor: STUDIO.brandBorder,
   },
   glassMetaPillText: {
     color: "#FFFFFF",
     fontSize: 11.5,
     fontWeight: "800",
   },
-  /* Popover Card (Details & Mentioned List) */
+
+  toastPill: {
+    position: "absolute",
+    top: 76,
+    alignSelf: "center",
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 99,
+    backgroundColor: "rgba(15,19,28,0.92)",
+    borderWidth: 1,
+    borderColor: STUDIO.borderStrong,
+    zIndex: 44,
+  },
+  toastText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "700",
+  },
+
+  canvasErrorPill: {
+    position: "absolute",
+    bottom: 62,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    maxWidth: "86%",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 99,
+    backgroundColor: "rgba(127,29,29,0.92)",
+    borderWidth: 1,
+    borderColor: "rgba(239,68,68,0.55)",
+    zIndex: 44,
+  },
+
+  /* Popovers */
   popoverAnchor: {
     position: "absolute",
     left: 12,
@@ -3554,40 +3808,57 @@ const styles = StyleSheet.create({
   },
   popoverCard: {
     borderRadius: 20,
-    backgroundColor: "rgba(15,19,28,0.95)",
+    backgroundColor: "rgba(15,19,28,0.96)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.18)",
+    borderColor: STUDIO.borderStrong,
     padding: 14,
     gap: 10,
+    shadowColor: "#000",
+    shadowOpacity: 0.42,
+    shadowRadius: 18,
+    shadowOffset: { width: 0, height: 8 },
+    elevation: 20,
   },
   popoverHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: 10,
   },
   popoverTitle: {
     color: "#FFFFFF",
-    fontSize: 13.5,
+    fontSize: 15,
     fontWeight: "800",
+    flex: 1,
+  },
+  popoverClose: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(255,255,255,0.1)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  popoverInput: {
+    color: "#FFFFFF",
+    fontSize: 14,
+    lineHeight: 19,
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderWidth: 1,
+    borderColor: STUDIO.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 62,
+    textAlignVertical: "top",
   },
   popoverLabel: {
-    color: "rgba(255,255,255,0.65)",
+    color: "rgba(255,255,255,0.68)",
     fontSize: 11,
     fontWeight: "800",
     textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  popoverInput: {
-    borderRadius: 12,
-    backgroundColor: "rgba(255,255,255,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
-    color: "#FFFFFF",
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    fontSize: 13,
-    minHeight: 42,
-    maxHeight: 90,
+    letterSpacing: 0.6,
+    marginTop: 2,
   },
   privacyRow: {
     flexDirection: "row",
@@ -3599,431 +3870,392 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
-    height: 34,
+    paddingVertical: 9,
     borderRadius: 12,
-    backgroundColor: "rgba(255,255,255,0.06)",
+    backgroundColor: "rgba(255,255,255,0.08)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
+    borderColor: STUDIO.border,
   },
   privacyChipActive: {
-    backgroundColor: "rgba(255,107,0,0.2)",
-    borderColor: "#FF6B00",
+    backgroundColor: STUDIO.brandSoft,
+    borderColor: STUDIO.brand,
   },
   privacyChipText: {
     color: "#CBD5E1",
-    fontSize: 11.5,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
   },
   sportChipsRow: {
-    gap: 7,
+    gap: 8,
     paddingVertical: 2,
   },
   sportChip: {
-    paddingHorizontal: 12,
-    height: 30,
-    borderRadius: 15,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 99,
     backgroundColor: "rgba(255,255,255,0.08)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.14)",
-    alignItems: "center",
-    justifyContent: "center",
+    borderColor: STUDIO.border,
   },
   sportChipActive: {
-    backgroundColor: "#FF6B00",
-    borderColor: "#FF8C33",
+    backgroundColor: STUDIO.brand,
+    borderColor: STUDIO.brand,
   },
   sportChipText: {
     color: "#CBD5E1",
-    fontSize: 11.5,
-    fontWeight: "800",
+    fontSize: 12.5,
+    fontWeight: "700",
   },
   showMentionsRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     padding: 10,
-    borderRadius: 14,
+    borderRadius: 12,
     backgroundColor: "rgba(255,255,255,0.06)",
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.1)",
+    borderColor: STUDIO.border,
+    marginBottom: 8,
   },
   showMentionsLabel: {
     color: "#FFFFFF",
     fontSize: 12.5,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   showMentionsSub: {
     color: "rgba(255,255,255,0.58)",
     fontSize: 11,
     marginTop: 2,
+    lineHeight: 15,
   },
   mentionListRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
-    paddingVertical: 8,
+    paddingVertical: 9,
     borderBottomWidth: StyleSheet.hairlineWidth,
     borderBottomColor: "rgba(255,255,255,0.1)",
   },
-  mentionAvatarFallback: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: "#FF6B00",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  mentionAvatarLetter: {
-    color: "#FFFFFF",
-    fontSize: 13,
-    fontWeight: "900",
-  },
   mentionListName: {
     color: "#FFFFFF",
-    fontSize: 12.5,
-    fontWeight: "800",
+    fontSize: 13.5,
+    fontWeight: "700",
   },
   mentionListSub: {
-    color: "rgba(255,255,255,0.6)",
-    fontSize: 11,
+    color: "rgba(255,255,255,0.55)",
+    fontSize: 11.5,
+    marginTop: 1,
   },
   addMoreMentionBtn: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 6,
-    height: 36,
+    paddingVertical: 10,
     borderRadius: 12,
-    backgroundColor: "rgba(255,107,0,0.16)",
+    backgroundColor: STUDIO.brandSoft,
     borderWidth: 1,
-    borderColor: "rgba(255,107,0,0.4)",
+    borderColor: STUDIO.brandBorder,
+    marginTop: 4,
   },
   addMoreMentionText: {
-    color: "#FF8C33",
-    fontSize: 12,
+    color: STUDIO.brandLight,
+    fontSize: 12.5,
     fontWeight: "800",
   },
-  /* Compact Dark Bottom Sheets (Adjust / Effects & Filters) */
+
+  /* Bottom sheets */
   bottomSheet: {
     position: "absolute",
     left: 0,
     right: 0,
     bottom: 0,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    backgroundColor: "rgba(15,19,28,0.94)",
+    backgroundColor: "rgba(15,19,28,0.96)",
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
     borderTopWidth: 1,
-    borderTopColor: "rgba(255,255,255,0.16)",
-    paddingHorizontal: 14,
+    borderTopColor: STUDIO.border,
     paddingTop: 10,
-    paddingBottom: 16,
+    paddingBottom: 14,
+    zIndex: 42,
     gap: 10,
-    zIndex: 45,
   },
   sheetHeader: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    paddingHorizontal: 16,
+    gap: 10,
   },
   sheetTitle: {
     color: "#FFFFFF",
-    fontSize: 13,
+    fontSize: 15,
     fontWeight: "800",
+    letterSpacing: 0.1,
   },
   sheetHeaderActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 12,
   },
   sheetResetText: {
-    color: "#FF6B00",
-    fontSize: 11.5,
+    color: STUDIO.brandLight,
+    fontSize: 12.5,
     fontWeight: "800",
   },
   sheetCloseCircle: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.12)",
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    backgroundColor: "rgba(255,255,255,0.14)",
     alignItems: "center",
     justifyContent: "center",
   },
+
   adjustChipsRow: {
-    gap: 7,
-    paddingVertical: 2,
+    paddingHorizontal: 16,
+    gap: 8,
+    paddingVertical: 4,
   },
   adjustChip: {
-    paddingHorizontal: 11,
-    height: 28,
-    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 99,
     borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  adjustChipActive: {
-    backgroundColor: "rgba(255,107,0,0.2)",
-    borderColor: "#FF6B00",
-  },
-  adjustChipChanged: {
-    backgroundColor: "rgba(255,255,255,0.14)",
-    borderColor: "rgba(255,255,255,0.28)",
   },
   adjustChipIdle: {
-    backgroundColor: "rgba(255,255,255,0.05)",
-    borderColor: "rgba(255,255,255,0.12)",
+    backgroundColor: "rgba(255,255,255,0.08)",
+    borderColor: STUDIO.border,
+  },
+  adjustChipChanged: {
+    backgroundColor: "rgba(255,255,255,0.16)",
+    borderColor: "rgba(255,255,255,0.32)",
+  },
+  adjustChipActive: {
+    backgroundColor: STUDIO.brandSoft,
+    borderColor: STUDIO.brand,
   },
   adjustChipText: {
-    fontSize: 11,
-    fontWeight: "800",
+    fontSize: 12.5,
+    fontWeight: "700",
   },
-  /* 33-Tick Ruler Slider */
+
   rulerRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 2,
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 2,
   },
   rulerTrack: {
     flex: 1,
-    height: 36,
-    justifyContent: "center",
+    height: 44,
     position: "relative",
+    justifyContent: "center",
   },
   rulerTicksRow: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    top: 0,
+    bottom: 0,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    width: "100%",
   },
   rulerTick: {
-    borderRadius: 1,
-  },
-  rulerTickCenter: {
-    width: 2,
-    height: 18,
-    backgroundColor: "rgba(255,255,255,0.85)",
-  },
-  rulerTickMajor: {
-    width: 1,
-    height: 12,
-    backgroundColor: "rgba(255,255,255,0.42)",
+    width: 1.5,
+    backgroundColor: "rgba(255,255,255,0.24)",
   },
   rulerTickMinor: {
-    width: 1,
-    height: 7,
-    backgroundColor: "rgba(255,255,255,0.2)",
+    height: 6,
+  },
+  rulerTickMajor: {
+    height: 12,
+    backgroundColor: "rgba(255,255,255,0.36)",
+  },
+  rulerTickCenter: {
+    height: 18,
+    backgroundColor: "#FFFFFF",
   },
   rulerFill: {
     position: "absolute",
-    height: 2.5,
-    backgroundColor: "#FF6B00",
-    borderRadius: 2,
     top: "50%",
-    marginTop: -1.25,
+    marginTop: -1.5,
+    height: 3,
+    backgroundColor: STUDIO.brand,
+    borderRadius: 2,
   },
   rulerThumb: {
     position: "absolute",
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: "#FFFFFF",
-    borderWidth: 2.5,
-    borderColor: "#FF6B00",
     top: "50%",
-    marginTop: -8,
-    marginLeft: -8,
+    marginTop: -10,
+    marginLeft: -10,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 3,
+    borderColor: STUDIO.brand,
+    shadowColor: STUDIO.brand,
+    shadowOpacity: 0.5,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 5,
   },
   rulerValueText: {
-    width: 34,
-    textAlign: "right",
-    color: "#FF6B00",
-    fontSize: 11.5,
+    color: "#FFFFFF",
+    fontSize: 13,
     fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+    minWidth: 42,
+    textAlign: "right",
   },
-  /* Effects & Filters Presets */
+
   presetToggleGroup: {
     flexDirection: "row",
-    gap: 6,
     backgroundColor: "rgba(255,255,255,0.08)",
     borderRadius: 99,
     padding: 3,
   },
   presetTogglePill: {
-    paddingHorizontal: 12,
-    paddingVertical: 5,
+    paddingHorizontal: 16,
+    paddingVertical: 7,
     borderRadius: 99,
   },
   presetTogglePillActive: {
-    backgroundColor: "#FF6B00",
+    backgroundColor: STUDIO.brand,
   },
   presetToggleText: {
     color: "#CBD5E1",
-    fontSize: 11.5,
+    fontSize: 12.5,
     fontWeight: "800",
   },
+
   presetsRow: {
+    paddingHorizontal: 16,
     gap: 10,
-    paddingVertical: 3,
+    paddingVertical: 4,
   },
   presetCardWrap: {
     alignItems: "center",
-    gap: 5,
+    gap: 6,
+    width: 76,
   },
   presetThumb: {
-    width: 64,
-    height: 52,
-    borderRadius: 12,
+    width: 76,
+    height: 76,
+    borderRadius: 14,
     overflow: "hidden",
     borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.16)",
-    position: "relative",
+    borderColor: "transparent",
+    backgroundColor: "rgba(255,255,255,0.06)",
   },
   presetThumbActive: {
-    borderColor: "#FF6B00",
-    transform: [{ scale: 1.04 }],
+    borderColor: STUDIO.brand,
   },
   presetActiveDot: {
     position: "absolute",
-    top: 4,
-    right: 4,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: "#FF6B00",
+    top: 5,
+    right: 5,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    backgroundColor: STUDIO.brand,
     alignItems: "center",
     justifyContent: "center",
   },
   presetLabel: {
     color: "#CBD5E1",
-    fontSize: 10.5,
-    fontWeight: "700",
-  },
-  /* Toast & Errors */
-  toastPill: {
-    position: "absolute",
-    top: 66,
-    alignSelf: "center",
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: 99,
-    backgroundColor: "rgba(15,19,28,0.88)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
-    zIndex: 55,
-  },
-  toastText: {
-    color: "#FFFFFF",
-    fontSize: 12,
-    fontWeight: "800",
-  },
-  errorBanner: {
-    marginBottom: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
-    backgroundColor: "rgba(127,29,29,0.75)",
-    borderWidth: 1,
-    borderColor: "rgba(248,113,113,0.4)",
-  },
-  canvasErrorPill: {
-    position: "absolute",
-    top: 108,
-    left: 16,
-    right: 16,
-    paddingHorizontal: 12,
-    paddingVertical: 9,
-    borderRadius: 12,
-    backgroundColor: "rgba(127,29,29,0.9)",
-    borderWidth: 1,
-    borderColor: "rgba(248,113,113,0.55)",
-    zIndex: 55,
-  },
-  errorText: {
-    color: "#FECACA",
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "700",
     textAlign: "center",
   },
-  /* Bottom Sharing Controls: Save | Your Huddle */
+
+  /* Share bar */
   shareBar: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
-    paddingHorizontal: 4,
-    paddingTop: 2,
-    paddingBottom: 2,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   saveDraftBtn: {
-    width: "34%",
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "rgba(255,255,255,0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.2)",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 7,
+    height: 48,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    backgroundColor: "rgba(255,255,255,0.14)",
+    borderWidth: 1,
+    borderColor: STUDIO.borderStrong,
   },
   saveDraftText: {
     color: "#FFFFFF",
-    fontSize: 14,
+    fontSize: 13.5,
     fontWeight: "800",
   },
   yourHuddleBtn: {
     flex: 1,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: "#FF6B00",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: STUDIO.brand,
+    shadowColor: STUDIO.brand,
+    shadowOpacity: 0.4,
+    shadowRadius: 10,
+    shadowOffset: { width: 0, height: 4 },
+    elevation: 6,
   },
   yourHuddleText: {
     color: "#FFFFFF",
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: "900",
+    letterSpacing: 0.2,
   },
-  /* Confirm Discard / Save Draft Modal */
+
+  /* Confirm modal */
   confirmOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.68)",
-    alignItems: "center",
+    backgroundColor: "rgba(2,6,23,0.72)",
     justifyContent: "center",
-    paddingHorizontal: 24,
+    alignItems: "center",
+    padding: 24,
   },
   confirmCard: {
     width: "100%",
-    maxWidth: 330,
-    borderRadius: 24,
-    backgroundColor: "#0F131C",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.16)",
+    maxWidth: 340,
+    backgroundColor: "#111827",
+    borderRadius: 22,
     padding: 20,
-    gap: 10,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: STUDIO.borderStrong,
   },
   confirmTitle: {
     color: "#FFFFFF",
-    fontSize: 17,
-    fontWeight: "900",
-    textAlign: "center",
+    fontSize: 18,
+    fontWeight: "800",
   },
   confirmSub: {
-    color: "rgba(255,255,255,0.68)",
+    color: "rgba(255,255,255,0.65)",
     fontSize: 13,
-    textAlign: "center",
     lineHeight: 19,
     marginBottom: 4,
   },
   confirmPrimaryBtn: {
-    height: 44,
-    borderRadius: 14,
-    backgroundColor: "#FF6B00",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 7,
+    gap: 8,
+    height: 46,
+    borderRadius: 12,
+    backgroundColor: STUDIO.brand,
   },
   confirmPrimaryText: {
     color: "#FFFFFF",
@@ -4031,28 +4263,28 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
   confirmDangerBtn: {
-    height: 42,
-    borderRadius: 14,
-    backgroundColor: "rgba(239,68,68,0.16)",
-    borderWidth: 1,
-    borderColor: "rgba(248,113,113,0.45)",
+    height: 46,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
+    backgroundColor: "rgba(239,68,68,0.16)",
+    borderWidth: 1,
+    borderColor: "rgba(239,68,68,0.42)",
   },
   confirmDangerText: {
-    color: "#F87171",
-    fontSize: 13.5,
+    color: "#FCA5A5",
+    fontSize: 14,
     fontWeight: "800",
   },
   confirmCancelBtn: {
-    height: 40,
-    borderRadius: 14,
+    height: 46,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   confirmCancelText: {
     color: "rgba(255,255,255,0.72)",
-    fontSize: 13,
+    fontSize: 14,
     fontWeight: "700",
   },
 });

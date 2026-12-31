@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   FlatList,
   Image,
@@ -10,27 +10,27 @@ import {
   Text,
   useWindowDimensions,
   View,
-} from 'react-native';
-import { ChevronRight } from 'lucide-react-native';
-import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
-import { SponsorData } from '../../types/models';
-import { resolveApiMediaUrl } from '../../api/client';
-import { homeApi } from '../../services/homeApi';
-import { triggerLightHaptic } from '../../utils/haptics';
-import { useTheme, type ThemePalette } from '../../context/ThemeContext';
+} from "react-native";
+import { ChevronRight } from "lucide-react-native";
+import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import { SponsorData } from "../../types/models";
+import { resolveApiMediaUrl } from "../../api/client";
+import { homeApi } from "../../services/homeApi";
+import { triggerLightHaptic } from "../../utils/haptics";
+import { useTheme, type ThemePalette } from "../../context/ThemeContext";
 
 const AUTO_SCROLL_MS = 4500;
 const CARD_HORIZONTAL_MARGIN = 14;
-const BANNER_HEIGHT = 104;
+const BANNER_HEIGHT = 112;
 
 function normalizeExternalUrl(raw?: string): string {
-  const clean = (raw || '').trim();
-  if (!clean) return '';
+  const clean = (raw || "").trim();
+  if (!clean) return "";
   if (/^https?:\/\//i.test(clean)) return clean;
   if (/^www\./i.test(clean) || /^[a-z0-9.-]+\.[a-z]{2,}(\/|$)/i.test(clean)) {
     return `https://${clean}`;
   }
-  return '';
+  return "";
 }
 
 export interface MatchSponsorCarouselProps {
@@ -39,9 +39,9 @@ export interface MatchSponsorCarouselProps {
 }
 
 /**
- * Renders ONLY real admin-published sponsors/ads (never mock banners).
+ * Renders ONLY real admin-published sponsors/ads.
  * - Multiple ads auto-scroll smoothly and support manual horizontal swipe.
- * - Clicking any ad tracks the click and redirects silently to the admin's link (URL is never displayed).
+ * - Clicking any ad tracks the click and redirects silently to the admin's link.
  */
 export function MatchSponsorCarousel({
   sponsors,
@@ -59,7 +59,7 @@ export function MatchSponsorCarousel({
         const img = s.bannerUrl || s.imageUrl || s.logoUrl;
         return Boolean(img?.trim() || s.name?.trim());
       }),
-    [sponsors]
+    [sponsors],
   );
 
   const listRef = useRef<FlatList<SponsorData> | null>(null);
@@ -69,13 +69,13 @@ export function MatchSponsorCarousel({
 
   const trackImpression = useCallback(
     (s: SponsorData | undefined) => {
-      const id = s?.id || s?._id || '';
+      const id = s?.id || s?._id || "";
       if (!id || impressedRef.current.has(id)) return;
       impressedRef.current.add(id);
       if (onImpression) onImpression(id);
       else void homeApi.trackSponsorImpression(id);
     },
-    [onImpression]
+    [onImpression],
   );
 
   useEffect(() => {
@@ -101,7 +101,7 @@ export function MatchSponsorCarousel({
   }, [validSponsors.length]);
 
   const handleOpenAd = useCallback((sponsor: SponsorData) => {
-    const id = sponsor.id || sponsor._id || '';
+    const id = sponsor.id || sponsor._id || "";
     const targetUrl = normalizeExternalUrl(sponsor.websiteUrl);
     triggerLightHaptic();
     if (id) void homeApi.trackSponsorClick(id);
@@ -118,7 +118,7 @@ export function MatchSponsorCarousel({
       const clamped = Math.max(0, Math.min(validSponsors.length - 1, nextIdx));
       setActiveIndex(clamped);
     },
-    [cardWidth, validSponsors.length]
+    [cardWidth, validSponsors.length],
   );
 
   if (validSponsors.length === 0) {
@@ -126,44 +126,94 @@ export function MatchSponsorCarousel({
   }
 
   const renderSlide = ({ item }: { item: SponsorData }) => {
-    const rawImg = item.bannerUrl || item.imageUrl || item.logoUrl || '';
+    const rawImg = item.bannerUrl || item.imageUrl || item.logoUrl || "";
     const imgUrl = resolveApiMediaUrl(rawImg);
     const hasLink = Boolean(normalizeExternalUrl(item.websiteUrl));
     const hasCopy = Boolean(item.name?.trim() || item.tagline?.trim());
-    const cta = (item.ctaText || '').trim();
+    const cta = (item.ctaText || "").trim();
 
     return (
       <Pressable
         onPress={() => (hasLink ? handleOpenAd(item) : undefined)}
         disabled={!hasLink}
-        style={[styles.card, { width: cardWidth }]}
-        accessibilityRole={hasLink ? 'link' : 'image'}
-        accessibilityLabel={item.name || 'Sponsored Advertisement'}
+        style={({ pressed }) => [
+          styles.card,
+          { width: cardWidth },
+          pressed && hasLink && { opacity: 0.94, transform: [{ scale: 0.99 }] },
+        ]}
+        accessibilityRole={hasLink ? "link" : "image"}
+        accessibilityLabel={
+          item.name ? `${item.name} — Sponsored` : "Sponsored Advertisement"
+        }
       >
-        {/* Theme-aware gradient backdrop with subtle brand glow */}
-        <Svg style={StyleSheet.absoluteFill} viewBox="0 0 360 104" preserveAspectRatio="none">
+        {/* Gradient backdrop with subtle brand glow */}
+        <Svg
+          style={StyleSheet.absoluteFill}
+          viewBox={`0 0 360 ${BANNER_HEIGHT}`}
+          preserveAspectRatio="none"
+        >
           <Defs>
-            <LinearGradient id={`adBg-${item.id || 'x'}`} x1="0" y1="0" x2="1" y2="1">
-              <Stop offset="0%" stopColor={colors.surfaceElevated} stopOpacity="1" />
+            <LinearGradient
+              id={`adBg-${item.id || "x"}`}
+              x1="0"
+              y1="0"
+              x2="1"
+              y2="1"
+            >
+              <Stop
+                offset="0%"
+                stopColor={colors.surfaceElevated}
+                stopOpacity="1"
+              />
               <Stop offset="55%" stopColor={colors.surface} stopOpacity="1" />
-              <Stop offset="100%" stopColor={colors.surfaceMuted} stopOpacity="1" />
+              <Stop
+                offset="100%"
+                stopColor={colors.surfaceMuted}
+                stopOpacity="1"
+              />
             </LinearGradient>
-            <LinearGradient id={`adGlow-${item.id || 'x'}`} x1="0" y1="1" x2="0.5" y2="0">
-              <Stop offset="0%" stopColor={colors.brand} stopOpacity={isDark ? '0.28' : '0.16'} />
+            <LinearGradient
+              id={`adGlow-${item.id || "x"}`}
+              x1="0"
+              y1="1"
+              x2="0.5"
+              y2="0"
+            >
+              <Stop
+                offset="0%"
+                stopColor={colors.brand}
+                stopOpacity={isDark ? "0.28" : "0.16"}
+              />
               <Stop offset="100%" stopColor={colors.brand} stopOpacity="0" />
             </LinearGradient>
           </Defs>
-          <Rect x="0" y="0" width="360" height="104" fill={`url(#adBg-${item.id || 'x'})`} />
-          <Rect x="0" y="0" width="170" height="104" fill={`url(#adGlow-${item.id || 'x'})`} />
+          <Rect
+            x="0"
+            y="0"
+            width="360"
+            height={BANNER_HEIGHT}
+            fill={`url(#adBg-${item.id || "x"})`}
+          />
+          <Rect
+            x="0"
+            y="0"
+            width="170"
+            height={BANNER_HEIGHT}
+            fill={`url(#adGlow-${item.id || "x"})`}
+          />
         </Svg>
 
         {/* Full-bleed banner if admin uploaded pure image with no copy */}
         {imgUrl && !hasCopy ? (
-          <Image
-            source={{ uri: imgUrl }}
-            style={StyleSheet.absoluteFill}
-            resizeMode="cover"
-          />
+          <>
+            <Image
+              source={{ uri: imgUrl }}
+              style={StyleSheet.absoluteFill}
+              resizeMode="cover"
+            />
+            {/* Subtle scrim for the Ad badge legibility */}
+            <View style={styles.imageScrim} pointerEvents="none" />
+          </>
         ) : (
           <View style={styles.splitRow}>
             {imgUrl ? (
@@ -176,7 +226,9 @@ export function MatchSponsorCarousel({
               </View>
             ) : null}
 
-            <View style={[styles.copyBlock, !imgUrl && { alignItems: 'center' }]}>
+            <View
+              style={[styles.copyBlock, !imgUrl && { alignItems: "center" }]}
+            >
               {item.name ? (
                 <Text style={styles.headline} numberOfLines={1}>
                   {item.name.toUpperCase()}
@@ -192,7 +244,11 @@ export function MatchSponsorCarousel({
                   <Text style={styles.ctaText} numberOfLines={1}>
                     {cta}
                   </Text>
-                  <ChevronRight size={11} color={colors.white} strokeWidth={3} />
+                  <ChevronRight
+                    size={12}
+                    color={colors.white}
+                    strokeWidth={3.2}
+                  />
                 </View>
               ) : null}
             </View>
@@ -201,7 +257,7 @@ export function MatchSponsorCarousel({
 
         {/* Discreet Ad Badge */}
         <View style={styles.adBadge} pointerEvents="none">
-          <Text style={styles.adBadgeText}>Ad</Text>
+          <Text style={styles.adBadgeText}>AD</Text>
         </View>
       </Pressable>
     );
@@ -254,105 +310,123 @@ export function MatchSponsorCarousel({
 const createStyles = (colors: ThemePalette) =>
   StyleSheet.create({
     container: {
-      width: '100%',
-      gap: 8,
+      width: "100%",
+      gap: 10,
     },
     listContent: {
       paddingHorizontal: CARD_HORIZONTAL_MARGIN,
     },
     card: {
       height: BANNER_HEIGHT,
-      borderRadius: 14,
-      overflow: 'hidden',
+      borderRadius: 16,
+      overflow: "hidden",
       borderWidth: 1,
       borderColor: colors.borderStrong,
       backgroundColor: colors.surface,
-      position: 'relative',
+      position: "relative",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.14,
+      shadowRadius: 10,
+      elevation: 6,
     },
     splitRow: {
       flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingHorizontal: 14,
-      gap: 12,
+      flexDirection: "row",
+      alignItems: "center",
+      paddingHorizontal: 16,
+      gap: 14,
     },
     artWrap: {
-      width: 112,
-      height: 76,
-      borderRadius: 10,
-      overflow: 'hidden',
-      alignItems: 'center',
-      justifyContent: 'center',
+      width: 118,
+      height: 82,
+      borderRadius: 12,
+      overflow: "hidden",
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: colors.surfaceMuted,
     },
     artImage: {
-      width: '100%',
-      height: '100%',
+      width: "100%",
+      height: "100%",
     },
     copyBlock: {
       flex: 1,
-      alignItems: 'flex-start',
-      justifyContent: 'center',
-      gap: 4,
-      paddingRight: 22,
+      minWidth: 0,
+      alignItems: "flex-start",
+      justifyContent: "center",
+      gap: 5,
+      paddingRight: 28,
     },
     headline: {
       color: colors.text,
-      fontSize: 16,
-      fontWeight: '900',
+      fontSize: 16.5,
+      fontWeight: "900",
       letterSpacing: 0.3,
     },
     tagline: {
       color: colors.textBody,
-      fontSize: 9.5,
-      fontWeight: '700',
-      letterSpacing: 0.7,
+      fontSize: 10,
+      fontWeight: "700",
+      letterSpacing: 0.8,
     },
     ctaPill: {
-      marginTop: 5,
-      flexDirection: 'row',
-      alignItems: 'center',
+      marginTop: 7,
+      flexDirection: "row",
+      alignItems: "center",
       gap: 3,
       backgroundColor: colors.brand,
-      paddingHorizontal: 12,
-      paddingVertical: 5,
+      paddingHorizontal: 13,
+      paddingVertical: 6,
       borderRadius: 999,
+      shadowColor: colors.brand,
+      shadowOpacity: 0.32,
+      shadowRadius: 5,
+      shadowOffset: { width: 0, height: 2 },
+      elevation: 3,
     },
     ctaText: {
       color: colors.white,
-      fontSize: 10.5,
-      fontWeight: '800',
+      fontSize: 11,
+      fontWeight: "800",
+      letterSpacing: 0.2,
+    },
+    imageScrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "transparent",
     },
     adBadge: {
-      position: 'absolute',
-      top: 7,
-      right: 8,
+      position: "absolute",
+      top: 8,
+      right: 9,
       backgroundColor: colors.glassBg,
       borderWidth: 1,
       borderColor: colors.glassBorder,
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: 5,
+      paddingHorizontal: 7,
+      paddingVertical: 3,
+      borderRadius: 6,
     },
     adBadgeText: {
       color: colors.white,
       fontSize: 9,
-      fontWeight: '700',
+      fontWeight: "800",
+      letterSpacing: 0.4,
     },
     dotsRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: 5,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
     },
     dot: {
-      width: 5,
-      height: 5,
+      width: 6,
+      height: 6,
       borderRadius: 3,
       backgroundColor: colors.borderStrong,
     },
     dotActive: {
-      width: 14,
-      height: 5,
+      width: 18,
+      height: 6,
       borderRadius: 3,
       backgroundColor: colors.brand,
     },

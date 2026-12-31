@@ -1,5 +1,12 @@
 import { useMemo } from 'react';
-import { Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import {
+  Image,
+  Pressable,
+  Share,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import {
   Bell,
   BellRing,
@@ -11,7 +18,6 @@ import {
   Share2,
 } from 'lucide-react-native';
 import { LiveStreamData } from '../../types/models';
-import { COLORS } from '../../theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../../theme/themedPalette';
 import {
   formatCompactCount,
@@ -20,6 +26,7 @@ import {
 } from '../../utils/formatters';
 import { TeamAvatar } from '../home/TeamAvatar';
 import { openLocationInMaps } from '../../utils/mapLink';
+import { triggerLightHaptic } from '../../utils/haptics';
 
 const API_ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '')
   .trim()
@@ -47,11 +54,25 @@ export function getUpcomingDateParts(iso?: string | null): {
   time: string;
 } {
   if (!iso) {
-    return { day: '--', month: 'TBA', tag: 'Soon', isToday: false, countdown: '', time: 'TBA' };
+    return {
+      day: '--',
+      month: 'TBA',
+      tag: 'Soon',
+      isToday: false,
+      countdown: '',
+      time: 'TBA',
+    };
   }
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) {
-    return { day: '--', month: 'TBA', tag: 'Soon', isToday: false, countdown: '', time: 'TBA' };
+    return {
+      day: '--',
+      month: 'TBA',
+      tag: 'Soon',
+      isToday: false,
+      countdown: '',
+      time: 'TBA',
+    };
   }
   const now = new Date();
   const isToday = d.toDateString() === now.toDateString();
@@ -61,8 +82,8 @@ export function getUpcomingDateParts(iso?: string | null): {
   const tag = isToday
     ? 'Today'
     : isTomorrow
-    ? 'Tomorrow'
-    : d.toLocaleDateString(undefined, { weekday: 'short' });
+      ? 'Tomorrow'
+      : d.toLocaleDateString(undefined, { weekday: 'short' });
 
   let countdown = '';
   const diffMs = d.getTime() - now.getTime();
@@ -88,9 +109,14 @@ export function getUpcomingDateParts(iso?: string | null): {
 
 export async function shareMatchStream(stream: LiveStreamData): Promise<void> {
   const title =
-    stream.matchTitle || `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
-  const shareUrl = API_ORIGIN_BASE ? `${API_ORIGIN_BASE}/live/${stream.id}` : '';
-  const message = shareUrl ? `${title} · MaidanLive\n${shareUrl}` : `${title} · MaidanLive`;
+    stream.matchTitle ||
+    `${stream.teamAName || 'Team A'} vs ${stream.teamBName || 'Team B'}`;
+  const shareUrl = API_ORIGIN_BASE
+    ? `${API_ORIGIN_BASE}/live/${stream.id}`
+    : '';
+  const message = shareUrl
+    ? `${title} · MaidanLive\n${shareUrl}`
+    : `${title} · MaidanLive`;
   try {
     await Share.share({ title, message, url: shareUrl || undefined });
   } catch {
@@ -98,6 +124,9 @@ export async function shareMatchStream(stream: LiveStreamData): Promise<void> {
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════
+ * LIVE BROADCAST CARD
+ * ═══════════════════════════════════════════════════════════════ */
 export function LiveBroadcastCard({
   stream,
   width,
@@ -125,20 +154,28 @@ export function LiveBroadcastCard({
 
   return (
     <Pressable
-      onPress={onPress}
-      style={[
+      onPress={() => {
+        triggerLightHaptic();
+        onPress();
+      }}
+      style={({ pressed }) => [
         styles.liveCard,
         width ? { width } : styles.liveCardFull,
         featured && styles.liveCardFeatured,
+        pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] },
       ]}
       accessibilityRole="button"
-      accessibilityLabel={cardTitle}
+      accessibilityLabel={`${cardTitle}, LIVE`}
     >
       {thumb ? (
-        <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+        <Image
+          source={{ uri: thumb }}
+          style={StyleSheet.absoluteFill}
+          resizeMode="cover"
+        />
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.liveThumbFallback]}>
-          <Radio size={26} color={COLORS.textMuted} />
+          <Radio size={28} color={COLORS.textMuted} />
         </View>
       )}
       <View style={styles.liveScrim} />
@@ -146,7 +183,7 @@ export function LiveBroadcastCard({
       {/* Top row */}
       <View style={styles.liveTopRow}>
         <View style={styles.liveBadge}>
-          <Play size={10} color={COLORS.white} fill={COLORS.white} />
+          <View style={styles.liveDot} />
           <Text style={styles.liveBadgeText}>LIVE</Text>
         </View>
 
@@ -162,13 +199,17 @@ export function LiveBroadcastCard({
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
+              triggerLightHaptic();
               void shareMatchStream(stream);
             }}
-            style={styles.iconActionBtn}
-            hitSlop={6}
+            style={({ pressed }) => [
+              styles.iconActionBtn,
+              pressed && { opacity: 0.7, transform: [{ scale: 0.94 }] },
+            ]}
+            hitSlop={8}
             accessibilityLabel="Share match"
           >
-            <Share2 size={13} color={COLORS.white} />
+            <Share2 size={14} color={COLORS.white} strokeWidth={2.2} />
           </Pressable>
         </View>
       </View>
@@ -177,7 +218,11 @@ export function LiveBroadcastCard({
       <View style={styles.liveBottom}>
         <View style={styles.scoreboardBar}>
           <View style={styles.sbTeamLeft}>
-            <TeamAvatar name={stream.teamAName || 'Team A'} logoUrl={stream.teamALogo} size={22} />
+            <TeamAvatar
+              name={stream.teamAName || 'Team A'}
+              logoUrl={stream.teamALogo}
+              size={24}
+            />
             <Text style={styles.sbCode} numberOfLines={1}>
               {getShortTeamCode(stream.teamAName, 'TMA')}
             </Text>
@@ -191,7 +236,11 @@ export function LiveBroadcastCard({
             <Text style={styles.sbCode} numberOfLines={1}>
               {getShortTeamCode(stream.teamBName, 'TMB')}
             </Text>
-            <TeamAvatar name={stream.teamBName || 'Team B'} logoUrl={stream.teamBLogo} size={22} />
+            <TeamAvatar
+              name={stream.teamBName || 'Team B'}
+              logoUrl={stream.teamBLogo}
+              size={24}
+            />
           </View>
         </View>
 
@@ -230,6 +279,9 @@ export function LiveBroadcastCard({
   );
 }
 
+/* ═══════════════════════════════════════════════════════════════
+ * UPCOMING FIXTURE CARD
+ * ═══════════════════════════════════════════════════════════════ */
 export function UpcomingFixtureCard({
   stream,
   reminded,
@@ -251,13 +303,39 @@ export function UpcomingFixtureCard({
   const subMeta = [stream.gameName, stream.location].filter(Boolean).join(' · ');
 
   return (
-    <Pressable onPress={onPress} style={styles.upcomingCard} accessibilityRole="button">
+    <Pressable
+      onPress={() => {
+        triggerLightHaptic();
+        onPress();
+      }}
+      style={({ pressed }) => [
+        styles.upcomingCard,
+        pressed && { opacity: 0.94 },
+      ]}
+      accessibilityRole="button"
+      accessibilityLabel={`${cardTitle}, ${dp.tag} at ${dp.time}`}
+    >
       {/* Left Date Column */}
-      <View style={styles.dateBox}>
-        <Text style={styles.dateDay}>{dp.day}</Text>
-        <Text style={styles.dateMonth}>{dp.month}</Text>
+      <View
+        style={[
+          styles.dateBox,
+          dp.isToday && { borderColor: COLORS.brand, borderWidth: 1.5 },
+        ]}
+      >
+        <Text style={styles.dateDay} numberOfLines={1}>
+          {dp.day}
+        </Text>
+        <Text style={styles.dateMonth} numberOfLines={1}>
+          {dp.month}
+        </Text>
         <View style={[styles.dateTag, dp.isToday && styles.dateTagToday]}>
-          <Text style={[styles.dateTagText, dp.isToday && styles.dateTagTextToday]}>
+          <Text
+            style={[
+              styles.dateTagText,
+              dp.isToday && styles.dateTagTextToday,
+            ]}
+            numberOfLines={1}
+          >
             {dp.tag}
           </Text>
         </View>
@@ -282,7 +360,10 @@ export function UpcomingFixtureCard({
                 >
                   <MapPin size={11} color={COLORS.textMuted} />
                   <Text
-                    style={[styles.upcomingSubMeta, { textDecorationLine: 'underline' }]}
+                    style={[
+                      styles.upcomingSubMeta,
+                      { textDecorationLine: 'underline' },
+                    ]}
                     numberOfLines={1}
                   >
                     {subMeta}
@@ -302,10 +383,14 @@ export function UpcomingFixtureCard({
           <View style={styles.timeCol}>
             <View style={styles.timeChip}>
               <Clock size={11} color="#FCA5A5" />
-              <Text style={styles.timeChipText}>{dp.time}</Text>
+              <Text style={styles.timeChipText} numberOfLines={1}>
+                {dp.time}
+              </Text>
             </View>
             {dp.countdown ? (
-              <Text style={styles.countdownText}>{dp.countdown}</Text>
+              <Text style={styles.countdownText} numberOfLines={1}>
+                {dp.countdown}
+              </Text>
             ) : null}
           </View>
         </View>
@@ -316,7 +401,7 @@ export function UpcomingFixtureCard({
               <TeamAvatar
                 name={stream.teamAName || 'Team A'}
                 logoUrl={stream.teamALogo}
-                size={22}
+                size={24}
               />
               <Text style={styles.upcomingTeamName} numberOfLines={1}>
                 {stream.teamAName || 'Team A'}
@@ -327,7 +412,7 @@ export function UpcomingFixtureCard({
               <TeamAvatar
                 name={stream.teamBName || 'Team B'}
                 logoUrl={stream.teamBLogo}
-                size={22}
+                size={24}
               />
               <Text style={styles.upcomingTeamName} numberOfLines={1}>
                 {stream.teamBName || 'Team B'}
@@ -340,9 +425,13 @@ export function UpcomingFixtureCard({
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
+              triggerLightHaptic();
               void shareMatchStream(stream);
             }}
-            style={styles.shareSmallBtn}
+            style={({ pressed }) => [
+              styles.shareSmallBtn,
+              pressed && { opacity: 0.75 },
+            ]}
             hitSlop={6}
             accessibilityLabel="Share match"
           >
@@ -353,18 +442,30 @@ export function UpcomingFixtureCard({
           <Pressable
             onPress={(e) => {
               e.stopPropagation();
+              triggerLightHaptic();
               onToggleReminder();
             }}
-            style={[styles.remindBtn, reminded && styles.remindBtnActive]}
-            hitSlop={4}
+            style={({ pressed }) => [
+              styles.remindBtn,
+              reminded && styles.remindBtnActive,
+              pressed && { opacity: 0.85, transform: [{ scale: 0.97 }] },
+            ]}
+            hitSlop={6}
             accessibilityState={{ selected: reminded }}
+            accessibilityLabel={reminded ? 'Reminder saved' : 'Set reminder'}
           >
             {reminded ? (
-              <BellRing size={13} color={COLORS.white} />
+              <BellRing size={13} color={COLORS.white} strokeWidth={2.2} />
             ) : (
-              <Bell size={13} color={COLORS.brand} />
+              <Bell size={13} color={COLORS.brand} strokeWidth={2.2} />
             )}
-            <Text style={[styles.remindBtnText, reminded && styles.remindBtnTextActive]}>
+            <Text
+              style={[
+                styles.remindBtnText,
+                reminded && styles.remindBtnTextActive,
+              ]}
+              numberOfLines={1}
+            >
               {reminded ? 'Saved' : 'Remind Me'}
             </Text>
           </Pressable>
@@ -379,322 +480,351 @@ function useScreenStyles() {
   return useMemo(() => createStyles(COLORS), [COLORS]);
 }
 
-const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
-  liveCard: {
-    aspectRatio: 16 / 10.6,
-    borderRadius: 16,
-    overflow: 'hidden',
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    justifyContent: 'space-between',
-    padding: 12,
-  },
-  liveCardFull: {
-    width: '100%',
-  },
-  liveCardFeatured: {
-    borderColor: 'rgba(255,107,0,0.75)',
-    borderWidth: 1.5,
-  },
-  liveThumbFallback: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  liveScrim: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(7,13,26,0.56)',
-  },
-  liveTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
-  liveBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.live,
-    borderRadius: 6,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  liveBadgeText: {
-    color: COLORS.white,
-    fontSize: 10,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  liveTopRight: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  viewerChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: 'rgba(0,0,0,0.68)',
-    borderRadius: 12,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-  },
-  viewerChipText: {
-    color: COLORS.textPrimary,
-    fontSize: 11,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  iconActionBtn: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.65)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  liveBottom: {
-    gap: 6,
-  },
-  scoreboardBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 6,
-    backgroundColor: 'rgba(11,17,29,0.88)',
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.14)',
-    borderRadius: 11,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-  },
-  sbTeamLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    minWidth: 0,
-  },
-  sbTeamRight: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 5,
-    minWidth: 0,
-  },
-  sbCode: {
-    color: COLORS.white,
-    fontSize: 11,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
-  sbScore: {
-    color: COLORS.white,
-    fontSize: 12,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  sbVs: {
-    color: COLORS.textMuted,
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  liveTitle: {
-    color: COLORS.white,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-  metaRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  metaText: {
-    color: COLORS.textSecondary,
-    fontSize: 11,
-    flexShrink: 1,
-  },
-  upcomingCard: {
-    flexDirection: 'row',
-    gap: 10,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 16,
-    padding: 12,
-  },
-  dateBox: {
-    width: 58,
-    backgroundColor: COLORS.bg,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 8,
-    gap: 2,
-  },
-  dateDay: {
-    color: COLORS.textPrimary,
-    fontSize: 19,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  dateMonth: {
-    color: COLORS.textSecondary,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  dateTag: {
-    marginTop: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 5,
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  dateTagToday: {
-    backgroundColor: COLORS.brand,
-  },
-  dateTagText: {
-    color: COLORS.textSecondary,
-    fontSize: 9,
-    fontWeight: '800',
-  },
-  dateTagTextToday: {
-    color: COLORS.white,
-  },
-  upcomingBody: {
-    flex: 1,
-    minWidth: 0,
-    gap: 9,
-  },
-  upcomingHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  upcomingTitleWrap: {
-    flex: 1,
-    minWidth: 0,
-    gap: 2,
-  },
-  upcomingTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  upcomingSubMeta: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    flexShrink: 1,
-  },
-  timeCol: {
-    alignItems: 'flex-end',
-    gap: 3,
-  },
-  timeChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.liveSoft,
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 6,
-  },
-  timeChipText: {
-    color: '#FCA5A5',
-    fontSize: 10,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  countdownText: {
-    color: COLORS.brand,
-    fontSize: 10,
-    fontWeight: '700',
-    fontVariant: ['tabular-nums'],
-  },
-  upcomingTeamsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  upcomingTeams: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-  },
-  upcomingTeamItem: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minWidth: 0,
-  },
-  upcomingTeamName: {
-    color: COLORS.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-    flexShrink: 1,
-  },
-  upcomingVs: {
-    color: COLORS.textMuted,
-    fontSize: 10,
-    fontWeight: '800',
-  },
-  upcomingActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    gap: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: COLORS.border,
-    paddingTop: 8,
-  },
-  shareSmallBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 9,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  shareSmallText: {
-    color: COLORS.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  remindBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 9,
-    backgroundColor: COLORS.brandSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(255,107,0,0.35)',
-  },
-  remindBtnActive: {
-    backgroundColor: COLORS.brand,
-    borderColor: COLORS.brand,
-  },
-  remindBtnText: {
-    color: COLORS.brand,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  remindBtnTextActive: {
-    color: COLORS.white,
-  },
-});
+const createStyles = (COLORS: LegacyThemedColors) =>
+  StyleSheet.create({
+    /* ══════════════════ LIVE CARD ══════════════════ */
+    liveCard: {
+      aspectRatio: 16 / 11,
+      borderRadius: 18,
+      overflow: 'hidden',
+      backgroundColor: COLORS.surfaceElevated,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      justifyContent: 'space-between',
+      padding: 13,
+    },
+    liveCardFull: {
+      width: '100%',
+    },
+    liveCardFeatured: {
+      borderColor: 'rgba(255,107,0,0.85)',
+      borderWidth: 1.5,
+      shadowColor: '#FF6B00',
+      shadowOpacity: 0.28,
+      shadowRadius: 10,
+      shadowOffset: { width: 0, height: 4 },
+      elevation: 6,
+    },
+    liveThumbFallback: {
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: COLORS.surfaceMuted,
+    },
+    liveScrim: {
+      position: 'absolute',
+      top: 0,
+      right: 0,
+      bottom: 0,
+      left: 0,
+      backgroundColor: 'rgba(7,13,26,0.62)',
+    },
+    liveTopRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+    },
+    liveBadge: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: COLORS.live,
+      borderRadius: 7,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      shadowColor: COLORS.live,
+      shadowOpacity: 0.44,
+      shadowRadius: 6,
+      shadowOffset: { width: 0, height: 2 },
+      elevation: 4,
+    },
+    liveDot: {
+      width: 6,
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: COLORS.white,
+    },
+    liveBadgeText: {
+      color: COLORS.white,
+      fontSize: 10,
+      fontWeight: '900',
+      letterSpacing: 0.7,
+    },
+    liveTopRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+    },
+    viewerChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: 'rgba(0,0,0,0.72)',
+      borderRadius: 13,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+    },
+    viewerChipText: {
+      color: COLORS.textPrimary,
+      fontSize: 11.5,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    iconActionBtn: {
+      width: 32,
+      height: 32,
+      borderRadius: 16,
+      backgroundColor: 'rgba(0,0,0,0.7)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    liveBottom: {
+      gap: 7,
+    },
+    scoreboardBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 8,
+      backgroundColor: 'rgba(11,17,29,0.92)',
+      borderWidth: 1,
+      borderColor: 'rgba(255,255,255,0.16)',
+      borderRadius: 12,
+      paddingHorizontal: 10,
+      paddingVertical: 8,
+    },
+    sbTeamLeft: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      minWidth: 0,
+    },
+    sbTeamRight: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: 6,
+      minWidth: 0,
+    },
+    sbCode: {
+      color: COLORS.white,
+      fontSize: 11.5,
+      fontWeight: '800',
+      flexShrink: 1,
+      letterSpacing: 0.2,
+    },
+    sbScore: {
+      color: COLORS.white,
+      fontSize: 13.5,
+      fontWeight: '900',
+      fontVariant: ['tabular-nums'],
+    },
+    sbVs: {
+      color: COLORS.textMuted,
+      fontSize: 9.5,
+      fontWeight: '800',
+      letterSpacing: 0.4,
+    },
+    liveTitle: {
+      color: COLORS.white,
+      fontSize: 13.5,
+      fontWeight: '800',
+      letterSpacing: 0.1,
+    },
+    metaRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    metaText: {
+      color: COLORS.textSecondary,
+      fontSize: 11.5,
+      flexShrink: 1,
+    },
+
+    /* ══════════════════ UPCOMING CARD ══════════════════ */
+    upcomingCard: {
+      flexDirection: 'row',
+      gap: 11,
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      borderRadius: 18,
+      padding: 13,
+    },
+    dateBox: {
+      width: 60,
+      backgroundColor: COLORS.bg,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+      borderRadius: 13,
+      alignItems: 'center',
+      justifyContent: 'center',
+      paddingVertical: 9,
+      gap: 2,
+    },
+    dateDay: {
+      color: COLORS.textPrimary,
+      fontSize: 20,
+      fontWeight: '900',
+      fontVariant: ['tabular-nums'],
+      lineHeight: 22,
+    },
+    dateMonth: {
+      color: COLORS.textSecondary,
+      fontSize: 11,
+      fontWeight: '700',
+      letterSpacing: 0.3,
+      textTransform: 'uppercase',
+    },
+    dateTag: {
+      marginTop: 5,
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 5,
+      backgroundColor: COLORS.surfaceMuted,
+    },
+    dateTagToday: {
+      backgroundColor: COLORS.brand,
+    },
+    dateTagText: {
+      color: COLORS.textSecondary,
+      fontSize: 9,
+      fontWeight: '800',
+      letterSpacing: 0.3,
+    },
+    dateTagTextToday: {
+      color: COLORS.white,
+    },
+    upcomingBody: {
+      flex: 1,
+      minWidth: 0,
+      gap: 10,
+    },
+    upcomingHeader: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      alignItems: 'flex-start',
+      gap: 9,
+    },
+    upcomingTitleWrap: {
+      flex: 1,
+      minWidth: 0,
+      gap: 3,
+    },
+    upcomingTitle: {
+      color: COLORS.textPrimary,
+      fontSize: 14.5,
+      fontWeight: '800',
+      letterSpacing: 0.1,
+    },
+    upcomingSubMeta: {
+      color: COLORS.textMuted,
+      fontSize: 11.5,
+      flexShrink: 1,
+    },
+    timeCol: {
+      alignItems: 'flex-end',
+      gap: 4,
+    },
+    timeChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      backgroundColor: COLORS.liveSoft,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 7,
+    },
+    timeChipText: {
+      color: '#FCA5A5',
+      fontSize: 10.5,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    countdownText: {
+      color: COLORS.brand,
+      fontSize: 10.5,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    upcomingTeamsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+    },
+    upcomingTeams: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 9,
+    },
+    upcomingTeamItem: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      minWidth: 0,
+    },
+    upcomingTeamName: {
+      color: COLORS.textPrimary,
+      fontSize: 12.5,
+      fontWeight: '700',
+      flexShrink: 1,
+    },
+    upcomingVs: {
+      color: COLORS.textMuted,
+      fontSize: 10,
+      fontWeight: '800',
+      letterSpacing: 0.4,
+    },
+    upcomingActions: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'flex-end',
+      gap: 9,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: COLORS.border,
+      paddingTop: 10,
+    },
+    shareSmallBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: 10,
+      backgroundColor: COLORS.surfaceElevated,
+      borderWidth: 1,
+      borderColor: COLORS.border,
+    },
+    shareSmallText: {
+      color: COLORS.textSecondary,
+      fontSize: 11.5,
+      fontWeight: '700',
+    },
+    remindBtn: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 10,
+      backgroundColor: COLORS.brandSoft,
+      borderWidth: 1,
+      borderColor: 'rgba(255,107,0,0.42)',
+    },
+    remindBtnActive: {
+      backgroundColor: COLORS.brand,
+      borderColor: COLORS.brand,
+    },
+    remindBtnText: {
+      color: COLORS.brand,
+      fontSize: 11.5,
+      fontWeight: '800',
+    },
+    remindBtnTextActive: {
+      color: COLORS.white,
+    },
+  });

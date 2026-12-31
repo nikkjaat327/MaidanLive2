@@ -1,28 +1,39 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Dimensions,
   Modal,
+  PanResponder,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
-} from 'react-native';
-import { Eye, X } from 'lucide-react-native';
-import { router } from 'expo-router';
-import { useTheme } from '../../context/ThemeContext';
-import { useLanguage } from '../../context/LanguageContext';
-import { extractApiError } from '../../api/client';
+} from "react-native";
+import {
+  AlertCircle,
+  ChevronRight,
+  Eye,
+  RefreshCw,
+  Users,
+  X,
+} from "lucide-react-native";
+import { router } from "expo-router";
+import { useTheme } from "../../context/ThemeContext";
+import { useLanguage } from "../../context/LanguageContext";
+import { extractApiError } from "../../api/client";
 import {
   communityApi,
   type HuddleViewerItem,
-} from '../../services/communityApi';
-import { TeamAvatar } from '../home/TeamAvatar';
+} from "../../services/communityApi";
+import { TeamAvatar } from "../home/TeamAvatar";
+import { triggerLightHaptic } from "../../utils/haptics";
 
 function formatAgo(iso?: string): string {
-  if (!iso) return '';
+  if (!iso) return "";
   const diffMin = Math.floor((Date.now() - new Date(iso).getTime()) / 60000);
-  if (Number.isNaN(diffMin) || diffMin < 1) return 'Just now';
+  if (Number.isNaN(diffMin) || diffMin < 1) return "Just now";
   if (diffMin < 60) return `${diffMin}m ago`;
   const diffHr = Math.floor(diffMin / 60);
   if (diffHr < 24) return `${diffHr}h ago`;
@@ -40,14 +51,61 @@ export function HuddleViewersModal({
   viewsCount: number;
   onClose: () => void;
 }) {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
   const [viewers, setViewers] = useState<HuddleViewerItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  // Animation + drag
+  const sheetH = Math.round(Dimensions.get("window").height * 0.62);
+  const translateY = useRef(new Animated.Value(0)).current;
+
   useEffect(() => {
-    if (!visible || !huddleId) return;
+    if (visible) translateY.setValue(0);
+  }, [visible, translateY]);
+
+  const dismissWithSlide = () => {
+    Animated.timing(translateY, {
+      toValue: sheetH,
+      duration: 200,
+      useNativeDriver: true,
+    }).start(() => onClose());
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => true,
+      onMoveShouldSetPanResponder: (_, g) =>
+        g.dy > 6 && Math.abs(g.dy) > Math.abs(g.dx) * 1.2,
+      onPanResponderMove: (_, g) => {
+        if (g.dy > 0) translateY.setValue(g.dy);
+      },
+      onPanResponderRelease: (_, g) => {
+        if (g.dy > 100 || g.vy > 0.7) {
+          dismissWithSlide();
+        } else {
+          Animated.spring(translateY, {
+            toValue: 0,
+            friction: 7,
+            tension: 90,
+            useNativeDriver: true,
+          }).start();
+        }
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(translateY, {
+          toValue: 0,
+          friction: 7,
+          tension: 90,
+          useNativeDriver: true,
+        }).start();
+      },
+    }),
+  ).current;
+
+  const loadViewers = () => {
+    if (!huddleId) return;
     let active = true;
     setLoading(true);
     setError(null);
@@ -57,7 +115,8 @@ export function HuddleViewersModal({
         if (active) setViewers(list);
       })
       .catch((err) => {
-        if (active) setError(extractApiError(err, 'Could not load viewers list.'));
+        if (active)
+          setError(extractApiError(err, "Could not load viewers list."));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -65,106 +124,332 @@ export function HuddleViewersModal({
     return () => {
       active = false;
     };
+  };
+
+  useEffect(() => {
+    if (!visible || !huddleId) return;
+    return loadViewers();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, huddleId]);
 
+  const handleOpenProfile = (id: string) => {
+    triggerLightHaptic();
+    onClose();
+    router.push(`/users/${encodeURIComponent(id)}` as never);
+  };
+
+  const totalCount = Math.max(viewsCount, viewers.length);
+  const danger = (colors as any).danger || (isDark ? "#FCA5A5" : "#DC2626");
+  const dangerSoft =
+    (colors as any).dangerSoft || (isDark ? "rgba(220,38,38,0.14)" : "#FEF2F2");
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      onRequestClose={dismissWithSlide}
+    >
       <Pressable
-        style={[styles.overlay, { backgroundColor: colors.overlay }]}
-        onPress={onClose}
+        style={[
+          styles.overlay,
+          { backgroundColor: colors.overlay || "rgba(2,6,23,0.65)" },
+        ]}
+        onPress={dismissWithSlide}
       >
-        <Pressable
-          onPress={() => {}}
+        <Animated.View
           style={[
             styles.sheet,
-            { backgroundColor: colors.surface, borderColor: colors.borderStrong },
+            {
+              height: sheetH,
+              backgroundColor: colors.surface,
+              borderColor: colors.borderStrong || colors.border,
+              transform: [{ translateY }],
+            },
           ]}
         >
-          <View style={[styles.header, { borderBottomColor: colors.border }]}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-              <Eye size={18} color={colors.brand} />
-              <Text style={[styles.title, { color: colors.text }]}>
-                {tr('Viewers', 'दर्शक')} ({Math.max(viewsCount, viewers.length)})
-              </Text>
+          {/* Handle + header drag zone */}
+          <View {...panResponder.panHandlers}>
+            <View style={styles.handleWrap}>
+              <View
+                style={[
+                  styles.handle,
+                  {
+                    backgroundColor: colors.borderStrong || colors.border,
+                  },
+                ]}
+              />
             </View>
-            <Pressable onPress={onClose} hitSlop={8}>
-              <X size={20} color={colors.muted} />
-            </Pressable>
+
+            <View style={[styles.header, { borderBottomColor: colors.border }]}>
+              <View
+                style={[
+                  styles.headerIcon,
+                  { backgroundColor: colors.brandSoft },
+                ]}
+              >
+                <Eye size={18} color={colors.brand} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[styles.title, { color: colors.text }]}
+                  numberOfLines={1}
+                >
+                  {tr("Viewers", "दर्शक")}
+                </Text>
+                <Text
+                  style={[styles.sub, { color: colors.muted }]}
+                  numberOfLines={1}
+                >
+                  {totalCount}{" "}
+                  {totalCount === 1
+                    ? tr("person viewed", "व्यक्ति ने देखा")
+                    : tr("people viewed", "लोगों ने देखा")}
+                </Text>
+              </View>
+              <Pressable
+                onPress={dismissWithSlide}
+                style={[
+                  styles.closeBtn,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
+                hitSlop={10}
+                accessibilityLabel="Close viewers list"
+              >
+                <X size={18} color={colors.muted} />
+              </Pressable>
+            </View>
           </View>
 
+          {/* Body */}
           {loading ? (
             <View style={styles.center}>
               <ActivityIndicator size="small" color={colors.brand} />
+              <Text style={[styles.emptyText, { color: colors.muted }]}>
+                {tr("Loading viewers…", "दर्शक लोड हो रहे हैं…")}
+              </Text>
             </View>
           ) : error ? (
             <View style={styles.center}>
-              <Text style={[styles.emptyText, { color: '#EF4444' }]}>{error}</Text>
+              <View style={[styles.emptyIcon, { backgroundColor: dangerSoft }]}>
+                <AlertCircle size={26} color={danger} />
+              </View>
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                {tr("Could not load viewers", "दर्शक लोड नहीं हो सके")}
+              </Text>
+              <Text style={[styles.emptyText, { color: colors.muted }]}>
+                {error}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  loadViewers();
+                }}
+                style={({ pressed }) => [
+                  styles.retryBtn,
+                  {
+                    backgroundColor: colors.brand,
+                    opacity: pressed ? 0.85 : 1,
+                  },
+                ]}
+              >
+                <RefreshCw size={14} color="#FFFFFF" />
+                <Text style={styles.retryBtnText}>
+                  {tr("Try again", "फिर कोशिश करें")}
+                </Text>
+              </Pressable>
             </View>
           ) : viewers.length === 0 ? (
             <View style={styles.center}>
+              <View
+                style={[
+                  styles.emptyIcon,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
+              >
+                <Users size={26} color={colors.muted} />
+              </View>
+              <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                {tr("No views yet", "अभी तक कोई व्यू नहीं")}
+              </Text>
               <Text style={[styles.emptyText, { color: colors.muted }]}>
-                {tr('No views yet.', 'अभी तक कोई व्यू नहीं है।')}
+                {tr(
+                  "When people view this Huddle, they will appear here.",
+                  "जब लोग यह हडल देखेंगे, वे यहां दिखेंगे।",
+                )}
               </Text>
             </View>
           ) : (
-            <ScrollView contentContainerStyle={styles.list}>
+            <ScrollView
+              contentContainerStyle={styles.list}
+              showsVerticalScrollIndicator={false}
+            >
               {viewers.map((v) => (
                 <Pressable
                   key={v.id}
-                  onPress={() => {
-                    onClose();
-                    router.push(`/users/${encodeURIComponent(v.id)}` as never);
-                  }}
-                  style={[styles.row, { borderBottomColor: colors.border }]}
+                  onPress={() => handleOpenProfile(v.id)}
+                  style={({ pressed }) => [
+                    styles.row,
+                    {
+                      backgroundColor: pressed
+                        ? colors.surfaceMuted
+                        : colors.bg,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.85 : 1,
+                    },
+                  ]}
+                  accessibilityLabel={`View ${v.name}'s profile`}
                 >
-                  <TeamAvatar name={v.name} logoUrl={v.avatarUrl} size={40} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+                  <TeamAvatar name={v.name} logoUrl={v.avatarUrl} size={44} />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      style={[styles.name, { color: colors.text }]}
+                      numberOfLines={1}
+                    >
                       {v.name}
                     </Text>
-                    <Text style={[styles.sub, { color: colors.muted }]} numberOfLines={1}>
-                      {v.username ? `@${v.username}` : ''}
-                      {v.viewedAt ? ` · ${formatAgo(v.viewedAt)}` : ''}
+                    <Text
+                      style={[styles.rowSub, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {v.username ? `@${v.username}` : ""}
+                      {v.username && v.viewedAt ? " · " : ""}
+                      {v.viewedAt ? formatAgo(v.viewedAt) : ""}
                     </Text>
                   </View>
+                  <ChevronRight size={18} color={colors.muted} />
                 </Pressable>
               ))}
             </ScrollView>
           )}
-        </Pressable>
+        </Animated.View>
       </Pressable>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, justifyContent: 'flex-end' },
+  overlay: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
   sheet: {
-    maxHeight: '62%',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    borderTopLeftRadius: 28,
+    borderTopRightRadius: 28,
     borderTopWidth: 1,
-    paddingBottom: 24,
+    overflow: "hidden",
   },
+  handleWrap: {
+    alignItems: "center",
+    paddingTop: 10,
+    paddingBottom: 4,
+  },
+  handle: {
+    width: 46,
+    height: 5,
+    borderRadius: 3,
+  },
+
+  /* Header */
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  headerIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  title: {
+    fontSize: 16.5,
+    fontWeight: "800",
+    letterSpacing: 0.1,
+  },
+  sub: {
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+
+  /* Center states */
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 28,
+    gap: 8,
+  },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: 4,
+  },
+  emptyTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  emptyText: {
+    fontSize: 13,
+    textAlign: "center",
+    lineHeight: 18,
+    paddingHorizontal: 8,
+  },
+  retryBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 7,
+    height: 44,
     paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderRadius: 12,
+    marginTop: 6,
   },
-  title: { fontSize: 16, fontWeight: '800' },
-  center: { paddingVertical: 34, alignItems: 'center', paddingHorizontal: 20 },
-  emptyText: { fontSize: 13.5, textAlign: 'center' },
-  list: { paddingHorizontal: 16, paddingTop: 4 },
+  retryBtnText: {
+    color: "#FFFFFF",
+    fontSize: 13,
+    fontWeight: "800",
+  },
+
+  /* List */
+  list: {
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 20,
+    gap: 8,
+  },
   row: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 12,
-    paddingVertical: 11,
-    borderBottomWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
+    borderWidth: 1,
   },
-  name: { fontSize: 14, fontWeight: '700' },
-  sub: { fontSize: 12, marginTop: 1 },
+  name: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  rowSub: {
+    fontSize: 12,
+    marginTop: 2,
+  },
 });

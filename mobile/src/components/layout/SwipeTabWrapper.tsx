@@ -1,18 +1,18 @@
-import { useEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import {
   Animated,
   PanResponder,
   StyleSheet,
   useWindowDimensions,
-} from 'react-native';
-import { router } from 'expo-router';
+} from "react-native";
+import { router } from "expo-router";
 import {
   PRIMARY_TAB_ROUTES,
   PRIMARY_TABS,
   useIsInsidePagerSlot,
   usePrimaryPager,
   type PrimaryTabKey,
-} from '../../context/PrimaryPagerContext';
+} from "../../context/PrimaryPagerContext";
 
 export type { PrimaryTabKey };
 
@@ -75,7 +75,9 @@ export function SwipeTabWrapper({
           } else {
             dx *= 0.65;
           }
-          translateX.setValue(Math.max(-width * 0.45, Math.min(width * 0.45, dx)));
+          translateX.setValue(
+            Math.max(-width * 0.45, Math.min(width * 0.45, dx)),
+          );
         },
         onPanResponderRelease: (_evt, gesture) => {
           const threshold = Math.min(110, width * 0.24);
@@ -83,7 +85,8 @@ export function SwipeTabWrapper({
             Math.abs(gesture.vx) > 0.55 && Math.abs(gesture.dx) > 40;
           const goNext =
             canGoLeft &&
-            (gesture.dx < -threshold || (gesture.vx < -0.55 && velocityTrigger));
+            (gesture.dx < -threshold ||
+              (gesture.vx < -0.55 && velocityTrigger));
           const goPrev =
             canGoRight &&
             (gesture.dx > threshold || (gesture.vx > 0.55 && velocityTrigger));
@@ -119,7 +122,7 @@ export function SwipeTabWrapper({
           }).start();
         },
       }),
-    [canGoLeft, canGoRight, currentIdx, enabled, isInPager, translateX, width]
+    [canGoLeft, canGoRight, currentIdx, enabled, isInPager, translateX, width],
   );
 
   if (isInPager) {
