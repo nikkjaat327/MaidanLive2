@@ -30,7 +30,9 @@ export const HuddleInteractiveOverlays: React.FC<HuddleInteractiveOverlaysProps>
   onNavigate,
   onPauseChange,
 }) => {
-  const entityMentions = Array.isArray(huddle.entityMentions) ? huddle.entityMentions : [];
+  const entityMentions = Array.isArray(huddle.entityMentions)
+    ? huddle.entityMentions.filter((em) => em && em.isVisible !== false)
+    : [];
   const stickers = Array.isArray(huddle.interactiveStickers) ? huddle.interactiveStickers : [];
   const [tallies, setTallies] = useState<Record<string, VoteTally>>({});
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});

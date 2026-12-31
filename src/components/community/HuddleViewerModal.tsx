@@ -8,11 +8,14 @@ import {
   ChevronLeft,
   ChevronRight,
   Eye,
+  EyeOff,
   Film,
   GraduationCap,
+  Heart,
   Loader2,
   Pause,
   Play,
+  RotateCcw,
   Send,
   Shield,
   Trash2,
@@ -82,10 +85,14 @@ export function HuddleViewerModal({
   const [paused, setPaused] = useState(false);
   const [timerStoppedByButton, setTimerStoppedByButton] = useState(false);
   const [mediaReady, setMediaReady] = useState(false);
+  const [mediaError, setMediaError] = useState(false);
   const [videoBuffering, setVideoBuffering] = useState(false);
   const [videoMuted, setVideoMuted] = useState(false);
+  const [isPageHidden, setIsPageHidden] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
   const [mentionsOpen, setMentionsOpen] = useState(false);
+  const [updatingVisibilityKey, setUpdatingVisibilityKey] = useState<string | null>(null);
+  const [heartBursts, setHeartBursts] = useState<Array<{ id: number; x: number; y: number }>>([]);
   const [viewers, setViewers] = useState<HuddleViewer[]>([]);
   const [loadingViewers, setLoadingViewers] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -98,7 +105,14 @@ export function HuddleViewerModal({
   const backdropRef = useRef<HTMLDivElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
   const contentCanvasRef = useRef<HTMLDivElement>(null);
+  const activeProgressFillRef = useRef<HTMLDivElement | null>(null);
+  const progressValueRef = useRef(0);
+  const progressRafRef = useRef<number | null>(null);
+  const lastFrameTsRef = useRef<number | null>(null);
+  const lastTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const heartSeqRef = useRef(0);
   const dragOffsetYRef = useRef(0);
+  const dragOffsetXRef = useRef(0);
   const dragRafRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
@@ -116,10 +130,18 @@ export function HuddleViewerModal({
     startX: number;
     startY: number;
     startTime: number;
-    lock: 'none' | 'down' | 'horizontal';
+    lock: 'none' | 'down' | 'up' | 'horizontal';
     lastDx: number;
     lastDy: number;
   } | null>(null);
+
+  const setActiveProgressDom = (pct: number) => {
+    const clamped = Math.min(100, Math.max(0, pct));
+    progressValueRef.current = clamped;
+    if (activeProgressFillRef.current) {
+      activeProgressFillRef.current.style.transform = `scaleX(${(clamped / 100).toFixed(4)})`;
+    }
+  };
 
   const applyDragVisuals = (dy: number, immediate: boolean, dismissing = false) => {
     const backdrop = backdropRef.current;
@@ -144,11 +166,27 @@ export function HuddleViewerModal({
           ? `translate3d(0, ${safeDy.toFixed(1)}px, 0) scale(${cardScale.toFixed(4)})`
           : '';
       card.style.opacity = dismissing ? '0' : '1';
-      if (radiusPx > 0) {
-        card.style.borderRadius = `${radiusPx}px`;
-      } else {
-        card.style.borderRadius = '';
-      }
+      card.style.borderRadius = radiusPx > 0 ? `${radiusPx}px` : '';
+    }
+  };
+
+  const applyHorizontalDragVisuals = (dx: number, immediate: boolean) => {
+    const card = cardRef.current;
+    if (!card) return;
+    const clampedDx = Math.max(-220, Math.min(220, dx));
+    const ratio = Math.min(1, Math.abs(clampedDx) / 280);
+    const rotateDeg = (clampedDx / 280) * 3.2;
+    const scale = 1 - ratio * 0.04;
+    card.style.transition = immediate
+      ? 'none'
+      : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 180ms ease-out';
+    card.style.willChange = immediate ? 'transform' : 'auto';
+    if (Math.abs(clampedDx) < 0.5 && !immediate) {
+      card.style.transform = '';
+      card.style.borderRadius = '';
+    } else {
+      card.style.transform = `translate3d(${clampedDx.toFixed(1)}px, 0, 0) scale(${scale.toFixed(4)}) rotate(${rotateDeg.toFixed(2)}deg)`;
+      card.style.borderRadius = Math.abs(clampedDx) > 4 ? '18px' : '';
     }
   };
 
@@ -233,16 +271,20 @@ export function HuddleViewerModal({
           if (!latest) return it;
           const nextViews = latest.viewsCount;
           const nextViewed = latest.viewedByMe ?? it.viewedByMe;
-          const nextEntityLen = Array.isArray(latest.entityMentions) ? latest.entityMentions.length : 0;
-          const prevEntityLen = Array.isArray(it.entityMentions) ? it.entityMentions.length : 0;
+          const nextEntityJson = JSON.stringify(latest.entityMentions || []);
+          const prevEntityJson = JSON.stringify(it.entityMentions || []);
+          const nextMentionJson = JSON.stringify(latest.mentionedUsers || []);
+          const prevMentionJson = JSON.stringify(it.mentionedUsers || []);
           const nextStickerLen = Array.isArray(latest.interactiveStickers) ? latest.interactiveStickers.length : 0;
           const prevStickerLen = Array.isArray(it.interactiveStickers) ? it.interactiveStickers.length : 0;
-          const entityChanged = nextEntityLen !== prevEntityLen;
+          const entityChanged = nextEntityJson !== prevEntityJson;
+          const mentionsChanged = nextMentionJson !== prevMentionJson || latest.showMentionedPeople !== it.showMentionedPeople;
           const stickerChanged = nextStickerLen !== prevStickerLen;
           if (
             nextViews === it.viewsCount &&
             nextViewed === it.viewedByMe &&
             !entityChanged &&
+            !mentionsChanged &&
             !stickerChanged
           ) {
             return it;
@@ -252,6 +294,8 @@ export function HuddleViewerModal({
             ...it,
             viewsCount: nextViews,
             viewedByMe: nextViewed,
+            showMentionedPeople: latest.showMentionedPeople,
+            mentionedUsers: mentionsChanged ? latest.mentionedUsers : it.mentionedUsers,
             entityMentions: entityChanged ? latest.entityMentions : it.entityMentions,
             interactiveStickers: stickerChanged ? latest.interactiveStickers : it.interactiveStickers,
           };
@@ -263,12 +307,26 @@ export function HuddleViewerModal({
   }, [open, groups]);
 
   useEffect(() => {
+    const handleVisibility = () => {
+      setIsPageHidden(document.visibilityState === 'hidden');
+    };
+    const handleBlur = () => setIsPageHidden(true);
+    const handleFocus = () => setIsPageHidden(document.visibilityState === 'hidden');
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('blur', handleBlur);
+    window.addEventListener('focus', handleFocus);
     return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('blur', handleBlur);
+      window.removeEventListener('focus', handleFocus);
       if (dismissTimerRef.current) {
         window.clearTimeout(dismissTimerRef.current);
       }
       if (dragRafRef.current !== null) {
         window.cancelAnimationFrame(dragRafRef.current);
+      }
+      if (progressRafRef.current !== null) {
+        window.cancelAnimationFrame(progressRafRef.current);
       }
     };
   }, []);
@@ -360,13 +418,16 @@ export function HuddleViewerModal({
     : 0;
   const currentItem = currentGroup?.items[safeItemIndex] || null;
 
-  // Reset mediaReady & per-story button pause whenever the active story item changes
+  // Reset mediaReady, mediaError & per-story button pause whenever the active story item changes
   useEffect(() => {
     if (!open || !currentItem) return;
     setProgress(0);
+    setActiveProgressDom(0);
+    lastFrameTsRef.current = null;
     setTimerStoppedByButton(false);
     setMentionsOpen(false);
     setVideoBuffering(false);
+    setMediaError(false);
     if (currentItem.mediaType === 'text' || !currentItem.mediaUrl) {
       setMediaReady(true);
     } else {
@@ -481,20 +542,63 @@ export function HuddleViewerModal({
   }
 
   const isTimerStopped =
-    paused || timerStoppedByButton || anySheetOpen || isDraggingY || isDismissing;
+    paused ||
+    timerStoppedByButton ||
+    anySheetOpen ||
+    isDraggingY ||
+    isDismissing ||
+    isPageHidden ||
+    mediaError;
 
-  // Auto-advance timer for image & text Huddles ONLY AFTER media finishes loading
+  // Silky 60/120fps GPU-composited progress bar via requestAnimationFrame (zero React re-renders per frame)
   useEffect(() => {
-    if (!open || !currentItem || isTimerStopped || !mediaReady) return;
-    if (currentItem.mediaType === 'video') return;
+    if (!open || !currentItem || isTimerStopped || !mediaReady) {
+      lastFrameTsRef.current = null;
+      if (progressRafRef.current !== null) {
+        window.cancelAnimationFrame(progressRafRef.current);
+        progressRafRef.current = null;
+      }
+      return;
+    }
 
     const totalMs = 5500;
-    const stepMs = 50;
-    const timer = window.setInterval(() => {
-      setProgress((prev) => Math.min(100, prev + (stepMs / totalMs) * 100));
-    }, stepMs);
+    const isVideo = currentItem.mediaType === 'video';
 
-    return () => window.clearInterval(timer);
+    const tick = (ts: number) => {
+      if (isVideo) {
+        const v = videoRef.current;
+        if (v && Number.isFinite(v.duration) && v.duration > 0) {
+          const pct = Math.min(100, (v.currentTime / v.duration) * 100);
+          setActiveProgressDom(pct);
+        }
+        progressRafRef.current = window.requestAnimationFrame(tick);
+        return;
+      }
+
+      if (lastFrameTsRef.current === null) {
+        lastFrameTsRef.current = ts;
+      }
+      const dt = Math.min(120, Math.max(0, ts - lastFrameTsRef.current));
+      lastFrameTsRef.current = ts;
+      const nextPct = Math.min(100, progressValueRef.current + (dt / totalMs) * 100);
+      setActiveProgressDom(nextPct);
+      if (nextPct >= 100) {
+        progressRafRef.current = null;
+        lastFrameTsRef.current = null;
+        goNext(false);
+        return;
+      }
+      progressRafRef.current = window.requestAnimationFrame(tick);
+    };
+
+    progressRafRef.current = window.requestAnimationFrame(tick);
+    return () => {
+      lastFrameTsRef.current = null;
+      if (progressRafRef.current !== null) {
+        window.cancelAnimationFrame(progressRafRef.current);
+        progressRafRef.current = null;
+      }
+    };
   }, [
     open,
     currentItem?.id,
@@ -504,14 +608,6 @@ export function HuddleViewerModal({
     safeGroupIndex,
     safeItemIndex,
   ]);
-
-  useEffect(() => {
-    if (!open || !currentItem || currentItem.mediaType === 'video' || isDismissing) return;
-    if (!mediaReady || isTimerStopped) return;
-    if (progress >= 100) {
-      goNext();
-    }
-  }, [progress, open, currentItem?.id, currentItem?.mediaType, isDismissing, mediaReady, isTimerStopped]);
 
   // Pause/resume video cleanly; if unmuted autoplay is blocked, fall back to muted play
   useEffect(() => {
@@ -591,14 +687,21 @@ export function HuddleViewerModal({
         } catch {
           // Ignore if pointer cannot be captured
         }
-      } else if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+      } else if (dy < -10 && Math.abs(dy) > Math.abs(dx) * 1.15) {
+        g.lock = 'up';
+        suppressClickRef.current = true;
+      } else if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.15) {
         g.lock = 'horizontal';
         suppressClickRef.current = true;
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignore if pointer cannot be captured
+        }
       }
     }
 
     if (g.lock === 'down') {
-      // Zero React re-renders during drag: drive transform/opacity directly via rAF at 120fps
       dragOffsetYRef.current = Math.max(0, dy);
       if (dragRafRef.current === null) {
         dragRafRef.current = window.requestAnimationFrame(() => {
@@ -606,7 +709,30 @@ export function HuddleViewerModal({
           applyDragVisuals(dragOffsetYRef.current, true, false);
         });
       }
+    } else if (g.lock === 'horizontal') {
+      dragOffsetXRef.current = dx;
+      if (dragRafRef.current === null) {
+        dragRafRef.current = window.requestAnimationFrame(() => {
+          dragRafRef.current = null;
+          applyHorizontalDragVisuals(dragOffsetXRef.current, true);
+        });
+      }
     }
+  }
+
+  function spawnHeartBurst(clientX: number, clientY: number) {
+    const canvas = contentCanvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const x = Math.max(24, Math.min(rect.width - 24, clientX - rect.left));
+    const y = Math.max(24, Math.min(rect.height - 24, clientY - rect.top));
+    heartSeqRef.current += 1;
+    const id = heartSeqRef.current;
+    hapticLight();
+    setHeartBursts((prev) => [...prev.slice(-4), { id, x, y }]);
+    window.setTimeout(() => {
+      setHeartBursts((prev) => prev.filter((b) => b.id !== id));
+    }, 760);
   }
 
   function finishPointerGesture(e: React.PointerEvent<HTMLDivElement>, cancelled = false) {
@@ -621,12 +747,48 @@ export function HuddleViewerModal({
     }
 
     const elapsedMs = performance.now() - g.startTime;
-    if (g.lock === 'none' && elapsedMs >= 200) {
+
+    // Detect double-tap heart burst at exact tap coordinates
+    if (!cancelled && g.lock === 'none' && elapsedMs < 210) {
+      const now = performance.now();
+      const prevTap = lastTapRef.current;
+      if (
+        prevTap &&
+        now - prevTap.time < 280 &&
+        Math.hypot(e.clientX - prevTap.x, e.clientY - prevTap.y) < 42
+      ) {
+        lastTapRef.current = null;
+        spawnHeartBurst(e.clientX, e.clientY);
+        suppressClickRef.current = true;
+        window.setTimeout(() => {
+          suppressClickRef.current = false;
+        }, 120);
+        return;
+      }
+      lastTapRef.current = { time: now, x: e.clientX, y: e.clientY };
+    }
+
+    if (g.lock === 'none' && elapsedMs >= 210) {
       // Long-press hold released: resume story without triggering prev/next tap navigation
       suppressClickRef.current = true;
       window.setTimeout(() => {
         suppressClickRef.current = false;
       }, 120);
+      return;
+    }
+
+    if (g.lock === 'up' && !cancelled) {
+      if (g.lastDy < -44) {
+        hapticLight();
+        if (hasAnyMentionsForSheet) {
+          openMentionsSheet();
+        } else if (currentGroup?.isOwn) {
+          void openViewersDrawer();
+        }
+      }
+      window.setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 90);
       return;
     }
 
@@ -653,30 +815,44 @@ export function HuddleViewerModal({
       return;
     }
 
-    if (g.lock === 'horizontal' && !cancelled) {
-      if (g.lastDx < -60) {
-        hapticLight();
-        let nextIdx = safeGroupIndex + 1;
-        while (nextIdx < activeGroups.length && activeGroups[nextIdx]?.isOwn) {
-          nextIdx += 1;
+    if (g.lock === 'horizontal') {
+      try {
+        if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+          e.currentTarget.releasePointerCapture(e.pointerId);
         }
-        if (nextIdx < activeGroups.length) {
-          setStorySlideDir('next');
-          setGroupIdx(nextIdx);
-          setItemIdx(0);
-          setProgress(0);
-        } else {
-          goNext(false);
-        }
-      } else if (g.lastDx > 60) {
-        if (safeGroupIndex > 0) {
+      } catch {
+        // Ignore
+      }
+      dragOffsetXRef.current = 0;
+      applyHorizontalDragVisuals(0, false);
+
+      if (!cancelled) {
+        if (g.lastDx < -58) {
           hapticLight();
-          setStorySlideDir('prev');
-          setGroupIdx(safeGroupIndex - 1);
-          setItemIdx(0);
-          setProgress(0);
-        } else {
-          goPrev();
+          let nextIdx = safeGroupIndex + 1;
+          while (nextIdx < activeGroups.length && activeGroups[nextIdx]?.isOwn) {
+            nextIdx += 1;
+          }
+          if (nextIdx < activeGroups.length) {
+            setStorySlideDir('next');
+            setGroupIdx(nextIdx);
+            setItemIdx(0);
+            setProgress(0);
+            setActiveProgressDom(0);
+          } else {
+            goNext(false);
+          }
+        } else if (g.lastDx > 58) {
+          if (safeGroupIndex > 0) {
+            hapticLight();
+            setStorySlideDir('prev');
+            setGroupIdx(safeGroupIndex - 1);
+            setItemIdx(0);
+            setProgress(0);
+            setActiveProgressDom(0);
+          } else {
+            goPrev();
+          }
         }
       }
       window.setTimeout(() => {
@@ -759,19 +935,61 @@ export function HuddleViewerModal({
 
   const showLoadingMediaSpinner =
     currentItem.mediaType !== 'text' &&
+    !mediaError &&
     (!mediaReady || (currentItem.mediaType === 'video' && videoBuffering && !isTimerStopped));
 
-  const hasMentionedUsers =
-    Array.isArray(currentItem.mentionedUsers) && currentItem.mentionedUsers.length > 0;
-  const visibleMentionedUsers =
-    hasMentionedUsers && (Boolean(currentGroup.isOwn) || currentItem.showMentionedPeople !== false)
-      ? currentItem.mentionedUsers || []
-      : [];
-  const visibleEntityMentions = Array.isArray(currentItem.entityMentions)
+  const rawMentionedUsers = Array.isArray(currentItem.mentionedUsers) ? currentItem.mentionedUsers : [];
+  const rawEntityMentions = Array.isArray(currentItem.entityMentions)
     ? currentItem.entityMentions.filter((em) => em && em.entityId && em.name)
     : [];
+
+  const visibleMentionedUsers = Boolean(currentGroup.isOwn)
+    ? rawMentionedUsers
+    : rawMentionedUsers.filter(
+        (m) => currentItem.showMentionedPeople !== false && m.isVisible !== false
+      );
+  const visibleEntityMentions = Boolean(currentGroup.isOwn)
+    ? rawEntityMentions
+    : rawEntityMentions.filter((em) => em.isVisible !== false);
   const hasAnyVisibleMentions =
     visibleMentionedUsers.length > 0 || visibleEntityMentions.length > 0;
+  const hasAnyMentionsForSheet = hasAnyVisibleMentions;
+
+  async function handleUpdateMentionsVisibility(
+    payload: {
+      action?: 'hide_all' | 'show_all';
+      targetKind?: 'user' | 'player' | 'entity';
+      targetId?: string;
+      entityType?: 'team' | 'academy' | 'tournament';
+      isVisible?: boolean;
+    },
+    busyKey: string
+  ) {
+    if (!currentItem || !currentGroup?.isOwn || updatingVisibilityKey) return;
+    setUpdatingVisibilityKey(busyKey);
+    try {
+      const updated = await communityService.updateHuddleMentionsVisibility(currentItem.id, payload);
+      setSessionGroups((prev) =>
+        prev.map((g) => ({
+          ...g,
+          items: g.items.map((it) =>
+            it.id === currentItem.id
+              ? {
+                  ...it,
+                  showMentionedPeople: updated.showMentionedPeople,
+                  mentionedUsers: updated.mentionedUsers,
+                  entityMentions: updated.entityMentions,
+                }
+              : it
+          ),
+        }))
+      );
+    } catch {
+      // keep previous state on error
+    } finally {
+      setUpdatingVisibilityKey(null);
+    }
+  }
 
   const reshareCreator = currentItem.sharedFromHuddle || null;
   const reshareCreatorHref = reshareCreator
@@ -824,13 +1042,12 @@ export function HuddleViewerModal({
     >
       <div
         ref={cardRef}
-        key={`story-group-${currentGroup.author.id}`}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={(e) => finishPointerGesture(e, false)}
         onPointerCancel={(e) => finishPointerGesture(e, true)}
         onPointerLeave={(e) => {
-          if (gestureRef.current?.lock !== 'down') {
+          if (gestureRef.current && gestureRef.current.lock === 'none') {
             finishPointerGesture(e, true);
           }
         }}
@@ -873,16 +1090,18 @@ export function HuddleViewerModal({
         <div className="absolute top-0 left-0 right-0 z-20 p-3 bg-gradient-to-b from-black/75 to-transparent space-y-2.5 safe-pt">
           <div className="flex items-center gap-1">
             {currentGroup.items.map((it, idx) => (
-              <div key={it.id} className="flex-1 h-1 rounded-full bg-white/30 overflow-hidden">
+              <div key={it.id} className="flex-1 h-[3px] rounded-full bg-white/30 overflow-hidden">
                 <div
-                  className="h-full bg-white transition-all duration-75"
+                  ref={idx === safeItemIndex ? activeProgressFillRef : undefined}
+                  className="h-full w-full bg-white will-change-transform"
                   style={{
-                    width:
+                    transformOrigin: 'left center',
+                    transform:
                       idx < safeItemIndex
-                        ? '100%'
+                        ? 'scaleX(1)'
                         : idx === safeItemIndex
-                          ? `${Math.min(100, Math.max(0, progress))}%`
-                          : '0%',
+                          ? `scaleX(${(Math.min(100, Math.max(0, progressValueRef.current || progress)) / 100).toFixed(4)})`
+                          : 'scaleX(0)',
                   }}
                 />
               </div>
@@ -1062,11 +1281,14 @@ export function HuddleViewerModal({
                           setVideoBuffering(false);
                         }}
                         onWaiting={() => setVideoBuffering(true)}
-                        onError={() => setVideoBuffering(false)}
+                        onError={() => {
+                          setVideoBuffering(false);
+                          setMediaError(true);
+                        }}
                         onTimeUpdate={(e) => {
                           const v = e.currentTarget;
                           if (mediaReady && !isTimerStopped && v.duration > 0) {
-                            setProgress((v.currentTime / v.duration) * 100);
+                            setActiveProgressDom((v.currentTime / v.duration) * 100);
                           }
                         }}
                         onEnded={() => {
@@ -1088,8 +1310,14 @@ export function HuddleViewerModal({
                     showRetryButton
                     showSkeleton={false}
                     draggable={false}
-                    onLoadSuccess={() => setMediaReady(true)}
-                    onLoadError={() => setMediaReady(false)}
+                    onLoadSuccess={() => {
+                      setMediaReady(true);
+                      setMediaError(false);
+                    }}
+                    onLoadError={() => {
+                      setMediaReady(false);
+                      setMediaError(true);
+                    }}
                     className="w-full h-full bg-black"
                     imgClassName="w-full h-full object-cover bg-black"
                     fallbackClassName="bg-black text-white/70"
@@ -1169,11 +1397,12 @@ export function HuddleViewerModal({
                   onWaiting={() => setVideoBuffering(true)}
                   onError={() => {
                     setVideoBuffering(false);
+                    setMediaError(true);
                   }}
                   onTimeUpdate={(e) => {
                     const v = e.currentTarget;
                     if (mediaReady && !isTimerStopped && v.duration > 0) {
-                      setProgress((v.currentTime / v.duration) * 100);
+                      setActiveProgressDom((v.currentTime / v.duration) * 100);
                     }
                   }}
                   onEnded={() => {
@@ -1195,8 +1424,14 @@ export function HuddleViewerModal({
               showRetryButton
               showSkeleton={false}
               draggable={false}
-              onLoadSuccess={() => setMediaReady(true)}
-              onLoadError={() => setMediaReady(false)}
+              onLoadSuccess={() => {
+                setMediaError(false);
+                setMediaReady(true);
+              }}
+              onLoadError={() => {
+                setMediaReady(false);
+                setMediaError(true);
+              }}
               className="w-full h-full bg-black"
               imgClassName="w-full h-full object-contain bg-black"
               fallbackClassName="bg-black text-white/70"
@@ -1210,6 +1445,38 @@ export function HuddleViewerModal({
               </div>
             </div>
           )}
+
+          {mediaError && currentItem.mediaType === 'video' && (
+            <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 bg-black/80 px-6 text-center text-white">
+              <p className="text-sm font-semibold">Unable to load video</p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMediaError(false);
+                  setMediaReady(false);
+                  setVideoBuffering(true);
+                  videoRef.current?.load();
+                  videoRef.current?.play().catch(() => {});
+                }}
+                className="inline-flex items-center gap-2 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] px-4 py-2 text-xs font-bold text-white cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
+            </div>
+          )}
+
+          {heartBursts.map((burst) => (
+            <span
+              key={burst.id}
+              aria-hidden="true"
+              style={{ left: `${burst.x}px`, top: `${burst.y}px` }}
+              className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 animate-ping"
+            >
+              <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-[0_6px_18px_rgba(244,63,94,0.65)]" />
+            </span>
+          ))}
 
           {nextPreloadItem?.mediaType === 'video' && nextPreloadItem.mediaUrl && (
             <video
@@ -1473,7 +1740,7 @@ export function HuddleViewerModal({
                 />
               </div>
               <div
-                className={`px-5 pt-2 pb-3 flex items-center justify-between shrink-0 border-b ${
+                className={`px-5 pt-2 pb-3 flex items-center justify-between gap-2 shrink-0 border-b ${
                   isDarkArena ? 'border-white/[0.08]' : 'border-slate-100'
                 }`}
               >
@@ -1481,30 +1748,54 @@ export function HuddleViewerModal({
                   <h3 className="font-display text-lg font-extrabold tracking-tight">
                     {visibleEntityMentions.length > 0 ? 'Mentions' : 'Mentioned People'}
                   </h3>
-                  {currentGroup.isOwn &&
-                    visibleMentionedUsers.length > 0 &&
-                    currentItem.showMentionedPeople === false && (
-                      <p
-                        className={`text-[11px] font-medium ${
-                          isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                  {currentGroup.isOwn && (
+                    <p
+                      className={`text-[11px] font-medium ${
+                        isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      Toggle each mention individually or hide/show all
+                    </p>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {currentGroup.isOwn && (
+                    <>
+                      <button
+                        type="button"
+                        disabled={Boolean(updatingVisibilityKey)}
+                        onClick={() => void handleUpdateMentionsVisibility({ action: 'hide_all' }, 'hide_all')}
+                        className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition cursor-pointer disabled:opacity-50 ${
+                          isDarkArena
+                            ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                            : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
                         }`}
                       >
-                        People hidden from other viewers · Teams, Academies &amp; Tournaments stay visible
-                      </p>
-                    )}
+                        Hide All
+                      </button>
+                      <button
+                        type="button"
+                        disabled={Boolean(updatingVisibilityKey)}
+                        onClick={() => void handleUpdateMentionsVisibility({ action: 'show_all' }, 'show_all')}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-bold bg-[#FF6B00] text-white hover:bg-[#EA580C] transition cursor-pointer disabled:opacity-50"
+                      >
+                        Show All
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setMentionsOpen(false)}
+                    aria-label="Close Mentions"
+                    className={`p-1.5 rounded-full transition cursor-pointer ${
+                      isDarkArena
+                        ? 'text-slate-400 hover:bg-white/10 hover:text-white'
+                        : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
+                    }`}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setMentionsOpen(false)}
-                  aria-label="Close Mentions"
-                  className={`p-1.5 rounded-full transition cursor-pointer ${
-                    isDarkArena
-                      ? 'text-slate-400 hover:bg-white/10 hover:text-white'
-                      : 'text-slate-500 hover:bg-slate-100 hover:text-slate-900'
-                  }`}
-                >
-                  <X className="w-4 h-4" />
-                </button>
               </div>
               <div className="flex-1 overflow-y-auto overscroll-contain px-3 py-2 space-y-2">
                 {visibleEntityMentions.length > 0 && (
@@ -1519,6 +1810,8 @@ export function HuddleViewerModal({
                       </p>
                     )}
                     {visibleEntityMentions.map((em, idx) => {
+                      const isVis = em.isVisible !== false;
+                      const busyKey = `entity:${em.entityType}:${em.entityId}`;
                       const targetHref =
                         em.entityType === 'team'
                           ? `/teams/${encodeURIComponent(em.entityId)}`
@@ -1538,18 +1831,20 @@ export function HuddleViewerModal({
                             ? 'Academy'
                             : 'Tournament';
                       return (
-                        <button
+                        <div
                           key={`${em.entityType}:${em.entityId}:${idx}`}
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            navigateFromViewer(targetHref);
-                          }}
-                          className={`w-full text-left flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl transition cursor-pointer ${
-                            isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
-                          }`}
+                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-2xl transition ${
+                            !isVis ? 'opacity-60' : ''
+                          } ${isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'}`}
                         >
-                          <div className="flex items-center gap-3 min-w-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              navigateFromViewer(targetHref);
+                            }}
+                            className="flex-1 min-w-0 text-left flex items-center gap-3 cursor-pointer"
+                          >
                             <AppImage
                               src={em.logoUrl}
                               name={em.name}
@@ -1587,11 +1882,47 @@ export function HuddleViewerModal({
                               >
                                 <Icon className="w-3 h-3 text-[#FF6B00] shrink-0" />
                                 <span>{em.subtitle || typeLabel}</span>
+                                {!isVis && <span className="text-amber-500 font-semibold">· Hidden</span>}
                               </p>
                             </div>
-                          </div>
-                          <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
-                        </button>
+                          </button>
+                          {currentGroup.isOwn ? (
+                            <button
+                              type="button"
+                              disabled={updatingVisibilityKey === busyKey}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleUpdateMentionsVisibility(
+                                  {
+                                    targetKind: 'entity',
+                                    entityType: em.entityType,
+                                    targetId: em.entityId,
+                                    isVisible: !isVis,
+                                  },
+                                  busyKey
+                                );
+                              }}
+                              aria-label={isVis ? `Hide ${em.name}` : `Show ${em.name}`}
+                              className={`min-h-[36px] min-w-[36px] rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition ${
+                                isVis
+                                  ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-500'
+                                  : isDarkArena
+                                    ? 'border-white/15 bg-white/5 text-slate-400'
+                                    : 'border-slate-200 bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {updatingVisibilityKey === busyKey ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : isVis ? (
+                                <Eye className="w-4 h-4" />
+                              ) : (
+                                <EyeOff className="w-4 h-4" />
+                              )}
+                            </button>
+                          ) : (
+                            <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
+                          )}
+                        </div>
                       );
                     })}
                   </div>
@@ -1609,6 +1940,10 @@ export function HuddleViewerModal({
                       </p>
                     )}
                     {visibleMentionedUsers.map((person) => {
+                      const isVis =
+                        currentItem.showMentionedPeople !== false && person.isVisible !== false;
+                      const personTargetId = person.userId || person.playerProfileId || person.id;
+                      const busyKey = `person:${personTargetId}`;
                       const targetHref = person.username
                         ? `/u/${encodeURIComponent(person.username)}`
                         : person.userId
@@ -1616,63 +1951,97 @@ export function HuddleViewerModal({
                           : person.playerProfileId
                             ? `/players/${encodeURIComponent(person.playerProfileId)}`
                             : null;
-                      const rowInner = (
-                        <>
-                          <div className="flex items-center gap-3 min-w-0">
-                            <AppImage
-                              src={person.avatarUrl}
-                              name={person.name}
-                              alt={person.name}
-                              variant="avatar"
-                              maxWidth={112}
-                              showSkeleton={false}
-                              className={`w-11 h-11 rounded-full shrink-0 text-sm font-bold border ${
-                                isDarkArena ? 'border-white/15' : 'border-slate-200'
+                      const rowContent = (
+                        <div className="flex items-center gap-3 min-w-0">
+                          <AppImage
+                            src={person.avatarUrl}
+                            name={person.name}
+                            alt={person.name}
+                            variant="avatar"
+                            maxWidth={112}
+                            showSkeleton={false}
+                            className={`w-11 h-11 rounded-full shrink-0 text-sm font-bold border ${
+                              isDarkArena ? 'border-white/15' : 'border-slate-200'
+                            }`}
+                            fallbackClassName="bg-[#FF6B00] text-white"
+                          />
+                          <div className="min-w-0">
+                            <p
+                              className={`text-sm font-bold truncate ${
+                                isDarkArena ? 'text-white' : 'text-slate-900'
                               }`}
-                              fallbackClassName="bg-[#FF6B00] text-white"
-                            />
-                            <div className="min-w-0">
-                              <p
-                                className={`text-sm font-bold truncate ${
-                                  isDarkArena ? 'text-white' : 'text-slate-900'
-                                }`}
-                              >
-                                {person.username || person.name}
-                              </p>
-                              <p
-                                className={`text-xs truncate ${
-                                  isDarkArena ? 'text-slate-400' : 'text-slate-500'
-                                }`}
-                              >
-                                {person.name}
-                              </p>
-                            </div>
+                            >
+                              {person.username || person.name}
+                            </p>
+                            <p
+                              className={`text-xs truncate ${
+                                isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                              }`}
+                            >
+                              {person.name}
+                              {!isVis && currentGroup.isOwn ? ' · Hidden' : ''}
+                            </p>
                           </div>
-                          <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
-                        </>
+                        </div>
                       );
 
-                      return targetHref ? (
-                        <Link
-                          key={person.id}
-                          to={targetHref}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setTimerStoppedByButton(true);
-                            onClose();
-                          }}
-                          className={`flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl transition ${
-                            isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'
-                          }`}
-                        >
-                          {rowInner}
-                        </Link>
-                      ) : (
+                      return (
                         <div
                           key={person.id}
-                          className="flex items-center justify-between gap-3 px-2.5 py-2.5 rounded-2xl"
+                          className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-2xl transition ${
+                            !isVis ? 'opacity-60' : ''
+                          } ${isDarkArena ? 'hover:bg-white/[0.06]' : 'hover:bg-slate-50'}`}
                         >
-                          {rowInner}
+                          {targetHref ? (
+                            <Link
+                              to={targetHref}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setTimerStoppedByButton(true);
+                                onClose();
+                              }}
+                              className="flex-1 min-w-0"
+                            >
+                              {rowContent}
+                            </Link>
+                          ) : (
+                            <div className="flex-1 min-w-0">{rowContent}</div>
+                          )}
+                          {currentGroup.isOwn ? (
+                            <button
+                              type="button"
+                              disabled={updatingVisibilityKey === busyKey}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void handleUpdateMentionsVisibility(
+                                  {
+                                    targetKind: person.userId ? 'user' : 'player',
+                                    targetId: personTargetId,
+                                    isVisible: !isVis,
+                                  },
+                                  busyKey
+                                );
+                              }}
+                              aria-label={isVis ? `Hide ${person.name}` : `Show ${person.name}`}
+                              className={`min-h-[36px] min-w-[36px] rounded-full border flex items-center justify-center shrink-0 cursor-pointer transition ${
+                                isVis
+                                  ? 'border-emerald-500/40 bg-emerald-500/12 text-emerald-500'
+                                  : isDarkArena
+                                    ? 'border-white/15 bg-white/5 text-slate-400'
+                                    : 'border-slate-200 bg-slate-100 text-slate-500'
+                              }`}
+                            >
+                              {updatingVisibilityKey === busyKey ? (
+                                <Loader2 className="w-4 h-4 animate-spin" />
+                              ) : isVis ? (
+                                <Eye className="w-4 h-4" />
+                              ) : (
+                                <EyeOff className="w-4 h-4" />
+                              )}
+                            </button>
+                          ) : (
+                            <ChevronRight className="w-4 h-4 shrink-0 text-slate-400" />
+                          )}
                         </div>
                       );
                     })}

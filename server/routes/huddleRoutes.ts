@@ -83,17 +83,58 @@ function serializeHuddleItem(h: any, viewedByMe: boolean, viewerId = '') {
   const isOwner = Boolean(viewerId && String(h.authorUserId) === viewerId);
   const showMentionedPeople = h.showMentionedPeople !== false;
   const rawMentions: any[] = Array.isArray(h.mentionedUsers) ? h.mentionedUsers : [];
-  const exposedMentions =
-    isOwner || showMentionedPeople
-      ? rawMentions.map((m) => ({
-          id: m.userId ? String(m.userId) : String(m.playerProfileId || ''),
-          userId: m.userId ? String(m.userId) : null,
-          playerProfileId: m.playerProfileId ? String(m.playerProfileId) : null,
-          name: m.name || 'Athlete',
-          username: m.username || '',
-          avatarUrl: m.avatarUrl || '',
-        }))
-      : [];
+  const exposedMentions = rawMentions
+    .filter((m) => {
+      if (!m) return false;
+      if (isOwner) return true;
+      return showMentionedPeople && m.isVisible !== false;
+    })
+    .map((m) => ({
+      id: m.userId ? String(m.userId) : String(m.playerProfileId || ''),
+      userId: m.userId ? String(m.userId) : null,
+      playerProfileId: m.playerProfileId ? String(m.playerProfileId) : null,
+      name: m.name || 'Athlete',
+      username: m.username || '',
+      avatarUrl: m.avatarUrl || '',
+      isVisible: m.isVisible !== false,
+      ...(typeof m.x === 'number' && Number.isFinite(m.x) ? { x: m.x } : {}),
+      ...(typeof m.y === 'number' && Number.isFinite(m.y) ? { y: m.y } : {}),
+      ...(typeof m.scale === 'number' && Number.isFinite(m.scale) ? { scale: m.scale } : {}),
+      ...(typeof m.rotation === 'number' && Number.isFinite(m.rotation) ? { rotation: m.rotation } : {}),
+      ...(m.styleVariant ? { styleVariant: String(m.styleVariant) } : {}),
+    }));
+
+  const rawEntityMentions: any[] = Array.isArray(h.entityMentions) ? h.entityMentions : [];
+  const exposedEntityMentions = rawEntityMentions
+    .filter((em: any) => {
+      if (!em || !(em.entityId || em.id)) return false;
+      if (!['team', 'academy', 'tournament'].includes(String(em.entityType || '').toLowerCase())) {
+        return false;
+      }
+      if (isOwner) return true;
+      return em.isVisible !== false;
+    })
+    .map((em: any) => {
+      const xNum = Number(em.x);
+      const yNum = Number(em.y);
+      const scaleNum = Number(em.scale);
+      const rotNum = Number(em.rotation);
+      return {
+        entityType: String(em.entityType).toLowerCase() as 'team' | 'academy' | 'tournament',
+        entityId: String(em.entityId || em.id),
+        name: em.name || '',
+        logoUrl: em.logoUrl || '',
+        subtitle: em.subtitle || '',
+        sportType: em.sportType || '',
+        isVerified: Boolean(em.isVerified),
+        isVisible: em.isVisible !== false,
+        x: Number.isFinite(xNum) ? xNum : 50,
+        y: Number.isFinite(yNum) ? yNum : 58,
+        scale: Number.isFinite(scaleNum) && scaleNum > 0 ? scaleNum : 1,
+        rotation: Number.isFinite(rotNum) ? rotNum : 0,
+        styleVariant: em.styleVariant || 'glass-dark',
+      };
+    });
 
   return {
     id: String(h._id),
@@ -115,30 +156,7 @@ function serializeHuddleItem(h: any, viewedByMe: boolean, viewerId = '') {
     linkedAcademyId: h.linkedAcademyId ? String(h.linkedAcademyId) : null,
     showMentionedPeople,
     mentionedUsers: exposedMentions,
-    entityMentions: Array.isArray(h.entityMentions)
-      ? h.entityMentions
-          .filter((em: any) => em && (em.entityId || em.id) && ['team', 'academy', 'tournament'].includes(String(em.entityType || '').toLowerCase()))
-          .map((em: any) => {
-            const xNum = Number(em.x);
-            const yNum = Number(em.y);
-            const scaleNum = Number(em.scale);
-            const rotNum = Number(em.rotation);
-            return {
-              entityType: String(em.entityType).toLowerCase() as 'team' | 'academy' | 'tournament',
-              entityId: String(em.entityId || em.id),
-              name: em.name || '',
-              logoUrl: em.logoUrl || '',
-              subtitle: em.subtitle || '',
-              sportType: em.sportType || '',
-              isVerified: Boolean(em.isVerified),
-              x: Number.isFinite(xNum) ? xNum : 50,
-              y: Number.isFinite(yNum) ? yNum : 58,
-              scale: Number.isFinite(scaleNum) && scaleNum > 0 ? scaleNum : 1,
-              rotation: Number.isFinite(rotNum) ? rotNum : 0,
-              styleVariant: em.styleVariant || 'glass-dark',
-            };
-          })
-      : [],
+    entityMentions: exposedEntityMentions,
     interactiveStickers: Array.isArray(h.interactiveStickers) ? h.interactiveStickers : [],
     replayGroupId: h.replayGroupId || '',
     replayOrder: h.replayOrder ?? null,
@@ -204,14 +222,44 @@ async function resolveVerifiedHuddleMentions(
 
   const userIds = new Set<string>();
   const playerIds = new Set<string>();
+  const metaByKey = new Map<string, {
+    isVisible: boolean;
+    x?: number;
+    y?: number;
+    scale?: number;
+    rotation?: number;
+    styleVariant?: string;
+  }>();
+
+  const extractMeta = (item: any) => {
+    const x = Number(item.x);
+    const y = Number(item.y);
+    const scale = Number(item.scale);
+    const rotation = Number(item.rotation);
+    return {
+      isVisible: item.isVisible !== false,
+      ...(Number.isFinite(x) ? { x: Math.max(5, Math.min(95, Number(x.toFixed(3)))) } : {}),
+      ...(Number.isFinite(y) ? { y: Math.max(8, Math.min(92, Number(y.toFixed(3)))) } : {}),
+      ...(Number.isFinite(scale) && scale > 0 ? { scale: Math.max(0.5, Math.min(2.5, Number(scale.toFixed(3)))) } : {}),
+      ...(Number.isFinite(rotation) ? { rotation: Math.max(-180, Math.min(180, Number(rotation.toFixed(2)))) } : {}),
+      ...(typeof item.styleVariant === 'string' && item.styleVariant.trim()
+        ? { styleVariant: sanitizeText(item.styleVariant, 40) }
+        : {}),
+    };
+  };
 
   for (const item of rawMentions.slice(0, 30)) {
     if (!item || typeof item !== 'object') continue;
     const rawId = String((item as any).id || (item as any).userId || '').trim();
     const kind = (item as any).kind === 'player' ? 'player' : 'user';
     if (!mongoose.Types.ObjectId.isValid(rawId)) continue;
-    if (kind === 'player') playerIds.add(rawId);
-    else userIds.add(rawId);
+    if (kind === 'player') {
+      playerIds.add(rawId);
+      metaByKey.set(`player:${rawId}`, extractMeta(item));
+    } else {
+      userIds.add(rawId);
+      metaByKey.set(`user:${rawId}`, extractMeta(item));
+    }
   }
 
   const resolved: IHuddleMentionedUser[] = [];
@@ -223,10 +271,15 @@ async function resolveVerifiedHuddleMentions(
       .select('userId fullName profilePhotoUrl')
       .lean();
     for (const p of profiles) {
+      const pid = String(p._id);
+      const pMeta = metaByKey.get(`player:${pid}`);
       if (p.userId && mongoose.Types.ObjectId.isValid(String(p.userId))) {
-        userIds.add(String(p.userId));
+        const linkedUid = String(p.userId);
+        userIds.add(linkedUid);
+        if (pMeta && !metaByKey.has(`user:${linkedUid}`)) {
+          metaByKey.set(`user:${linkedUid}`, pMeta);
+        }
       } else {
-        const pid = String(p._id);
         if (!seenPlayerIds.has(pid)) {
           seenPlayerIds.add(pid);
           resolved.push({
@@ -235,6 +288,12 @@ async function resolveVerifiedHuddleMentions(
             name: sanitizeText(p.fullName || 'Player', 120),
             username: '',
             avatarUrl: p.profilePhotoUrl ? sanitizeImageUrl(p.profilePhotoUrl) : '',
+            isVisible: pMeta?.isVisible ?? true,
+            ...(pMeta?.x !== undefined ? { x: pMeta.x } : {}),
+            ...(pMeta?.y !== undefined ? { y: pMeta.y } : {}),
+            ...(pMeta?.scale !== undefined ? { scale: pMeta.scale } : {}),
+            ...(pMeta?.rotation !== undefined ? { rotation: pMeta.rotation } : {}),
+            ...(pMeta?.styleVariant ? { styleVariant: pMeta.styleVariant } : {}),
           });
         }
       }
@@ -258,12 +317,19 @@ async function resolveVerifiedHuddleMentions(
       if (u.suspendedUntil && new Date(u.suspendedUntil).getTime() > Date.now()) continue;
       if ((u.blockedUserIds || []).some((bid: any) => String(bid) === authorId)) continue;
       seenUserIds.add(uid);
+      const uMeta = metaByKey.get(`user:${uid}`);
       resolved.push({
         userId: new mongoose.Types.ObjectId(uid),
         playerProfileId: null,
         name: sanitizeText(u.name || u.username || 'Athlete', 120),
         username: sanitizeText(u.username || '', 60),
         avatarUrl: u.avatarUrl ? sanitizeImageUrl(u.avatarUrl) : '',
+        isVisible: uMeta?.isVisible ?? true,
+        ...(uMeta?.x !== undefined ? { x: uMeta.x } : {}),
+        ...(uMeta?.y !== undefined ? { y: uMeta.y } : {}),
+        ...(uMeta?.scale !== undefined ? { scale: uMeta.scale } : {}),
+        ...(uMeta?.rotation !== undefined ? { rotation: uMeta.rotation } : {}),
+        ...(uMeta?.styleVariant ? { styleVariant: uMeta.styleVariant } : {}),
       });
     }
   }
@@ -1413,6 +1479,111 @@ router.get('/community/huddles/:id/viewers', authenticate, async (req: Authentic
     res.status(500).json({ message: 'Failed to load viewers.' });
   }
 });
+
+// Owner-only: update individual mention visibility or hide/show all mentions
+router.patch(
+  '/community/huddles/:id/mentions-visibility',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    setNoStoreHeaders(res);
+    try {
+      const huddleId = String(req.params.id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(huddleId)) {
+        res.status(404).json({ message: 'Huddle not found.' });
+        return;
+      }
+
+      const huddle: any = await Huddle.findById(huddleId);
+      if (!huddle || huddle.isDeleted) {
+        res.status(404).json({ message: 'Huddle not found.' });
+        return;
+      }
+      if (String(huddle.authorUserId) !== String(req.user!._id)) {
+        res.status(403).json({ message: 'Only the story owner can manage mention visibility.' });
+        return;
+      }
+
+      const action = typeof req.body.action === 'string' ? req.body.action.trim() : '';
+      const targetKind = typeof req.body.targetKind === 'string' ? req.body.targetKind.trim() : '';
+      const targetId = typeof req.body.targetId === 'string' ? req.body.targetId.trim() : '';
+      const entityType = typeof req.body.entityType === 'string' ? req.body.entityType.trim().toLowerCase() : '';
+
+      const nextMentionedUsers = Array.isArray(huddle.mentionedUsers)
+        ? huddle.mentionedUsers.map((m: any) => (m.toObject ? m.toObject() : { ...m }))
+        : [];
+      const nextEntityMentions = Array.isArray(huddle.entityMentions)
+        ? huddle.entityMentions.map((em: any) => (em.toObject ? em.toObject() : { ...em }))
+        : [];
+
+      let nextShowPeople = huddle.showMentionedPeople !== false;
+      let changed = false;
+
+      if (action === 'hide_all' || action === 'show_all') {
+        const flag = action === 'show_all';
+        nextShowPeople = flag;
+        for (const m of nextMentionedUsers) m.isVisible = flag;
+        for (const em of nextEntityMentions) em.isVisible = flag;
+        changed = true;
+      } else {
+        if (typeof req.body.showMentionedPeople === 'boolean') {
+          nextShowPeople = req.body.showMentionedPeople;
+          changed = true;
+        }
+        if (targetId && typeof req.body.isVisible === 'boolean') {
+          if (targetKind === 'entity') {
+            for (const em of nextEntityMentions) {
+              const matchesId = String(em.entityId || '') === targetId;
+              const matchesType = !entityType || String(em.entityType || '').toLowerCase() === entityType;
+              if (matchesId && matchesType) {
+                em.isVisible = req.body.isVisible;
+                changed = true;
+              }
+            }
+          } else {
+            for (const m of nextMentionedUsers) {
+              const uid = m.userId ? String(m.userId) : '';
+              const pid = m.playerProfileId ? String(m.playerProfileId) : '';
+              if (uid === targetId || pid === targetId) {
+                m.isVisible = req.body.isVisible;
+                if (req.body.isVisible && !nextShowPeople) {
+                  nextShowPeople = true;
+                }
+                changed = true;
+              }
+            }
+          }
+        }
+      }
+
+      if (!changed) {
+        res.status(400).json({ message: 'No valid mention visibility change provided.' });
+        return;
+      }
+
+      huddle.showMentionedPeople = nextShowPeople;
+      huddle.mentionedUsers = nextMentionedUsers;
+      huddle.entityMentions = nextEntityMentions;
+      huddle.markModified?.('mentionedUsers');
+      huddle.markModified?.('entityMentions');
+      await huddle.save();
+
+      const plain = huddle.toObject ? huddle.toObject() : huddle;
+      const viewerId = String(req.user!._id);
+      emitCommunityEvent('community:huddle:updated', {
+        huddleId: String(huddle._id),
+        authorUserId: viewerId,
+      });
+
+      res.json({
+        ok: true,
+        huddle: serializeHuddleItem(plain, true, viewerId),
+      });
+    } catch (err) {
+      console.error('[Huddles] Mention visibility update error:', err);
+      res.status(500).json({ message: 'Failed to update mention visibility.' });
+    }
+  }
+);
 
 // Manual delete Huddle (immediate cloud media deletion + DB cleanup)
 router.delete('/community/huddles/:id', authenticate, async (req: AuthenticatedRequest, res: Response) => {

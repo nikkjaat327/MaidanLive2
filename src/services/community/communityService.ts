@@ -51,6 +51,52 @@ export interface SocialAuthorSummary {
   followsMe?: boolean;
 }
 
+export type SocialTagEntityType =
+  | 'user'
+  | 'player'
+  | 'team'
+  | 'tournament'
+  | 'academy'
+  | 'match';
+
+export interface SocialCaptionMention {
+  entityType: SocialTagEntityType;
+  entityId: string;
+  displayName: string;
+  username?: string;
+  avatarUrl?: string;
+  isVerified?: boolean;
+}
+
+export interface SocialMediaTag {
+  id: string;
+  mediaIndex: number;
+  entityType: SocialTagEntityType;
+  entityId: string;
+  displayName: string;
+  username?: string;
+  avatarUrl?: string;
+  isVerified?: boolean;
+  x: number;
+  y: number;
+  scale?: number;
+  rotation?: number;
+  styleVariant?: string;
+  isVisible: boolean;
+  approvalStatus?: 'approved' | 'pending' | 'rejected';
+}
+
+export interface SocialEntitySearchResult {
+  key: string;
+  entityType: SocialTagEntityType;
+  entityId: string;
+  displayName: string;
+  username: string;
+  subtitle: string;
+  avatarUrl: string;
+  isVerified: boolean;
+}
+
 export interface SocialPostData {
   id: string;
   _id?: string;
@@ -107,6 +153,9 @@ export interface SocialPostData {
     matchDate?: string;
     city?: string;
   };
+  captionMentions?: SocialCaptionMention[];
+  mediaTags?: SocialMediaTag[];
+  showMediaTags?: boolean;
   targetRoute: string;
   hashtags: string[];
   likesCount: number;
@@ -233,6 +282,18 @@ export const communityService = {
     return data;
   },
 
+  async searchSocialEntities(
+    q: string,
+    category: 'all' | SocialTagEntityType = 'all',
+    limit = 12
+  ): Promise<SocialEntitySearchResult[]> {
+    const { data } = await customerApi.get<{ results: SocialEntitySearchResult[] }>(
+      '/community/entity-search',
+      { params: { q: q.trim(), category, limit } }
+    );
+    return Array.isArray(data?.results) ? data.results : [];
+  },
+
   async listPosts(
     params: {
       category?: string;
@@ -277,6 +338,9 @@ export const communityService = {
     linkedPlayerId?: string | null;
     linkedPlayerProfileId?: string | null;
     tournamentMeta?: SocialPostData['tournamentMeta'];
+    captionMentions?: SocialCaptionMention[];
+    mediaTags?: SocialMediaTag[];
+    showMediaTags?: boolean;
   }): Promise<SocialPostData> {
     const { data } = await customerApi.post<{ post: SocialPostData }>('/community/posts', payload);
     return data.post;
@@ -291,10 +355,29 @@ export const communityService = {
       location?: string;
       mediaItems?: SocialMediaItem[];
       tournamentMeta?: SocialPostData['tournamentMeta'];
+      captionMentions?: SocialCaptionMention[];
+      mediaTags?: SocialMediaTag[];
+      showMediaTags?: boolean;
     }
   ): Promise<SocialPostData> {
     const { data } = await customerApi.patch<{ post: SocialPostData }>(
       `/community/posts/${postId}`,
+      payload
+    );
+    return data.post;
+  },
+
+  async updatePostTagsVisibility(
+    postId: string,
+    payload: {
+      action?: 'hide_all' | 'show_all';
+      tagId?: string;
+      isVisible?: boolean;
+      showMediaTags?: boolean;
+    }
+  ): Promise<SocialPostData> {
+    const { data } = await customerApi.patch<{ ok: boolean; post: SocialPostData }>(
+      `/community/posts/${encodeURIComponent(postId)}/tags-visibility`,
       payload
     );
     return data.post;
@@ -636,6 +719,24 @@ export const communityService = {
       `/community/huddles/${huddleId}/viewers`
     );
     return data.viewers;
+  },
+
+  async updateHuddleMentionsVisibility(
+    huddleId: string,
+    payload: {
+      action?: 'hide_all' | 'show_all';
+      targetKind?: 'user' | 'player' | 'entity';
+      targetId?: string;
+      entityType?: 'team' | 'academy' | 'tournament';
+      isVisible?: boolean;
+      showMentionedPeople?: boolean;
+    }
+  ): Promise<HuddleItem> {
+    const { data } = await customerApi.patch<{ ok: boolean; huddle: HuddleItem }>(
+      `/community/huddles/${encodeURIComponent(huddleId)}/mentions-visibility`,
+      payload
+    );
+    return data.huddle;
   },
 
   async deleteHuddle(huddleId: string): Promise<void> {
@@ -2007,6 +2108,12 @@ export interface HuddleItem {
     name: string;
     username: string;
     avatarUrl: string;
+    isVisible?: boolean;
+    x?: number;
+    y?: number;
+    scale?: number;
+    rotation?: number;
+    styleVariant?: string;
   }>;
   entityMentions?: Array<{
     entityType: 'team' | 'academy' | 'tournament';
@@ -2016,6 +2123,7 @@ export interface HuddleItem {
     subtitle: string;
     sportType: string;
     isVerified: boolean;
+    isVisible?: boolean;
     x: number;
     y: number;
     scale: number;

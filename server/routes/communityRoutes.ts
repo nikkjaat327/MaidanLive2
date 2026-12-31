@@ -6,7 +6,13 @@ import {
   optionalAuthenticate,
   type AuthenticatedRequest,
 } from '../middleware/auth.ts';
-import { SocialPost, type SocialPostCategory } from '../models/SocialPost.ts';
+import {
+  SocialPost,
+  type ISocialCaptionMention,
+  type ISocialMediaTag,
+  type SocialPostCategory,
+  type SocialTagEntityType,
+} from '../models/SocialPost.ts';
 import { PostBookmark, PostLike } from '../models/PostEngagement.ts';
 import { PostComment } from '../models/PostComment.ts';
 import { UserFollow } from '../models/UserFollow.ts';
@@ -16,6 +22,7 @@ import { Academy } from '../models/Academy.ts';
 import { Team } from '../models/Team.ts';
 import { Player } from '../models/Player.ts';
 import { PlayerProfile } from '../models/PlayerProfile.ts';
+import { LiveStream } from '../models/LiveStream.ts';
 import {
   cleanupRemovedOrReplacedMediaItems,
   deleteStoredCommunityMedia,
@@ -50,6 +57,95 @@ function extractHashtags(text: string): string[] {
 function extractMentions(text: string): string[] {
   const matches = text.match(/@([a-zA-Z0-9._]{3,30})/g) || [];
   return Array.from(new Set(matches.map((m) => m.slice(1).toLowerCase()))).slice(0, 15);
+}
+
+const VALID_TAG_ENTITY_TYPES = new Set<SocialTagEntityType>([
+  'user',
+  'player',
+  'team',
+  'tournament',
+  'academy',
+  'match',
+]);
+
+function clampTagNum(val: unknown, min: number, max: number, fallback: number): number {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, Number(num.toFixed(2))));
+}
+
+function sanitizeCaptionMentions(raw: unknown): ISocialCaptionMention[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ISocialCaptionMention[] = [];
+  for (const item of raw.slice(0, 25)) {
+    if (!item || typeof item !== 'object') continue;
+    const entityType = String((item as any).entityType || '').toLowerCase() as SocialTagEntityType;
+    if (!VALID_TAG_ENTITY_TYPES.has(entityType)) continue;
+    const entityId = sanitizeText((item as any).entityId || (item as any).id, 80);
+    const displayName = sanitizeText((item as any).displayName || (item as any).name, 140);
+    if (!entityId || !displayName) continue;
+    const key = `${entityType}:${entityId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({
+      entityType,
+      entityId,
+      displayName,
+      username: sanitizeText((item as any).username || '', 60),
+      avatarUrl: (item as any).avatarUrl ? sanitizeImageUrl((item as any).avatarUrl) : '',
+      isVerified: Boolean((item as any).isVerified),
+    });
+  }
+  return out;
+}
+
+function sanitizeMediaTags(
+  raw: unknown,
+  authorUserId: mongoose.Types.ObjectId,
+  maxMediaIndex: number
+): ISocialMediaTag[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const out: ISocialMediaTag[] = [];
+  for (const item of raw.slice(0, 40)) {
+    if (!item || typeof item !== 'object') continue;
+    const entityType = String((item as any).entityType || '').toLowerCase() as SocialTagEntityType;
+    if (!VALID_TAG_ENTITY_TYPES.has(entityType)) continue;
+    const entityId = sanitizeText((item as any).entityId, 80);
+    const displayName = sanitizeText((item as any).displayName || (item as any).name, 140);
+    if (!entityId || !displayName) continue;
+    const rawIdx = Number((item as any).mediaIndex);
+    const safeMediaIndex =
+      Number.isInteger(rawIdx) && rawIdx >= 0 ? Math.min(Math.max(0, maxMediaIndex), rawIdx) : 0;
+    const rawId = sanitizeText((item as any).id, 64);
+    const tagId = rawId || `tag_${safeMediaIndex}_${entityType}_${entityId}`.slice(0, 64);
+    const dedupeKey = `${safeMediaIndex}:${entityType}:${entityId}`;
+    if (seen.has(dedupeKey)) continue;
+    seen.add(dedupeKey);
+    const approvalRaw = String((item as any).approvalStatus || 'approved').toLowerCase();
+    const approvalStatus =
+      approvalRaw === 'pending' || approvalRaw === 'rejected' ? approvalRaw : 'approved';
+    out.push({
+      id: tagId,
+      mediaIndex: safeMediaIndex,
+      entityType,
+      entityId,
+      displayName,
+      username: sanitizeText((item as any).username || '', 60),
+      avatarUrl: (item as any).avatarUrl ? sanitizeImageUrl((item as any).avatarUrl) : '',
+      isVerified: Boolean((item as any).isVerified),
+      x: clampTagNum((item as any).x, 6, 94, 50),
+      y: clampTagNum((item as any).y, 8, 92, 50),
+      scale: clampTagNum((item as any).scale, 0.5, 2.2, 1),
+      rotation: clampTagNum((item as any).rotation, -180, 180, 0),
+      styleVariant: sanitizeText((item as any).styleVariant || 'glass-dark', 40) || 'glass-dark',
+      isVisible: (item as any).isVisible !== false,
+      approvalStatus,
+      taggedBy: authorUserId,
+    });
+  }
+  return out;
 }
 
 function sanitizeMediaItems(rawItems: unknown): {
@@ -383,6 +479,49 @@ export async function hydratePosts(posts: any[], viewerUserId: string) {
           username: u.username || '',
           avatarUrl: u.avatarUrl || '',
         })),
+      captionMentions: Array.isArray(p.captionMentions)
+        ? p.captionMentions.map((cm: any) => ({
+            entityType: cm.entityType,
+            entityId: String(cm.entityId || ''),
+            displayName: cm.displayName || '',
+            username: cm.username || '',
+            avatarUrl: cm.avatarUrl || '',
+            isVerified: Boolean(cm.isVerified),
+          }))
+        : [],
+      showMediaTags: p.showMediaTags !== false,
+      mediaTags: (() => {
+        const isAuthorViewer = Boolean(viewerUserId && viewerUserId === aid);
+        const showAllMediaTags = p.showMediaTags !== false;
+        const rawTags: any[] = Array.isArray(p.mediaTags) ? p.mediaTags : [];
+        return rawTags
+          .filter((mt: any) => {
+            if (!mt || !mt.entityId) return false;
+            if (isAuthorViewer) return true;
+            return (
+              showAllMediaTags &&
+              mt.isVisible !== false &&
+              (mt.approvalStatus || 'approved') === 'approved'
+            );
+          })
+          .map((mt: any) => ({
+            id: String(mt.id || ''),
+            mediaIndex: Number.isFinite(Number(mt.mediaIndex)) ? Number(mt.mediaIndex) : 0,
+            entityType: mt.entityType,
+            entityId: String(mt.entityId || ''),
+            displayName: mt.displayName || '',
+            username: mt.username || '',
+            avatarUrl: mt.avatarUrl || '',
+            isVerified: Boolean(mt.isVerified),
+            x: typeof mt.x === 'number' ? mt.x : 50,
+            y: typeof mt.y === 'number' ? mt.y : 50,
+            scale: typeof mt.scale === 'number' ? mt.scale : 1,
+            rotation: typeof mt.rotation === 'number' ? mt.rotation : 0,
+            styleVariant: mt.styleVariant || 'glass-dark',
+            isVisible: mt.isVisible !== false,
+            approvalStatus: mt.approvalStatus || 'approved',
+          }));
+      })(),
       likesCount: Number(p.likesCount || 0),
       commentsCount: Number(p.commentsCount || 0),
       sharesCount: Number(p.sharesCount || 0),
@@ -443,6 +582,210 @@ router.get('/community/entity-options', authenticate, async (req: AuthenticatedR
   } catch (err) {
     console.error('[Community] entity-options error:', err);
     res.status(500).json({ message: 'Failed to load entity options.' });
+  }
+});
+
+// Unified real-DB search for universal sports entity tagging (Users, Players, Teams, Tournaments, Academies, Matches)
+router.get('/community/entity-search', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const q = sanitizeText(req.query.q, 60);
+    const category = String(req.query.category || 'all').trim().toLowerCase();
+    const limit = Math.min(20, Math.max(4, Number(req.query.limit) || 12));
+    const perBucket = category === 'all' ? Math.max(3, Math.ceil(limit / 4)) : limit;
+    const escaped = q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = escaped ? new RegExp(escaped, 'i') : null;
+
+    const viewerId = String(req.user!._id);
+    const viewerDoc: any = await User.findById(viewerId).select('blockedUserIds').lean();
+    const blockedByMe = new Set<string>((viewerDoc?.blockedUserIds || []).map(String));
+    const reverseBlocks = await User.find({ blockedUserIds: viewerId }).select('_id').lean();
+    for (const rb of reverseBlocks) blockedByMe.add(String((rb as any)._id));
+
+    const wantAll = category === 'all' || !VALID_TAG_ENTITY_TYPES.has(category as SocialTagEntityType);
+    const want = (t: SocialTagEntityType) => wantAll || category === t;
+
+    const [users, players, teams, tournaments, academies, matches] = await Promise.all([
+      want('user')
+        ? User.find({
+            isActive: true,
+            _id: { $ne: req.user!._id },
+            ...(regex
+              ? { $or: [{ name: regex }, { username: regex }, { usernameNormalized: regex }] }
+              : {}),
+          })
+            .select('name username avatarUrl city favoriteSport isPrivateProfile suspendedUntil')
+            .sort({ createdAt: -1 })
+            .limit(perBucket + 6)
+            .lean()
+        : [],
+      want('player')
+        ? PlayerProfile.find({
+            approvalStatus: 'APPROVED',
+            ...(regex ? { $or: [{ fullName: regex }, { uniquePlayerId: regex }, { city: regex }] } : {}),
+          })
+            .select('userId fullName uniquePlayerId profilePhotoUrl city state approvalStatus')
+            .sort({ createdAt: -1 })
+            .limit(perBucket)
+            .lean()
+        : [],
+      want('team')
+        ? Team.find({
+            status: { $ne: 'DELETED' },
+            ...(regex ? { $or: [{ name: regex }, { shortName: regex }, { city: regex }] } : {}),
+          })
+            .select('name shortName sportType city logoUrl')
+            .sort({ createdAt: -1 })
+            .limit(perBucket)
+            .lean()
+        : [],
+      want('tournament')
+        ? Tournament.find({
+            isPublished: true,
+            approvalStatus: 'APPROVED',
+            ...(regex ? { $or: [{ name: regex }, { location: regex }, { sportType: regex }] } : {}),
+          })
+            .select('name sportType location status logoUrl')
+            .sort({ createdAt: -1 })
+            .limit(perBucket)
+            .lean()
+        : [],
+      want('academy')
+        ? Academy.find({
+            approvalStatus: 'APPROVED',
+            ...(regex ? { $or: [{ name: regex }, { city: regex }, { state: regex }] } : {}),
+          })
+            .select('name city state logoUrl coverImageUrl')
+            .sort({ createdAt: -1 })
+            .limit(perBucket)
+            .lean()
+        : [],
+      want('match')
+        ? LiveStream.find(
+            regex
+              ? {
+                  $or: [
+                    { matchTitle: regex },
+                    { teamAName: regex },
+                    { teamBName: regex },
+                    { tournamentName: regex },
+                  ],
+                }
+              : {}
+          )
+            .select('matchTitle teamAName teamBName teamALogo gameName status tournamentName')
+            .sort({ status: -1, createdAt: -1 })
+            .limit(perBucket)
+            .lean()
+        : [],
+    ]);
+
+    const results: Array<{
+      key: string;
+      entityType: SocialTagEntityType;
+      entityId: string;
+      displayName: string;
+      username: string;
+      subtitle: string;
+      avatarUrl: string;
+      isVerified: boolean;
+    }> = [];
+
+    for (const u of users as any[]) {
+      const uid = String(u._id);
+      if (blockedByMe.has(uid)) continue;
+      if (u.suspendedUntil && new Date(u.suspendedUntil).getTime() > Date.now()) continue;
+      results.push({
+        key: `user:${uid}`,
+        entityType: 'user',
+        entityId: uid,
+        displayName: u.name || u.username || 'Athlete',
+        username: u.username || '',
+        subtitle: u.username ? `@${u.username}${u.city ? ` · ${u.city}` : ''}` : u.favoriteSport || 'User',
+        avatarUrl: u.avatarUrl || '',
+        isVerified: false,
+      });
+    }
+
+    for (const p of players as any[]) {
+      const pid = String(p._id);
+      results.push({
+        key: `player:${pid}`,
+        entityType: 'player',
+        entityId: pid,
+        displayName: p.fullName || 'Player',
+        username: p.uniquePlayerId || '',
+        subtitle: `Verified Player${p.city ? ` · ${p.city}` : ''}`,
+        avatarUrl: p.profilePhotoUrl || '',
+        isVerified: p.approvalStatus === 'APPROVED',
+      });
+    }
+
+    for (const tm of teams as any[]) {
+      const tid = String(tm._id);
+      results.push({
+        key: `team:${tid}`,
+        entityType: 'team',
+        entityId: tid,
+        displayName: tm.name || tm.shortName || 'Team',
+        username: '',
+        subtitle: `Team${tm.sportType ? ` · ${tm.sportType}` : ''}${tm.city ? ` · ${tm.city}` : ''}`,
+        avatarUrl: tm.logoUrl || '',
+        isVerified: false,
+      });
+    }
+
+    for (const tr of tournaments as any[]) {
+      const trId = String(tr._id);
+      results.push({
+        key: `tournament:${trId}`,
+        entityType: 'tournament',
+        entityId: trId,
+        displayName: tr.name || 'Tournament',
+        username: '',
+        subtitle: `Tournament${tr.sportType ? ` · ${tr.sportType}` : ''}${tr.location ? ` · ${tr.location}` : ''}`,
+        avatarUrl: tr.logoUrl || '',
+        isVerified: true,
+      });
+    }
+
+    for (const ac of academies as any[]) {
+      const acId = String(ac._id);
+      results.push({
+        key: `academy:${acId}`,
+        entityType: 'academy',
+        entityId: acId,
+        displayName: ac.name || 'Academy',
+        username: '',
+        subtitle: `Academy${ac.city ? ` · ${ac.city}` : ''}`,
+        avatarUrl: ac.logoUrl || ac.coverImageUrl || '',
+        isVerified: true,
+      });
+    }
+
+    for (const m of matches as any[]) {
+      const mid = String(m._id);
+      const label =
+        m.matchTitle || `${m.teamAName || 'Team A'} vs ${m.teamBName || 'Team B'}`;
+      results.push({
+        key: `match:${mid}`,
+        entityType: 'match',
+        entityId: mid,
+        displayName: label,
+        username: '',
+        subtitle: `Match${m.status ? ` · ${m.status}` : ''}${m.gameName ? ` · ${m.gameName}` : ''}`,
+        avatarUrl: m.teamALogo || '',
+        isVerified: m.status === 'LIVE',
+      });
+    }
+
+    res.json({
+      query: q,
+      category,
+      results: results.slice(0, limit * 2),
+    });
+  } catch (err) {
+    console.error('[Community] entity-search error:', err);
+    res.status(500).json({ message: 'Failed to search sports entities.' });
   }
 });
 
@@ -746,6 +1089,26 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
       mediaItems: mediaCheck.items,
     });
 
+    const captionMentions = sanitizeCaptionMentions(req.body.captionMentions);
+    const mediaTags = sanitizeMediaTags(
+      req.body.mediaTags,
+      user._id,
+      Math.max(0, promoted.mediaItems.length - 1)
+    );
+    const showMediaTags = req.body.showMediaTags !== false;
+
+    const taggedUserIdSet = new Set<string>(mentionUsers.map((m) => String(m._id)));
+    for (const cm of captionMentions) {
+      if (cm.entityType === 'user' && mongoose.Types.ObjectId.isValid(cm.entityId) && cm.entityId !== String(user._id)) {
+        taggedUserIdSet.add(cm.entityId);
+      }
+    }
+    for (const mt of mediaTags) {
+      if (mt.entityType === 'user' && mongoose.Types.ObjectId.isValid(mt.entityId) && mt.entityId !== String(user._id)) {
+        taggedUserIdSet.add(mt.entityId);
+      }
+    }
+
     const created: any = await SocialPost.create({
       authorUserId: user._id,
       category,
@@ -759,7 +1122,10 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
       linkedPlayerId,
       linkedPlayerProfileId,
       tournamentMeta,
-      taggedUserIds: mentionUsers.map((m) => m._id),
+      taggedUserIds: Array.from(taggedUserIdSet).map((id) => new mongoose.Types.ObjectId(id)),
+      captionMentions,
+      mediaTags,
+      showMediaTags,
       hashtags,
       approvalStatus: 'APPROVED',
     });
@@ -973,6 +1339,20 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
         : [];
       post.taggedUserIds = nextTagged.map((u: any) => u._id);
     }
+    if (req.body.captionMentions !== undefined) {
+      post.captionMentions = sanitizeCaptionMentions(req.body.captionMentions);
+    }
+    if (req.body.mediaTags !== undefined) {
+      post.mediaTags = sanitizeMediaTags(
+        req.body.mediaTags,
+        req.user!._id,
+        Math.max(0, (Array.isArray(post.mediaItems) ? post.mediaItems.length : 1) - 1)
+      );
+      post.markModified?.('mediaTags');
+    }
+    if (typeof req.body.showMediaTags === 'boolean') {
+      post.showMediaTags = req.body.showMediaTags;
+    }
 
     await post.save();
     if (req.body.mediaItems !== undefined) {
@@ -988,6 +1368,77 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
     res.status(500).json({ message: 'Failed to update post.' });
   }
 });
+
+// Author-only: toggle individual media tag visibility OR hide/show all media tags combined
+router.patch(
+  '/community/posts/:id/tags-visibility',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const postId = String(req.params.id || '').trim();
+      const post: any = mongoose.Types.ObjectId.isValid(postId)
+        ? await SocialPost.findById(postId)
+        : null;
+      if (!post || post.isDeleted) {
+        res.status(404).json({ message: 'Post not found.' });
+        return;
+      }
+      if (String(post.authorUserId) !== String(req.user!._id)) {
+        res.status(403).json({ message: 'Only the post author can manage media tag visibility.' });
+        return;
+      }
+
+      const action = typeof req.body.action === 'string' ? req.body.action.trim() : '';
+      const tagId = typeof req.body.tagId === 'string' ? req.body.tagId.trim() : '';
+      const nextTags = Array.isArray(post.mediaTags)
+        ? post.mediaTags.map((t: any) => (t.toObject ? t.toObject() : { ...t }))
+        : [];
+      let nextShowAll = post.showMediaTags !== false;
+      let changed = false;
+
+      if (action === 'hide_all' || action === 'show_all') {
+        const flag = action === 'show_all';
+        nextShowAll = flag;
+        for (const t of nextTags) t.isVisible = flag;
+        changed = true;
+      } else {
+        if (typeof req.body.showMediaTags === 'boolean') {
+          nextShowAll = req.body.showMediaTags;
+          changed = true;
+        }
+        if (tagId && typeof req.body.isVisible === 'boolean') {
+          for (const t of nextTags) {
+            if (String(t.id) === tagId) {
+              t.isVisible = req.body.isVisible;
+              if (req.body.isVisible && !nextShowAll) {
+                nextShowAll = true;
+              }
+              changed = true;
+            }
+          }
+        }
+      }
+
+      if (!changed) {
+        res.status(400).json({ message: 'No valid tag visibility update provided.' });
+        return;
+      }
+
+      post.showMediaTags = nextShowAll;
+      post.mediaTags = nextTags;
+      post.markModified?.('mediaTags');
+      await post.save();
+
+      const plain = post.toObject ? post.toObject() : post;
+      const [hydrated] = await hydratePosts([plain], String(req.user!._id));
+      emitCommunityEvent('community:post:updated', { postId: String(post._id), post: hydrated });
+      res.json({ ok: true, post: hydrated });
+    } catch (err) {
+      console.error('[Community] Tag visibility update error:', err);
+      res.status(500).json({ message: 'Failed to update media tag visibility.' });
+    }
+  }
+);
 
 // Delete own post (or moderator/admin) + clean up cloud media
 router.delete('/community/posts/:id', authenticate, async (req: AuthenticatedRequest, res: Response) => {

@@ -12,6 +12,12 @@ export interface IHuddleMentionedUser {
   name: string;
   username: string;
   avatarUrl: string;
+  isVisible?: boolean;
+  x?: number;
+  y?: number;
+  scale?: number;
+  rotation?: number;
+  styleVariant?: string;
 }
 
 export type HuddleEntityMentionType = 'team' | 'academy' | 'tournament';
@@ -24,6 +30,7 @@ export interface IHuddleEntityMention {
   subtitle: string;
   sportType: string;
   isVerified: boolean;
+  isVisible?: boolean;
   x: number;
   y: number;
   scale: number;
@@ -188,6 +195,12 @@ const huddleSchema = new Schema<IHuddle>(
             name: { type: String, trim: true, default: '', maxlength: 120 },
             username: { type: String, trim: true, default: '', maxlength: 60 },
             avatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+            isVisible: { type: Boolean, default: true },
+            x: { type: Number, default: null },
+            y: { type: Number, default: null },
+            scale: { type: Number, default: null },
+            rotation: { type: Number, default: null },
+            styleVariant: { type: String, trim: true, default: '', maxlength: 40 },
           },
           { _id: false }
         ),
@@ -210,6 +223,7 @@ const huddleSchema = new Schema<IHuddle>(
             subtitle: { type: String, trim: true, default: '', maxlength: 160 },
             sportType: { type: String, trim: true, default: '', maxlength: 60 },
             isVerified: { type: Boolean, default: false },
+            isVisible: { type: Boolean, default: true },
             x: { type: Number, default: 50 },
             y: { type: Number, default: 50 },
             scale: { type: Number, default: 1 },

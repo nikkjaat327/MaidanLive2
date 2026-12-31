@@ -1,12 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import {
+  BadgeCheck,
   Camera,
   ChevronDown,
   ChevronUp,
   Cloud,
   Crosshair,
   Eye,
+  EyeOff,
   FileText,
   Film,
   GraduationCap,
@@ -16,6 +18,7 @@ import {
   MapPin,
   Pencil,
   Send,
+  Tag,
   Trash2,
   Trophy,
   User,
@@ -25,7 +28,10 @@ import {
 import {
   communityService,
   type EntityTagOptionsPayload,
+  type SocialCaptionMention,
+  type SocialEntitySearchResult,
   type SocialMediaItem,
+  type SocialMediaTag,
   type SocialPostCategory,
   type SocialPostData,
 } from '../../services/community/communityService.ts';
@@ -43,6 +49,7 @@ import kabaddiBannerImg from '../../assets/images/player_card_kabaddi_1797860701
 import { BrandLogo } from '../common/BrandLogo.tsx';
 import { VideoThumbnail } from '../common/VideoThumbnail.tsx';
 import { PostCard } from './PostCard.tsx';
+import { PostMediaTagEditorModal } from './PostMediaTagEditorModal.tsx';
 import { ImageCropEditModal } from './ImageCropEditModal.tsx';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
 import { InAppGalleryPicker } from './InAppGalleryPicker.tsx';
@@ -131,8 +138,17 @@ export function CreatePostModal({
   const [recentGallery, setRecentGallery] = useState<RecentGalleryItem[]>([]);
   const [galleryLoading, setGalleryLoading] = useState(false);
   const [galleryPickerMode, setGalleryPickerMode] = useState<'both' | 'image' | 'video' | null>(null);
+  const [captionMentions, setCaptionMentions] = useState<SocialCaptionMention[]>([]);
+  const [mediaTags, setMediaTags] = useState<SocialMediaTag[]>([]);
+  const [showMediaTags, setShowMediaTags] = useState(true);
+  const [mediaTagEditorOpen, setMediaTagEditorOpen] = useState(false);
+  const [mentionQuery, setMentionQuery] = useState<string | null>(null);
+  const [mentionStartIdx, setMentionStartIdx] = useState<number | null>(null);
+  const [mentionResults, setMentionResults] = useState<SocialEntitySearchResult[]>([]);
+  const [mentionSearching, setMentionSearching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const captionInputRef = useRef<HTMLTextAreaElement>(null);
   const pendingMediaRef = useRef<PendingPostMediaItem[]>([]);
   pendingMediaRef.current = pendingMedia;
 
@@ -188,6 +204,9 @@ export function CreatePostModal({
       setPamphletTitle(editingPost.tournamentMeta?.pamphletTitle || '');
       setScheduleSummary(editingPost.tournamentMeta?.scheduleSummary || '');
       setRegistrationNote(editingPost.tournamentMeta?.registrationNote || '');
+      setCaptionMentions(editingPost.captionMentions || []);
+      setMediaTags(editingPost.mediaTags || []);
+      setShowMediaTags(editingPost.showMediaTags !== false);
     } else {
       let restored: SavedPostDraft | null = null;
       try {
@@ -231,12 +250,49 @@ export function CreatePostModal({
       setLinkedAcademyId('');
       setLinkedTeamId('');
       setLinkedPlayerId('');
+      setCaptionMentions([]);
+      setMediaTags([]);
+      setShowMediaTags(true);
     }
+    setMediaTagEditorOpen(false);
+    setMentionQuery(null);
+    setMentionStartIdx(null);
+    setMentionResults([]);
     communityService
       .getEntityOptions()
       .then(setOptions)
       .catch(() => {});
   }, [open, editingPost?.id, initialFocus]);
+
+  useEffect(() => {
+    if (!open || mentionQuery === null) {
+      setMentionResults([]);
+      setMentionSearching(false);
+      return;
+    }
+    const q = mentionQuery.trim();
+    if (!q) {
+      setMentionResults([]);
+      setMentionSearching(false);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setMentionSearching(true);
+      try {
+        const list = await communityService.searchSocialEntities(q, 'all', 8);
+        if (!cancelled) setMentionResults(list);
+      } catch {
+        if (!cancelled) setMentionResults([]);
+      } finally {
+        if (!cancelled) setMentionSearching(false);
+      }
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, mentionQuery]);
 
   useEffect(() => {
     if (!open || editingPost) return;
@@ -412,11 +468,28 @@ export function CreatePostModal({
     });
   }
 
+  function remapMediaTagsOnRemove(removedCombinedIndex: number) {
+    setMediaTags((prev) =>
+      prev
+        .filter((t) => t.mediaIndex !== removedCombinedIndex)
+        .map((t) =>
+          t.mediaIndex > removedCombinedIndex
+            ? { ...t, mediaIndex: t.mediaIndex - 1 }
+            : t
+        )
+    );
+  }
+
   function removeExistingMedia(idx: number) {
     setMediaItems((prev) => prev.filter((_, i) => i !== idx));
+    remapMediaTagsOnRemove(idx);
   }
 
   function removePendingMedia(id: string) {
+    const pIdx = pendingMediaRef.current.findIndex((m) => m.id === id);
+    if (pIdx >= 0) {
+      remapMediaTagsOnRemove(mediaItems.length + pIdx);
+    }
     setPendingMedia((prev) => {
       const target = prev.find((m) => m.id === id);
       if (target && target.previewUrl.startsWith('blob:')) {
@@ -426,6 +499,58 @@ export function CreatePostModal({
         URL.revokeObjectURL(target.posterUrl);
       }
       return prev.filter((m) => m.id !== id);
+    });
+  }
+
+  function detectCaptionMentionToken(value: string, cursorPos: number) {
+    const before = value.slice(0, cursorPos);
+    const match = /(^|[\s\n])@([^\s@]{1,32})$/.exec(before);
+    if (match) {
+      const atOffset = before.lastIndexOf('@');
+      setMentionStartIdx(atOffset);
+      setMentionQuery(match[2]);
+    } else {
+      setMentionStartIdx(null);
+      setMentionQuery(null);
+    }
+  }
+
+  function handleSelectCaptionMention(item: SocialEntitySearchResult) {
+    const tokenText = item.username
+      ? `@${item.username}`
+      : `@${item.displayName.trim()}`;
+    const el = captionInputRef.current;
+    const cursorPos = el?.selectionStart ?? caption.length;
+    const start = mentionStartIdx !== null ? mentionStartIdx : cursorPos;
+    const before = caption.slice(0, start);
+    const after = caption.slice(cursorPos);
+    const needsSpace = after.length === 0 || !/^[\s.,!?;:]/.test(after);
+    const nextCaption = `${before}${tokenText}${needsSpace ? ' ' : ''}${after}`.slice(0, 2200);
+    setCaption(nextCaption);
+    setCaptionMentions((prev) => {
+      const exists = prev.some(
+        (m) => m.entityType === item.entityType && m.entityId === item.entityId
+      );
+      if (exists) return prev;
+      return [
+        ...prev,
+        {
+          entityType: item.entityType,
+          entityId: item.entityId,
+          displayName: item.displayName,
+          username: item.username || undefined,
+          avatarUrl: item.avatarUrl || undefined,
+          isVerified: item.isVerified,
+        },
+      ];
+    });
+    setMentionQuery(null);
+    setMentionStartIdx(null);
+    setMentionResults([]);
+    window.requestAnimationFrame(() => {
+      const nextCursor = Math.min(nextCaption.length, before.length + tokenText.length + (needsSpace ? 1 : 0));
+      el?.focus();
+      el?.setSelectionRange(nextCursor, nextCursor);
     });
   }
 
@@ -545,12 +670,18 @@ export function CreatePostModal({
 
       if (editingPost) {
         const nextMediaItems = [...mediaItems, ...uploadedItems];
+        const validMediaTags = mediaTags.filter(
+          (t) => t.mediaIndex >= 0 && t.mediaIndex < nextMediaItems.length
+        );
         const updated = await communityService.updatePost(editingPost.id, {
           category,
           sportType,
           caption: caption.trim(),
           location: location.trim(),
           mediaItems: nextMediaItems,
+          captionMentions,
+          mediaTags: validMediaTags,
+          showMediaTags,
           tournamentMeta:
             category === 'TOURNAMENT_ANNOUNCEMENT'
               ? { pamphletTitle, scheduleSummary, registrationNote }
@@ -560,6 +691,9 @@ export function CreatePostModal({
         setPendingMedia([]);
         onSaved(updated, 'edit');
       } else {
+        const validMediaTags = mediaTags.filter(
+          (t) => t.mediaIndex >= 0 && t.mediaIndex < uploadedItems.length
+        );
         const created = await communityService.createPost({
           category,
           sportType,
@@ -570,6 +704,9 @@ export function CreatePostModal({
           linkedAcademyId: linkedAcademyId || null,
           linkedTeamId: linkedTeamId || null,
           linkedPlayerId: linkedPlayerId || null,
+          captionMentions,
+          mediaTags: validMediaTags,
+          showMediaTags,
           tournamentMeta:
             category === 'TOURNAMENT_ANNOUNCEMENT'
               ? { pamphletTitle, scheduleSummary, registrationNote }
@@ -663,6 +800,9 @@ export function CreatePostModal({
       category === 'TOURNAMENT_ANNOUNCEMENT'
         ? { pamphletTitle, scheduleSummary, registrationNote }
         : {},
+    captionMentions,
+    mediaTags,
+    showMediaTags,
     targetRoute: '/updates',
     hashtags: [],
     likesCount: 0,
@@ -899,7 +1039,7 @@ export function CreatePostModal({
                   </div>
                 </div>
 
-                {/* Caption & Details */}
+                {/* Caption & Details with @Caption Mentions (Separate from Media Tags) */}
                 <div>
                   <label className={`block text-[12px] font-bold mb-1.5 ${labelClass}`}>
                     Caption &amp; Details <span className="text-[#FF6B00]">*</span>
@@ -907,17 +1047,113 @@ export function CreatePostModal({
                   <div className="relative">
                     <Pencil className={`w-4 h-4 absolute left-3 top-3.5 pointer-events-none ${mutedLabelClass}`} />
                     <textarea
+                      ref={captionInputRef}
                       rows={3}
                       maxLength={2200}
                       value={caption}
-                      onChange={(e) => setCaption(e.target.value)}
-                      placeholder="Share match highlights, team news, training updates, or tag @teammates and #hashtags..."
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setCaption(val);
+                        detectCaptionMentionToken(val, e.target.selectionStart ?? val.length);
+                      }}
+                      onClick={(e) =>
+                        detectCaptionMentionToken(
+                          e.currentTarget.value,
+                          e.currentTarget.selectionStart ?? e.currentTarget.value.length
+                        )
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Escape' && mentionQuery !== null) {
+                          setMentionQuery(null);
+                          setMentionResults([]);
+                        }
+                      }}
+                      placeholder="Type @ to mention players, teams, tournaments, academies, or matches..."
                       className={`w-full pl-9 pr-3.5 py-2.5 text-[13px] border rounded-xl focus:outline-none focus:ring-2 resize-none ${fieldClass}`}
                     />
+                    {mentionQuery !== null && (mentionSearching || mentionResults.length > 0) && (
+                      <div
+                        className={`mt-1.5 rounded-xl border shadow-xl overflow-hidden max-h-48 overflow-y-auto divide-y z-30 ${
+                          isDarkArena
+                            ? 'bg-[#121927] border-white/15 divide-white/10'
+                            : 'bg-white border-slate-200 divide-slate-100'
+                        }`}
+                      >
+                        {mentionSearching && mentionResults.length === 0 ? (
+                          <div className={`px-3 py-2.5 text-xs flex items-center gap-2 ${mutedLabelClass}`}>
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#FF6B00]" />
+                            <span>Searching mentions...</span>
+                          </div>
+                        ) : (
+                          mentionResults.map((item) => (
+                            <button
+                              key={item.key}
+                              type="button"
+                              onClick={() => handleSelectCaptionMention(item)}
+                              className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer ${
+                                isDarkArena ? 'hover:bg-white/5' : 'hover:bg-orange-50/70'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold truncate flex items-center gap-1">
+                                  <span className="truncate">{item.displayName}</span>
+                                  {item.isVerified && (
+                                    <BadgeCheck className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+                                  )}
+                                </p>
+                                <p className={`text-[10.5px] truncate capitalize ${mutedLabelClass}`}>
+                                  {item.entityType}
+                                  {item.subtitle ? ` · ${item.subtitle}` : ''}
+                                </p>
+                              </div>
+                              <span className="text-[11px] font-bold text-[#FF6B00] shrink-0">
+                                @Mention
+                              </span>
+                            </button>
+                          ))
+                        )}
+                      </div>
+                    )}
                   </div>
-                  <p className={`text-right text-[11px] font-medium tabular-nums mt-1 ${mutedLabelClass}`}>
-                    {caption.length} / {captionDisplayLimit}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 mt-1">
+                    <span className={`text-[10.5px] ${mutedLabelClass}`}>
+                      Tip: type <span className="font-bold text-[#FF6B00]">@</span> to link entities inside caption
+                    </span>
+                    <p className={`text-right text-[11px] font-medium tabular-nums shrink-0 ${mutedLabelClass}`}>
+                      {caption.length} / {captionDisplayLimit}
+                    </p>
+                  </div>
+                  {captionMentions.length > 0 && (
+                    <div className="flex flex-wrap gap-1.5 mt-2">
+                      {captionMentions.map((m) => (
+                        <span
+                          key={`${m.entityType}_${m.entityId}`}
+                          className={`inline-flex items-center gap-1.5 pl-2.5 pr-1 py-1 rounded-full border text-[11px] font-bold ${
+                            isDarkArena
+                              ? 'bg-[#FF6B00]/15 border-[#FF6B00]/40 text-orange-200'
+                              : 'bg-orange-50 border-orange-200 text-orange-900'
+                          }`}
+                        >
+                          <span>@{m.username || m.displayName}</span>
+                          <span className={`text-[9.5px] uppercase opacity-75`}>{m.entityType}</span>
+                          <button
+                            type="button"
+                            aria-label="Remove mention"
+                            onClick={() =>
+                              setCaptionMentions((prev) =>
+                                prev.filter(
+                                  (x) => !(x.entityType === m.entityType && x.entityId === m.entityId)
+                                )
+                              )
+                            }
+                            className="w-4 h-4 rounded-full inline-flex items-center justify-center hover:bg-black/15 cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                  )}
                 </div>
 
                 {/* Location */}
@@ -1160,6 +1396,35 @@ export function CreatePostModal({
                           </button>
                         </div>
                       ))}
+                    </div>
+                  )}
+
+                  {(mediaItems.length > 0 || pendingMedia.length > 0) && (
+                    <div className="pt-1 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setMediaTagEditorOpen(true)}
+                        className={`min-h-[38px] px-3.5 rounded-xl border text-xs font-extrabold inline-flex items-center gap-2 cursor-pointer transition ${
+                          mediaTags.length > 0
+                            ? 'bg-[#FF6B00]/12 border-[#FF6B00]/50 text-[#FF6B00]'
+                            : isDarkArena
+                            ? 'bg-white/5 border-white/15 text-slate-200 hover:bg-white/10'
+                            : 'bg-slate-50 border-slate-200 text-slate-800 hover:bg-slate-100'
+                        }`}
+                      >
+                        <Tag className="w-3.5 h-3.5" />
+                        <span>
+                          {mediaTags.length > 0
+                            ? `Manage Media Tags (${mediaTags.length})`
+                            : 'Tag Photo / Video'}
+                        </span>
+                      </button>
+                      {mediaTags.length > 0 && !showMediaTags && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-500">
+                          <EyeOff className="w-3.5 h-3.5" />
+                          <span>All hidden</span>
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1429,6 +1694,31 @@ export function CreatePostModal({
             });
           }
         }}
+      />
+      <PostMediaTagEditorModal
+        open={mediaTagEditorOpen}
+        slides={[
+          ...mediaItems
+            .filter((m): m is SocialMediaItem & { type: 'image' | 'video' } => m.type === 'image' || m.type === 'video')
+            .map((m, idx) => ({
+              id: `existing_${idx}_${m.url}`,
+              type: m.type,
+              previewUrl: resolveApiMediaUrl(m.url),
+              posterUrl: m.thumbnailUrl ? resolveApiMediaUrl(m.thumbnailUrl) : undefined,
+            })),
+          ...pendingMedia.map((m) => ({
+            id: m.id,
+            type: m.type,
+            previewUrl: m.previewUrl,
+            posterUrl: m.posterUrl,
+          })),
+        ]}
+        mediaTags={mediaTags}
+        showMediaTags={showMediaTags}
+        isDarkArena={isDarkArena}
+        onClose={() => setMediaTagEditorOpen(false)}
+        onChangeTags={setMediaTags}
+        onChangeShowMediaTags={setShowMediaTags}
       />
     </>
   );

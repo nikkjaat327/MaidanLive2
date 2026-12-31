@@ -34,6 +34,42 @@ export interface TournamentAnnouncementMeta {
 
 export type SocialPostApprovalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
 
+export type SocialTagEntityType =
+  | 'user'
+  | 'player'
+  | 'team'
+  | 'tournament'
+  | 'academy'
+  | 'match';
+
+export interface ISocialCaptionMention {
+  entityType: SocialTagEntityType;
+  entityId: string;
+  displayName: string;
+  username?: string;
+  avatarUrl?: string;
+  isVerified?: boolean;
+}
+
+export interface ISocialMediaTag {
+  id: string;
+  mediaIndex: number;
+  entityType: SocialTagEntityType;
+  entityId: string;
+  displayName: string;
+  username?: string;
+  avatarUrl?: string;
+  isVerified?: boolean;
+  x: number;
+  y: number;
+  scale?: number;
+  rotation?: number;
+  styleVariant?: string;
+  isVisible: boolean;
+  approvalStatus: 'approved' | 'pending' | 'rejected';
+  taggedBy?: mongoose.Types.ObjectId | null;
+}
+
 export interface ISocialPost extends Document {
   authorUserId: mongoose.Types.ObjectId;
   category: SocialPostCategory;
@@ -48,6 +84,9 @@ export interface ISocialPost extends Document {
   linkedPlayerId?: mongoose.Types.ObjectId | null;
   tournamentMeta?: TournamentAnnouncementMeta;
   taggedUserIds: mongoose.Types.ObjectId[];
+  captionMentions: ISocialCaptionMention[];
+  mediaTags: ISocialMediaTag[];
+  showMediaTags: boolean;
   hashtags: string[];
   likesCount: number;
   commentsCount: number;
@@ -116,6 +155,61 @@ const socialPostSchema = new Schema<ISocialPost>(
       city: { type: String, trim: true, default: '', maxlength: 100 },
     },
     taggedUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    captionMentions: {
+      type: [
+        new Schema(
+          {
+            entityType: {
+              type: String,
+              enum: ['user', 'player', 'team', 'tournament', 'academy', 'match'],
+              required: true,
+            },
+            entityId: { type: String, required: true, trim: true, maxlength: 80 },
+            displayName: { type: String, trim: true, default: '', maxlength: 140 },
+            username: { type: String, trim: true, default: '', maxlength: 60 },
+            avatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+            isVerified: { type: Boolean, default: false },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    mediaTags: {
+      type: [
+        new Schema(
+          {
+            id: { type: String, required: true, trim: true, maxlength: 64 },
+            mediaIndex: { type: Number, default: 0, min: 0, max: 9 },
+            entityType: {
+              type: String,
+              enum: ['user', 'player', 'team', 'tournament', 'academy', 'match'],
+              required: true,
+            },
+            entityId: { type: String, required: true, trim: true, maxlength: 80 },
+            displayName: { type: String, trim: true, default: '', maxlength: 140 },
+            username: { type: String, trim: true, default: '', maxlength: 60 },
+            avatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+            isVerified: { type: Boolean, default: false },
+            x: { type: Number, default: 50, min: 0, max: 100 },
+            y: { type: Number, default: 50, min: 0, max: 100 },
+            scale: { type: Number, default: 1, min: 0.4, max: 2.5 },
+            rotation: { type: Number, default: 0, min: -180, max: 180 },
+            styleVariant: { type: String, trim: true, default: 'glass-dark', maxlength: 40 },
+            isVisible: { type: Boolean, default: true },
+            approvalStatus: {
+              type: String,
+              enum: ['approved', 'pending', 'rejected'],
+              default: 'approved',
+            },
+            taggedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
+    showMediaTags: { type: Boolean, default: true },
     hashtags: [{ type: String, trim: true, lowercase: true }],
     likesCount: { type: Number, default: 0, min: 0 },
     commentsCount: { type: Number, default: 0, min: 0 },

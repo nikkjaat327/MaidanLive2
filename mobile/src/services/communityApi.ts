@@ -37,6 +37,52 @@ export interface SocialAuthorSummary {
   followsMe?: boolean;
 }
 
+export type SocialTagEntityType =
+  | 'user'
+  | 'player'
+  | 'team'
+  | 'tournament'
+  | 'academy'
+  | 'match';
+
+export interface SocialCaptionMention {
+  entityType: SocialTagEntityType;
+  entityId: string;
+  displayName: string;
+  username?: string;
+  avatarUrl?: string;
+  isVerified?: boolean;
+}
+
+export interface SocialMediaTag {
+  id: string;
+  mediaIndex: number;
+  entityType: SocialTagEntityType;
+  entityId: string;
+  displayName: string;
+  username?: string;
+  avatarUrl?: string;
+  isVerified?: boolean;
+  x: number;
+  y: number;
+  scale?: number;
+  rotation?: number;
+  styleVariant?: string;
+  isVisible: boolean;
+  approvalStatus?: 'approved' | 'pending' | 'rejected';
+}
+
+export interface SocialEntitySearchResult {
+  key: string;
+  entityType: SocialTagEntityType;
+  entityId: string;
+  displayName: string;
+  username: string;
+  subtitle: string;
+  avatarUrl: string;
+  isVerified: boolean;
+}
+
 export interface SocialPostData {
   id: string;
   _id?: string;
@@ -93,6 +139,9 @@ export interface SocialPostData {
     matchDate?: string;
     city?: string;
   };
+  captionMentions?: SocialCaptionMention[];
+  mediaTags?: SocialMediaTag[];
+  showMediaTags?: boolean;
   targetRoute: string;
   hashtags: string[];
   taggedUsers?: Array<{
@@ -136,6 +185,7 @@ export interface HuddleMentionEntity {
   avatarUrl?: string;
   sportType?: string;
   isVerified?: boolean;
+  isVisible?: boolean;
 }
 
 export interface HuddleStickerItem {
@@ -172,7 +222,19 @@ export interface HuddleItem {
   viewsCount: number;
   viewedByMe?: boolean;
   entityMentions?: HuddleMentionEntity[];
-  mentionedUsers?: Array<{ id: string; name: string; username: string; avatarUrl?: string }>;
+  mentionedUsers?: Array<{
+    id: string;
+    kind?: 'user' | 'player';
+    name: string;
+    username: string;
+    avatarUrl?: string;
+    isVisible?: boolean;
+    x?: number;
+    y?: number;
+    scale?: number;
+    rotation?: number;
+    styleVariant?: string;
+  }>;
   showMentionedPeople?: boolean;
   interactiveStickers?: HuddleStickerItem[];
   reshareMetadata?: {
@@ -367,6 +429,18 @@ export const communityApi = {
     return data.post;
   },
 
+  async searchSocialEntities(
+    q: string,
+    category: 'all' | SocialTagEntityType = 'all',
+    limit = 12
+  ): Promise<SocialEntitySearchResult[]> {
+    const { data } = await customerApi.get<{ results?: SocialEntitySearchResult[] }>(
+      '/community/entity-search',
+      { params: { q: q.trim(), category, limit } }
+    );
+    return Array.isArray(data?.results) ? data.results : [];
+  },
+
   async createPost(payload: {
     category: SocialPostCategory;
     sportType?: string;
@@ -374,6 +448,9 @@ export const communityApi = {
     location?: string;
     mediaItems: SocialMediaItem[];
     taggedUserIds?: string[];
+    captionMentions?: SocialCaptionMention[];
+    mediaTags?: SocialMediaTag[];
+    showMediaTags?: boolean;
   }): Promise<SocialPostData> {
     const { data } = await customerApi.post<{ post: SocialPostData }>(
       '/community/posts',
@@ -391,10 +468,29 @@ export const communityApi = {
       location?: string;
       mediaItems?: SocialMediaItem[];
       taggedUserIds?: string[];
+      captionMentions?: SocialCaptionMention[];
+      mediaTags?: SocialMediaTag[];
+      showMediaTags?: boolean;
     }
   ): Promise<SocialPostData> {
     const { data } = await customerApi.patch<{ post: SocialPostData }>(
       `/community/posts/${encodeURIComponent(postId)}`,
+      payload
+    );
+    return data.post;
+  },
+
+  async updatePostTagsVisibility(
+    postId: string,
+    payload: {
+      action?: 'hide_all' | 'show_all';
+      tagId?: string;
+      isVisible?: boolean;
+      showMediaTags?: boolean;
+    }
+  ): Promise<SocialPostData> {
+    const { data } = await customerApi.patch<{ ok: boolean; post: SocialPostData }>(
+      `/community/posts/${encodeURIComponent(postId)}/tags-visibility`,
       payload
     );
     return data.post;
@@ -574,6 +670,24 @@ export const communityApi = {
 
   async deleteHuddle(huddleId: string): Promise<void> {
     await customerApi.delete(`/community/huddles/${encodeURIComponent(huddleId)}`);
+  },
+
+  async updateHuddleMentionsVisibility(
+    huddleId: string,
+    payload: {
+      action?: 'hide_all' | 'show_all';
+      targetKind?: 'user' | 'player' | 'entity';
+      targetId?: string;
+      entityType?: string;
+      isVisible?: boolean;
+      showMentionedPeople?: boolean;
+    }
+  ): Promise<HuddleItem> {
+    const { data } = await customerApi.patch<{ ok: boolean; huddle: HuddleItem }>(
+      `/community/huddles/${encodeURIComponent(huddleId)}/mentions-visibility`,
+      payload
+    );
+    return data.huddle;
   },
 
   async uploadMedia(payload: {

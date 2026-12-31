@@ -6,20 +6,36 @@ import {
   Calendar,
   Clock,
   ExternalLink,
+  Eye,
   EyeOff,
   Flag,
   Globe,
+  GraduationCap,
   Heart,
+  Loader2,
   MapPin,
   MessageCircle,
   MoreVertical,
   Pencil,
+  Radio,
   Send,
   ShieldCheck,
+  Tag,
   Trash2,
+  Trophy,
+  UserCheck,
+  UserMinus,
+  UserPlus,
+  Users,
 } from 'lucide-react';
-import { UserCheck, UserMinus, UserPlus } from 'lucide-react';
-import type { SocialPostCategory, SocialPostData } from '../../services/community/communityService.ts';
+import {
+  communityService,
+  type SocialCaptionMention,
+  type SocialMediaTag,
+  type SocialPostCategory,
+  type SocialPostData,
+  type SocialTagEntityType,
+} from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useOutsideClick } from '../../hooks/useOutsideClick.ts';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
@@ -39,6 +55,7 @@ interface PostCardProps {
   onDelete?: (post: SocialPostData) => void;
   onHide?: (post: SocialPostData) => void;
   onReport?: (post: SocialPostData) => void;
+  onPostUpdated?: (updated: SocialPostData) => void;
   isPreview?: boolean;
 }
 
@@ -65,15 +82,114 @@ function formatPostTime(iso: string, isHi: boolean): string {
   return date.toLocaleDateString(isHi ? 'hi-IN' : undefined, { month: 'short', day: 'numeric' });
 }
 
-function renderCaptionWithMentions(caption: string) {
-  const tokens = caption.split(/(@[a-zA-Z0-9._]{3,30}|#[a-zA-Z0-9_]{2,40})/g);
+const ENTITY_TYPE_LABELS: Record<SocialTagEntityType, { en: string; hi: string }> = {
+  user: { en: 'User', hi: 'यूज़र' },
+  player: { en: 'Player', hi: 'खिलाड़ी' },
+  team: { en: 'Team', hi: 'टीम' },
+  tournament: { en: 'Tournament', hi: 'टूर्नामेंट' },
+  academy: { en: 'Academy', hi: 'अकादमी' },
+  match: { en: 'Match', hi: 'मैच' },
+};
+
+function getTagEntityRoute(tag: {
+  entityType: SocialTagEntityType;
+  entityId: string;
+  username?: string;
+}): string {
+  const safeId = encodeURIComponent(tag.entityId);
+  const safeUser = tag.username ? encodeURIComponent(tag.username) : '';
+  switch (tag.entityType) {
+    case 'player':
+      return safeUser ? `/players/id/${safeUser}` : `/players/${safeId}`;
+    case 'team':
+      return `/teams/${safeId}`;
+    case 'tournament':
+      return `/tournaments/${safeId}`;
+    case 'academy':
+      return `/academies/${safeId}`;
+    case 'match':
+      return `/live/${safeId}`;
+    case 'user':
+    default:
+      return safeUser ? `/u/${safeUser}` : `/users/${safeId}`;
+  }
+}
+
+function renderEntityTypeIcon(entityType: SocialTagEntityType, className = 'w-3.5 h-3.5') {
+  switch (entityType) {
+    case 'team':
+      return <Users className={className} />;
+    case 'tournament':
+      return <Trophy className={className} />;
+    case 'academy':
+      return <GraduationCap className={className} />;
+    case 'match':
+      return <Radio className={className} />;
+    case 'player':
+      return <ShieldCheck className={className} />;
+    case 'user':
+    default:
+      return <UserCheck className={className} />;
+  }
+}
+
+function renderCaptionWithMentions(
+  caption: string,
+  captionMentions?: SocialCaptionMention[],
+  isPreview?: boolean
+) {
+  const mentions = Array.isArray(captionMentions) ? captionMentions : [];
+  const lookup = new Map<string, SocialCaptionMention>();
+  const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const exactMentionPatterns: string[] = [];
+
+  for (const m of mentions) {
+    if (m.username) {
+      const k = m.username.trim().toLowerCase();
+      if (k) {
+        lookup.set(k, m);
+        exactMentionPatterns.push(`@${escapeRe(m.username.trim())}`);
+      }
+    }
+    if (m.displayName) {
+      const cleanName = m.displayName.trim();
+      if (cleanName) {
+        lookup.set(cleanName.toLowerCase(), m);
+        lookup.set(cleanName.replace(/\s+/g, '').toLowerCase(), m);
+        exactMentionPatterns.push(`@${escapeRe(cleanName)}`);
+      }
+    }
+  }
+
+  exactMentionPatterns.sort((a, b) => b.length - a.length);
+  const patternParts = [
+    ...exactMentionPatterns,
+    '@[a-zA-Z0-9._]{2,40}',
+    '#[a-zA-Z0-9_]{2,40}',
+  ];
+  const combinedRe = new RegExp(`(${patternParts.join('|')})`, 'gi');
+
+  const tokens = caption.split(combinedRe);
   return tokens.map((token, idx) => {
-    if (token.startsWith('@') && token.length > 3) {
-      const handle = token.slice(1).toLowerCase();
+    if (!token) return null;
+    if (token.startsWith('@') && token.length > 2) {
+      const rawKey = token.slice(1).trim().toLowerCase();
+      const matched =
+        lookup.get(rawKey) || lookup.get(rawKey.replace(/\s+/g, ''));
+      const href = matched
+        ? getTagEntityRoute(matched)
+        : `/u/${encodeURIComponent(rawKey)}`;
+      if (isPreview) {
+        return (
+          <span key={idx} className="text-[#EA580C] font-semibold">
+            {token}
+          </span>
+        );
+      }
       return (
         <Link
           key={idx}
-          to={`/u/${encodeURIComponent(handle)}`}
+          to={href}
           className="text-[#EA580C] font-semibold hover:underline"
         >
           {token}
@@ -102,6 +218,7 @@ export function PostCard({
   onDelete,
   onHide,
   onReport,
+  onPostUpdated,
   isPreview = false,
 }: PostCardProps) {
   const { customerUser } = useAuth();
@@ -116,9 +233,20 @@ export function PostCard({
   const [heartBurstPoint, setHeartBurstPoint] = useState<{ xPct: number; yPct: number } | null>(null);
   const [captionExpanded, setCaptionExpanded] = useState(false);
   const [frameAspectRatio, setFrameAspectRatio] = useState<number>(4 / 5);
+  const [tagsRevealed, setTagsRevealed] = useState(false);
+  const [manageTagsOpen, setManageTagsOpen] = useState(false);
+  const [localMediaTags, setLocalMediaTags] = useState<SocialMediaTag[]>(post.mediaTags || []);
+  const [localShowMediaTags, setLocalShowMediaTags] = useState<boolean>(post.showMediaTags !== false);
+  const [tagUpdatingKey, setTagUpdatingKey] = useState<string | null>(null);
+  const [tagUpdateError, setTagUpdateError] = useState<string | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useOutsideClick(menuRef, menuOpen, () => setMenuOpen(false));
+
+  useEffect(() => {
+    setLocalMediaTags(post.mediaTags || []);
+    setLocalShowMediaTags(post.showMediaTags !== false);
+  }, [post.id, post.mediaTags, post.showMediaTags]);
 
   const isOwner = Boolean(customerUser && customerUser.id === post.authorUserId);
   const mediaList = (post.mediaItems || []).filter(
@@ -131,11 +259,52 @@ export function PostCard({
     ? `/u/${encodeURIComponent(post.author.username)}`
     : `/users/${post.authorUserId}`;
 
+  const approvedMediaTags = localMediaTags.filter(
+    (t) => t.approvalStatus !== 'rejected' && t.approvalStatus !== 'pending'
+  );
+  const visibleSlideTags =
+    localShowMediaTags === false
+      ? []
+      : (isOwner ? localMediaTags : approvedMediaTags).filter(
+          (t) => t.mediaIndex === mediaIdx && t.isVisible !== false
+        );
+  const hasAnyTagButtonForSlide = isOwner
+    ? localMediaTags.length > 0
+    : localShowMediaTags !== false &&
+      approvedMediaTags.some((t) => t.mediaIndex === mediaIdx && t.isVisible !== false);
+  const visibleTagCountTotal =
+    localShowMediaTags === false
+      ? 0
+      : localMediaTags.filter((t) => t.isVisible !== false).length;
+
   useEffect(() => {
     if (mediaIdx >= mediaList.length && mediaList.length > 0) {
       setMediaIdx(0);
     }
   }, [mediaIdx, mediaList.length]);
+
+  async function handleUpdateTagVisibility(payload: {
+    action?: 'hide_all' | 'show_all';
+    tagId?: string;
+    isVisible?: boolean;
+  }) {
+    if (isPreview || !isOwner) return;
+    const busyKey = payload.action || payload.tagId || 'all';
+    setTagUpdatingKey(busyKey);
+    setTagUpdateError(null);
+    try {
+      const updated = await communityService.updatePostTagsVisibility(post.id, payload);
+      setLocalMediaTags(updated.mediaTags || []);
+      setLocalShowMediaTags(updated.showMediaTags !== false);
+      onPostUpdated?.(updated);
+    } catch {
+      setTagUpdateError(
+        isHi ? 'टैग अपडेट नहीं हो सके। दोबारा कोशिश करें।' : 'Could not update tags. Please try again.'
+      );
+    } finally {
+      setTagUpdatingKey(null);
+    }
+  }
 
   function triggerHeartLike(point?: { xPct: number; yPct: number }) {
     if (isPreview) return;
@@ -408,72 +577,287 @@ export function PostCard({
       {/* Edge-to-edge Instagram-style Media Carousel (Zero Padding on Phone, Zero Black Side Bars) */}
       {mediaList.length > 0 && (
         <div className="px-0 sm:px-4">
-          <MediaGalleryCarousel
-            items={mediaList.map((m) => ({
-              type: m.type,
-              url: m.url,
-              thumbnailUrl: m.thumbnailUrl,
-              durationSeconds: m.durationSeconds,
-              caption: post.caption,
-              skillId: m.skillId,
-            }))}
-            activeIndex={mediaIdx}
-            onIndexChange={setMediaIdx}
-            title={post.author?.name || 'Sports Update'}
-            isPreview={isPreview}
-            variant="post"
-            imageVariant="post"
-            dotsBelow={mediaList.length > 1}
-            containerClassName={`${isDarkArena ? 'bg-slate-900' : 'bg-slate-100'} rounded-none sm:rounded-2xl overflow-hidden`}
-            slideClassName={isDarkArena ? 'bg-slate-900' : 'bg-slate-100'}
-            slideStyle={{ aspectRatio: String(frameAspectRatio) }}
-            imageClassName="w-full h-full object-cover"
-            imageMaxWidth={1080}
-            autoPlayVideoWhenVisible={!isPreview}
-            showHeartBurst={showHeartBurst}
-            heartBurstPoint={heartBurstPoint}
-            onImageLoadSuccess={(idx, dims) => {
-              if (idx === 0 && dims.width > 0 && dims.height > 0) {
-                const raw = dims.width / dims.height;
-                const clamped = Math.max(0.75, Math.min(1.91, raw));
-                setFrameAspectRatio(Number(clamped.toFixed(3)));
-              }
-            }}
-            onImageDoubleTap={(_idx, pt) => triggerHeartLike(pt)}
-            onVideoDoubleTap={(_idx, _item, pt) => triggerHeartLike(pt)}
-            onVideoTap={(_idx, item) => {
-              if (isPreview) return;
-              const postVideoState = {
-                fromPostVideo: {
-                  postId: post.id,
-                  videoUrl: item.url,
-                  thumbnailUrl: item.thumbnailUrl || '',
-                  durationSeconds: item.durationSeconds ?? 0,
-                  caption: post.caption || '',
-                  sportType: post.sportType || 'Sports',
-                  authorUserId: post.authorUserId,
-                  author: post.author || null,
-                  likesCount: post.likesCount,
-                  commentsCount: post.commentsCount,
-                  sharesCount: post.sharesCount,
-                  likedByMe: post.likedByMe,
-                  createdAt: post.createdAt,
-                  skillId: item.skillId || undefined,
-                },
-              };
-              if (item.skillId) {
-                navigate(
-                  `/skills/${encodeURIComponent(item.skillId)}?videoUrl=${encodeURIComponent(item.url)}&postId=${encodeURIComponent(post.id)}`,
-                  { state: postVideoState }
-                );
-              } else {
-                navigate(
-                  `/skills?videoUrl=${encodeURIComponent(item.url)}&postId=${encodeURIComponent(post.id)}`,
-                  { state: postVideoState }
-                );
-              }
-            }}
-          />
+          <div className="relative rounded-none sm:rounded-2xl overflow-hidden">
+            <MediaGalleryCarousel
+              items={mediaList.map((m) => ({
+                type: m.type,
+                url: m.url,
+                thumbnailUrl: m.thumbnailUrl,
+                durationSeconds: m.durationSeconds,
+                caption: post.caption,
+                skillId: m.skillId,
+              }))}
+              activeIndex={mediaIdx}
+              onIndexChange={setMediaIdx}
+              title={post.author?.name || 'Sports Update'}
+              isPreview={isPreview}
+              variant="post"
+              imageVariant="post"
+              dotsBelow={mediaList.length > 1}
+              containerClassName={`${isDarkArena ? 'bg-slate-900' : 'bg-slate-100'} rounded-none sm:rounded-2xl overflow-hidden`}
+              slideClassName={isDarkArena ? 'bg-slate-900' : 'bg-slate-100'}
+              slideStyle={{ aspectRatio: String(frameAspectRatio) }}
+              imageClassName="w-full h-full object-cover"
+              imageMaxWidth={1080}
+              autoPlayVideoWhenVisible={!isPreview}
+              showHeartBurst={showHeartBurst}
+              heartBurstPoint={heartBurstPoint}
+              onImageLoadSuccess={(idx, dims) => {
+                if (idx === 0 && dims.width > 0 && dims.height > 0) {
+                  const raw = dims.width / dims.height;
+                  const clamped = Math.max(0.75, Math.min(1.91, raw));
+                  setFrameAspectRatio(Number(clamped.toFixed(3)));
+                }
+              }}
+              onImageDoubleTap={(_idx, pt) => triggerHeartLike(pt)}
+              onVideoDoubleTap={(_idx, _item, pt) => triggerHeartLike(pt)}
+              onVideoTap={(_idx, item) => {
+                if (isPreview) return;
+                const postVideoState = {
+                  fromPostVideo: {
+                    postId: post.id,
+                    videoUrl: item.url,
+                    thumbnailUrl: item.thumbnailUrl || '',
+                    durationSeconds: item.durationSeconds ?? 0,
+                    caption: post.caption || '',
+                    sportType: post.sportType || 'Sports',
+                    authorUserId: post.authorUserId,
+                    author: post.author || null,
+                    likesCount: post.likesCount,
+                    commentsCount: post.commentsCount,
+                    sharesCount: post.sharesCount,
+                    likedByMe: post.likedByMe,
+                    createdAt: post.createdAt,
+                    skillId: item.skillId || undefined,
+                  },
+                };
+                if (item.skillId) {
+                  navigate(
+                    `/skills/${encodeURIComponent(item.skillId)}?videoUrl=${encodeURIComponent(item.url)}&postId=${encodeURIComponent(post.id)}`,
+                    { state: postVideoState }
+                  );
+                } else {
+                  navigate(
+                    `/skills?videoUrl=${encodeURIComponent(item.url)}&postId=${encodeURIComponent(post.id)}`,
+                    { state: postVideoState }
+                  );
+                }
+              }}
+            />
+
+            {/* Positioned Media Tags Overlay (Separate from Caption Mentions) */}
+            {tagsRevealed && visibleSlideTags.length > 0 && (
+              <div className="pointer-events-none absolute inset-0 z-20">
+                {visibleSlideTags.map((tag) => {
+                  const xPct = Math.max(14, Math.min(86, Number(tag.x ?? 50)));
+                  const yPct = Math.max(12, Math.min(88, Number(tag.y ?? 50)));
+                  const href = getTagEntityRoute(tag);
+                  return isPreview ? (
+                    <span
+                      key={tag.id}
+                      style={{
+                        left: `${xPct}%`,
+                        top: `${yPct}%`,
+                        transform: 'translate(-50%, -50%)',
+                      }}
+                      className="pointer-events-auto absolute inline-flex items-center gap-1.5 max-w-[180px] px-2.5 py-1 rounded-lg bg-slate-950/88 text-white border border-white/20 shadow-lg text-[11.5px] font-bold backdrop-blur-sm"
+                    >
+                      {renderEntityTypeIcon(tag.entityType, 'w-3 h-3 text-[#FF8A33] shrink-0')}
+                      <span className="truncate">{tag.displayName}</span>
+                    </span>
+                  ) : (
+                    <Link
+                      key={tag.id}
+                      to={href}
+                      onClick={(e) => e.stopPropagation()}
+                      style={{
+                        left: `${xPct}%`,
+                        top: `${yPct}%`,
+                        transform: 'translate(-50%, -50%)',
+                      }}
+                      className="pointer-events-auto absolute inline-flex items-center gap-1.5 max-w-[190px] px-2.5 py-1.5 rounded-lg bg-slate-950/88 hover:bg-[#FF6B00] text-white border border-white/20 shadow-lg text-[11.5px] font-bold backdrop-blur-sm transition-colors"
+                    >
+                      {renderEntityTypeIcon(tag.entityType, 'w-3 h-3 text-[#FF8A33] shrink-0')}
+                      <span className="truncate">{tag.displayName}</span>
+                      {tag.isVerified && (
+                        <BadgeCheck className="w-3 h-3 text-sky-400 shrink-0" />
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Bottom-Left Instagram-style Media Tag Button */}
+            {hasAnyTagButtonForSlide && (
+              <div className="absolute bottom-3 left-3 z-30 flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (visibleSlideTags.length > 0) {
+                      setTagsRevealed((prev) => !prev);
+                    } else if (isOwner) {
+                      setManageTagsOpen((prev) => !prev);
+                    }
+                  }}
+                  aria-label={tagsRevealed ? (isHi ? 'टैग छुपाएं' : 'Hide tags') : (isHi ? 'टैग दिखाएं' : 'Show tags')}
+                  className={`min-h-[34px] min-w-[34px] px-2.5 rounded-full border inline-flex items-center justify-center gap-1 text-[11px] font-bold shadow-md backdrop-blur-sm transition cursor-pointer ${
+                    tagsRevealed
+                      ? 'bg-[#FF6B00] border-[#FF8A33] text-white'
+                      : 'bg-slate-950/75 border-white/20 text-white hover:bg-slate-900'
+                  }`}
+                >
+                  <Tag className="w-3.5 h-3.5" />
+                  {visibleSlideTags.length > 0 && (
+                    <span className="tabular-nums">{visibleSlideTags.length}</span>
+                  )}
+                </button>
+                {isOwner && !isPreview && (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setManageTagsOpen((prev) => !prev);
+                    }}
+                    className="min-h-[34px] px-2.5 rounded-full bg-slate-950/75 hover:bg-slate-900 border border-white/20 text-white text-[11px] font-bold inline-flex items-center gap-1 shadow-md backdrop-blur-sm cursor-pointer"
+                  >
+                    {localShowMediaTags ? (
+                      <Eye className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5 text-amber-400" />
+                    )}
+                    <span>{isHi ? 'टैग' : 'Manage'}</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* Author Media Tags Visibility Panel (Individual + Combined Hide/Show All) */}
+          {isOwner && !isPreview && manageTagsOpen && localMediaTags.length > 0 && (
+            <div
+              className={`mx-3.5 sm:mx-0 mt-2 p-3 rounded-xl border space-y-2.5 ${
+                isDarkArena
+                  ? 'bg-[#0F172A] border-white/15 text-slate-100'
+                  : 'bg-slate-50 border-slate-200 text-slate-900'
+              }`}
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-extrabold">
+                    {isHi ? 'मीडिया टैग नियंत्रण' : 'Media Tag Visibility'}
+                  </p>
+                  <p className={`text-[11px] ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {visibleTagCountTotal} / {localMediaTags.length} {isHi ? 'दर्शकों को दिख रहे हैं' : 'visible to viewers'}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={tagUpdatingKey !== null}
+                    onClick={() => void handleUpdateTagVisibility({ action: 'hide_all' })}
+                    className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                      isDarkArena
+                        ? 'border-white/15 bg-white/5 hover:bg-white/10 text-slate-200'
+                        : 'border-slate-300 bg-white hover:bg-slate-100 text-slate-700'
+                    }`}
+                  >
+                    {tagUpdatingKey === 'hide_all' ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <EyeOff className="w-3 h-3" />
+                    )}
+                    <span>{isHi ? 'सब छुपाएं' : 'Hide All'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={tagUpdatingKey !== null}
+                    onClick={() => void handleUpdateTagVisibility({ action: 'show_all' })}
+                    className="min-h-[32px] px-2.5 rounded-lg bg-[#FF6B00] hover:bg-[#EA580C] text-white text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                  >
+                    {tagUpdatingKey === 'show_all' ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <Eye className="w-3 h-3" />
+                    )}
+                    <span>{isHi ? 'सब दिखाएं' : 'Show All'}</span>
+                  </button>
+                </div>
+              </div>
+
+              {tagUpdateError && (
+                <p className="text-[11px] font-semibold text-red-500">{tagUpdateError}</p>
+              )}
+
+              <div className="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+                {localMediaTags.map((tag) => {
+                  const effectivelyVisible = localShowMediaTags !== false && tag.isVisible !== false;
+                  const typeLabel = ENTITY_TYPE_LABELS[tag.entityType]
+                    ? isHi
+                      ? ENTITY_TYPE_LABELS[tag.entityType].hi
+                      : ENTITY_TYPE_LABELS[tag.entityType].en
+                    : tag.entityType;
+                  return (
+                    <div
+                      key={tag.id}
+                      className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border ${
+                        isDarkArena
+                          ? 'bg-white/[0.04] border-white/10'
+                          : 'bg-white border-slate-200/80'
+                      }`}
+                    >
+                      <Link
+                        to={getTagEntityRoute(tag)}
+                        className="flex items-center gap-2 min-w-0 flex-1"
+                      >
+                        <span className="w-7 h-7 rounded-full bg-[#FF6B00]/15 text-[#FF6B00] flex items-center justify-center shrink-0">
+                          {renderEntityTypeIcon(tag.entityType, 'w-3.5 h-3.5')}
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold truncate">{tag.displayName}</p>
+                          <p className={`text-[10.5px] truncate ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                            {typeLabel}
+                            {mediaList.length > 1 ? ` · Slide ${tag.mediaIndex + 1}` : ''}
+                            {!effectivelyVisible ? ` · ${isHi ? 'छुपाया गया' : 'Hidden'}` : ''}
+                          </p>
+                        </div>
+                      </Link>
+                      <button
+                        type="button"
+                        disabled={tagUpdatingKey !== null}
+                        onClick={() =>
+                          void handleUpdateTagVisibility({
+                            tagId: tag.id,
+                            isVisible: !(tag.isVisible !== false),
+                          })
+                        }
+                        className={`min-h-[32px] px-2.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-50 ${
+                          tag.isVisible !== false
+                            ? isDarkArena
+                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                              : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : isDarkArena
+                            ? 'border-white/15 bg-white/5 text-slate-400'
+                            : 'border-slate-200 bg-slate-100 text-slate-500'
+                        }`}
+                      >
+                        {tagUpdatingKey === tag.id ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : tag.isVisible !== false ? (
+                          <Eye className="w-3 h-3" />
+                        ) : (
+                          <EyeOff className="w-3 h-3" />
+                        )}
+                        <span>{tag.isVisible !== false ? (isHi ? 'दिख रहा' : 'Shown') : (isHi ? 'छुपा' : 'Hidden')}</span>
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {mediaList.length > 1 && (
             <div className="flex items-center justify-center gap-1.5 pt-2">
               {mediaList.map((_, idx) => (
@@ -801,7 +1185,7 @@ export function PostCard({
                 <span className={`font-bold mr-1.5 ${isDarkArena ? 'text-white' : 'text-[#0B162B]'}`}>
                   {post.author?.name || (isHi ? 'खिलाड़ी' : 'Athlete')}
                 </span>
-                <span>{renderCaptionWithMentions(visibleText)}</span>
+                <span>{renderCaptionWithMentions(visibleText, post.captionMentions, isPreview)}</span>
                 {shouldTruncate && (
                   <button
                     type="button"
