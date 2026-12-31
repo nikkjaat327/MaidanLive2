@@ -182,6 +182,7 @@ export function UserProfilePage() {
   const [followBusy, setFollowBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [unfollowSheetOpen, setUnfollowSheetOpen] = useState(false);
+  const [cancelRequestSheetOpen, setCancelRequestSheetOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useOutsideClick(menuRef, menuOpen, () => setMenuOpen(false));
@@ -411,10 +412,21 @@ export function UserProfilePage() {
       setUnfollowSheetOpen(true);
       return;
     }
+    if (!skipConfirm && profile.followStatus === 'PENDING') {
+      setCancelRequestSheetOpen(true);
+      return;
+    }
+    const mode: 'follow' | 'unfollow' | 'cancel' =
+      profile.followStatus === 'ACCEPTED'
+        ? 'unfollow'
+        : profile.followStatus === 'PENDING'
+          ? 'cancel'
+          : 'follow';
     setUnfollowSheetOpen(false);
+    setCancelRequestSheetOpen(false);
     setFollowBusy(true);
     try {
-      const res = await communityService.toggleFollowUser(profile.id);
+      const res = await communityService.toggleFollowUser(profile.id, mode);
       const isFollowingNow = res.followStatus === 'ACCEPTED';
       setProfile((prev) =>
         prev
@@ -437,7 +449,11 @@ export function UserProfilePage() {
         loadProfile();
       }
       if (res.followStatus === 'NONE') {
-        showToast(`Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`);
+        showToast(
+          mode === 'cancel'
+            ? 'Follow request cancelled.'
+            : `Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`
+        );
       } else if (res.followStatus === 'PENDING') {
         showToast('Follow request sent.');
       } else {
@@ -1130,7 +1146,20 @@ export function UserProfilePage() {
                           : 'bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white shadow-md shadow-orange-600/25'
                     }`}
                   >
-                    {profile.followStatus === 'ACCEPTED' ? (
+                    {followBusy ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+                        <span>
+                          {profile.followStatus === 'ACCEPTED'
+                            ? t('follow.following', 'Following')
+                            : profile.followStatus === 'PENDING'
+                              ? t('follow.requested', 'Requested')
+                              : profile.followsMe
+                                ? t('follow.followBack', 'Follow Back')
+                                : t('follow.follow', 'Follow')}
+                        </span>
+                      </>
+                    ) : profile.followStatus === 'ACCEPTED' ? (
                       <>
                         <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                         <span>{t('follow.following', 'Following')}</span>
@@ -2031,6 +2060,52 @@ export function UserProfilePage() {
               className="w-full min-h-[46px] px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors"
             >
               {t('common.cancel', 'Cancel')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Pending Follow Request Sheet */}
+      {cancelRequestSheetOpen && profile && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setCancelRequestSheetOpen(false);
+          }}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-2xl overflow-hidden">
+            <div className="p-5 text-center space-y-1.5 border-b border-slate-100">
+              <AppImage
+                src={profile.avatarUrl}
+                name={profile.name}
+                alt={profile.name}
+                variant="avatar"
+                maxWidth={128}
+                showSkeleton={false}
+                className="w-12 h-12 rounded-2xl mx-auto font-bold text-base"
+                fallbackClassName="bg-slate-900 text-white"
+              />
+              <p className="text-sm font-bold text-slate-900">
+                Cancel follow request to {profile.username ? `@${profile.username}` : profile.name}?
+              </p>
+              <p className="text-xs text-slate-500">
+                If you change your mind later, you will need to request to follow again.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => handleFollowToggle(true)}
+              className="w-full min-h-[46px] px-4 text-sm font-bold text-red-600 hover:bg-red-50 border-b border-slate-100 flex items-center justify-center gap-2 transition-colors cursor-pointer"
+            >
+              <UserMinus className="w-4 h-4" />
+              <span>Cancel Request</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setCancelRequestSheetOpen(false)}
+              className="w-full min-h-[46px] px-4 text-sm font-semibold text-slate-600 hover:bg-slate-50 transition-colors cursor-pointer"
+            >
+              Keep Request
             </button>
           </div>
         </div>

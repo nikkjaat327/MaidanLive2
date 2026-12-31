@@ -17,12 +17,94 @@ import { Team } from '../models/Team.ts';
 import { TeamMembership } from '../models/TeamSocial.ts';
 import { Academy } from '../models/Academy.ts';
 import { Tournament } from '../models/Tournament.ts';
-import { notifyUser } from '../utils/notifications.ts';
+import { notifyUser, updateFollowRequestNotificationState } from '../utils/notifications.ts';
 import { emitCommunityEvent } from '../socket/index.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
 import { normalizeUsername } from '../utils/username.ts';
 
 const router = Router();
+
+async function getUserVerifiedMap(userIds: string[]): Promise<Set<string>> {
+  const valid = userIds.filter((id) => mongoose.Types.ObjectId.isValid(id));
+  if (valid.length === 0) return new Set();
+  const rows: any[] = await PlayerProfile.find({
+    userId: { $in: valid },
+    approvalStatus: 'APPROVED',
+  })
+    .select('userId')
+    .lean()
+    .catch(() => []);
+  return new Set(rows.map((r) => String(r.userId)));
+}
+
+async function approvePendingFollowRequestsForOwner(ownerUserId: string, ownerUser: { name: string; username?: string }) {
+  const pendingRows: any[] = await UserFollow.find({
+    followingUserId: ownerUserId,
+    status: 'PENDING',
+  })
+    .select('_id followerUserId')
+    .limit(500)
+    .lean();
+
+  let approvedCount = 0;
+  const affectedUserIds = [ownerUserId];
+  const meHandle = ownerUser.username ? `@${ownerUser.username}` : ownerUser.name || 'Someone';
+  const meLink = ownerUser.username
+    ? `/u/${encodeURIComponent(ownerUser.username)}`
+    : `/users/${ownerUserId}`;
+
+  for (const row of pendingRows) {
+    const followerId = String(row.followerUserId);
+    const updated = await UserFollow.findOneAndUpdate(
+      { _id: row._id, followingUserId: ownerUserId, status: 'PENDING' },
+      { $set: { status: 'ACCEPTED', respondedAt: new Date() } },
+      { new: true }
+    );
+    if (!updated) continue;
+    approvedCount += 1;
+    affectedUserIds.push(followerId);
+    await updateFollowRequestNotificationState({
+      recipientUserId: ownerUserId,
+      requesterUserId: followerId,
+      requestStatus: 'ACCEPTED',
+    });
+    await notifyUser({
+      userId: followerId,
+      type: 'FOLLOW_REQUEST_ACCEPTED',
+      title: `${meHandle} accepted your follow request`,
+      message: 'You can now see their updates and Huddles.',
+      entityType: 'user',
+      entityId: ownerUserId,
+      link: meLink,
+      dedupeKey: `follow-acc-${followerId}-${ownerUserId}-${Date.now()}`,
+      respectPreference: true,
+    });
+  }
+
+  if (approvedCount > 0) {
+    await syncUserFollowCounts(affectedUserIds);
+    const targetFollowersCount = await UserFollow.countDocuments({
+      followingUserId: ownerUserId,
+      status: 'ACCEPTED',
+    });
+    for (const fid of affectedUserIds.slice(1)) {
+      const followerFollowingCount = await UserFollow.countDocuments({
+        followerUserId: fid,
+        status: 'ACCEPTED',
+      });
+      emitCommunityEvent('community:follow-changed', {
+        followerUserId: fid,
+        followingUserId: ownerUserId,
+        targetUserId: ownerUserId,
+        following: true,
+        followStatus: 'ACCEPTED',
+        targetFollowersCount,
+        followerFollowingCount,
+      });
+    }
+  }
+  return approvedCount;
+}
 
 async function syncUserFollowCounts(userIds: string[]) {
   const uniqueIds = Array.from(new Set(userIds.filter((id) => mongoose.Types.ObjectId.isValid(id))));
@@ -111,6 +193,7 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
 
     let followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' = 'NONE';
     let followsMe = false;
+    let hasIncomingRequest = false;
 
     if (viewerId && !isSelf) {
       const [outgoing, incoming]: any[] = await Promise.all([
@@ -118,11 +201,19 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
         UserFollow.findOne({
           followerUserId: targetId,
           followingUserId: viewerId,
-          status: 'ACCEPTED',
+          status: { $in: ['ACCEPTED', 'PENDING'] },
         }).lean(),
       ]);
-      if (outgoing) followStatus = outgoing.status === 'PENDING' ? 'PENDING' : 'ACCEPTED';
-      followsMe = Boolean(incoming);
+      if (outgoing) {
+        followStatus =
+          outgoing.status === 'PENDING'
+            ? 'PENDING'
+            : outgoing.status === 'ACCEPTED'
+              ? 'ACCEPTED'
+              : 'NONE';
+      }
+      followsMe = Boolean(incoming && incoming.status === 'ACCEPTED');
+      hasIncomingRequest = Boolean(incoming && incoming.status === 'PENDING');
     }
 
     const canViewContent =
@@ -216,11 +307,13 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
         isSelf,
         followStatus,
         followsMe,
+        hasIncomingRequest,
         isMutual: followStatus === 'ACCEPTED' && followsMe,
         isBlockedByMe: false,
         hasBlockedMe: false,
         isMutedByMe,
         canViewContent,
+        isVerified: Boolean(playerProfile),
         linkedPlayerProfile: playerProfile
           ? {
               uniquePlayerId: (playerProfile as any).uniquePlayerId || null,
@@ -246,8 +339,8 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
   }
 });
 
-// Toggle Follow / Unfollow User
-router.post('/community/users/:userId/follow', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+// Relationship status check between current user and target user
+router.get('/community/users/:userId/relationship', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const targetId = String(req.params.userId || '').trim();
     const viewerId = String(req.user!._id);
@@ -255,75 +348,216 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
       res.status(404).json({ message: 'User not found.' });
       return;
     }
-    if (targetId === viewerId) {
-      res.status(400).json({ message: 'You cannot follow yourself.' });
-      return;
-    }
-
-    const [target, me]: any[] = await Promise.all([
-      User.findById(targetId).select('isActive name username isPrivateProfile blockedUserIds').lean(),
-      User.findById(viewerId).select('name username blockedUserIds').lean(),
+    const [target, me, outgoing, incoming]: any[] = await Promise.all([
+      User.findById(targetId).select('isActive isPrivateProfile blockedUserIds suspendedUntil').lean(),
+      User.findById(viewerId).select('blockedUserIds').lean(),
+      UserFollow.findOne({ followerUserId: viewerId, followingUserId: targetId }).lean(),
+      UserFollow.findOne({ followerUserId: targetId, followingUserId: viewerId, status: { $in: ['ACCEPTED', 'PENDING'] } }).lean(),
     ]);
     if (!target || !target.isActive) {
       res.status(404).json({ message: 'User not found.' });
       return;
     }
-
-    const blockedEitherWay =
-      (me?.blockedUserIds || []).some((id: any) => String(id) === targetId) ||
-      (target.blockedUserIds || []).some((id: any) => String(id) === viewerId);
-    if (blockedEitherWay) {
-      res.status(403).json({ message: 'Follow is unavailable because of a block setting.' });
-      return;
-    }
-
-    const existing: any = await UserFollow.findOne({
-      followerUserId: viewerId,
-      followingUserId: targetId,
+    const isBlockedByMe = (me?.blockedUserIds || []).some((id: any) => String(id) === targetId);
+    const hasBlockedMe = (target.blockedUserIds || []).some((id: any) => String(id) === viewerId);
+    const followStatus: 'NONE' | 'PENDING' | 'ACCEPTED' =
+      outgoing?.status === 'ACCEPTED'
+        ? 'ACCEPTED'
+        : outgoing?.status === 'PENDING'
+          ? 'PENDING'
+          : 'NONE';
+    const followsMe = Boolean(incoming && incoming.status === 'ACCEPTED');
+    const hasIncomingRequest = Boolean(incoming && incoming.status === 'PENDING');
+    res.json({
+      followStatus,
+      followsMe,
+      hasIncomingRequest,
+      isMutual: followStatus === 'ACCEPTED' && followsMe,
+      isPrivateProfile: Boolean(target.isPrivateProfile),
+      isBlockedByMe,
+      hasBlockedMe,
     });
+  } catch (err) {
+    console.error('[SocialProfile] Relationship check error:', err);
+    res.status(500).json({ message: 'Failed to check relationship status.' });
+  }
+});
 
-    if (existing) {
-      await UserFollow.deleteOne({ _id: existing._id });
-      await syncUserFollowCounts([viewerId, targetId]);
-      const [followersCount, followerFollowingCount, reverseFollow] = await Promise.all([
-        UserFollow.countDocuments({
-          followingUserId: targetId,
-          status: 'ACCEPTED',
-        }),
-        UserFollow.countDocuments({
-          followerUserId: viewerId,
-          status: 'ACCEPTED',
-        }),
+// Shared follow / unfollow / cancel logic
+async function handleFollowMutation(
+  req: AuthenticatedRequest,
+  res: Response,
+  mode: 'toggle' | 'follow' | 'unfollow' | 'cancel'
+) {
+  const targetId = String(req.params.userId || '').trim();
+  const viewerId = String(req.user!._id);
+  if (!mongoose.Types.ObjectId.isValid(targetId)) {
+    res.status(404).json({ message: 'User not found.' });
+    return;
+  }
+  if (targetId === viewerId) {
+    res.status(400).json({ message: 'You cannot follow yourself.' });
+    return;
+  }
+
+  const [target, me]: any[] = await Promise.all([
+    User.findById(targetId)
+      .select('isActive name username avatarUrl isPrivateProfile blockedUserIds suspendedUntil')
+      .lean(),
+    User.findById(viewerId)
+      .select('isActive name username avatarUrl blockedUserIds suspendedUntil')
+      .lean(),
+  ]);
+  if (!target || !target.isActive) {
+    res.status(404).json({ message: 'User not found.' });
+    return;
+  }
+  if (target.suspendedUntil && new Date(target.suspendedUntil).getTime() > Date.now()) {
+    res.status(403).json({ message: 'This account is currently unavailable.' });
+    return;
+  }
+  if (me?.suspendedUntil && new Date(me.suspendedUntil).getTime() > Date.now()) {
+    res.status(403).json({ message: 'Your account is temporarily restricted.' });
+    return;
+  }
+
+  const blockedEitherWay =
+    (me?.blockedUserIds || []).some((id: any) => String(id) === targetId) ||
+    (target.blockedUserIds || []).some((id: any) => String(id) === viewerId);
+  if (blockedEitherWay) {
+    res.status(403).json({ message: 'Follow is unavailable because of a block setting.' });
+    return;
+  }
+
+  const existing: any = await UserFollow.findOne({
+    followerUserId: viewerId,
+    followingUserId: targetId,
+  });
+
+  if (existing && (existing.status === 'ACCEPTED' || existing.status === 'PENDING')) {
+    const isPending = existing.status === 'PENDING';
+    // Guard against accidental unfollow on explicit follow mode
+    if (mode === 'follow' || (mode === 'cancel' && !isPending)) {
+      const [followersCount, reverseFollow] = await Promise.all([
+        UserFollow.countDocuments({ followingUserId: targetId, status: 'ACCEPTED' }),
         UserFollow.findOne({
           followerUserId: targetId,
           followingUserId: viewerId,
           status: 'ACCEPTED',
         }).lean(),
       ]);
-      emitCommunityEvent('community:follow-changed', {
-        followerUserId: viewerId,
-        followingUserId: targetId,
-        targetUserId: targetId,
-        following: false,
-        followStatus: 'NONE',
-        targetFollowersCount: followersCount,
-        followerFollowingCount,
-      });
       res.json({
-        followStatus: 'NONE',
+        followStatus: existing.status,
         followsMe: Boolean(reverseFollow),
-        isMutual: false,
+        isMutual: existing.status === 'ACCEPTED' && Boolean(reverseFollow),
         followersCount,
       });
       return;
     }
 
-    const status = target.isPrivateProfile ? 'PENDING' : 'ACCEPTED';
+    if (isPending) {
+      await UserFollow.findOneAndUpdate(
+        { _id: existing._id, status: 'PENDING' },
+        { $set: { status: 'CANCELLED', respondedAt: new Date() } },
+        { new: true }
+      );
+      await updateFollowRequestNotificationState({
+        recipientUserId: targetId,
+        requesterUserId: viewerId,
+        requestStatus: 'CANCELLED',
+      });
+    } else {
+      await UserFollow.deleteOne({ _id: existing._id });
+    }
+
+    await syncUserFollowCounts([viewerId, targetId]);
+    const [followersCount, followerFollowingCount, reverseFollow] = await Promise.all([
+      UserFollow.countDocuments({ followingUserId: targetId, status: 'ACCEPTED' }),
+      UserFollow.countDocuments({ followerUserId: viewerId, status: 'ACCEPTED' }),
+      UserFollow.findOne({
+        followerUserId: targetId,
+        followingUserId: viewerId,
+        status: 'ACCEPTED',
+      }).lean(),
+    ]);
+    emitCommunityEvent('community:follow-changed', {
+      followerUserId: viewerId,
+      followingUserId: targetId,
+      targetUserId: targetId,
+      following: false,
+      followStatus: 'NONE',
+      cancelledRequest: isPending,
+      targetFollowersCount: followersCount,
+      followerFollowingCount,
+    });
+    res.json({
+      followStatus: 'NONE',
+      followsMe: Boolean(reverseFollow),
+      isMutual: false,
+      followersCount,
+    });
+    return;
+  }
+
+  // No active relationship (or previous REJECTED / CANCELLED row)
+  if (mode === 'unfollow' || mode === 'cancel') {
+    const [followersCount, reverseFollow] = await Promise.all([
+      UserFollow.countDocuments({ followingUserId: targetId, status: 'ACCEPTED' }),
+      UserFollow.findOne({
+        followerUserId: targetId,
+        followingUserId: viewerId,
+        status: 'ACCEPTED',
+      }).lean(),
+    ]);
+    res.json({
+      followStatus: 'NONE',
+      followsMe: Boolean(reverseFollow),
+      isMutual: false,
+      followersCount,
+    });
+    return;
+  }
+
+  const nextStatus: 'ACCEPTED' | 'PENDING' = target.isPrivateProfile ? 'PENDING' : 'ACCEPTED';
+  if (existing) {
+    // Reuse REJECTED / CANCELLED row cleanly inside unique index
+    const updated = await UserFollow.findOneAndUpdate(
+      { _id: existing._id, status: { $in: ['REJECTED', 'CANCELLED'] } },
+      { $set: { status: nextStatus, respondedAt: null, createdAt: new Date() } },
+      { new: true }
+    );
+    if (!updated) {
+      const current: any = await UserFollow.findOne({
+        followerUserId: viewerId,
+        followingUserId: targetId,
+      }).lean();
+      const [followersCount, reverseFollow] = await Promise.all([
+        UserFollow.countDocuments({ followingUserId: targetId, status: 'ACCEPTED' }),
+        UserFollow.findOne({
+          followerUserId: targetId,
+          followingUserId: viewerId,
+          status: 'ACCEPTED',
+        }).lean(),
+      ]);
+      const curStatus =
+        current?.status === 'ACCEPTED' || current?.status === 'PENDING'
+          ? current.status
+          : 'NONE';
+      res.json({
+        followStatus: curStatus,
+        followsMe: Boolean(reverseFollow),
+        isMutual: curStatus === 'ACCEPTED' && Boolean(reverseFollow),
+        followersCount,
+      });
+      return;
+    }
+  } else {
     try {
       await UserFollow.create({
         followerUserId: viewerId,
         followingUserId: targetId,
-        status,
+        status: nextStatus,
+        respondedAt: null,
       });
     } catch (createErr: any) {
       const msg = String(createErr?.message || '');
@@ -340,7 +574,12 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
             status: 'ACCEPTED',
           }).lean(),
         ]);
-        const currentStatus = current?.status === 'PENDING' ? 'PENDING' : current ? 'ACCEPTED' : 'NONE';
+        const currentStatus =
+          current?.status === 'PENDING'
+            ? 'PENDING'
+            : current?.status === 'ACCEPTED'
+              ? 'ACCEPTED'
+              : 'NONE';
         res.json({
           followStatus: currentStatus,
           followsMe: Boolean(reverseFollow),
@@ -351,112 +590,192 @@ router.post('/community/users/:userId/follow', authenticate, async (req: Authent
       }
       throw createErr;
     }
-    await syncUserFollowCounts([viewerId, targetId]);
+  }
 
-    const reverseFollow = await UserFollow.findOne({
+  await syncUserFollowCounts([viewerId, targetId]);
+
+  const [reverseFollow, verifiedSet] = await Promise.all([
+    UserFollow.findOne({
       followerUserId: targetId,
       followingUserId: viewerId,
       status: 'ACCEPTED',
-    }).lean();
+    }).lean(),
+    getUserVerifiedMap([viewerId]),
+  ]);
 
-    const viewerHandle = me?.username ? `@${me.username}` : me?.name || 'Someone';
-    if (status === 'ACCEPTED') {
-      const notifType = reverseFollow ? 'FOLLOW_BACK' : 'NEW_FOLLOWER';
-      await notifyUser({
-        userId: targetId,
-        type: notifType,
-        title: reverseFollow ? `${viewerHandle} followed you back` : `${viewerHandle} started following you`,
-        message: reverseFollow
-          ? `You and ${viewerHandle} now follow each other on MaidanLive.`
-          : `Tap to view ${viewerHandle}'s sports profile and updates.`,
-        entityType: 'user',
-        entityId: viewerId,
-        link: me?.username ? `/u/${encodeURIComponent(me.username)}` : `/users/${viewerId}`,
-        dedupeKey: `follow-${viewerId}-${targetId}-${Date.now()}`,
-        respectPreference: true,
-      });
-    } else {
-      await notifyUser({
-        userId: targetId,
-        type: 'NEW_FOLLOWER',
-        title: `${viewerHandle} requested to follow you`,
-        message: 'Review follow requests from your profile.',
-        entityType: 'user',
-        entityId: viewerId,
-        link: '/profile',
-        dedupeKey: `follow-req-${viewerId}-${targetId}-${Date.now()}`,
-        respectPreference: true,
-      });
-    }
+  const viewerDisplayName = me?.name || 'Someone';
+  const viewerHandle = me?.username ? `@${me.username}` : viewerDisplayName;
+  const viewerLink = me?.username ? `/u/${encodeURIComponent(me.username)}` : `/users/${viewerId}`;
 
-    const [followersCount, followerFollowingCount] = await Promise.all([
-      UserFollow.countDocuments({
-        followingUserId: targetId,
-        status: 'ACCEPTED',
-      }),
-      UserFollow.countDocuments({
-        followerUserId: viewerId,
-        status: 'ACCEPTED',
-      }),
-    ]);
-
-    emitCommunityEvent('community:follow-changed', {
-      followerUserId: viewerId,
-      followingUserId: targetId,
-      targetUserId: targetId,
-      following: status === 'ACCEPTED',
-      followStatus: status,
-      targetFollowersCount: followersCount,
-      followerFollowingCount,
+  if (nextStatus === 'ACCEPTED') {
+    const notifType = reverseFollow ? 'FOLLOW_BACK' : 'NEW_FOLLOWER';
+    await notifyUser({
+      userId: targetId,
+      type: notifType,
+      title: reverseFollow
+        ? `${viewerHandle} followed you back`
+        : `${viewerHandle} started following you`,
+      message: reverseFollow
+        ? `You and ${viewerHandle} now follow each other on MaidanLive.`
+        : `Tap to view ${viewerHandle}'s sports profile and updates.`,
+      entityType: 'user',
+      entityId: viewerId,
+      link: viewerLink,
+      dedupeKey: `follow-${viewerId}-${targetId}-${Date.now()}`,
+      respectPreference: true,
     });
-
-    res.json({
-      followStatus: status,
-      followsMe: Boolean(reverseFollow),
-      isMutual: status === 'ACCEPTED' && Boolean(reverseFollow),
-      followersCount,
+  } else {
+    await notifyUser({
+      userId: targetId,
+      type: 'FOLLOW_REQUEST',
+      title: `${viewerDisplayName} requested to follow you.`,
+      message: me?.username ? `@${me.username}` : 'Tap Accept or Reject to respond.',
+      entityType: 'user',
+      entityId: viewerId,
+      link: viewerLink,
+      metadata: {
+        requestStatus: 'PENDING',
+        requesterId: viewerId,
+        requesterName: viewerDisplayName,
+        requesterUsername: me?.username || '',
+        requesterAvatarUrl: me?.avatarUrl || '',
+        isVerified: verifiedSet.has(viewerId) ? 'true' : 'false',
+      },
+      dedupeKey: `follow-req-${viewerId}-${targetId}-${Date.now()}`,
+      respectPreference: true,
     });
+  }
+
+  const [followersCount, followerFollowingCount] = await Promise.all([
+    UserFollow.countDocuments({ followingUserId: targetId, status: 'ACCEPTED' }),
+    UserFollow.countDocuments({ followerUserId: viewerId, status: 'ACCEPTED' }),
+  ]);
+
+  emitCommunityEvent('community:follow-changed', {
+    followerUserId: viewerId,
+    followingUserId: targetId,
+    targetUserId: targetId,
+    following: nextStatus === 'ACCEPTED',
+    followStatus: nextStatus,
+    targetFollowersCount: followersCount,
+    followerFollowingCount,
+  });
+
+  res.json({
+    followStatus: nextStatus,
+    followsMe: Boolean(reverseFollow),
+    isMutual: nextStatus === 'ACCEPTED' && Boolean(reverseFollow),
+    followersCount,
+  });
+}
+
+// Toggle Follow / Unfollow / Cancel Request User
+router.post('/community/users/:userId/follow', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const rawMode = String(req.body?.mode || 'toggle').toLowerCase();
+    const mode: 'toggle' | 'follow' | 'unfollow' | 'cancel' =
+      rawMode === 'follow' || rawMode === 'unfollow' || rawMode === 'cancel' ? rawMode : 'toggle';
+    await handleFollowMutation(req, res, mode);
   } catch (err) {
     console.error('[SocialProfile] Follow toggle error:', err);
     res.status(500).json({ message: 'Failed to update follow status.' });
   }
 });
 
-// Pending Follow Requests (for private profiles)
+// Explicit Unfollow / Cancel Follow Request
+router.delete('/community/users/:userId/follow', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    await handleFollowMutation(req, res, 'unfollow');
+  } catch (err) {
+    console.error('[SocialProfile] Unfollow error:', err);
+    res.status(500).json({ message: 'Failed to unfollow user.' });
+  }
+});
+
+// Cancel Outgoing Follow Request
+router.delete('/community/follow-requests/:targetUserId', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    (req.params as any).userId = req.params.targetUserId;
+    await handleFollowMutation(req, res, 'cancel');
+  } catch (err) {
+    console.error('[SocialProfile] Cancel follow request error:', err);
+    res.status(500).json({ message: 'Failed to cancel follow request.' });
+  }
+});
+
+// Pending Incoming Follow Requests (paginated + mutual followers count + verified badge)
 router.get('/community/me/follow-requests', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const meId = String(req.user!._id);
-    const pending = await UserFollow.find({
-      followingUserId: meId,
-      status: 'PENDING',
-    })
-      .sort({ createdAt: -1 })
-      .limit(100)
-      .lean();
+    const page = Math.max(1, Number.parseInt(String(req.query.page || '1'), 10) || 1);
+    const limit = Math.min(100, Math.max(1, Number.parseInt(String(req.query.limit || '50'), 10) || 50));
+    const skip = (page - 1) * limit;
+
+    const [pending, total, myFollowingRows] = await Promise.all([
+      UserFollow.find({ followingUserId: meId, status: 'PENDING' })
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+      UserFollow.countDocuments({ followingUserId: meId, status: 'PENDING' }),
+      UserFollow.find({ followerUserId: meId, status: 'ACCEPTED' })
+        .select('followingUserId')
+        .lean(),
+    ]);
+
     const requesterIds = pending.map((p: any) => String(p.followerUserId));
-    const users = requesterIds.length
-      ? await User.find({ _id: { $in: requesterIds }, isActive: true })
-          .select('name username avatarUrl favoriteSport city')
-          .lean()
-      : [];
+    const myFollowingIds = myFollowingRows.map((r: any) => String(r.followingUserId));
+
+    const [users, verifiedSet, mutualRows] = await Promise.all([
+      requesterIds.length
+        ? User.find({ _id: { $in: requesterIds }, isActive: true })
+            .select('name username avatarUrl favoriteSport city')
+            .lean()
+        : Promise.resolve([]),
+      getUserVerifiedMap(requesterIds),
+      requesterIds.length && myFollowingIds.length
+        ? UserFollow.find({
+            followerUserId: { $in: myFollowingIds },
+            followingUserId: { $in: requesterIds },
+            status: 'ACCEPTED',
+          })
+            .select('followingUserId')
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
     const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
+    const mutualCountMap = new Map<string, number>();
+    for (const row of mutualRows as any[]) {
+      const k = String(row.followingUserId);
+      mutualCountMap.set(k, (mutualCountMap.get(k) || 0) + 1);
+    }
+
+    const requests = pending
+      .map((r: any) => {
+        const uid = String(r.followerUserId);
+        const u = userMap.get(uid);
+        if (!u) return null;
+        return {
+          userId: uid,
+          name: u.name,
+          username: u.username || '',
+          avatarUrl: u.avatarUrl || '',
+          favoriteSport: u.favoriteSport || '',
+          city: u.city || '',
+          isVerified: verifiedSet.has(uid),
+          mutualFollowersCount: mutualCountMap.get(uid) || 0,
+          requestedAt: r.createdAt,
+        };
+      })
+      .filter(Boolean);
 
     res.json({
-      requests: pending
-        .map((r: any) => {
-          const u = userMap.get(String(r.followerUserId));
-          if (!u) return null;
-          return {
-            userId: String(r.followerUserId),
-            name: u.name,
-            username: u.username || '',
-            avatarUrl: u.avatarUrl || '',
-            favoriteSport: u.favoriteSport || '',
-            city: u.city || '',
-            requestedAt: r.createdAt,
-          };
-        })
-        .filter(Boolean),
+      requests,
+      total,
+      page,
+      limit,
+      hasMore: skip + pending.length < total,
     });
   } catch (err) {
     console.error('[SocialProfile] Follow requests error:', err);
@@ -464,30 +783,226 @@ router.get('/community/me/follow-requests', authenticate, async (req: Authentica
   }
 });
 
-// Accept / Reject follow request
+// Outgoing Pending Follow Requests
+router.get('/community/me/follow-requests/outgoing', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const meId = String(req.user!._id);
+    const pending = await UserFollow.find({
+      followerUserId: meId,
+      status: 'PENDING',
+    })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    const targetIds = pending.map((p: any) => String(p.followingUserId));
+    const [users, verifiedSet] = await Promise.all([
+      targetIds.length
+        ? User.find({ _id: { $in: targetIds }, isActive: true })
+            .select('name username avatarUrl favoriteSport city')
+            .lean()
+        : Promise.resolve([]),
+      getUserVerifiedMap(targetIds),
+    ]);
+    const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
+
+    res.json({
+      requests: pending
+        .map((r: any) => {
+          const uid = String(r.followingUserId);
+          const u = userMap.get(uid);
+          if (!u) return null;
+          return {
+            userId: uid,
+            name: u.name,
+            username: u.username || '',
+            avatarUrl: u.avatarUrl || '',
+            favoriteSport: u.favoriteSport || '',
+            city: u.city || '',
+            isVerified: verifiedSet.has(uid),
+            requestedAt: r.createdAt,
+          };
+        })
+        .filter(Boolean),
+    });
+  } catch (err) {
+    console.error('[SocialProfile] Outgoing follow requests error:', err);
+    res.status(500).json({ message: 'Failed to load outgoing requests.' });
+  }
+});
+
+// Update Account Privacy (Public <-> Private)
+router.patch('/community/me/privacy', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const meId = String(req.user!._id);
+    if (typeof req.body?.isPrivateProfile !== 'boolean') {
+      res.status(400).json({ message: 'isPrivateProfile boolean is required.' });
+      return;
+    }
+    const nextPrivate = req.body.isPrivateProfile;
+    const approvePendingRequests = Boolean(req.body.approvePendingRequests);
+
+    const me: any = await User.findById(meId);
+    if (!me || !me.isActive) {
+      res.status(404).json({ message: 'Account not found.' });
+      return;
+    }
+    const wasPrivate = Boolean(me.isPrivateProfile);
+    me.isPrivateProfile = nextPrivate;
+    await me.save();
+    invalidateAuthUserCache(meId);
+
+    let approvedPendingCount = 0;
+    if (wasPrivate && !nextPrivate && approvePendingRequests) {
+      approvedPendingCount = await approvePendingFollowRequestsForOwner(meId, {
+        name: me.name,
+        username: me.username || '',
+      });
+    }
+
+    const pendingRequestsCount = await UserFollow.countDocuments({
+      followingUserId: meId,
+      status: 'PENDING',
+    });
+
+    emitCommunityEvent('user:profile-updated', {
+      userId: meId,
+      isPrivateProfile: nextPrivate,
+      updatedAt: new Date().toISOString(),
+    });
+
+    res.json({
+      isPrivateProfile: nextPrivate,
+      approvedPendingCount,
+      pendingRequestsCount,
+    });
+  } catch (err) {
+    console.error('[SocialProfile] Privacy update error:', err);
+    res.status(500).json({ message: 'Failed to update account privacy.' });
+  }
+});
+
+// Bulk Accept / Reject all incoming pending follow requests
+router.post('/community/follow-requests/bulk-respond', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const meId = String(req.user!._id);
+    const action = String(req.body?.action || '').toUpperCase();
+    if (!['ACCEPT_ALL', 'REJECT_ALL'].includes(action)) {
+      res.status(400).json({ message: 'Action must be ACCEPT_ALL or REJECT_ALL.' });
+      return;
+    }
+
+    if (action === 'ACCEPT_ALL') {
+      const count = await approvePendingFollowRequestsForOwner(meId, {
+        name: req.user!.name,
+        username: req.user!.username || '',
+      });
+      res.json({ ok: true, action, processedCount: count });
+      return;
+    }
+
+    const pendingRows: any[] = await UserFollow.find({
+      followingUserId: meId,
+      status: 'PENDING',
+    })
+      .select('_id followerUserId')
+      .limit(500)
+      .lean();
+
+    let rejectedCount = 0;
+    for (const row of pendingRows) {
+      const followerId = String(row.followerUserId);
+      const updated = await UserFollow.findOneAndUpdate(
+        { _id: row._id, followingUserId: meId, status: 'PENDING' },
+        { $set: { status: 'REJECTED', respondedAt: new Date() } },
+        { new: true }
+      );
+      if (!updated) continue;
+      rejectedCount += 1;
+      await updateFollowRequestNotificationState({
+        recipientUserId: meId,
+        requesterUserId: followerId,
+        requestStatus: 'REJECTED',
+      });
+      emitCommunityEvent('community:follow-changed', {
+        followerUserId: followerId,
+        followingUserId: meId,
+        targetUserId: meId,
+        following: false,
+        followStatus: 'NONE',
+      });
+    }
+
+    res.json({ ok: true, action, processedCount: rejectedCount });
+  } catch (err) {
+    console.error('[SocialProfile] Bulk respond follow requests error:', err);
+    res.status(500).json({ message: 'Failed to process follow requests.' });
+  }
+});
+
+// Accept / Reject follow request (atomic — prevents duplicate accepts/rejects/counts)
 router.post('/community/follow-requests/:followerUserId/respond', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const followerUserId = String(req.params.followerUserId || '').trim();
-    const action = String(req.body.action || '').toUpperCase();
+    const action = String(req.body?.action || '').toUpperCase();
     const meId = String(req.user!._id);
+    if (!mongoose.Types.ObjectId.isValid(followerUserId)) {
+      res.status(404).json({ message: 'Follow request not found.' });
+      return;
+    }
     if (!['ACCEPT', 'REJECT'].includes(action)) {
       res.status(400).json({ message: 'Action must be ACCEPT or REJECT.' });
       return;
     }
 
-    const reqDoc: any = await UserFollow.findOne({
-      followerUserId,
-      followingUserId: meId,
-      status: 'PENDING',
-    });
-    if (!reqDoc) {
-      res.status(404).json({ message: 'Follow request not found.' });
+    const nextStatus: 'ACCEPTED' | 'REJECTED' = action === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED';
+    const updated: any = await UserFollow.findOneAndUpdate(
+      {
+        followerUserId,
+        followingUserId: meId,
+        status: 'PENDING',
+      },
+      {
+        $set: {
+          status: nextStatus,
+          respondedAt: new Date(),
+        },
+      },
+      { new: true }
+    );
+
+    if (!updated) {
+      const existingAny: any = await UserFollow.findOne({
+        followerUserId,
+        followingUserId: meId,
+      })
+        .select('status')
+        .lean();
+      if (existingAny) {
+        res.status(409).json({
+          message:
+            existingAny.status === 'ACCEPTED'
+              ? 'This follow request was already accepted.'
+              : existingAny.status === 'REJECTED'
+                ? 'This follow request was already rejected.'
+                : 'This follow request was cancelled.',
+          currentStatus: existingAny.status,
+        });
+        return;
+      }
+      res.status(404).json({
+        message: 'Follow request not found or already cancelled.',
+        currentStatus: 'CANCELLED',
+      });
       return;
     }
 
+    await updateFollowRequestNotificationState({
+      recipientUserId: meId,
+      requesterUserId: followerUserId,
+      requestStatus: nextStatus,
+    });
+
     if (action === 'ACCEPT') {
-      reqDoc.status = 'ACCEPTED';
-      await reqDoc.save();
       await syncUserFollowCounts([meId, followerUserId]);
       const [targetFollowersCount, followerFollowingCount] = await Promise.all([
         UserFollow.countDocuments({ followingUserId: meId, status: 'ACCEPTED' }),
@@ -505,7 +1020,7 @@ router.post('/community/follow-requests/:followerUserId/respond', authenticate, 
       const meHandle = req.user!.username ? `@${req.user!.username}` : req.user!.name;
       await notifyUser({
         userId: followerUserId,
-        type: 'NEW_FOLLOWER',
+        type: 'FOLLOW_REQUEST_ACCEPTED',
         title: `${meHandle} accepted your follow request`,
         message: 'You can now see their updates and Huddles.',
         entityType: 'user',
@@ -514,11 +1029,18 @@ router.post('/community/follow-requests/:followerUserId/respond', authenticate, 
         dedupeKey: `follow-acc-${followerUserId}-${meId}-${Date.now()}`,
         respectPreference: true,
       });
-    } else {
-      await UserFollow.deleteOne({ _id: reqDoc._id });
+      res.json({ ok: true, action, status: 'ACCEPTED', followersCount: targetFollowersCount });
+      return;
     }
 
-    res.json({ ok: true, action });
+    emitCommunityEvent('community:follow-changed', {
+      followerUserId,
+      followingUserId: meId,
+      targetUserId: meId,
+      following: false,
+      followStatus: 'NONE',
+    });
+    res.json({ ok: true, action, status: 'REJECTED' });
   } catch (err) {
     console.error('[SocialProfile] Respond follow request error:', err);
     res.status(500).json({ message: 'Failed to respond to follow request.' });
@@ -829,6 +1351,18 @@ router.post('/community/users/:userId/block', authenticate, async (req: Authenti
           { followerUserId: targetId, followingUserId: meId },
         ],
       });
+      await Promise.all([
+        updateFollowRequestNotificationState({
+          recipientUserId: meId,
+          requesterUserId: targetId,
+          requestStatus: 'CANCELLED',
+        }),
+        updateFollowRequestNotificationState({
+          recipientUserId: targetId,
+          requesterUserId: meId,
+          requestStatus: 'CANCELLED',
+        }),
+      ]);
     }
     await me.save();
     await syncUserFollowCounts([meId, targetId]);
@@ -1046,14 +1580,27 @@ router.get('/community/discover', optionalAuthenticate, async (req: Authenticate
       return true;
     });
 
-    // Hydrate post authors cleanly
+    // Hydrate post authors cleanly & enforce private account protection
     const postAuthorIds = Array.from(new Set((posts as any[]).map((p) => String(p.authorUserId))));
     const postAuthors = postAuthorIds.length
       ? await User.find({ _id: { $in: postAuthorIds }, isActive: true })
-          .select('name username avatarUrl')
+          .select('name username avatarUrl isPrivateProfile suspendedUntil')
           .lean()
       : [];
     const postAuthorMap = new Map<string, any>(postAuthors.map((u: any) => [String(u._id), u]));
+    const visibleDiscoverPosts = (posts as any[]).filter((p) => {
+      const aid = String(p.authorUserId);
+      if (blockedSet.has(aid)) return false;
+      const author = postAuthorMap.get(aid);
+      if (!author) return false;
+      if (author.suspendedUntil && new Date(author.suspendedUntil).getTime() > Date.now()) {
+        return false;
+      }
+      if (author.isPrivateProfile && aid !== viewerId && !followingSet.has(aid)) {
+        return false;
+      }
+      return true;
+    });
 
     // Attach verified player sports if needed
     const vpIds = (verifiedPlayers as any[]).map((p) => p._id);
@@ -1141,7 +1688,7 @@ router.get('/community/discover', optionalAuthenticate, async (req: Authenticate
         status: tr.status || '',
         logoUrl: tr.logoUrl || '',
       })),
-      posts: (posts as any[]).map((p) => {
+      posts: visibleDiscoverPosts.map((p) => {
         const a = postAuthorMap.get(String(p.authorUserId));
         return {
           id: String(p._id),

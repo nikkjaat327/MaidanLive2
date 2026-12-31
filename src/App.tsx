@@ -177,6 +177,7 @@ const AcademyDetailPage = lazyNamed(() => import("./pages/customer/AcademyDetail
 const MyAcademyDashboardPage = lazyNamed(() => import("./pages/customer/MyAcademyDashboardPage.tsx"), "MyAcademyDashboardPage");
 const LeaderboardsPage = lazyNamed(() => import("./pages/customer/LeaderboardsPage.tsx"), "LeaderboardsPage");
 const FollowingPage = lazyNamed(() => import("./pages/customer/FollowingPage.tsx"), "FollowingPage");
+const FollowRequestsPage = lazyNamed(() => import("./pages/customer/FollowRequestsPage.tsx"), "FollowRequestsPage");
 const NotificationsPage = lazyNamed(() => import("./pages/customer/NotificationsPage.tsx"), "NotificationsPage");
 const ReplaysPage = lazyNamed(() => import("./pages/customer/ReplaysPage.tsx"), "ReplaysPage");
 const SearchPage = lazyNamed(() => import("./pages/customer/SearchPage.tsx"), "SearchPage");
@@ -900,6 +901,10 @@ export default function App() {
                       element={<LeaderboardsPage />}
                     />
                     <Route path="/following" element={<FollowingPage />} />
+                    <Route
+                      path="/follow-requests"
+                      element={<FollowRequestsPage />}
+                    />
                     <Route
                       path="/notifications"
                       element={<NotificationsPage />}

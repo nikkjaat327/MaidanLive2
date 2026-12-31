@@ -353,6 +353,8 @@ export interface FollowRequestItem {
   avatarUrl: string;
   favoriteSport: string;
   city: string;
+  isVerified?: boolean;
+  mutualFollowersCount?: number;
   requestedAt: string;
 }
 
@@ -739,14 +741,33 @@ export const communityApi = {
     return data.media;
   },
 
-  async toggleFollowUser(userId: string): Promise<{
+  async toggleFollowUser(
+    userId: string,
+    mode: 'toggle' | 'follow' | 'unfollow' | 'cancel' = 'toggle'
+  ): Promise<{
     followStatus: 'NONE' | 'PENDING' | 'ACCEPTED';
     followsMe?: boolean;
     isMutual?: boolean;
     followersCount: number;
   }> {
     const { data } = await customerApi.post(
-      `/community/users/${encodeURIComponent(userId)}/follow`
+      `/community/users/${encodeURIComponent(userId)}/follow`,
+      { mode }
+    );
+    return data;
+  },
+
+  async getRelationship(userId: string): Promise<{
+    followStatus: 'NONE' | 'PENDING' | 'ACCEPTED';
+    followsMe: boolean;
+    hasIncomingRequest: boolean;
+    isMutual: boolean;
+    isPrivateProfile: boolean;
+    isBlockedByMe: boolean;
+    hasBlockedMe: boolean;
+  }> {
+    const { data } = await customerApi.get(
+      `/community/users/${encodeURIComponent(userId)}/relationship`
     );
     return data;
   },
@@ -875,6 +896,49 @@ export const communityApi = {
     return Array.isArray(data?.requests) ? data.requests : [];
   },
 
+  async listFollowRequestsPage(
+    page = 1,
+    limit = 25
+  ): Promise<{
+    requests: FollowRequestItem[];
+    total: number;
+    page: number;
+    limit: number;
+    hasMore: boolean;
+  }> {
+    const { data } = await customerApi.get<{
+      requests: FollowRequestItem[];
+      total: number;
+      page: number;
+      limit: number;
+      hasMore: boolean;
+    }>('/community/me/follow-requests', { params: { page, limit } });
+    return {
+      requests: Array.isArray(data?.requests) ? data.requests : [],
+      total: Number(data?.total ?? 0),
+      page: Number(data?.page ?? page),
+      limit: Number(data?.limit ?? limit),
+      hasMore: Boolean(data?.hasMore),
+    };
+  },
+
+  async listOutgoingFollowRequests(): Promise<FollowRequestItem[]> {
+    const { data } = await customerApi.get<{ requests: FollowRequestItem[] }>(
+      '/community/me/follow-requests/outgoing'
+    );
+    return Array.isArray(data?.requests) ? data.requests : [];
+  },
+
+  async cancelFollowRequest(targetUserId: string): Promise<{
+    followStatus: 'NONE';
+    followersCount: number;
+  }> {
+    const { data } = await customerApi.delete(
+      `/community/follow-requests/${encodeURIComponent(targetUserId)}`
+    );
+    return data;
+  },
+
   async respondFollowRequest(
     followerUserId: string,
     action: 'ACCEPT' | 'REJECT'
@@ -883,5 +947,26 @@ export const communityApi = {
       `/community/follow-requests/${encodeURIComponent(followerUserId)}/respond`,
       { action }
     );
+  },
+
+  async bulkRespondFollowRequests(
+    action: 'ACCEPT_ALL' | 'REJECT_ALL'
+  ): Promise<{ ok: boolean; action: string; processedCount: number }> {
+    const { data } = await customerApi.post('/community/follow-requests/bulk-respond', {
+      action,
+    });
+    return data;
+  },
+
+  async updateAccountPrivacy(payload: {
+    isPrivateProfile: boolean;
+    approvePendingRequests?: boolean;
+  }): Promise<{
+    isPrivateProfile: boolean;
+    approvedPendingCount: number;
+    pendingRequestsCount: number;
+  }> {
+    const { data } = await customerApi.patch('/community/me/privacy', payload);
+    return data;
   },
 };

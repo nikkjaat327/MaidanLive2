@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { scrollTabIntoSmartView } from '../../utils/smartTabScroll.ts';
 import {
   ArrowRight,
+  BadgeCheck,
   Bell,
   Calendar,
   Check,
@@ -11,6 +12,7 @@ import {
   ExternalLink,
   Heart,
   Layers,
+  Loader2,
   Megaphone,
   MessageCircle,
   MoreHorizontal,
@@ -18,15 +20,18 @@ import {
   Trophy,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { NotificationData } from '../../types/index.ts';
 import { platformOpsService } from '../../services/platformOps/platformOpsService.ts';
+import { communityService } from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { FeedbackBanner } from '../../components/common/FeedbackBanner.tsx';
 import { EmptyState } from '../../components/common/EmptyState.tsx';
+import { AppImage } from '../../components/common/AppImage.tsx';
 import { resolveNotificationTarget } from '../../utils/notificationNav.ts';
 import { queryKeys } from '../../cache/queryKeys.ts';
 import { useViewerScope } from '../../hooks/queries/useAuthScope.ts';
@@ -248,6 +253,29 @@ function formatNotifTimestamp(iso: string): string {
   return `${datePart} · ${timePart}`;
 }
 
+type FollowRequestState = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED';
+
+function isFollowRequestNotification(n: NotificationData): boolean {
+  const type = String(n.type || '').toUpperCase();
+  if (type === 'FOLLOW_REQUEST') return true;
+  if (type === 'NEW_FOLLOWER') {
+    return String(n.title || '').toLowerCase().includes('requested to follow');
+  }
+  return false;
+}
+
+function getFollowRequestStatus(n: NotificationData): FollowRequestState {
+  const raw = String(n.metadata?.requestStatus || 'PENDING').toUpperCase();
+  if (raw === 'ACCEPTED' || raw === 'REJECTED' || raw === 'CANCELLED') {
+    return raw;
+  }
+  return 'PENDING';
+}
+
+function getFollowRequestRequesterId(n: NotificationData): string {
+  return String(n.metadata?.requesterId || n.entityId || '').trim();
+}
+
 export function NotificationsPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -268,6 +296,9 @@ export function NotificationsPage() {
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [followActionBusy, setFollowActionBusy] = useState<
+    Record<string, 'ACCEPT' | 'REJECT' | undefined>
+  >({});
 
   const inFlightReadIdsRef = useRef<Set<string>>(new Set());
   const inFlightDeleteIdsRef = useRef<Set<string>>(new Set());
@@ -472,6 +503,120 @@ export function NotificationsPage() {
     }
     const target = resolveNotificationTarget(n, 'customer');
     navigate(target);
+  }
+
+  function applyLocalFollowRequestStatus(
+    notifId: string,
+    requesterId: string,
+    status: FollowRequestState,
+    wasUnread: boolean
+  ) {
+    const statusMessage =
+      status === 'ACCEPTED'
+        ? isHi
+          ? 'फ़ॉलो अनुरोध स्वीकार किया गया।'
+          : 'You accepted this follow request.'
+        : status === 'REJECTED'
+          ? isHi
+            ? 'फ़ॉलो अनुरोध अस्वीकार किया गया।'
+            : 'Follow request rejected.'
+          : isHi
+            ? 'अनुरोध रद्द किया गया।'
+            : 'This follow request was cancelled.';
+
+    queryClient.setQueriesData<NotificationsCacheShape>(
+      { queryKey: ['notifications'] },
+      (prev) => {
+        if (!prev) return prev;
+        const nextList = (prev.notifications || []).map((item) => {
+          const sameNotif = getNotificationId(item) === notifId;
+          const sameRequester =
+            requesterId &&
+            isFollowRequestNotification(item) &&
+            getFollowRequestRequesterId(item) === requesterId &&
+            getFollowRequestStatus(item) === 'PENDING';
+          if (!sameNotif && !sameRequester) return item;
+          return {
+            ...item,
+            isRead: true,
+            message: statusMessage,
+            metadata: {
+              ...(item.metadata || {}),
+              requestStatus: status,
+              respondedAt: new Date().toISOString(),
+            },
+          };
+        });
+        const nextUnread = wasUnread
+          ? Math.max(0, (prev.unreadCount ?? 1) - 1)
+          : prev.unreadCount;
+        return { ...prev, notifications: nextList, unreadCount: nextUnread };
+      }
+    );
+    if (wasUnread) {
+      adjustUnreadNotifications(-1);
+    }
+  }
+
+  async function handleRespondFollowRequest(
+    n: NotificationData,
+    action: 'ACCEPT' | 'REJECT'
+  ) {
+    const notifId = getNotificationId(n);
+    const requesterId = getFollowRequestRequesterId(n);
+    if (!requesterId || followActionBusy[notifId]) return;
+
+    setFollowActionBusy((prev) => ({ ...prev, [notifId]: action }));
+    setError(null);
+    setSuccess(null);
+
+    try {
+      await communityService.respondFollowRequest(requesterId, action);
+      const nextStatus: FollowRequestState = action === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED';
+      applyLocalFollowRequestStatus(notifId, requesterId, nextStatus, !n.isRead);
+      void queryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
+      void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+      setSuccess(
+        action === 'ACCEPT'
+          ? isHi
+            ? 'फ़ॉलो अनुरोध स्वीकार किया गया।'
+            : 'Follow request accepted.'
+          : isHi
+            ? 'फ़ॉलो अनुरोध अस्वीकार किया गया।'
+            : 'Follow request rejected.'
+      );
+      window.setTimeout(() => setSuccess(null), 2500);
+    } catch (err) {
+      const resp =
+        err && typeof err === 'object' && 'response' in err
+          ? (err as { response?: { status?: number; data?: { currentStatus?: string; message?: string } } }).response
+          : undefined;
+      if (resp?.status === 409 || resp?.status === 404) {
+        const rawStatus = String(resp.data?.currentStatus || '').toUpperCase();
+        const resolvedStatus: FollowRequestState =
+          rawStatus === 'ACCEPTED' || rawStatus === 'REJECTED' || rawStatus === 'CANCELLED'
+            ? rawStatus
+            : 'CANCELLED';
+        applyLocalFollowRequestStatus(notifId, requesterId, resolvedStatus, !n.isRead);
+        void queryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
+        showTransientError(
+          resp.data?.message ||
+            (resolvedStatus === 'ACCEPTED'
+              ? 'This request was already accepted.'
+              : resolvedStatus === 'REJECTED'
+                ? 'This request was already rejected.'
+                : 'This follow request is no longer active.')
+        );
+      } else {
+        showTransientError(extractApiError(err, 'Unable to update follow request.'));
+      }
+    } finally {
+      setFollowActionBusy((prev) => {
+        const next = { ...prev };
+        delete next[notifId];
+        return next;
+      });
+    }
   }
 
   async function handleMarkAllRead() {
@@ -873,6 +1018,15 @@ export function NotificationsPage() {
               const isFirst = idx === 0;
               const isLast = idx === visibleNotifications.length - 1;
 
+              const isFollowReq = isFollowRequestNotification(n);
+              const followReqStatus = isFollowReq ? getFollowRequestStatus(n) : 'PENDING';
+              const notifId = getNotificationId(n);
+              const busyAction = followActionBusy[notifId];
+              const requesterAvatar = n.metadata?.requesterAvatarUrl || '';
+              const requesterName = n.metadata?.requesterName || '';
+              const requesterUsername = n.metadata?.requesterUsername || '';
+              const requesterIsVerified = n.metadata?.isVerified === 'true';
+
               return (
                 <div
                   key={n.id}
@@ -885,7 +1039,7 @@ export function NotificationsPage() {
                       handleNotificationClick(n);
                     }
                   }}
-                  className={`relative px-3.5 sm:px-4 py-3.5 flex items-center justify-between gap-3 cursor-pointer transition-colors duration-200 ${
+                  className={`relative px-3.5 sm:px-4 py-3.5 flex items-start justify-between gap-3 cursor-pointer transition-colors duration-200 ${
                     isLast ? 'rounded-b-[22px]' : ''
                   } ${
                     !n.isRead
@@ -897,17 +1051,30 @@ export function NotificationsPage() {
                         : 'bg-white hover:bg-slate-50/70'
                   } ${isFirst ? '' : ''}`}
                 >
-                  {/* Left Category Icon Badge */}
+                  {/* Left Category Icon Badge or Requester Avatar */}
                   <div className="flex items-start gap-3 min-w-0 flex-1">
-                    <span
-                      className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
-                        isDarkArena
-                          ? `${visual.bgDark} ${visual.textDark}`
-                          : `${visual.bgLight} ${visual.textLight}`
-                      }`}
-                    >
-                      <Icon className="w-5 h-5" />
-                    </span>
+                    {isFollowReq ? (
+                      <AppImage
+                        src={requesterAvatar || null}
+                        name={requesterName || n.title}
+                        alt={requesterName || n.title}
+                        variant="avatar"
+                        maxWidth={96}
+                        showSkeleton={false}
+                        className="w-11 h-11 rounded-full shrink-0 font-bold text-sm"
+                        fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
+                      />
+                    ) : (
+                      <span
+                        className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
+                          isDarkArena
+                            ? `${visual.bgDark} ${visual.textDark}`
+                            : `${visual.bgLight} ${visual.textLight}`
+                        }`}
+                      >
+                        <Icon className="w-5 h-5" />
+                      </span>
+                    )}
 
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center gap-1.5 min-w-0">
@@ -922,7 +1089,19 @@ export function NotificationsPage() {
                             isDarkArena ? 'text-white' : 'text-[#0B162B]'
                           }`}
                         >
-                          {n.title}
+                          {isFollowReq && requesterName ? (
+                            <span className="inline-flex items-center gap-1">
+                              <span>{requesterName}</span>
+                              {requesterIsVerified && (
+                                <BadgeCheck className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                              )}
+                              <span className={`font-normal ${muted}`}>
+                                {isHi ? 'ने आपको फ़ॉलो करने का अनुरोध भेजा' : 'requested to follow you.'}
+                              </span>
+                            </span>
+                          ) : (
+                            n.title
+                          )}
                         </p>
                       </div>
                       <p
@@ -930,7 +1109,9 @@ export function NotificationsPage() {
                           isDarkArena ? 'text-slate-300' : 'text-slate-600'
                         }`}
                       >
-                        {n.message}
+                        {isFollowReq && followReqStatus === 'PENDING' && requesterUsername
+                          ? `@${requesterUsername}`
+                          : n.message}
                       </p>
                       <div
                         className={`mt-1 inline-flex items-center gap-1.5 text-[11px] tabular-nums ${muted}`}
@@ -938,6 +1119,79 @@ export function NotificationsPage() {
                         <Calendar className="w-3 h-3 shrink-0" />
                         <span>{formatNotifTimestamp(n.createdAt)}</span>
                       </div>
+
+                      {isFollowReq && (
+                        <div
+                          className="mt-2.5 flex flex-wrap items-center gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {followReqStatus === 'PENDING' ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => void handleRespondFollowRequest(n, 'ACCEPT')}
+                                className="min-h-[34px] px-3.5 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] hover:brightness-105 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-sm shadow-orange-600/20 disabled:opacity-60 transition-all active:scale-[.97] cursor-pointer"
+                              >
+                                {busyAction === 'ACCEPT' ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Check className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isHi ? 'स्वीकार करें' : 'Accept'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={Boolean(busyAction)}
+                                onClick={() => void handleRespondFollowRequest(n, 'REJECT')}
+                                className={`min-h-[34px] px-3.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-60 transition-all active:scale-[.97] cursor-pointer ${
+                                  isDarkArena
+                                    ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                                }`}
+                              >
+                                {busyAction === 'REJECT' ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <X className="w-3.5 h-3.5" />
+                                )}
+                                <span>{isHi ? 'अस्वीकार करें' : 'Reject'}</span>
+                              </button>
+                            </>
+                          ) : followReqStatus === 'ACCEPTED' ? (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                                isDarkArena
+                                  ? 'bg-emerald-500/15 text-emerald-300'
+                                  : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                              }`}
+                            >
+                              <Check className="w-3 h-3" />
+                              <span>{isHi ? 'स्वीकार किया गया' : 'Accepted'}</span>
+                            </span>
+                          ) : followReqStatus === 'REJECTED' ? (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                                isDarkArena
+                                  ? 'bg-white/10 text-slate-300'
+                                  : 'bg-slate-100 text-slate-600 border border-slate-200'
+                              }`}
+                            >
+                              <span>{isHi ? 'अस्वीकार किया गया' : 'Rejected'}</span>
+                            </span>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold ${
+                                isDarkArena
+                                  ? 'bg-white/10 text-slate-400'
+                                  : 'bg-slate-100 text-slate-500 border border-slate-200'
+                              }`}
+                            >
+                              <span>{isHi ? 'अनुरोध रद्द किया गया' : 'Request cancelled'}</span>
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -946,19 +1200,21 @@ export function NotificationsPage() {
                     className="flex items-center gap-1 shrink-0"
                     onClick={(e) => e.stopPropagation()}
                   >
-                    <button
-                      type="button"
-                      onClick={() => handleNotificationClick(n)}
-                      aria-label={isHi ? 'सूचना खोलें' : 'Open notification'}
-                      title={isHi ? 'खोलें' : 'Open'}
-                      className={`w-9 h-9 rounded-[12px] inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
-                        isDarkArena
-                          ? 'bg-[#FF6B00]/15 text-[#FF8A3D] hover:bg-[#FF6B00]/25'
-                          : 'bg-[#FFF0E3] text-[#FF6B00] hover:bg-[#FFE3C7]'
-                      }`}
-                    >
-                      <ExternalLink className="w-4 h-4" />
-                    </button>
+                    {!isFollowReq && (
+                      <button
+                        type="button"
+                        onClick={() => handleNotificationClick(n)}
+                        aria-label={isHi ? 'सूचना खोलें' : 'Open notification'}
+                        title={isHi ? 'खोलें' : 'Open'}
+                        className={`w-9 h-9 rounded-[12px] inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer ${
+                          isDarkArena
+                            ? 'bg-[#FF6B00]/15 text-[#FF8A3D] hover:bg-[#FF6B00]/25'
+                            : 'bg-[#FFF0E3] text-[#FF6B00] hover:bg-[#FFE3C7]'
+                        }`}
+                      >
+                        <ExternalLink className="w-4 h-4" />
+                      </button>
+                    )}
 
                     <div className="relative">
                       <button

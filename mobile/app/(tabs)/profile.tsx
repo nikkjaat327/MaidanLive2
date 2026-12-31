@@ -211,6 +211,7 @@ export default function ProfileTabScreen() {
   const [academyOwnedCount, setAcademyOwnedCount] = useState(0);
   const [academyUnread, setAcademyUnread] = useState(0);
   const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
+  const [followReqBusy, setFollowReqBusy] = useState<Record<string, "ACCEPT" | "REJECT" | undefined>>({});
   const [biometricEnabled, setBiometricEnabled] = useState(false);
   const [biometricLabel, setBiometricLabel] = useState("Biometric App Lock");
   const [blockedUsers, setBlockedUsers] = useState<
@@ -368,27 +369,42 @@ export default function ProfileTabScreen() {
     followerUserId: string,
     action: "ACCEPT" | "REJECT",
   ) => {
+    if (followReqBusy[followerUserId]) return;
     triggerLightHaptic();
-    const prevList = followRequests;
-    setFollowRequests((prev) =>
-      prev.filter((r) => r.userId !== followerUserId),
-    );
+    setFollowReqBusy((prev) => ({ ...prev, [followerUserId]: action }));
     try {
       await communityApi.respondFollowRequest(followerUserId, action);
+      setFollowRequests((prev) =>
+        prev.filter((r) => r.userId !== followerUserId),
+      );
       showToast(
         action === "ACCEPT"
           ? tr("Follow request accepted.", "फ़ॉलो अनुरोध स्वीकार किया गया।")
-          : tr("Follow request declined.", "फ़ॉलो अनुरोध अस्वीकार किया गया।"),
+          : tr("Follow request rejected.", "फ़ॉलो अनुरोध अस्वीकार किया गया।"),
         "ok",
         3000,
       );
     } catch (err) {
-      setFollowRequests(prevList);
+      const status =
+        err && typeof err === "object" && "response" in err
+          ? (err as { response?: { status?: number } }).response?.status
+          : undefined;
+      if (status === 409 || status === 404) {
+        setFollowRequests((prev) =>
+          prev.filter((r) => r.userId !== followerUserId),
+        );
+      }
       showToast(
         extractApiError(err, "Could not update follow request."),
         "err",
         3800,
       );
+    } finally {
+      setFollowReqBusy((prev) => {
+        const next = { ...prev };
+        delete next[followerUserId];
+        return next;
+      });
     }
   };
 
@@ -594,73 +610,154 @@ export default function ProfileTabScreen() {
             {/* FOLLOW REQUESTS */}
             {followRequests.length > 0 ? (
               <View style={styles.sectionCard}>
-                <View style={styles.reqTitleRow}>
-                  <View style={styles.reqIconBadge}>
-                    <UserPlus size={15} color={COLORS.brandOrangeDark} />
+                <View style={[styles.reqTitleRow, { justifyContent: "space-between" }]}>
+                  <View style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1 }}>
+                    <View style={styles.reqIconBadge}>
+                      <UserPlus size={15} color={COLORS.brandOrangeDark} />
+                    </View>
+                    <Text style={styles.reqTitle}>
+                      {tr("Pending Follow Requests", "लंबित फ़ॉलो अनुरोध")} (
+                      {followRequests.length})
+                    </Text>
                   </View>
-                  <Text style={styles.reqTitle}>
-                    {tr("Pending Follow Requests", "लंबित फ़ॉलो अनुरोध")} (
-                    {followRequests.length})
-                  </Text>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      router.push("/follow-requests" as never);
+                    }}
+                    hitSlop={8}
+                    style={{ flexDirection: "row", alignItems: "center", gap: 3 }}
+                  >
+                    <Text style={{ fontSize: 12, fontWeight: "700", color: COLORS.brand }}>
+                      {tr("View All", "सभी देखें")}
+                    </Text>
+                    <ArrowRight size={13} color={COLORS.brand} />
+                  </Pressable>
                 </View>
                 <View style={{ gap: 8 }}>
-                  {followRequests.map((req) => (
-                    <View key={req.userId} style={styles.reqItem}>
-                      <Pressable
-                        onPress={() => {
-                          triggerLightHaptic();
-                          router.push(
-                            `/users/${encodeURIComponent(
-                              req.username || req.userId,
-                            )}`,
-                          );
-                        }}
-                        style={styles.reqUserRow}
-                      >
-                        <TeamAvatar
-                          name={req.name}
-                          logoUrl={req.avatarUrl}
-                          size={38}
-                        />
-                        <View style={{ flex: 1, minWidth: 0 }}>
-                          <Text style={styles.reqName} numberOfLines={1}>
-                            {req.name}
-                          </Text>
-                          {req.username ? (
-                            <Text style={styles.reqHandle} numberOfLines={1}>
-                              @{req.username}
+                  {followRequests.slice(0, 4).map((req) => {
+                    const busy = followReqBusy[req.userId];
+                    return (
+                      <View key={req.userId} style={styles.reqItem}>
+                        <Pressable
+                          onPress={() => {
+                            triggerLightHaptic();
+                            router.push(
+                              `/users/${encodeURIComponent(
+                                req.username || req.userId,
+                              )}`,
+                            );
+                          }}
+                          style={styles.reqUserRow}
+                        >
+                          <TeamAvatar
+                            name={req.name}
+                            logoUrl={req.avatarUrl}
+                            size={38}
+                          />
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+                              <Text style={styles.reqName} numberOfLines={1}>
+                                {req.name}
+                              </Text>
+                              {req.isVerified ? (
+                                <BadgeCheck size={13} color="#0EA5E9" />
+                              ) : null}
+                            </View>
+                            {req.username ? (
+                              <Text style={styles.reqHandle} numberOfLines={1}>
+                                @{req.username}
+                              </Text>
+                            ) : null}
+                          </View>
+                        </Pressable>
+                        <View style={styles.reqBtns}>
+                          <Pressable
+                            disabled={Boolean(busy)}
+                            onPress={() =>
+                              void handleRespondFollowReq(req.userId, "ACCEPT")
+                            }
+                            style={[styles.acceptBtn, busy ? { opacity: 0.65 } : null]}
+                          >
+                            {busy === "ACCEPT" ? (
+                              <ActivityIndicator size="small" color="#FFFFFF" />
+                            ) : (
+                              <Check size={13} color="#FFFFFF" strokeWidth={2.6} />
+                            )}
+                            <Text style={styles.acceptBtnText}>
+                              {tr("Accept", "स्वीकार करें")}
                             </Text>
-                          ) : null}
+                          </Pressable>
+                          <Pressable
+                            disabled={Boolean(busy)}
+                            onPress={() =>
+                              void handleRespondFollowReq(req.userId, "REJECT")
+                            }
+                            style={[styles.declineBtn, busy ? { opacity: 0.65 } : null]}
+                          >
+                            {busy === "REJECT" ? (
+                              <ActivityIndicator size="small" color={COLORS.navy} />
+                            ) : null}
+                            <Text style={styles.declineBtnText}>
+                              {tr("Reject", "अस्वीकार")}
+                            </Text>
+                          </Pressable>
                         </View>
-                      </Pressable>
-                      <View style={styles.reqBtns}>
-                        <Pressable
-                          onPress={() =>
-                            void handleRespondFollowReq(req.userId, "ACCEPT")
-                          }
-                          style={styles.acceptBtn}
-                        >
-                          <Check size={13} color="#FFFFFF" strokeWidth={2.6} />
-                          <Text style={styles.acceptBtnText}>
-                            {tr("Accept", "स्वीकार करें")}
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() =>
-                            void handleRespondFollowReq(req.userId, "REJECT")
-                          }
-                          style={styles.declineBtn}
-                        >
-                          <Text style={styles.declineBtnText}>
-                            {tr("Decline", "अस्वीकार")}
-                          </Text>
-                        </Pressable>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
               </View>
             ) : null}
+
+            {/* FOLLOW REQUESTS MENU LINK */}
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                router.push("/follow-requests" as never);
+              }}
+              style={({ pressed }) => [
+                styles.uniformCard,
+                pressed && { opacity: 0.92 },
+              ]}
+            >
+              <View style={styles.cardLeft}>
+                <View
+                  style={[
+                    styles.cardIconBox,
+                    { backgroundColor: isDark ? "rgba(99,102,241,0.18)" : "#EEF2FF" },
+                  ]}
+                >
+                  <UserPlus size={20} color="#4F46E5" />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.cardTitle}>
+                    {tr("Follow Requests", "फ़ॉलो अनुरोध")}
+                  </Text>
+                  <Text style={styles.cardSub} numberOfLines={1}>
+                    {user.isPrivateProfile
+                      ? tr(
+                          "Private account · Manage pending & sent requests.",
+                          "प्राइवेट अकाउंट · लंबित और भेजे गए अनुरोध देखें।",
+                        )
+                      : tr(
+                          "Review received & sent follow requests.",
+                          "प्राप्त और भेजे गए फ़ॉलो अनुरोध देखें।",
+                        )}
+                  </Text>
+                </View>
+              </View>
+              <View style={styles.cardRightRow}>
+                {followRequests.length > 0 ? (
+                  <View style={[styles.bigCountPill, { backgroundColor: COLORS.brand }]}>
+                    <Text style={[styles.bigCountPillText, { color: "#FFFFFF" }]}>
+                      {followRequests.length}
+                    </Text>
+                  </View>
+                ) : null}
+                <ChevronRight size={20} color={COLORS.lightMuted} />
+              </View>
+            </Pressable>
 
             {/* SAVED — count now matches modal */}
             <Pressable

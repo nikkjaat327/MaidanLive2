@@ -16,6 +16,7 @@ import {
   GraduationCap,
   IdCard,
   Languages,
+  Loader2,
   LogOut,
   Moon,
   Pencil,
@@ -86,6 +87,7 @@ export function ProfilePage() {
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
   const [teamActionBusyId, setTeamActionBusyId] = useState<string | null>(null);
+  const [followReqBusy, setFollowReqBusy] = useState<Record<string, "ACCEPT" | "REJECT" | undefined>>({});
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
@@ -197,23 +199,48 @@ export function ProfilePage() {
     followerUserId: string,
     action: "ACCEPT" | "REJECT",
   ) {
+    if (followReqBusy[followerUserId]) return;
     const queryKey = queryKeys.followRequests(customerScope);
-    const previous = queryClient.getQueryData<FollowRequestItem[]>(queryKey);
-    queryClient.setQueryData<FollowRequestItem[]>(queryKey, (prev) =>
-      prev ? prev.filter((r) => r.userId !== followerUserId) : prev,
-    );
+    setFollowReqBusy((prev) => ({ ...prev, [followerUserId]: action }));
     setError(null);
+    setSuccess(null);
     try {
       await communityService.respondFollowRequest(followerUserId, action);
+      queryClient.setQueryData<FollowRequestItem[]>(queryKey, (prev) =>
+        prev ? prev.filter((r) => r.userId !== followerUserId) : prev,
+      );
       void queryClient.invalidateQueries({ queryKey: ["userProfile"] });
+      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
       refreshCustomer();
+      setSuccess(
+        action === "ACCEPT"
+          ? isHi
+            ? "फ़ॉलो अनुरोध स्वीकार किया गया।"
+            : "Follow request accepted."
+          : isHi
+            ? "फ़ॉलो अनुरोध अस्वीकार किया गया।"
+            : "Follow request rejected.",
+      );
+      window.setTimeout(() => setSuccess(null), 2200);
     } catch (err) {
-      if (previous !== undefined) {
-        queryClient.setQueryData<FollowRequestItem[]>(queryKey, previous);
+      const status =
+        err && typeof err === "object" && "response" in err
+          ? (err as { response?: { status?: number } }).response?.status
+          : undefined;
+      if (status === 409 || status === 404) {
+        queryClient.setQueryData<FollowRequestItem[]>(queryKey, (prev) =>
+          prev ? prev.filter((r) => r.userId !== followerUserId) : prev,
+        );
       } else {
         void queryClient.invalidateQueries({ queryKey });
       }
       setError(extractApiError(err, "Unable to update follow request."));
+    } finally {
+      setFollowReqBusy((prev) => {
+        const next = { ...prev };
+        delete next[followerUserId];
+        return next;
+      });
     }
   }
 
@@ -414,73 +441,97 @@ export function ProfilePage() {
         <div
           className={`rounded-2xl p-4 sm:p-5 shadow-sm space-y-3 border ${surface}`}
         >
-          <div className="flex items-center gap-2">
-            <span className="w-8 h-8 rounded-lg bg-orange-50 text-[#EA580C] flex items-center justify-center shrink-0">
-              <UserPlus className="w-4 h-4" />
-            </span>
-            <h2 className="font-display font-bold text-sm sm:text-base">
-              Pending Follow Requests
-              <span className="ml-1.5 text-xs font-semibold text-[#EA580C]">
-                ({followRequests.length})
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-8 h-8 rounded-lg bg-orange-50 text-[#EA580C] flex items-center justify-center shrink-0">
+                <UserPlus className="w-4 h-4" />
               </span>
-            </h2>
+              <h2 className="font-display font-bold text-sm sm:text-base truncate">
+                Pending Follow Requests
+                <span className="ml-1.5 text-xs font-semibold text-[#EA580C]">
+                  ({followRequests.length})
+                </span>
+              </h2>
+            </div>
+            <Link
+              to="/follow-requests"
+              className="inline-flex items-center gap-1 text-xs font-bold text-[#EA580C] hover:text-[#C2410C] shrink-0 whitespace-nowrap"
+            >
+              <span>{isHi ? "सभी देखें" : "View All"}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
           <div className="space-y-2">
-            {followRequests.map((req) => (
-              <div
-                key={req.userId}
-                className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border ${subtleCard}`}
-              >
-                <Link
-                  to={
-                    req.username
-                      ? `/u/${encodeURIComponent(req.username)}`
-                      : `/users/${req.userId}`
-                  }
-                  className="flex items-center gap-2.5 min-w-0"
+            {followRequests.slice(0, 5).map((req) => {
+              const busy = followReqBusy[req.userId];
+              return (
+                <div
+                  key={req.userId}
+                  className={`flex items-center justify-between gap-3 p-2.5 rounded-xl border ${subtleCard}`}
                 >
-                  <AppImage
-                    src={req.avatarUrl}
-                    name={req.name}
-                    alt={req.name}
-                    variant="avatar"
-                    maxWidth={96}
-                    showSkeleton={false}
-                    className="w-9 h-9 rounded-full shrink-0 text-xs font-bold"
-                    fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
-                  />
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold truncate">{req.name}</p>
-                    {req.username && (
-                      <p className={`text-[11px] font-mono truncate ${muted}`}>
-                        @{req.username}
-                      </p>
-                    )}
+                  <Link
+                    to={
+                      req.username
+                        ? `/u/${encodeURIComponent(req.username)}`
+                        : `/users/${req.userId}`
+                    }
+                    className="flex items-center gap-2.5 min-w-0"
+                  >
+                    <AppImage
+                      src={req.avatarUrl}
+                      name={req.name}
+                      alt={req.name}
+                      variant="avatar"
+                      maxWidth={96}
+                      showSkeleton={false}
+                      className="w-9 h-9 rounded-full shrink-0 text-xs font-bold"
+                      fallbackClassName="bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white"
+                    />
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1 min-w-0">
+                        <p className="text-xs font-bold truncate">{req.name}</p>
+                        {req.isVerified && (
+                          <BadgeCheck className="w-3.5 h-3.5 text-sky-500 shrink-0" />
+                        )}
+                      </div>
+                      {req.username && (
+                        <p className={`text-[11px] font-mono truncate ${muted}`}>
+                          @{req.username}
+                        </p>
+                      )}
+                    </div>
+                  </Link>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => void handleRespondFollowReq(req.userId, "ACCEPT")}
+                      className="min-h-[36px] px-3 rounded-lg bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1 shadow-md shadow-orange-600/20 disabled:opacity-60 transition-all active:scale-[.97] cursor-pointer"
+                    >
+                      {busy === "ACCEPT" ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Check className="w-3.5 h-3.5" />
+                      )}
+                      <span>Accept</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(busy)}
+                      onClick={() => void handleRespondFollowReq(req.userId, "REJECT")}
+                      className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-60 transition-all active:scale-[.97] cursor-pointer ${
+                        isDarkArena
+                          ? "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
+                          : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+                      }`}
+                    >
+                      {busy === "REJECT" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                      <span>Reject</span>
+                    </button>
                   </div>
-                </Link>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => handleRespondFollowReq(req.userId, "ACCEPT")}
-                    className="min-h-[36px] px-3 rounded-lg bg-gradient-to-r from-[#FF6B00] to-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1 shadow-md shadow-orange-600/20 transition-all active:scale-[.97]"
-                  >
-                    <Check className="w-3.5 h-3.5" />
-                    <span>Accept</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleRespondFollowReq(req.userId, "REJECT")}
-                    className={`min-h-[36px] px-3 rounded-lg border text-xs font-semibold transition-all active:scale-[.97] ${
-                      isDarkArena
-                        ? "border-white/10 bg-white/5 text-slate-200 hover:bg-white/10"
-                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-                    }`}
-                  >
-                    Decline
-                  </button>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -536,6 +587,54 @@ export function ProfilePage() {
             <ChevronRight className={`w-5 h-5 shrink-0 ${muted}`} />
           </div>
         </button>
+
+        {/* 1b. Follow Requests */}
+        <Link
+          to="/follow-requests"
+          className={`w-full rounded-[20px] px-3.5 sm:px-4 py-3 sm:py-3.5 flex items-center justify-between gap-3 border transition-all duration-200 active:scale-[.99] text-left ${
+            isDarkArena
+              ? "bg-[#121927] border-white/10 hover:bg-white/[0.06]"
+              : "bg-white border-slate-100/90 hover:bg-slate-50/70 shadow-[0_3px_14px_rgba(15,23,42,0.04)]"
+          }`}
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span
+              className={`w-11 h-11 rounded-[14px] flex items-center justify-center shrink-0 ${
+                isDarkArena
+                  ? "bg-indigo-500/15 text-indigo-300"
+                  : "bg-[#EEF2FF] text-[#4F46E5]"
+              }`}
+            >
+              <UserPlus className="w-5 h-5" />
+            </span>
+            <div className="min-w-0">
+              <p
+                className={`text-[14.5px] sm:text-[15px] font-bold tracking-tight truncate ${
+                  isDarkArena ? "text-white" : "text-[#0B162B]"
+                }`}
+              >
+                {isHi ? "फ़ॉलो अनुरोध" : "Follow Requests"}
+              </p>
+              <p className={`text-[12px] leading-snug truncate mt-0.5 ${muted}`}>
+                {customerUser.isPrivateProfile
+                  ? isHi
+                    ? "प्राइवेट अकाउंट · लंबित और भेजे गए अनुरोध देखें।"
+                    : "Private account · Manage pending & sent requests."
+                  : isHi
+                    ? "पब्लिक अकाउंट · भेजे गए और लंबित अनुरोध देखें।"
+                    : "Public account · Review received & sent requests."}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {followRequests.length > 0 && (
+              <span className="min-w-[26px] h-[22px] px-2 rounded-full inline-flex items-center justify-center text-[11.5px] font-extrabold tabular-nums bg-[#FF6B00] text-white">
+                {followRequests.length}
+              </span>
+            )}
+            <ChevronRight className={`w-5 h-5 shrink-0 ${muted}`} />
+          </div>
+        </Link>
 
         {/* 2. Tournament Applications */}
         <div

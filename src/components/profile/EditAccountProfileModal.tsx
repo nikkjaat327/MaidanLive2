@@ -5,9 +5,11 @@ import {
   AtSign,
   Camera,
   CheckCircle2,
+  Globe,
   ImagePlus,
   Loader2,
   Lock,
+  Shield,
   Sparkles,
   Trash2,
   X,
@@ -81,6 +83,9 @@ export function EditAccountProfileModal({
   const [avatarUrl, setAvatarUrl] = useState('');
   const [coverPhotoUrl, setCoverPhotoUrl] = useState('');
   const [isPrivateProfile, setIsPrivateProfile] = useState(false);
+  const [pendingPrivacyTarget, setPendingPrivacyTarget] = useState<boolean | null>(null);
+  const [pendingRequestsCount, setPendingRequestsCount] = useState(0);
+  const [approvePendingOnPublic, setApprovePendingOnPublic] = useState(false);
   const [chatPrivacy, setChatPrivacy] = useState<'everyone' | 'followers' | 'mutuals'>('everyone');
 
   const [usernameStatus, setUsernameStatus] = useState<
@@ -148,12 +153,22 @@ export function EditAccountProfileModal({
     setAvatarUrl(customerUser.avatarUrl || '');
     setCoverPhotoUrl(customerUser.coverPhotoUrl || '');
     setIsPrivateProfile(Boolean(customerUser.isPrivateProfile));
+    setPendingPrivacyTarget(null);
+    setApprovePendingOnPublic(false);
     setChatPrivacy(customerUser.chatPrivacy || 'everyone');
     setPendingAvatarFile(null);
     setPendingCoverFile(null);
     setError(null);
     setDiscardConfirmOpen(false);
     setUsernameSuggestions([]);
+    if (customerUser.isPrivateProfile) {
+      communityService
+        .listFollowRequestsPage(1, 1)
+        .then((res) => setPendingRequestsCount(res.total || 0))
+        .catch(() => setPendingRequestsCount(0));
+    } else {
+      setPendingRequestsCount(0);
+    }
     if (customerUser.username) {
       setUsernameStatus('current');
       setUsernameFeedback(`Current handle: @${customerUser.username}`);
@@ -485,6 +500,8 @@ export function EditAccountProfileModal({
           setCoverUploadProgress(null);
         }
       }
+      const privacyChanged =
+        Boolean(customerUser?.isPrivateProfile) !== Boolean(isPrivateProfile);
       const updatedUser = await authService.updateCustomerProfile({
         name: name.trim(),
         username: clientCheck.normalized,
@@ -498,6 +515,14 @@ export function EditAccountProfileModal({
         isPrivateProfile,
         chatPrivacy,
       });
+      if (privacyChanged) {
+        await communityService.updateAccountPrivacy({
+          isPrivateProfile,
+          approvePendingRequests: !isPrivateProfile ? approvePendingOnPublic : false,
+        });
+        void appQueryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
+        void appQueryClient.invalidateQueries({ queryKey: ['notifications'] });
+      }
       revokeStagedBlobUrl();
       revokeStagedCoverBlobUrl();
       setStagedAvatarFile(null);
@@ -964,20 +989,114 @@ export function EditAccountProfileModal({
               />
             </div>
 
-            <label className="flex items-center gap-3 p-3 rounded-xl bg-slate-50 border border-slate-200 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isPrivateProfile}
-                onChange={(e) => setIsPrivateProfile(e.target.checked)}
-                className="w-4 h-4 accent-[#EA580C]"
-              />
-              <div>
-                <p className="text-xs font-bold text-slate-900">Private Community Profile</p>
-                <p className="text-[11px] text-slate-500">
-                  Approve new followers before they can see your updates and follower lists.
-                </p>
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-3.5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Shield className="w-4 h-4 text-[#EA580C] shrink-0" />
+                <div>
+                  <p className="text-xs font-bold text-slate-900">Account Privacy</p>
+                  <p className="text-[11px] text-slate-500">
+                    Choose who can follow you and see your posts, reels, Huddles, and follower lists.
+                  </p>
+                </div>
               </div>
-            </label>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isPrivateProfile) {
+                      setPendingPrivacyTarget(false);
+                    }
+                  }}
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                    !isPrivateProfile
+                      ? 'bg-white border-[#EA580C] ring-2 ring-[#EA580C]/15'
+                      : 'bg-white/70 border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Globe className={`w-4 h-4 ${!isPrivateProfile ? 'text-[#EA580C]' : 'text-slate-400'}`} />
+                    <span className="text-xs font-bold text-slate-900">Public Account</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                    Anyone can follow you immediately and view your updates.
+                  </p>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isPrivateProfile) {
+                      setPendingPrivacyTarget(true);
+                    }
+                  }}
+                  className={`text-left p-3 rounded-xl border transition-all cursor-pointer ${
+                    isPrivateProfile
+                      ? 'bg-white border-[#EA580C] ring-2 ring-[#EA580C]/15'
+                      : 'bg-white/70 border-slate-200 hover:border-slate-300'
+                  }`}
+                >
+                  <div className="flex items-center gap-2">
+                    <Lock className={`w-4 h-4 ${isPrivateProfile ? 'text-[#EA580C]' : 'text-slate-400'}`} />
+                    <span className="text-xs font-bold text-slate-900">Private Account</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1 leading-snug">
+                    Only approved followers can see your posts, reels, Huddles, and lists.
+                  </p>
+                </button>
+              </div>
+
+              {pendingPrivacyTarget !== null && (
+                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 space-y-2.5">
+                  <p className="text-xs font-bold text-amber-950">
+                    {pendingPrivacyTarget
+                      ? 'Switch to Private Account?'
+                      : 'Switch to Public Account?'}
+                  </p>
+                  <p className="text-[11px] text-amber-900/90 leading-relaxed">
+                    {pendingPrivacyTarget
+                      ? 'Your existing followers stay connected. New followers will need to send a request for you to approve before viewing your private content.'
+                      : 'Anyone on MaidanLive will be able to follow you immediately and view your content and follower lists.'}
+                  </p>
+                  {!pendingPrivacyTarget && pendingRequestsCount > 0 && (
+                    <label className="flex items-start gap-2 pt-0.5 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={approvePendingOnPublic}
+                        onChange={(e) => setApprovePendingOnPublic(e.target.checked)}
+                        className="mt-0.5 w-3.5 h-3.5 accent-[#EA580C]"
+                      />
+                      <span className="text-[11px] font-semibold text-amber-950">
+                        Also approve {pendingRequestsCount} pending follow request
+                        {pendingRequestsCount === 1 ? '' : 's'}
+                      </span>
+                    </label>
+                  )}
+                  <div className="flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPendingPrivacyTarget(null);
+                        setApprovePendingOnPublic(false);
+                      }}
+                      className="min-h-[32px] px-3 rounded-lg border border-amber-300 bg-white text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsPrivateProfile(pendingPrivacyTarget);
+                        setPendingPrivacyTarget(null);
+                      }}
+                      className="min-h-[32px] px-3 rounded-lg bg-[#EA580C] hover:bg-[#C2410C] text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      {pendingPrivacyTarget ? 'Make Private' : 'Make Public'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
           </form>
 
           {/* Sticky / Fixed Modal Footer — Always Visible Without Scrolling */}

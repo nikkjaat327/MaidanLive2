@@ -2848,6 +2848,7 @@ router.patch('/me', authenticate, async (req: AuthenticatedRequest, res: Respons
       username: serialized.username || '',
       avatarUrl: serialized.avatarUrl || '',
       coverPhotoUrl: serialized.coverPhotoUrl || '',
+      isPrivateProfile: Boolean(serialized.isPrivateProfile),
       updatedAt: new Date().toISOString(),
     });
     res.json({ user: serialized });

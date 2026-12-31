@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Linking,
   Modal,
@@ -258,10 +259,31 @@ export default function UserProfileScreen() {
       setUnfollowOpen(true);
       return;
     }
+    if (!skipConfirm && profile.followStatus === 'PENDING') {
+      Alert.alert(
+        'Cancel Follow Request?',
+        `Cancel your pending follow request to ${profile.username ? `@${profile.username}` : profile.name}?`,
+        [
+          { text: 'Keep Request', style: 'cancel' },
+          {
+            text: 'Cancel Request',
+            style: 'destructive',
+            onPress: () => void handleFollowToggle(true),
+          },
+        ]
+      );
+      return;
+    }
+    const mode: 'follow' | 'unfollow' | 'cancel' =
+      profile.followStatus === 'ACCEPTED'
+        ? 'unfollow'
+        : profile.followStatus === 'PENDING'
+          ? 'cancel'
+          : 'follow';
     setUnfollowOpen(false);
     setFollowBusy(true);
     try {
-      const res = await communityApi.toggleFollowUser(profile.id);
+      const res = await communityApi.toggleFollowUser(profile.id, mode);
       const isFollowingNow = res.followStatus === 'ACCEPTED';
       setProfile((prev) =>
         prev
@@ -284,7 +306,11 @@ export default function UserProfileScreen() {
         void loadData(true);
       }
       if (res.followStatus === 'NONE') {
-        showToast(`Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`);
+        showToast(
+          mode === 'cancel'
+            ? 'Follow request cancelled.'
+            : `Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`
+        );
       } else if (res.followStatus === 'PENDING') {
         showToast('Follow request sent.');
       } else {

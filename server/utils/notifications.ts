@@ -3,7 +3,7 @@ import { Notification } from '../models/Notification.ts';
 import type { INotification } from '../models/Notification.ts';
 import { User } from '../models/User.ts';
 import { Tournament } from '../models/Tournament.ts';
-import { emitUserNotification } from '../socket/index.ts';
+import { emitUserNotification, emitUserNotificationUpdated } from '../socket/index.ts';
 import { sendWebPushToUser } from './webPush.ts';
 
 type NotificationType = INotification['type'];
@@ -26,6 +26,8 @@ function preferenceKeyForType(type: NotificationType): string {
       return 'matchResults';
     case 'NEW_FOLLOWER':
     case 'FOLLOW_BACK':
+    case 'FOLLOW_REQUEST':
+    case 'FOLLOW_REQUEST_ACCEPTED':
       return 'socialFollows';
     case 'POST_LIKE':
       return 'socialLikes';
@@ -139,6 +141,76 @@ export async function notifyUser(params: {
     }
   } catch (err) {
     console.error('[Notifications] notifyUser error:', err);
+  }
+}
+
+export async function updateFollowRequestNotificationState(params: {
+  recipientUserId: string;
+  requesterUserId: string;
+  requestStatus: 'ACCEPTED' | 'REJECTED' | 'CANCELLED';
+  markRead?: boolean;
+}): Promise<number> {
+  try {
+    const recipientId = String(params.recipientUserId || '').trim();
+    const requesterId = String(params.requesterUserId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(recipientId) || !mongoose.Types.ObjectId.isValid(requesterId)) {
+      return 0;
+    }
+
+    const candidates: any[] = await Notification.find({
+      userId: recipientId,
+      entityType: 'user',
+      entityId: requesterId,
+      type: { $in: ['FOLLOW_REQUEST', 'NEW_FOLLOWER'] },
+    })
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+
+    let updatedCount = 0;
+    for (const doc of candidates) {
+      const isLegacyReq =
+        doc.type === 'NEW_FOLLOWER' &&
+        String(doc.title || '').toLowerCase().includes('requested to follow');
+      if (doc.type !== 'FOLLOW_REQUEST' && !isLegacyReq) continue;
+      if (doc.metadata?.requestStatus && doc.metadata.requestStatus !== 'PENDING') continue;
+
+      const nextMeta = {
+        ...(doc.metadata || {}),
+        requestStatus: params.requestStatus,
+        requesterId,
+        respondedAt: new Date().toISOString(),
+      };
+      const nextMessage =
+        params.requestStatus === 'ACCEPTED'
+          ? 'Follow request accepted.'
+          : params.requestStatus === 'REJECTED'
+            ? 'Follow request rejected.'
+            : 'Follow request cancelled.';
+
+      const updated: any = await Notification.findByIdAndUpdate(
+        doc._id,
+        {
+          $set: {
+            metadata: nextMeta,
+            message: nextMessage,
+            ...(params.markRead !== false ? { isRead: true } : {}),
+          },
+        },
+        { new: true }
+      ).lean();
+      if (updated) {
+        updatedCount += 1;
+        emitUserNotificationUpdated(recipientId, {
+          ...updated,
+          id: String(updated._id),
+        });
+      }
+    }
+    return updatedCount;
+  } catch (err) {
+    console.error('[Notifications] updateFollowRequestNotificationState error:', err);
+    return 0;
   }
 }
 

@@ -1263,6 +1263,11 @@ export function emitUserNotification(userId: string, payload: unknown): void {
   io.to(`user:${userId}`).emit('notification:new', attachMeta(payload));
 }
 
+export function emitUserNotificationUpdated(userId: string, payload: unknown): void {
+  if (!io) return;
+  io.to(`user:${userId}`).emit('notification:updated', attachMeta(payload));
+}
+
 export function emitUserNotificationDeleted(
   userId: string,
   payload: { id: string; unreadCount: number }

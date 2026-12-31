@@ -42,6 +42,8 @@ export type NotificationType =
   | 'APPROVAL_CELEBRATION'
   | 'NEW_FOLLOWER'
   | 'FOLLOW_BACK'
+  | 'FOLLOW_REQUEST'
+  | 'FOLLOW_REQUEST_ACCEPTED'
   | 'POST_LIKE'
   | 'POST_COMMENT'
   | 'COMMENT_REPLY'
@@ -131,6 +133,8 @@ const notificationSchema = new Schema<INotification>(
         'APPROVAL_CELEBRATION',
         'NEW_FOLLOWER',
         'FOLLOW_BACK',
+        'FOLLOW_REQUEST',
+        'FOLLOW_REQUEST_ACCEPTED',
         'POST_LIKE',
         'POST_COMMENT',
         'COMMENT_REPLY',

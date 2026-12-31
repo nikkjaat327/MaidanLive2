@@ -452,13 +452,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       targetUserId?: string;
       followStatus?: string;
     }) => {
-      if (!payload || String(payload.followerUserId || '') !== String(customerId)) return;
+      if (!payload) return;
       const targetId = String(payload.targetUserId || '');
-      if (!targetId) return;
-      if (payload.followStatus === 'ACCEPTED') {
-        followingIdsRef.current.add(targetId);
-      } else {
-        followingIdsRef.current.delete(targetId);
+      if (String(payload.followerUserId || '') === String(customerId) && targetId) {
+        if (payload.followStatus === 'ACCEPTED') {
+          followingIdsRef.current.add(targetId);
+        } else {
+          followingIdsRef.current.delete(targetId);
+        }
+      }
+      if (targetId === String(customerId)) {
+        void queryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
+        void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
       }
     };
 
@@ -694,6 +699,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }, 30_000);
 
+    const onNotificationUpdated = (payload?: NotificationData) => {
+      if (!payload) return;
+      const notifId = String(payload.id || payload._id || '');
+      if (!notifId) return;
+      queryClient.setQueriesData<{ notifications: NotificationData[]; unreadCount?: number }>(
+        { queryKey: ['notifications'] },
+        (prev) => {
+          if (!prev) return prev;
+          const nextList = (prev.notifications || []).map((item) => {
+            const itemId = String(item.id || item._id || '');
+            if (itemId !== notifId) return item;
+            return { ...item, ...payload, id: itemId };
+          });
+          return { ...prev, notifications: nextList };
+        }
+      );
+      if (payload.type === 'FOLLOW_REQUEST') {
+        void queryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(
+          new CustomEvent('maidanlive:notification-updated', { detail: { notification: payload } })
+        );
+      }
+      refreshNotifications();
+    };
+
     const onNotificationDeleted = (payload?: { id?: string; unreadCount?: number }) => {
       if (typeof payload?.unreadCount === 'number') {
         setUnreadNotifications(Math.max(0, payload.unreadCount));
@@ -705,6 +737,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     socket.on('connect', joinCustomerRoom);
     socket.io?.on?.('reconnect', joinCustomerRoom);
     socket.on('notification:new', onNewNotification);
+    socket.on('notification:updated', onNotificationUpdated);
     socket.on('notification:deleted', onNotificationDeleted);
     socket.on('dm:message', onDmMessageNotify);
     socket.on('community:follow-changed', onFollowChanged);
@@ -722,6 +755,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       socket.off('connect', joinCustomerRoom);
       socket.io?.off?.('reconnect', joinCustomerRoom);
       socket.off('notification:new', onNewNotification);
+      socket.off('notification:updated', onNotificationUpdated);
       socket.off('notification:deleted', onNotificationDeleted);
       socket.off('dm:message', onDmMessageNotify);
       socket.off('community:follow-changed', onFollowChanged);

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -379,6 +380,7 @@ export function EditProfileModal({
     onSaved(optimisticUser);
 
     try {
+      const privacyChanged = Boolean(user.isPrivateProfile) !== Boolean(isPrivate);
       const updated = await authApi.updateProfile({
         name: name.trim(),
         username: check.normalized,
@@ -392,6 +394,9 @@ export function EditProfileModal({
         isPrivateProfile: isPrivate,
         chatPrivacy,
       });
+      if (privacyChanged) {
+        await communityApi.updateAccountPrivacy({ isPrivateProfile: isPrivate });
+      }
       onSaved(updated);
       showToast(
         tr(
@@ -1014,9 +1019,31 @@ export function EditProfileModal({
                 </View>
                 <Switch
                   value={isPrivate}
-                  onValueChange={(v) => {
+                  onValueChange={(nextVal) => {
                     triggerLightHaptic();
-                    setIsPrivate(v);
+                    Alert.alert(
+                      nextVal
+                        ? tr("Switch to Private Account?", "प्राइवेट अकाउंट पर स्विच करें?")
+                        : tr("Switch to Public Account?", "पब्लिक अकाउंट पर स्विच करें?"),
+                      nextVal
+                        ? tr(
+                            "Existing followers stay connected. New followers must send a request for your approval before viewing your posts, reels, Huddles, and lists.",
+                            "मौजूदा फ़ॉलोअर्स बने रहेंगे। नए फ़ॉलोअर्स को आपकी पोस्ट, रील्स और लिस्ट देखने से पहले अनुमति लेनी होगी।",
+                          )
+                        : tr(
+                            "Anyone on MaidanLive will be able to follow you immediately and view your content and follower lists.",
+                            "MaidanLive पर कोई भी आपको तुरंत फ़ॉलो कर सकेगा और आपकी सामग्री देख सकेगा।",
+                          ),
+                      [
+                        { text: tr("Cancel", "रद्द करें"), style: "cancel" },
+                        {
+                          text: nextVal
+                            ? tr("Make Private", "प्राइवेट करें")
+                            : tr("Make Public", "पब्लिक करें"),
+                          onPress: () => setIsPrivate(nextVal),
+                        },
+                      ],
+                    );
                   }}
                   trackColor={{
                     false: isDark ? "#334155" : "#CBD5E1",

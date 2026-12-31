@@ -16,6 +16,7 @@ import {
 import { router, Stack } from 'expo-router';
 import {
   ArrowRight,
+  BadgeCheck,
   Bell,
   BellRing,
   Calendar,
@@ -56,6 +57,7 @@ import {
   registerExpoPushToken,
   unregisterExpoPushToken,
 } from '../src/services/pushService';
+import { communityApi } from '../src/services/communityApi';
 
 const DEFAULT_PREFS: NotificationPreferences = {
   matchStart: true,
@@ -361,6 +363,27 @@ function formatTimestamp(iso: string): string {
   return `${datePart} · ${timePart}`;
 }
 
+type FollowReqState = 'PENDING' | 'ACCEPTED' | 'REJECTED' | 'CANCELLED';
+
+function isFollowRequestNotification(n: NotificationData): boolean {
+  const type = String(n.type || '').toUpperCase();
+  if (type === 'FOLLOW_REQUEST') return true;
+  if (type === 'NEW_FOLLOWER') {
+    return String(n.title || '').toLowerCase().includes('requested to follow');
+  }
+  return false;
+}
+
+function getFollowRequestStatus(n: NotificationData): FollowReqState {
+  const raw = String(n.metadata?.requestStatus || 'PENDING').toUpperCase();
+  if (raw === 'ACCEPTED' || raw === 'REJECTED' || raw === 'CANCELLED') return raw;
+  return 'PENDING';
+}
+
+function getFollowRequestRequesterId(n: NotificationData): string {
+  return String(n.metadata?.requesterId || n.entityId || '').trim();
+}
+
 interface PrefAccordionProps {
   cat: AlertCategoryDef;
   isOpen: boolean;
@@ -520,6 +543,9 @@ export default function NotificationsScreen() {
   const [showAll, setShowAll] = useState(false);
   const [menuTarget, setMenuTarget] = useState<NotificationData | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
+  const [followActionBusy, setFollowActionBusy] = useState<
+    Record<string, 'ACCEPT' | 'REJECT' | undefined>
+  >({});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [openPrefCategory, setOpenPrefCategory] = useState<PrefCategoryId | null>('matches');
   const [prefs, setPrefs] = useState<NotificationPreferences>({
@@ -623,8 +649,39 @@ export default function NotificationsScreen() {
       });
     };
 
+    const onNotificationUpdated = (payload: {
+      notificationId?: string;
+      requesterId?: string;
+      metadata?: Record<string, string>;
+      isRead?: boolean;
+      message?: string;
+    }) => {
+      if (!payload) return;
+      const targetId = String(payload.notificationId || '');
+      const reqId = String(payload.requesterId || '');
+      setNotifications((prev) =>
+        prev.map((item) => {
+          const sameId = targetId && getNotificationId(item) === targetId;
+          const sameReq =
+            reqId &&
+            isFollowRequestNotification(item) &&
+            getFollowRequestRequesterId(item) === reqId;
+          if (!sameId && !sameReq) return item;
+          return {
+            ...item,
+            isRead: typeof payload.isRead === 'boolean' ? payload.isRead : item.isRead,
+            message: typeof payload.message === 'string' ? payload.message : item.message,
+            metadata: payload.metadata
+              ? { ...(item.metadata || {}), ...payload.metadata }
+              : item.metadata,
+          };
+        })
+      );
+    };
+
     socket.on('connect', onConnect);
     socket.on('notification:new', onNewNotification);
+    socket.on('notification:updated', onNotificationUpdated);
     if (socket.connected) {
       void joinUserRoom();
     }
@@ -633,6 +690,7 @@ export default function NotificationsScreen() {
       active = false;
       socket.off('connect', onConnect);
       socket.off('notification:new', onNewNotification);
+      socket.off('notification:updated', onNotificationUpdated);
     };
   }, [user]);
 
@@ -822,6 +880,89 @@ export default function NotificationsScreen() {
       router.push(route as never);
     },
     [handleMarkRead]
+  );
+
+  const handleRespondFollowReq = useCallback(
+    async (item: NotificationData, action: 'ACCEPT' | 'REJECT') => {
+      const notifId = getNotificationId(item);
+      const requesterId = getFollowRequestRequesterId(item);
+      if (!requesterId || followActionBusy[notifId]) return;
+
+      setFollowActionBusy((prev) => ({ ...prev, [notifId]: action }));
+      try {
+        await communityApi.respondFollowRequest(requesterId, action);
+        const nextStatus: FollowReqState = action === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED';
+        const nextMsg =
+          nextStatus === 'ACCEPTED'
+            ? tr('You accepted this follow request.', 'आपने यह फ़ॉलो अनुरोध स्वीकार किया।')
+            : tr('Follow request rejected.', 'फ़ॉलो अनुरोध अस्वीकार किया गया।');
+        setNotifications((prev) =>
+          prev.map((n) =>
+            getNotificationId(n) === notifId ||
+            (isFollowRequestNotification(n) &&
+              getFollowRequestRequesterId(n) === requesterId &&
+              getFollowRequestStatus(n) === 'PENDING')
+              ? {
+                  ...n,
+                  isRead: true,
+                  message: nextMsg,
+                  metadata: {
+                    ...(n.metadata || {}),
+                    requestStatus: nextStatus,
+                    respondedAt: new Date().toISOString(),
+                  },
+                }
+              : n
+          )
+        );
+        toast.showToast(
+          nextStatus === 'ACCEPTED'
+            ? tr('Follow request accepted.', 'फ़ॉलो अनुरोध स्वीकार किया गया।')
+            : tr('Follow request rejected.', 'फ़ॉलो अनुरोध अस्वीकार किया गया।'),
+          'ok',
+          2600
+        );
+      } catch (err) {
+        const resp =
+          err && typeof err === 'object' && 'response' in err
+            ? (err as { response?: { status?: number; data?: { currentStatus?: string; message?: string } } }).response
+            : undefined;
+        if (resp?.status === 409 || resp?.status === 404) {
+          const raw = String(resp.data?.currentStatus || '').toUpperCase();
+          const resolved: FollowReqState =
+            raw === 'ACCEPTED' || raw === 'REJECTED' || raw === 'CANCELLED' ? raw : 'CANCELLED';
+          setNotifications((prev) =>
+            prev.map((n) =>
+              getNotificationId(n) === notifId
+                ? {
+                    ...n,
+                    isRead: true,
+                    metadata: { ...(n.metadata || {}), requestStatus: resolved },
+                  }
+                : n
+            )
+          );
+          toast.showToast(
+            resp.data?.message || 'This follow request has already been updated.',
+            'info',
+            3200
+          );
+        } else {
+          toast.showToast(
+            extractApiError(err, 'Unable to update follow request.'),
+            'err',
+            3500
+          );
+        }
+      } finally {
+        setFollowActionBusy((prev) => {
+          const next = { ...prev };
+          delete next[notifId];
+          return next;
+        });
+      }
+    },
+    [followActionBusy, toast, tr]
   );
 
   const unreadCount = useMemo(
@@ -1057,6 +1198,13 @@ export default function NotificationsScreen() {
           const Icon = visual.icon;
           const isFirst = index === 0;
           const isLast = index === visibleNotifications.length - 1;
+          const isFollowReq = isFollowRequestNotification(item);
+          const reqStatus = isFollowReq ? getFollowRequestStatus(item) : 'PENDING';
+          const notifId = getNotificationId(item);
+          const busyAction = followActionBusy[notifId];
+          const reqName = item.metadata?.requesterName || '';
+          const reqUsername = item.metadata?.requesterUsername || '';
+          const reqVerified = item.metadata?.isVerified === 'true';
 
           return (
             <Pressable
@@ -1070,6 +1218,7 @@ export default function NotificationsScreen() {
                       : colors.brandSoft
                     : colors.surface,
                   borderColor: colors.border,
+                  alignItems: isFollowReq ? 'flex-start' : 'center',
                 },
                 isFirst && styles.notifRowFirst,
                 isLast && styles.notifRowLast,
@@ -1088,12 +1237,17 @@ export default function NotificationsScreen() {
                   {!item.isRead ? (
                     <View style={[styles.unreadDot, { backgroundColor: colors.brand }]} />
                   ) : null}
-                  <Text style={[styles.notifTitle, { color: colors.text }]} numberOfLines={1}>
-                    {item.title}
+                  <Text style={[styles.notifTitle, { color: colors.text }]} numberOfLines={2}>
+                    {isFollowReq && reqName ? reqName : item.title}
                   </Text>
+                  {isFollowReq && reqVerified ? (
+                    <BadgeCheck size={14} color="#0EA5E9" />
+                  ) : null}
                 </View>
                 <Text style={[styles.notifMsg, { color: colors.textBody }]} numberOfLines={2}>
-                  {item.message}
+                  {isFollowReq && reqStatus === 'PENDING' && reqUsername
+                    ? `${tr('requested to follow you', 'ने फ़ॉलो अनुरोध भेजा')} · @${reqUsername}`
+                    : item.message}
                 </Text>
                 <View style={styles.timeRow}>
                   <Calendar size={11} color={colors.muted} />
@@ -1101,19 +1255,115 @@ export default function NotificationsScreen() {
                     {formatTimestamp(item.createdAt)}
                   </Text>
                 </View>
+
+                {isFollowReq ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>
+                    {reqStatus === 'PENDING' ? (
+                      <>
+                        <Pressable
+                          disabled={Boolean(busyAction)}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            void handleRespondFollowReq(item, 'ACCEPT');
+                          }}
+                          style={{
+                            minHeight: 32,
+                            paddingHorizontal: 14,
+                            borderRadius: 9,
+                            backgroundColor: colors.brand,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            opacity: busyAction ? 0.65 : 1,
+                          }}
+                        >
+                          {busyAction === 'ACCEPT' ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <Check size={13} color="#FFFFFF" strokeWidth={2.6} />
+                          )}
+                          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+                            {tr('Accept', 'स्वीकार करें')}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={Boolean(busyAction)}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            void handleRespondFollowReq(item, 'REJECT');
+                          }}
+                          style={{
+                            minHeight: 32,
+                            paddingHorizontal: 14,
+                            borderRadius: 9,
+                            borderWidth: 1,
+                            borderColor: colors.borderStrong,
+                            backgroundColor: colors.surfaceElevated,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            opacity: busyAction ? 0.65 : 1,
+                          }}
+                        >
+                          {busyAction === 'REJECT' ? (
+                            <ActivityIndicator size="small" color={colors.text} />
+                          ) : null}
+                          <Text style={{ color: colors.textBody, fontSize: 12, fontWeight: '700' }}>
+                            {tr('Reject', 'अस्वीकार')}
+                          </Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <View
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 8,
+                          backgroundColor:
+                            reqStatus === 'ACCEPTED'
+                              ? isDark
+                                ? 'rgba(16,185,129,0.18)'
+                                : '#ECFDF5'
+                              : colors.surfaceMuted,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: '700',
+                            color:
+                              reqStatus === 'ACCEPTED'
+                                ? isDark
+                                  ? '#6EE7B7'
+                                  : '#047857'
+                                : colors.muted,
+                          }}
+                        >
+                          {reqStatus === 'ACCEPTED'
+                            ? tr('Accepted', 'स्वीकार किया गया')
+                            : reqStatus === 'REJECTED'
+                              ? tr('Rejected', 'अस्वीकार किया गया')
+                              : tr('Request cancelled', 'अनुरोध रद्द किया गया')}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                ) : null}
               </View>
 
               <View style={styles.rowActions}>
-                <Pressable
-                  onPress={(e) => {
-                    e.stopPropagation();
-                    handleOpenNotification(item);
-                  }}
-                  hitSlop={6}
-                  style={[styles.openBtn, { backgroundColor: colors.brandSoft }]}
-                >
-                  <ExternalLink size={15} color={colors.brand} />
-                </Pressable>
+                {!isFollowReq ? (
+                  <Pressable
+                    onPress={(e) => {
+                      e.stopPropagation();
+                      handleOpenNotification(item);
+                    }}
+                    hitSlop={6}
+                    style={[styles.openBtn, { backgroundColor: colors.brandSoft }]}
+                  >
+                    <ExternalLink size={15} color={colors.brand} />
+                  </Pressable>
+                ) : null}
                 <Pressable
                   onPress={(e) => {
                     e.stopPropagation();
