@@ -1,5 +1,33 @@
-import { getViewerApi } from '../api/client';
+import { customerApi, getViewerApi } from '../api/client';
 import { MatchDetailBundleResponse } from '../types/models';
+
+export interface MatchChatMessage {
+  id: string;
+  liveStreamId: string;
+  userId?: string;
+  userName: string;
+  userRole?: string;
+  message: string;
+  createdAt: string;
+}
+
+export interface MatchPollOption {
+  id: string;
+  label: string;
+  votes: number;
+}
+
+export interface MatchPollItem {
+  id: string;
+  liveStreamId: string;
+  question: string;
+  options: MatchPollOption[];
+  status: 'OPEN' | 'CLOSED' | string;
+  totalVotes: number;
+  myVoteOptionId?: string | null;
+  hasVoted?: boolean;
+  createdAt?: string;
+}
 
 export const matchApi = {
   async getMatchDetail(id: string): Promise<MatchDetailBundleResponse> {
@@ -17,5 +45,45 @@ export const matchApi = {
       playerStats: Array.isArray(data?.playerStats) ? data.playerStats : [],
       lineupPlayers: data?.lineupPlayers || { teamA: [], teamB: [] },
     };
+  },
+
+  async getMatchChat(id: string): Promise<MatchChatMessage[]> {
+    const client = await getViewerApi();
+    const { data } = await client.get<{ messages?: MatchChatMessage[] }>(
+      `/live/${encodeURIComponent(id.trim())}/chat`
+    );
+    return Array.isArray(data?.messages) ? data.messages : [];
+  },
+
+  async sendMatchChatMessage(id: string, message: string): Promise<MatchChatMessage> {
+    const { data } = await customerApi.post<{ message: MatchChatMessage }>(
+      `/live/${encodeURIComponent(id.trim())}/chat`,
+      { message: message.trim() }
+    );
+    return data.message;
+  },
+
+  async reportChatMessage(messageId: string, reason = 'Abuse / Spam'): Promise<{ reportedCount?: number; message?: string }> {
+    const { data } = await customerApi.post<{ reportedCount?: number; message?: string }>(
+      `/chat/${encodeURIComponent(messageId)}/report`,
+      { reason }
+    );
+    return data;
+  },
+
+  async getMatchPolls(id: string): Promise<MatchPollItem[]> {
+    const client = await getViewerApi();
+    const { data } = await client.get<{ polls?: MatchPollItem[] }>(
+      `/live/${encodeURIComponent(id.trim())}/polls`
+    );
+    return Array.isArray(data?.polls) ? data.polls : [];
+  },
+
+  async voteMatchPoll(pollId: string, optionId: string): Promise<MatchPollItem> {
+    const { data } = await customerApi.post<{ poll: MatchPollItem }>(
+      `/polls/${encodeURIComponent(pollId)}/vote`,
+      { optionId }
+    );
+    return data.poll;
   },
 };

@@ -39,6 +39,7 @@ import {
   LiveBroadcastCard,
   UpcomingFixtureCard,
 } from "../../src/components/live/LiveMatchCards";
+import { MatchListSkeleton } from "../../src/components/common/SkeletonLoader";
 import {
   cancelMatchReminderNotifications,
   loadSavedMatchReminders,
@@ -494,10 +495,7 @@ export default function LiveStreamsScreen() {
         ) : null}
 
         {isLoading ? (
-          <View style={styles.centerBox}>
-            <ActivityIndicator size="small" color={COLORS.brand} />
-            <Text style={styles.centerText}>Loading live broadcasts...</Text>
-          </View>
+          <MatchListSkeleton count={4} />
         ) : fullError ? (
           <View style={styles.errorBox}>
             <AlertCircle size={22} color={COLORS.live} />

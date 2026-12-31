@@ -57,6 +57,7 @@ import { useAuth } from '../src/context/AuthContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { ImageCropUploadButtons } from '../src/components/common/ImageCropUploadButton';
 import { PlayerQrCardModal } from '../src/components/common/PlayerQrCardModal';
+import { ShareableCardModal } from '../src/components/common/ShareableCardModal';
 import {
   MyPlayerProfileData,
   playersApi,
@@ -87,6 +88,7 @@ export default function MyPlayerIdScreen() {
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [qrOpen, setQrOpen] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
 
   const [availabilityStatus, setAvailabilityStatus] = useState<AvailabilityStatus>('NONE');
   const [availabilityNote, setAvailabilityNote] = useState('');
@@ -148,19 +150,7 @@ export default function MyPlayerIdScreen() {
 
   const handleShare = async () => {
     if (!profile) return;
-    const code = profile.uniquePlayerId || profile.id;
-    const url = SHARE_ORIGIN ? `${SHARE_ORIGIN}/players/id/${encodeURIComponent(code)}` : '';
-    const msg = [
-      `${profile.fullName} — MaidanLive Player ID${profile.uniquePlayerId ? ` (${profile.uniquePlayerId})` : ''}`,
-      url,
-    ]
-      .filter(Boolean)
-      .join('\n');
-    try {
-      await Share.share({ message: msg, title: profile.fullName });
-    } catch {
-      // Ignore user cancellation
-    }
+    setShareCardOpen(true);
   };
 
   const handleSaveAvailability = async (
@@ -1170,6 +1160,24 @@ export default function MyPlayerIdScreen() {
             : null
         }
         onClose={() => setQrOpen(false)}
+      />
+      <ShareableCardModal
+        visible={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+        data={{
+          kind: 'player',
+          fullName: profile.fullName,
+          uniquePlayerId: profile.uniquePlayerId || undefined,
+          primarySport: sports[0]?.sportName || undefined,
+          roleOrPosition: sports[0]?.playingRole || sports[0]?.playingPosition || undefined,
+          location: [profile.city, profile.state].filter(Boolean).join(', ') || undefined,
+          avatarUrl: profile.profilePhotoUrl || undefined,
+          verified: hasVerificationBadge,
+          followersCount,
+          shareUrl: SHARE_ORIGIN
+            ? `${SHARE_ORIGIN}/players/id/${encodeURIComponent(profile.uniquePlayerId || profile.id)}`
+            : undefined,
+        }}
       />
     </SafeAreaView>
   );

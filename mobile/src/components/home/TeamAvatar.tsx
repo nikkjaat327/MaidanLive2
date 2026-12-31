@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Image, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { resolveApiMediaUrl } from "../../api/client";
 import {
   useThemedColors,
@@ -7,6 +7,7 @@ import {
 } from "../../theme/themedPalette";
 import { getTeamInitials } from "../../utils/formatters";
 import { triggerLightHaptic } from "../../utils/haptics";
+import { CachedImage } from "../common/CachedImage";
 
 interface TeamAvatarProps {
   name: string;
@@ -56,13 +57,11 @@ export function TeamAvatar({
   const { COLORS } = useThemedColors();
   const styles = useMemo(() => createStyles(COLORS), [COLORS]);
   const [failed, setFailed] = useState(false);
-  const [loaded, setLoaded] = useState(false);
   const uri = resolveApiMediaUrl(logoUrl);
   const radius = size / 2;
 
   useEffect(() => {
     setFailed(false);
-    setLoaded(false);
   }, [uri]);
 
   const initials = useMemo(() => getTeamInitials(name), [name]);
@@ -105,20 +104,20 @@ export function TeamAvatar({
         </Text>
       </View>
 
-      {/* Image on top — fades in once loaded */}
+      {/* Disk/memory cached image on top — smooth crossfade */}
       {uri && !failed ? (
-        <Image
-          source={{ uri }}
+        <CachedImage
+          uri={uri}
           style={[
             styles.image,
             {
               width: size,
               height: size,
               borderRadius: radius,
-              opacity: loaded ? 1 : 0,
             },
           ]}
-          onLoadEnd={() => setLoaded(true)}
+          contentFit="cover"
+          transitionMs={140}
           onError={() => setFailed(true)}
         />
       ) : null}

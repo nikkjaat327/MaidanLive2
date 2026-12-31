@@ -53,6 +53,7 @@ import { useLanguage } from '../../src/context/LanguageContext';
 import { useToast } from '../../src/context/ToastContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { VideoPlayerModal } from '../../src/components/common/InAppVideoPlayer';
+import { FeedSkeletonList } from '../../src/components/common/SkeletonLoader';
 import { HuddleViewersModal } from '../../src/components/community/HuddleViewersModal';
 import {
   COMMUNITY_SPORT_OPTIONS,
@@ -1446,10 +1447,7 @@ export function UpdatesScreenContent() {
           </IndependentHorizontalScroll>
 
         {postsQuery.isLoading ? (
-          <View style={styles.loadingBox}>
-            <ActivityIndicator size="small" color={colors.brand} />
-            <Text style={[styles.mutedText, { color: colors.muted }]}>Loading updates...</Text>
-          </View>
+          <FeedSkeletonList count={3} />
         ) : postsQuery.isError && posts.length === 0 ? (
           <View style={[styles.emptyCard, { margin: 14, backgroundColor: colors.surface, borderColor: colors.border }]}>
             <AlertTriangle size={28} color={colors.live} />

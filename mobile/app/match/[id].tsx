@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Image,
   Linking,
   Modal,
   Pressable,
@@ -57,6 +56,9 @@ import {
   TimelineSection,
 } from '../../src/components/match/MatchDetailSections';
 import { MatchSponsorCarousel } from '../../src/components/match/MatchSponsorCarousel';
+import { MatchChatTab } from '../../src/components/match/MatchChatTab';
+import { CachedImage } from '../../src/components/common/CachedImage';
+import { ShareableCardModal } from '../../src/components/common/ShareableCardModal';
 import {
   InAppVideoPlayer,
   type VideoMomentMarker,
@@ -65,7 +67,7 @@ import { useMiniPlayer } from '../../src/context/MiniPlayerContext';
 import { usePreferences } from '../../src/context/PreferencesContext';
 import { triggerLightHaptic } from '../../src/utils/haptics';
 
-type DetailTab = 'timeline' | 'stats' | 'squads' | 'highlights' | 'info';
+type DetailTab = 'timeline' | 'chat' | 'stats' | 'squads' | 'highlights' | 'info';
 
 export default function LiveMatchDetailScreen() {
   const { colors } = useTheme();
@@ -85,6 +87,7 @@ export default function LiveMatchDetailScreen() {
   const [socketConnected, setSocketConnected] = useState(false);
   const [playerActive, setPlayerActive] = useState(autoplay === '1');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [shareCardOpen, setShareCardOpen] = useState(false);
   const [revealedScore, setRevealedScore] = useState(false);
   const [seekSeconds, setSeekSeconds] = useState<number | undefined>(() => {
     const parsed = Number(start);
@@ -374,6 +377,7 @@ export default function LiveMatchDetailScreen() {
 
   const tabs: Array<{ key: DetailTab; label: string }> = [
     { key: 'timeline', label: `${tr('Events', 'इवेंट्स')} (${history.length})` },
+    { key: 'chat', label: tr('Chat', 'चैट') },
     {
       key: 'stats',
       label: playerStats.length > 0 ? `${tr('Stats', 'आँकड़े')} (${playerStats.length})` : tr('Stats', 'आँकड़े'),
@@ -427,10 +431,13 @@ export default function LiveMatchDetailScreen() {
             </Pressable>
           ) : null}
           <Pressable
-            onPress={() => void shareMatchStream(activeStream)}
+            onPress={() => {
+              triggerLightHaptic();
+              setShareCardOpen(true);
+            }}
             style={styles.headerIconBtn}
             hitSlop={8}
-            accessibilityLabel={tr('Share match', 'मैच शेयर करें')}
+            accessibilityLabel={tr('Share match card', 'मैच कार्ड शेयर करें')}
           >
             <Share2 size={19} color={colors.icon} />
           </Pressable>
@@ -507,7 +514,7 @@ export default function LiveMatchDetailScreen() {
             style={styles.videoBox}
           >
             {thumb ? (
-              <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+              <CachedImage uri={thumb} style={StyleSheet.absoluteFill} contentFit="cover" />
             ) : (
               <View style={[StyleSheet.absoluteFill, styles.videoFallback]}>
                 <Radio size={30} color={colors.muted} />
@@ -611,6 +618,12 @@ export default function LiveMatchDetailScreen() {
         {/* Active Tab Content */}
         {activeTab === 'timeline' ? (
           <TimelineSection history={history} stream={activeStream} />
+        ) : activeTab === 'chat' ? (
+          <MatchChatTab
+            matchId={activeStream.id || matchId}
+            chatEnabled={activeStream.chatEnabled !== false}
+            sportName={activeStream.gameName || activeStream.score?.sportType}
+          />
         ) : activeTab === 'stats' ? (
           <StatsSection stats={playerStats} />
         ) : activeTab === 'squads' ? (
@@ -637,6 +650,26 @@ export default function LiveMatchDetailScreen() {
           <MatchInfoSection stream={activeStream} sponsors={publicSponsors} />
         )}
       </ScrollView>
+
+      <ShareableCardModal
+        visible={shareCardOpen}
+        onClose={() => setShareCardOpen(false)}
+        data={{
+          kind: 'match',
+          title: headerTitle,
+          tournamentName: activeStream.tournamentName || undefined,
+          sport: activeStream.gameName || activeStream.score?.sportType || undefined,
+          statusLabel: isLive ? 'LIVE' : isEnded ? 'FINAL' : 'UPCOMING',
+          isLive,
+          teamAName: activeStream.teamAName,
+          teamALogo: activeStream.teamALogo || undefined,
+          teamAScore: shouldHideScore ? '—' : heroScore.teamAText,
+          teamBName: activeStream.teamBName,
+          teamBLogo: activeStream.teamBLogo || undefined,
+          teamBScore: shouldHideScore ? '—' : heroScore.teamBText,
+          resultNote: shouldHideScore ? undefined : score?.finalSummary || score?.resultDescription || undefined,
+        }}
+      />
 
       {/* Overflow Options Sheet */}
       <Modal

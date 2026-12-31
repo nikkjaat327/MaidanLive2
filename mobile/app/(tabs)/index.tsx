@@ -61,6 +61,7 @@ import {
   SponsorCard,
   TournamentRailCard,
 } from "../../src/components/home/HomeCards";
+import { HeroMatchSkeleton } from "../../src/components/common/SkeletonLoader";
 import {
   type HomeSectionKey,
   InlineAcademiesSection,
@@ -589,21 +590,7 @@ export function HomeScreenContent() {
             <>
               {/* Featured Hero Carousel */}
               {isLoading ? (
-                <View
-                  style={[
-                    styles.heroSkeleton,
-                    {
-                      width: heroWidth,
-                      backgroundColor: colors.surface,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <ActivityIndicator size="small" color={colors.brand} />
-                  <Text style={[styles.skeletonLabel, { color: colors.muted }]}>
-                    Loading live arena...
-                  </Text>
-                </View>
+                <HeroMatchSkeleton width={heroWidth} />
               ) : heroSlides.length > 0 ? (
                 <View>
                   <IndependentHorizontalFlatList

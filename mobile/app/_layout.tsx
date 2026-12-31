@@ -21,6 +21,7 @@ import { GlobalBottomBar } from '../src/components/layout/GlobalBottomBar';
 import { PrimaryTabPager } from '../src/components/layout/PrimaryTabPager';
 import { OfflineBanner } from '../src/components/common/OfflineBanner';
 import { FloatingMiniPlayer } from '../src/components/common/FloatingMiniPlayer';
+import { ApprovalCelebrationOverlay } from '../src/components/common/ApprovalCelebrationOverlay';
 import {
   attachNotificationNavigationListeners,
   registerExpoPushToken,
@@ -317,6 +318,7 @@ function ThemedAppShell() {
       <FloatingMiniPlayer />
       <GlobalBottomBar />
       <NearMeModal />
+      <ApprovalCelebrationOverlay />
     </View>
   );
 }

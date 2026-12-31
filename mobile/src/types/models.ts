@@ -61,6 +61,7 @@ export interface LiveStreamData {
   replayThumbnailUrl?: string;
   replayAvailable?: boolean;
   replayPublished?: boolean;
+  chatEnabled?: boolean;
   createdAt?: string;
   updatedAt?: string;
   score?: LiveScoreData | null;

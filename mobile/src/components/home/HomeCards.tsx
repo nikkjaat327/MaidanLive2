@@ -1,12 +1,12 @@
 import { useMemo } from "react";
 import {
-  Image,
   Linking,
   Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
+import { CachedImage } from "../common/CachedImage";
 import {
   Calendar,
   Eye,
@@ -117,10 +117,10 @@ export function HeroMatchCard({
       }`}
     >
       {thumb ? (
-        <Image
-          source={{ uri: thumb }}
+        <CachedImage
+          uri={thumb}
           style={StyleSheet.absoluteFill}
-          resizeMode="cover"
+          contentFit="cover"
         />
       ) : null}
       <View style={styles.heroScrim} />
@@ -252,10 +252,10 @@ export function MatchRailCard({
     >
       <View style={styles.matchThumbWrap}>
         {thumb ? (
-          <Image
-            source={{ uri: thumb }}
+          <CachedImage
+            uri={thumb}
             style={styles.matchThumb}
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : (
           <View style={styles.matchThumbPlaceholder}>
@@ -462,10 +462,10 @@ export function ReelRailCard({
       }, ${formatCompactCount(reel.viewsCount)} views`}
     >
       {thumb ? (
-        <Image
-          source={{ uri: thumb }}
+        <CachedImage
+          uri={thumb}
           style={StyleSheet.absoluteFill}
-          resizeMode="cover"
+          contentFit="cover"
         />
       ) : (
         <View style={[StyleSheet.absoluteFill, styles.reelFallback]}>
@@ -534,10 +534,10 @@ export function TournamentRailCard({
     >
       <View style={styles.tournamentTop}>
         {logo ? (
-          <Image
-            source={{ uri: logo }}
+          <CachedImage
+            uri={logo}
             style={styles.tournamentLogo}
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : (
           <View style={[styles.tournamentLogo, styles.tournamentLogoFallback]}>
@@ -637,10 +637,10 @@ export function SponsorCard({
       }`}
     >
       {logo ? (
-        <Image
-          source={{ uri: logo }}
+        <CachedImage
+          uri={logo}
           style={styles.sponsorLogo}
-          resizeMode="contain"
+          contentFit="contain"
         />
       ) : (
         <View style={[styles.sponsorLogo, styles.sponsorFallback]}>
