@@ -11,7 +11,6 @@ import {
   EyeOff,
   Film,
   GraduationCap,
-  Heart,
   Loader2,
   Pause,
   Play,
@@ -1472,9 +1471,16 @@ export function HuddleViewerModal({
               key={burst.id}
               aria-hidden="true"
               style={{ left: `${burst.x}px`, top: `${burst.y}px` }}
-              className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2 animate-ping"
+              className="pointer-events-none absolute z-30 -translate-x-1/2 -translate-y-1/2"
             >
-              <Heart className="w-16 h-16 text-rose-500 fill-rose-500 drop-shadow-[0_6px_18px_rgba(244,63,94,0.65)]" />
+              <img
+                src="/assets/aistudio/Glowing_Neon_Heart_Ripples_75bd8f71.png"
+                alt=""
+                loading="eager"
+                decoding="async"
+                draggable={false}
+                className="w-[62px] h-[62px] object-contain select-none pointer-events-none ml-heart-burst drop-shadow-[0_4px_14px_rgba(255,45,85,0.45)]"
+              />
             </span>
           ))}
 

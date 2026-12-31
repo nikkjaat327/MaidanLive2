@@ -333,7 +333,7 @@ function ZoomablePostMedia({
     [onZoomChange, resetZoom, scale, translateX, translateY],
   );
 
-  const heartSize = 86;
+  const heartSize = 68;
   const burstLeft = (heartPoint?.x ?? width / 2) - heartSize / 2;
   const burstTop = (heartPoint?.y ?? height / 2) - heartSize / 2;
 
@@ -404,11 +404,10 @@ function ZoomablePostMedia({
             },
           ]}
         >
-          <Heart
-            size={heartSize}
-            color="#FFFFFF"
-            fill="#EF4444"
-            strokeWidth={1.6}
+          <Image
+            source={require("../../../assets/neon-heart-burst.png")}
+            style={{ width: heartSize, height: heartSize }}
+            resizeMode="contain"
           />
         </Animated.View>
       </Pressable>

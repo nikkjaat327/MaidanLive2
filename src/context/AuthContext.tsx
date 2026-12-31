@@ -462,8 +462,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
       if (targetId === String(customerId)) {
-        void queryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
-        void queryClient.invalidateQueries({ queryKey: ['userProfile'] });
+        void appQueryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
+        void appQueryClient.invalidateQueries({ queryKey: ['userProfile'] });
       }
     };
 
@@ -703,7 +703,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!payload) return;
       const notifId = String(payload.id || payload._id || '');
       if (!notifId) return;
-      queryClient.setQueriesData<{ notifications: NotificationData[]; unreadCount?: number }>(
+      appQueryClient.setQueriesData<{ notifications: NotificationData[]; unreadCount?: number }>(
         { queryKey: ['notifications'] },
         (prev) => {
           if (!prev) return prev;
@@ -716,7 +716,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       );
       if (payload.type === 'FOLLOW_REQUEST') {
-        void queryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
+        void appQueryClient.invalidateQueries({ queryKey: ['userPrivate', 'followRequests'] });
       }
       if (typeof window !== 'undefined') {
         window.dispatchEvent(

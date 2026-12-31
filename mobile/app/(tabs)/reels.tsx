@@ -455,7 +455,11 @@ export function ReelsScreenContent() {
               },
             ]}
           >
-            <Heart size={88} color="#EF4444" fill="#EF4444" />
+            <Image
+              source={require("../../assets/neon-heart-burst.png")}
+              style={{ width: 72, height: 72 }}
+              resizeMode="contain"
+            />
           </Animated.View>
         ) : null}
 

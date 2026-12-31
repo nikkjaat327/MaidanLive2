@@ -652,13 +652,20 @@ export function ReelPlayerCard({
           {burstKey && (
             <motion.div
               key={burstKey}
-              initial={{ opacity: 0, scale: 0.5 }}
-              animate={{ opacity: 1, scale: 1.15 }}
-              exit={{ opacity: 0, scale: 1.35 }}
+              initial={{ opacity: 0, scale: 0.45 }}
+              animate={{ opacity: 1, scale: 1.05 }}
+              exit={{ opacity: 0, scale: 1.25 }}
               transition={{ duration: 0.45 }}
               className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
             >
-              <Heart className="w-24 h-24 text-[#EA580C] fill-[#EA580C] drop-shadow-2xl" />
+              <img
+                src="/assets/aistudio/Glowing_Neon_Heart_Ripples_75bd8f71.png"
+                alt=""
+                loading="eager"
+                decoding="async"
+                draggable={false}
+                className="w-[74px] h-[74px] object-contain select-none pointer-events-none drop-shadow-[0_6px_16px_rgba(255,45,85,0.45)]"
+              />
             </motion.div>
           )}
         </AnimatePresence>

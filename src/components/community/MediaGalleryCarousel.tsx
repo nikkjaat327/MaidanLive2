@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Heart } from 'lucide-react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { resolveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { prefetchGalleryAdjacentSlides } from '../../utils/imageCache.ts';
@@ -574,8 +574,9 @@ export function MediaGalleryCarousel({
       </div>
 
       {showHeartBurst && (
-        <div className="pointer-events-none absolute inset-0 z-20">
-          <Heart
+        <div className="pointer-events-none absolute inset-0 z-20 overflow-hidden">
+          <span
+            aria-hidden="true"
             style={
               heartBurstPoint
                 ? {
@@ -591,8 +592,16 @@ export function MediaGalleryCarousel({
                     transform: 'translate(-50%, -50%)',
                   }
             }
-            className="w-20 h-20 text-rose-500 fill-rose-500 drop-shadow-2xl ml-heart-burst"
-          />
+          >
+            <img
+              src="/assets/aistudio/Glowing_Neon_Heart_Ripples_75bd8f71.png"
+              alt=""
+              loading="eager"
+              decoding="async"
+              draggable={false}
+              className="w-[68px] h-[68px] sm:w-[76px] sm:h-[76px] object-contain select-none pointer-events-none ml-heart-burst drop-shadow-[0_4px_14px_rgba(255,45,85,0.4)]"
+            />
+          </span>
         </div>
       )}
 
