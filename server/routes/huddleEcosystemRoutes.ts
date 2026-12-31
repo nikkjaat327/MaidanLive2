@@ -319,6 +319,57 @@ router.get('/community/huddles/achievements/suggestions', authenticate, async (r
   }
 });
 
+async function checkHuddleAccess(
+  huddle: any,
+  viewerId: string
+): Promise<'ok' | 'not_found' | 'forbidden'> {
+  if (!huddle || huddle.isDeleted || huddle.isHidden) return 'not_found';
+  const aid = String(huddle.authorUserId);
+  const author: any = await User.findById(aid)
+    .select('isActive isPrivateProfile blockedUserIds suspendedUntil')
+    .lean();
+  if (!author || !author.isActive) return 'not_found';
+  if (
+    author.suspendedUntil &&
+    new Date(author.suspendedUntil).getTime() > Date.now() &&
+    viewerId !== aid
+  ) {
+    return 'not_found';
+  }
+  if (viewerId === aid) return 'ok';
+  if (viewerId) {
+    const viewerDoc: any = await User.findById(viewerId).select('blockedUserIds').lean();
+    const blocked =
+      (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
+      (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === aid);
+    if (blocked) return 'forbidden';
+  }
+  if (huddle.privacy === 'followers' || author.isPrivateProfile) {
+    const follows = viewerId
+      ? await UserFollow.findOne({
+          followerUserId: viewerId,
+          followingUserId: aid,
+          status: 'ACCEPTED',
+        })
+          .select('_id')
+          .lean()
+      : null;
+    if (!follows) return 'forbidden';
+  } else if (huddle.privacy === 'team_only') {
+    const [teamOwn, mem] =
+      viewerId && huddle.teamId
+        ? await Promise.all([
+            Team.findOne({ _id: huddle.teamId, createdBy: viewerId }).select('_id').lean(),
+            TeamMembership.findOne({ teamId: huddle.teamId, userId: viewerId, status: 'APPROVED' })
+              .select('_id')
+              .lean(),
+          ])
+        : [null, null];
+    if (!teamOwn && !mem) return 'forbidden';
+  }
+  return 'ok';
+}
+
 // 5. INTERACTIVE STICKER VOTING (Polls & Match Predictions) & QUESTION REPLIES
 router.get('/community/huddles/:id/sticker-votes', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   setNoStore(res);
@@ -329,6 +380,20 @@ router.get('/community/huddles/:id/sticker-votes', optionalAuthenticate, async (
       return;
     }
     const viewerId = req.user ? String(req.user._id) : '';
+    const huddle: any = await Huddle.findById(huddleId).lean();
+    if (!huddle || huddle.isDeleted || huddle.isHidden || new Date(huddle.expiresAt).getTime() <= Date.now()) {
+      res.status(404).json({ message: 'Huddle not found.' });
+      return;
+    }
+    const access = await checkHuddleAccess(huddle, viewerId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Huddle not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This Huddle is private.' });
+      return;
+    }
     const votes: any[] = await HuddleStickerVote.find({ huddleId }).lean();
     const tallies: Record<string, { countA: number; countB: number; total: number; myChoice: 'A' | 'B' | null }> = {};
     for (const v of votes) {
@@ -361,6 +426,15 @@ router.post('/community/huddles/:id/stickers/:stickerId/vote', authenticate, asy
     const huddle: any = await Huddle.findById(huddleId).lean();
     if (!huddle || huddle.isDeleted || new Date(huddle.expiresAt).getTime() <= Date.now()) {
       res.status(404).json({ message: 'Huddle not found or expired.' });
+      return;
+    }
+    const access = await checkHuddleAccess(huddle, String(req.user!._id));
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Huddle not found or expired.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This Huddle is private.' });
       return;
     }
 
@@ -399,6 +473,15 @@ router.post('/community/huddles/:id/stickers/:stickerId/reply', authenticate, as
     const huddle: any = await Huddle.findById(huddleId).lean();
     if (!huddle || huddle.isDeleted || new Date(huddle.expiresAt).getTime() <= Date.now()) {
       res.status(404).json({ message: 'Huddle not found or expired.' });
+      return;
+    }
+    const access = await checkHuddleAccess(huddle, String(req.user!._id));
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Huddle not found or expired.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This Huddle is private.' });
       return;
     }
     const reply = await HuddleQuestionReply.create({
@@ -1013,15 +1096,40 @@ router.get('/community/huddles/challenges', optionalAuthenticate, async (req: Au
         ? { createdAt: -1 }
         : { responsesCount: -1, participantsCount: -1, createdAt: -1 };
 
-    const challenges: any[] = await SportsChallenge.find(query).sort(sortSpec).limit(30).lean();
+    const viewerId = req.user ? String(req.user._id) : '';
+    const acceptedFollows = viewerId
+      ? await UserFollow.find({ followerUserId: viewerId, status: 'ACCEPTED' })
+          .select('followingUserId')
+          .lean()
+      : [];
+    const followingSet = new Set(acceptedFollows.map((f: any) => String(f.followingUserId)));
+
+    const challenges: any[] = await SportsChallenge.find(query).sort(sortSpec).limit(60).lean();
     const creatorIds = Array.from(new Set(challenges.map((c) => String(c.creatorUserId))));
     const creators: any[] = creatorIds.length
-      ? await User.find({ _id: { $in: creatorIds } }).select('name username avatarUrl').lean()
+      ? await User.find({ _id: { $in: creatorIds }, isActive: true })
+          .select('name username avatarUrl isPrivateProfile suspendedUntil')
+          .lean()
       : [];
     const creatorMap = new Map(creators.map((u) => [String(u._id), u]));
 
+    const visibleChallenges = challenges
+      .filter((c) => {
+        const aid = String(c.creatorUserId);
+        const u = creatorMap.get(aid);
+        if (!u) return false;
+        if (u.suspendedUntil && new Date(u.suspendedUntil).getTime() > Date.now() && aid !== viewerId) {
+          return false;
+        }
+        if (u.isPrivateProfile && aid !== viewerId && !followingSet.has(aid)) {
+          return false;
+        }
+        return true;
+      })
+      .slice(0, 30);
+
     res.json({
-      challenges: challenges.map((c) => {
+      challenges: visibleChallenges.map((c) => {
         const u = creatorMap.get(String(c.creatorUserId));
         return {
           id: String(c._id),
@@ -1144,13 +1252,41 @@ router.get('/community/huddles/challenges/:id', optionalAuthenticate, async (req
       res.status(404).json({ message: 'Challenge not found.' });
       return;
     }
+    const viewerId = req.user ? String(req.user._id) : '';
+    const acceptedFollows = viewerId
+      ? await UserFollow.find({ followerUserId: viewerId, status: 'ACCEPTED' })
+          .select('followingUserId')
+          .lean()
+      : [];
+    const followingSet = new Set(acceptedFollows.map((f: any) => String(f.followingUserId)));
+
     const responses: any[] = await ChallengeResponse.find({ challengeId: cid })
       .sort({ createdAt: -1 })
       .limit(30)
       .lean();
     const userIds = Array.from(new Set([String(challenge.creatorUserId), ...responses.map((r) => String(r.userId))]));
-    const users: any[] = await User.find({ _id: { $in: userIds } }).select('name username avatarUrl').lean();
+    const users: any[] = await User.find({ _id: { $in: userIds }, isActive: true })
+      .select('name username avatarUrl isPrivateProfile suspendedUntil')
+      .lean();
     const uMap = new Map(users.map((u) => [String(u._id), u]));
+    const creatorId = String(challenge.creatorUserId);
+    const creatorDoc = uMap.get(creatorId);
+    if (!creatorDoc) {
+      res.status(404).json({ message: 'Challenge not found.' });
+      return;
+    }
+    if (creatorDoc.isPrivateProfile && creatorId !== viewerId && !followingSet.has(creatorId)) {
+      res.status(403).json({ message: 'This account is private.' });
+      return;
+    }
+
+    const visibleResponses = responses.filter((r) => {
+      const uid = String(r.userId);
+      const u = uMap.get(uid);
+      if (!u) return false;
+      if (u.isPrivateProfile && uid !== viewerId && !followingSet.has(uid)) return false;
+      return true;
+    });
 
     res.json({
       challenge: {
@@ -1167,13 +1303,13 @@ router.get('/community/huddles/challenges/:id', optionalAuthenticate, async (req
         participantsCount: Number(challenge.participantsCount || 0),
         responsesCount: Number(challenge.responsesCount || 0),
         creator: {
-          id: String(challenge.creatorUserId),
-          name: uMap.get(String(challenge.creatorUserId))?.name || 'Athlete',
-          username: uMap.get(String(challenge.creatorUserId))?.username || '',
-          avatarUrl: uMap.get(String(challenge.creatorUserId))?.avatarUrl || '',
+          id: creatorId,
+          name: creatorDoc?.name || 'Athlete',
+          username: creatorDoc?.username || '',
+          avatarUrl: creatorDoc?.avatarUrl || '',
         },
       },
-      responses: responses.map((r) => {
+      responses: visibleResponses.map((r) => {
         const u = uMap.get(String(r.userId));
         return {
           id: String(r._id),

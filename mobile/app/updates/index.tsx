@@ -347,7 +347,17 @@ export function UpdatesScreenContent() {
     const release = retainCommunityRoom();
     const socket = getSocketClient();
 
-    const onPostApproved = (payload: { post?: SocialPostData }) => {
+    const onPostApproved = (payload: {
+      post?: SocialPostData;
+      authorUserId?: string;
+      isPrivateAuthor?: boolean;
+    }) => {
+      if (payload?.isPrivateAuthor) {
+        if (user?.id && (payload.authorUserId === user.id || tab === 'following')) {
+          void queryClient.invalidateQueries({ queryKey: feedKey });
+        }
+        return;
+      }
       const incoming = payload?.post;
       if (!incoming?.id) return;
       if (sportFilter && incoming.sportType !== sportFilter) return;

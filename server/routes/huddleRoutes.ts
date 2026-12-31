@@ -1219,11 +1219,39 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
         return;
       }
       const creator: any = await User.findById(sourceReel.authorUserId)
-        .select('name username avatarUrl isActive')
+        .select('name username avatarUrl isActive isPrivateProfile blockedUserIds suspendedUntil')
         .lean();
-      if (!creator || creator.isActive === false) {
+      if (
+        !creator ||
+        creator.isActive === false ||
+        (creator.suspendedUntil && new Date(creator.suspendedUntil).getTime() > Date.now())
+      ) {
         res.status(404).json({ message: 'Original creator is unavailable.' });
         return;
+      }
+      const meId = String(user._id);
+      const creatorId = String(sourceReel.authorUserId);
+      if (meId !== creatorId) {
+        const blocked =
+          (creator.blockedUserIds || []).some((id: any) => String(id) === meId) ||
+          authorBlockedIds.includes(creatorId);
+        if (blocked) {
+          res.status(403).json({ message: 'You cannot share this Skill video.' });
+          return;
+        }
+        if (creator.isPrivateProfile) {
+          const follows = await UserFollow.findOne({
+            followerUserId: meId,
+            followingUserId: creatorId,
+            status: 'ACCEPTED',
+          })
+            .select('_id')
+            .lean();
+          if (!follows) {
+            res.status(403).json({ message: 'You cannot share a private account Skill video.' });
+            return;
+          }
+        }
       }
       mediaUrl = sanitizeImageUrl(sourceReel.playbackUrl || sourceReel.rawUrl);
       if (!mediaUrl) {
@@ -1401,8 +1429,59 @@ router.post('/community/huddles/:id/view', authenticate, async (req: Authenticat
       return;
     }
 
+    const aid = String(huddle.authorUserId);
+    if (aid !== viewerId) {
+      const [author, viewerDoc]: [any, any] = await Promise.all([
+        User.findById(aid)
+          .select('isActive isPrivateProfile blockedUserIds suspendedUntil')
+          .lean(),
+        User.findById(viewerId).select('blockedUserIds').lean(),
+      ]);
+      if (
+        !author ||
+        !author.isActive ||
+        (author.suspendedUntil && new Date(author.suspendedUntil).getTime() > Date.now())
+      ) {
+        res.status(404).json({ message: 'Huddle has expired or is unavailable.' });
+        return;
+      }
+      const blocked =
+        (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
+        (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === aid);
+      if (blocked) {
+        res.status(403).json({ message: 'You cannot view this Huddle.' });
+        return;
+      }
+      if (huddle.privacy === 'followers' || author.isPrivateProfile) {
+        const follows = await UserFollow.findOne({
+          followerUserId: viewerId,
+          followingUserId: aid,
+          status: 'ACCEPTED',
+        })
+          .select('_id')
+          .lean();
+        if (!follows) {
+          res.status(403).json({ message: 'Follow this account to view their private Huddle.' });
+          return;
+        }
+      } else if (huddle.privacy === 'team_only') {
+        const [teamOwn, mem] = huddle.teamId
+          ? await Promise.all([
+              Team.findOne({ _id: huddle.teamId, createdBy: viewerId }).select('_id').lean(),
+              TeamMembership.findOne({ teamId: huddle.teamId, userId: viewerId, status: 'APPROVED' })
+                .select('_id')
+                .lean(),
+            ])
+          : [null, null];
+        if (!teamOwn && !mem) {
+          res.status(403).json({ message: 'This Huddle is restricted to team squad members.' });
+          return;
+        }
+      }
+    }
+
     let isNewView = false;
-    if (String(huddle.authorUserId) !== viewerId) {
+    if (aid !== viewerId) {
       const existing = await HuddleView.findOne({ huddleId, viewerUserId: viewerId }).lean();
       if (!existing) {
         try {

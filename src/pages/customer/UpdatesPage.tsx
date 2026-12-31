@@ -540,7 +540,20 @@ export function UpdatesPage() {
   useEffect(() => {
     const socket = getSocketClient();
 
-    const onPostApproved = (payload: { post?: SocialPostData }) => {
+    const onPostApproved = (payload: {
+      post?: SocialPostData;
+      authorUserId?: string;
+      isPrivateAuthor?: boolean;
+    }) => {
+      if (payload?.isPrivateAuthor) {
+        if (
+          customerUser &&
+          (payload.authorUserId === customerUser.id || tab === "following")
+        ) {
+          void reloadPosts();
+        }
+        return;
+      }
       const incoming = payload?.post;
       if (!incoming?.id) return;
       if (sportFilter && incoming.sportType !== sportFilter) return;

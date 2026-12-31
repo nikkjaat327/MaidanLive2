@@ -790,6 +790,46 @@ router.get('/community/entity-search', authenticate, async (req: AuthenticatedRe
 });
 
 // List Community Updates Feed
+async function checkAuthorPostAccess(
+  authorUserId: string,
+  viewerId: string
+): Promise<'ok' | 'not_found' | 'forbidden'> {
+  if (!mongoose.Types.ObjectId.isValid(authorUserId)) return 'not_found';
+  const author: any = await User.findById(authorUserId)
+    .select('isPrivateProfile isActive suspendedUntil blockedUserIds')
+    .lean();
+  if (!author || !author.isActive) return 'not_found';
+  if (
+    author.suspendedUntil &&
+    new Date(author.suspendedUntil).getTime() > Date.now() &&
+    viewerId !== authorUserId
+  ) {
+    return 'not_found';
+  }
+  if (viewerId && viewerId !== authorUserId) {
+    const viewerDoc: any = await User.findById(viewerId)
+      .select('blockedUserIds')
+      .lean();
+    const blocked =
+      (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
+      (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === authorUserId);
+    if (blocked) return 'forbidden';
+  }
+  if (author.isPrivateProfile && viewerId !== authorUserId) {
+    const follows = viewerId
+      ? await UserFollow.findOne({
+          followerUserId: viewerId,
+          followingUserId: authorUserId,
+          status: 'ACCEPTED',
+        })
+          .select('_id')
+          .lean()
+      : null;
+    if (!follows) return 'forbidden';
+  }
+  return 'ok';
+}
+
 router.get('/community/posts', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const viewerId = req.user ? String(req.user._id) : '';
@@ -819,6 +859,11 @@ router.get('/community/posts', optionalAuthenticate, async (req: AuthenticatedRe
       filter.sportType = sportType;
     }
     if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+      const access = await checkAuthorPostAccess(authorId, viewerId);
+      if (access !== 'ok') {
+        res.json({ posts: [], total: 0, page, hasMore: false });
+        return;
+      }
       filter.authorUserId = authorId;
     }
     if (entityId && mongoose.Types.ObjectId.isValid(entityId)) {
@@ -889,21 +934,20 @@ router.get('/community/posts', optionalAuthenticate, async (req: AuthenticatedRe
       const aid = String(p.authorUserId);
       if (blockedSet.has(aid)) return false;
       const authorMeta = authorAccessMap.get(aid);
-      if (authorMeta) {
-        if (!authorMeta.isActive) return false;
-        if (
-          authorMeta.suspendedUntil &&
-          new Date(authorMeta.suspendedUntil).getTime() > Date.now()
-        ) {
-          return false;
-        }
-        if (
-          authorMeta.isPrivateProfile &&
-          aid !== viewerId &&
-          !acceptedFollowingIds.has(aid)
-        ) {
-          return false;
-        }
+      if (!authorMeta || !authorMeta.isActive) return false;
+      if (
+        authorMeta.suspendedUntil &&
+        new Date(authorMeta.suspendedUntil).getTime() > Date.now() &&
+        aid !== viewerId
+      ) {
+        return false;
+      }
+      if (
+        authorMeta.isPrivateProfile &&
+        aid !== viewerId &&
+        !acceptedFollowingIds.has(aid)
+      ) {
+        return false;
       }
       return true;
     });
@@ -951,32 +995,14 @@ router.get('/community/posts/:id', optionalAuthenticate, async (req: Authenticat
       res.status(404).json({ message: 'Post not found.' });
       return;
     }
-    const author: any = await User.findById(post.authorUserId)
-      .select('isPrivateProfile isActive blockedUserIds')
-      .lean();
-    if (!author || !author.isActive) {
+    const access = await checkAuthorPostAccess(String(post.authorUserId), viewerId);
+    if (access === 'not_found') {
       res.status(404).json({ message: 'Post not found.' });
       return;
     }
-    if (
-      viewerId &&
-      (author.blockedUserIds || []).some((id: any) => String(id) === viewerId)
-    ) {
-      res.status(403).json({ message: 'You cannot view this post.' });
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
       return;
-    }
-    if (author.isPrivateProfile && viewerId !== String(post.authorUserId)) {
-      const follows = viewerId
-        ? await UserFollow.findOne({
-            followerUserId: viewerId,
-            followingUserId: post.authorUserId,
-            status: 'ACCEPTED',
-          }).lean()
-        : null;
-      if (!follows) {
-        res.status(403).json({ message: 'This account is private.' });
-        return;
-      }
     }
 
     const [hydrated] = await hydratePosts([post], viewerId);
@@ -1130,7 +1156,8 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
       approvalStatus: 'APPROVED',
     });
 
-    if (promoted.createdReelIds.length > 0) {
+    const isPrivateAuthor = Boolean((user as any).isPrivateProfile);
+    if (promoted.createdReelIds.length > 0 && !isPrivateAuthor) {
       void (async () => {
         try {
           const createdReels = await Reel.find({
@@ -1139,7 +1166,7 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
           }).lean();
           const hydratedReels = await hydrateReels(createdReels, String(user._id));
           for (const hr of hydratedReels) {
-            emitCommunityEvent('community:reel:created', { reel: hr });
+            emitCommunityEvent('community:reel:created', { reel: hr, isPrivateAuthor: false });
           }
         } catch {
           // ignore
@@ -1152,11 +1179,12 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
     const authorId = String(user._id);
     const postId = String(created._id);
 
-    emitCommunityEvent('community:post:approved', {
-      post: hydrated,
-      postId,
-      authorUserId: authorId,
-    });
+    emitCommunityEvent(
+      'community:post:approved',
+      isPrivateAuthor
+        ? { postId, authorUserId: authorId, isPrivateAuthor: true }
+        : { post: hydrated, postId, authorUserId: authorId, isPrivateAuthor: false }
+    );
 
     // Dispatch mention & follower notifications immediately on publish
     void (async () => {
@@ -1431,7 +1459,12 @@ router.patch(
 
       const plain = post.toObject ? post.toObject() : post;
       const [hydrated] = await hydratePosts([plain], String(req.user!._id));
-      emitCommunityEvent('community:post:updated', { postId: String(post._id), post: hydrated });
+      const postAuthor: any = await User.findById(post.authorUserId)
+        .select('isPrivateProfile')
+        .lean();
+      if (!postAuthor?.isPrivateProfile) {
+        emitCommunityEvent('community:post:updated', { postId: String(post._id), post: hydrated });
+      }
       res.json({ ok: true, post: hydrated });
     } catch (err) {
       console.error('[Community] Tag visibility update error:', err);
@@ -1493,6 +1526,15 @@ router.post('/community/posts/:id/like', authenticate, async (req: Authenticated
       res.status(404).json({ message: 'Post not found.' });
       return;
     }
+    const access = await checkAuthorPostAccess(String(post.authorUserId), userId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
+      return;
+    }
 
     const existing = await PostLike.findOne({ postId, userId });
     let liked = false;
@@ -1542,6 +1584,15 @@ router.post('/community/posts/:id/bookmark', authenticate, async (req: Authentic
       res.status(404).json({ message: 'Post not found.' });
       return;
     }
+    const access = await checkAuthorPostAccess(String(post.authorUserId), userId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
+      return;
+    }
 
     const existing = await PostBookmark.findOne({ postId, userId });
     let bookmarked = false;
@@ -1565,7 +1616,7 @@ router.post('/community/posts/:id/bookmark', authenticate, async (req: Authentic
 });
 
 // Increment share count
-router.post('/community/posts/:id/share', async (req, res: Response) => {
+router.post('/community/posts/:id/share', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const postId = String(req.params.id || '').trim();
     if (!mongoose.Types.ObjectId.isValid(postId)) {
@@ -1575,6 +1626,16 @@ router.post('/community/posts/:id/share', async (req, res: Response) => {
     const post: any = await SocialPost.findById(postId);
     if (!post || post.isDeleted || post.isHidden) {
       res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    const viewerId = req.user ? String(req.user._id) : '';
+    const access = await checkAuthorPostAccess(String(post.authorUserId), viewerId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
       return;
     }
     post.sharesCount = Number(post.sharesCount || 0) + 1;
@@ -1588,11 +1649,28 @@ router.post('/community/posts/:id/share', async (req, res: Response) => {
 });
 
 // List post comments
-router.get('/community/posts/:id/comments', async (req, res: Response) => {
+router.get('/community/posts/:id/comments', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const postId = String(req.params.id || '').trim();
     if (!mongoose.Types.ObjectId.isValid(postId)) {
       res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    const post: any = await SocialPost.findById(postId)
+      .select('authorUserId isDeleted isHidden approvalStatus')
+      .lean();
+    if (!post || post.isDeleted || post.isHidden) {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    const viewerId = req.user ? String(req.user._id) : '';
+    const access = await checkAuthorPostAccess(String(post.authorUserId), viewerId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
       return;
     }
     const comments = await PostComment.find({
@@ -1659,6 +1737,15 @@ router.post('/community/posts/:id/comments', authenticate, async (req: Authentic
       : null;
     if (!post || post.isDeleted || post.isHidden) {
       res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    const access = await checkAuthorPostAccess(String(post.authorUserId), String(req.user!._id));
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
       return;
     }
 

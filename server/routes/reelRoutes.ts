@@ -735,7 +735,13 @@ router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Respo
       [created.toObject ? created.toObject() : created],
       String(req.user!._id)
     );
-    emitCommunityEvent('community:reel:created', { reel: hydrated });
+    const isPrivateAuthor = Boolean((req.user as any)?.isPrivateProfile);
+    emitCommunityEvent(
+      'community:reel:created',
+      isPrivateAuthor
+        ? { reelId: hydrated.id, authorUserId: hydrated.authorUserId, isPrivateAuthor: true }
+        : { reel: hydrated, isPrivateAuthor: false }
+    );
 
     res.status(201).json({ reel: hydrated });
   } catch (err) {
@@ -1121,6 +1127,44 @@ router.delete('/reels/:id', authenticate, async (req: AuthenticatedRequest, res:
   }
 });
 
+async function checkReelAuthorAccess(
+  authorUserId: string,
+  viewerId: string
+): Promise<'ok' | 'not_found' | 'forbidden'> {
+  if (!mongoose.Types.ObjectId.isValid(authorUserId)) return 'not_found';
+  const author: any = await User.findById(authorUserId)
+    .select('isPrivateProfile isActive suspendedUntil blockedUserIds')
+    .lean();
+  if (!author || !author.isActive) return 'not_found';
+  if (
+    author.suspendedUntil &&
+    new Date(author.suspendedUntil).getTime() > Date.now() &&
+    viewerId !== authorUserId
+  ) {
+    return 'not_found';
+  }
+  if (viewerId && viewerId !== authorUserId) {
+    const viewerDoc: any = await User.findById(viewerId).select('blockedUserIds').lean();
+    const blocked =
+      (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
+      (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === authorUserId);
+    if (blocked) return 'forbidden';
+  }
+  if (author.isPrivateProfile && viewerId !== authorUserId) {
+    const follows = viewerId
+      ? await UserFollow.findOne({
+          followerUserId: viewerId,
+          followingUserId: authorUserId,
+          status: 'ACCEPTED',
+        })
+          .select('_id')
+          .lean()
+      : null;
+    if (!follows) return 'forbidden';
+  }
+  return 'ok';
+}
+
 router.post('/reels/:id/like', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const id = String(req.params.id || '').trim();
@@ -1131,6 +1175,15 @@ router.post('/reels/:id/like', authenticate, async (req: AuthenticatedRequest, r
     const reel: any = await Reel.findById(id);
     if (!reel || reel.isDeleted || reel.isHidden) {
       res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    const access = await checkReelAuthorAccess(String(reel.authorUserId), String(req.user!._id));
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
       return;
     }
 
@@ -1182,9 +1235,19 @@ router.get(
         res.status(400).json({ message: 'Invalid Reel ID.' });
         return;
       }
-      const reel: any = await Reel.findById(id).select('_id isDeleted isHidden').lean();
+      const reel: any = await Reel.findById(id).select('_id authorUserId isDeleted isHidden').lean();
       if (!reel || reel.isDeleted || reel.isHidden) {
         res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      const viewerId = req.user?._id ? String(req.user._id) : '';
+      const access = await checkReelAuthorAccess(String(reel.authorUserId), viewerId);
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'This account is private.' });
         return;
       }
 
@@ -1250,6 +1313,15 @@ router.post(
       const reel: any = await Reel.findById(id);
       if (!reel || reel.isDeleted || reel.isHidden) {
         res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      const access = await checkReelAuthorAccess(String(reel.authorUserId), String(req.user!._id));
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'This account is private.' });
         return;
       }
 
@@ -1404,6 +1476,16 @@ router.post('/reels/:id/share', optionalAuthenticate, async (req: AuthenticatedR
       res.status(404).json({ message: 'Reel not found.' });
       return;
     }
+    const viewerId = req.user?._id ? String(req.user._id) : '';
+    const access = await checkReelAuthorAccess(String(reel.authorUserId), viewerId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
+      return;
+    }
     reel.sharesCount = Number(reel.sharesCount || 0) + 1;
     await reel.save();
     emitCommunityEvent('community:reel:shared', { reelId: id, sharesCount: reel.sharesCount });
@@ -1424,6 +1506,16 @@ router.post('/reels/:id/view', optionalAuthenticate, async (req: AuthenticatedRe
     const reel: any = await Reel.findById(id);
     if (!reel || reel.isDeleted || reel.isHidden) {
       res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    const viewerId = req.user?._id ? String(req.user._id) : '';
+    const access = await checkReelAuthorAccess(String(reel.authorUserId), viewerId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
       return;
     }
     const viewerKey = req.user?._id ? `u:${req.user._id}:${id}` : `ip:${req.ip || 'anon'}:${id}`;
