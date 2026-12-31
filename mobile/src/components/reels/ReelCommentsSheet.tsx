@@ -46,7 +46,7 @@ export function ReelCommentsSheet({
   onClose,
   onCommentsCountChange,
 }: ReelCommentsSheetProps) {
-  const { COLORS } = useThemedColors();
+  const { COLORS, colors } = useThemedColors();
   const styles = useScreenStyles();
 
   const [comments, setComments] = useState<ReelCommentItem[]>([]);
@@ -159,7 +159,7 @@ export function ReelCommentsSheet({
       <Pressable
         style={[
           styles.overlay,
-          { backgroundColor: COLORS.overlay || "rgba(2,6,23,0.72)" },
+          { backgroundColor: colors.overlay },
         ]}
         onPress={dismissWithSlide}
       >

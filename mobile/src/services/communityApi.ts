@@ -724,6 +724,29 @@ export const communityApi = {
     return data;
   },
 
+  async listBlockedUsers(): Promise<
+    Array<{
+      id: string;
+      name: string;
+      username?: string;
+      avatarUrl?: string;
+      city?: string;
+      favoriteSport?: string;
+    }>
+  > {
+    const { data } = await customerApi.get<{
+      users: Array<{
+        id: string;
+        name: string;
+        username?: string;
+        avatarUrl?: string;
+        city?: string;
+        favoriteSport?: string;
+      }>;
+    }>('/community/me/blocked');
+    return Array.isArray(data?.users) ? data.users : [];
+  },
+
   async toggleMuteUser(userId: string): Promise<{ muted: boolean }> {
     const { data } = await customerApi.post<{ muted: boolean }>(
       `/community/users/${encodeURIComponent(userId)}/mute`

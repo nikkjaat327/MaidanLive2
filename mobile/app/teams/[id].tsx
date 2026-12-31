@@ -61,6 +61,7 @@ import {
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { ImageCropUploadButtons } from '../../src/components/common/ImageCropUploadButton';
 import { TeamShareCardModal } from '../../src/components/teams/TeamShareCardModal';
+import { LineupEditorModal } from '../../src/components/teams/LineupEditorModal';
 import { LiveStreamData } from '../../src/types/models';
 
 type DetailTab = 'squad' | 'lineup' | 'matches';
@@ -97,6 +98,7 @@ export default function TeamDetailScreen() {
   const [savingPlayer, setSavingPlayer] = useState(false);
   const [logoModalOpen, setLogoModalOpen] = useState(false);
   const [shareCardOpen, setShareCardOpen] = useState(false);
+  const [lineupEditorOpen, setLineupEditorOpen] = useState(false);
   const [teamActionBusy, setTeamActionBusy] = useState(false);
   const [deleteTeamConfirmOpen, setDeleteTeamConfirmOpen] = useState(false);
 
@@ -798,12 +800,32 @@ export default function TeamDetailScreen() {
                 <Text style={styles.mutedText}>
                   The captain has not published a match lineup yet.
                 </Text>
+                {canManageTeam ? (
+                  <Pressable
+                    onPress={() => setLineupEditorOpen(true)}
+                    style={[styles.primaryBtn, { marginTop: 12, paddingHorizontal: 18, backgroundColor: colors.brand }]}
+                  >
+                    <Pencil size={14} color={colors.white} />
+                    <Text style={{ color: colors.white, fontWeight: '700', fontSize: 13 }}>Build Lineup</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ) : (
               <View style={styles.lineupCard}>
-                <Text style={styles.lineupHeading}>
-                  {team.startingLineup?.formationLabel || 'Starting Lineup'}
-                </Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <Text style={styles.lineupHeading}>
+                    {team.startingLineup?.formationLabel || 'Starting Lineup'}
+                  </Text>
+                  {canManageTeam ? (
+                    <Pressable
+                      onPress={() => setLineupEditorOpen(true)}
+                      style={{ flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.brandSoft }}
+                    >
+                      <Pencil size={12} color={colors.brand} />
+                      <Text style={{ color: colors.brand, fontWeight: '700', fontSize: 12 }}>Edit</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
                 {team.startingLineup?.updatedByName ? (
                   <Text style={styles.lineupSub}>
                     Updated by {team.startingLineup.updatedByName}
@@ -1079,6 +1101,17 @@ export default function TeamDetailScreen() {
           </View>
         </View>
       </Modal>
+      <LineupEditorModal
+        visible={lineupEditorOpen}
+        teamId={teamId}
+        initialFormation={team.startingLineup?.formationLabel}
+        initialSlots={team.startingLineup?.slots || []}
+        squad={players}
+        onClose={() => setLineupEditorOpen(false)}
+        onSaved={() => {
+          void detailQuery.refetch();
+        }}
+      />
       <TeamShareCardModal
         visible={shareCardOpen}
         team={team ? {

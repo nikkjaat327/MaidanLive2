@@ -18,8 +18,10 @@ import {
 } from "react-native";
 import {
   AtSign,
+  Award,
   BadgeCheck,
   BarChart3,
+  Building2,
   Check,
   ChevronRight,
   Eye,
@@ -41,6 +43,7 @@ import {
 import { homeApi } from "../../services/homeApi";
 import { TeamAvatar } from "../home/TeamAvatar";
 import { triggerLightHaptic } from "../../utils/haptics";
+import { HuddleSportsStickersPanel } from "./HuddleSportsStickersPanel";
 
 if (
   Platform.OS === "android" &&
@@ -49,7 +52,7 @@ if (
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-type DrawerTab = "mentions" | "poll" | "question" | "emoji" | "scores";
+type DrawerTab = "mentions" | "poll" | "question" | "scores" | "stats" | "spotlight" | "moments" | "emoji";
 
 const QUICK_EMOJIS = [
   "🔥",
@@ -84,6 +87,9 @@ const TABS: TabConfig[] = [
   { key: "poll", labelEn: "Poll", labelHi: "पोल", Icon: BarChart3 },
   { key: "question", labelEn: "Ask", labelHi: "पूछें", Icon: HelpCircle },
   { key: "scores", labelEn: "Live Score", labelHi: "लाइव स्कोर", Icon: Radio },
+  { key: "stats", labelEn: "Stats", labelHi: "आँकड़े", Icon: Trophy },
+  { key: "spotlight", labelEn: "Academy", labelHi: "एकेडमी", Icon: Building2 },
+  { key: "moments", labelEn: "Moments", labelHi: "उपलब्धि", Icon: Award },
   { key: "emoji", labelEn: "Stickers", labelHi: "स्टिकर", Icon: Sparkles },
 ];
 
@@ -997,6 +1003,21 @@ export function HuddleStickersModal({
                   ))}
                 </View>
               </>
+            ) : null}
+            {/* ==================== SPORTS ECOSYSTEM STICKERS ==================== */}
+            {tab === "stats" || tab === "spotlight" || tab === "moments" ? (
+              <HuddleSportsStickersPanel
+                mode={tab}
+                onSelect={(payload) => {
+                  onAddSticker({
+                    id: `stk_${payload.kind}_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`,
+                    type: payload.kind === "player_stats" ? "stats" : payload.kind === "academy_spotlight" ? "academy" : "achievement",
+                    label: payload.title,
+                    subtitle: payload.subtitle,
+                  } as HuddleStickerItem);
+                  onClose();
+                }}
+              />
             ) : null}
           </ScrollView>
         </Animated.View>

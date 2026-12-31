@@ -180,7 +180,7 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       justifyContent: "center",
       marginBottom: 6,
       borderWidth: 1.5,
-      borderColor: COLORS.brandBorder,
+      borderColor: COLORS.brandOrangeBorder,
       shadowColor: COLORS.brand,
       shadowOpacity: 0.28,
       shadowRadius: 12,

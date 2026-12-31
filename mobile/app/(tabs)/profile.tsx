@@ -87,6 +87,12 @@ import { TeamAvatar } from "../../src/components/home/TeamAvatar";
 import { EditProfileModal } from "../../src/components/profile/EditProfileModal";
 import { SavedItemsModal } from "../../src/components/profile/SavedItemsModal";
 import { triggerLightHaptic } from "../../src/utils/haptics";
+import {
+  checkBiometricAvailability,
+  isBiometricLockEnabled,
+  promptBiometricAuth,
+  setBiometricLockEnabled,
+} from "../../src/utils/biometricLock";
 
 const STADIUM_BANNER = require("../../assets/profile-stadium-banner.jpg");
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || "")
@@ -205,6 +211,17 @@ export default function ProfileTabScreen() {
   const [academyOwnedCount, setAcademyOwnedCount] = useState(0);
   const [academyUnread, setAcademyUnread] = useState(0);
   const [followRequests, setFollowRequests] = useState<FollowRequestItem[]>([]);
+  const [biometricEnabled, setBiometricEnabled] = useState(false);
+  const [biometricLabel, setBiometricLabel] = useState("Biometric App Lock");
+  const [blockedUsers, setBlockedUsers] = useState<
+    Array<{
+      id: string;
+      name: string;
+      username?: string;
+      avatarUrl?: string;
+    }>
+  >([]);
+  const [unblockingId, setUnblockingId] = useState<string | null>(null);
 
   const [openAccordion, setOpenAccordion] = useState<AccordionKey | null>(null);
   const alertPrefsOpen = openAccordion === "alerts";
@@ -242,6 +259,7 @@ export default function ProfileTabScreen() {
       playerRes,
       acadRes,
       reqsRes,
+      blockedRes,
     ] = await Promise.allSettled([
       communityApi.listPosts({ savedOnly: true, limit: 1 }),
       academiesApi.getMyBookmarks(),
@@ -250,6 +268,7 @@ export default function ProfileTabScreen() {
       playersApi.getMyPlayerSummary(),
       academiesApi.getMySummary(),
       communityApi.listFollowRequests(),
+      communityApi.listBlockedUsers(),
     ]);
 
     const postSaved =
@@ -278,6 +297,7 @@ export default function ProfileTabScreen() {
       setAcademyUnread(acadRes.value.unreadEnquiries || 0);
     }
     if (reqsRes.status === "fulfilled") setFollowRequests(reqsRes.value);
+    if (blockedRes.status === "fulfilled") setBlockedUsers(blockedRes.value);
   }, [user]);
 
   useEffect(() => {
@@ -292,6 +312,26 @@ export default function ProfileTabScreen() {
   useEffect(() => {
     void loadSummaries();
   }, [loadSummaries]);
+
+  useEffect(() => {
+    let mounted = true;
+    void (async () => {
+      try {
+        const [enabled, avail] = await Promise.all([
+          isBiometricLockEnabled(),
+          checkBiometricAvailability(),
+        ]);
+        if (!mounted) return;
+        setBiometricEnabled(enabled);
+        if (avail?.label) setBiometricLabel(avail.label);
+      } catch {
+        // Ignore biometric probe failures on unsupported environments.
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const onRefresh = useCallback(async () => {
     triggerLightHaptic();
@@ -748,6 +788,73 @@ export default function ProfileTabScreen() {
               >
                 <ArrowRight size={16} color="#FFFFFF" />
               </Pressable>
+            </View>
+
+            {/* STUDIO, LIVE SCORER & ADMIN HUB */}
+            <View style={styles.uniformCard}>
+              <View style={styles.cardLeft}>
+                <View style={[styles.cardIconBox, { backgroundColor: colors.brandSoft }]}>
+                  <ShieldCheck size={20} color={colors.brand} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.cardTitle}>
+                    {tr("Broadcast & Scorer Studio", "ब्रॉडकास्ट और स्कोरर स्टूडियो")}
+                  </Text>
+                  <Text style={styles.cardSub} numberOfLines={2}>
+                    {tr("Live scorer, OBS control & organizer portals", "लाइव स्कोरिंग, OBS और एडमिन पोर्टल")}
+                  </Text>
+                </View>
+              </View>
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  router.push("/studio" as never);
+                }}
+                style={({ pressed }) => [
+                  styles.squareBtnOrange,
+                  pressed && { opacity: 0.85 },
+                ]}
+                accessibilityLabel="Open Studio Hub"
+              >
+                <ArrowRight size={16} color="#FFFFFF" />
+              </Pressable>
+            </View>
+
+            {/* BIOMETRIC APP LOCK */}
+            <View style={styles.uniformCard}>
+              <View style={styles.cardLeft}>
+                <View style={[styles.cardIconBox, { backgroundColor: colors.surfaceMuted }]}>
+                  <Lock size={20} color={colors.textBody} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.cardTitle}>{biometricLabel}</Text>
+                  <Text style={styles.cardSub} numberOfLines={2}>
+                    {tr("Protect your account with device biometrics", "डिवाइस लॉक से अपना अकाउंट सुरक्षित रखें")}
+                  </Text>
+                </View>
+              </View>
+              <Switch
+                value={biometricEnabled}
+                onValueChange={(next) => {
+                  void (async () => {
+                    if (next) {
+                      const ok = await promptBiometricAuth(tr("Enable MaidanLive Lock", "लॉक चालू करें"));
+                      if (!ok) return;
+                    }
+                    setBiometricEnabled(next);
+                    await setBiometricLockEnabled(next);
+                    showToast(
+                      next
+                        ? tr("Biometric lock enabled", "बायोमेट्रिक लॉक चालू हो गया")
+                        : tr("Biometric lock disabled", "बायोमेट्रिक लॉक बंद हो गया"),
+                      "ok",
+                      2200
+                    );
+                  })();
+                }}
+                trackColor={{ false: colors.borderStrong, true: colors.brand }}
+                thumbColor={colors.white}
+              />
             </View>
 
             {/* ARCHIVED TEAMS */}
@@ -1617,6 +1724,128 @@ export default function ProfileTabScreen() {
                       </>
                     )}
                   </Pressable>
+
+                  {/* BLOCKED ACCOUNTS */}
+                  <View
+                    style={{
+                      marginTop: 10,
+                      paddingTop: 12,
+                      borderTopWidth: 1,
+                      borderTopColor: colors.border,
+                      gap: 8,
+                    }}
+                  >
+                    <Text style={[styles.cardTitle, { fontSize: 13 }]}>
+                      {tr(
+                        `Blocked Accounts (${blockedUsers.length})`,
+                        `ब्लॉक किए गए अकाउंट (${blockedUsers.length})`,
+                      )}
+                    </Text>
+                    {blockedUsers.length === 0 ? (
+                      <Text style={styles.cardSub}>
+                        {tr(
+                          "You haven't blocked any accounts.",
+                          "आपने किसी अकाउंट को ब्लॉक नहीं किया है।",
+                        )}
+                      </Text>
+                    ) : (
+                      blockedUsers.map((bu) => (
+                        <View
+                          key={bu.id}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: 10,
+                            paddingVertical: 6,
+                          }}
+                        >
+                          <View
+                            style={{
+                              flex: 1,
+                              minWidth: 0,
+                              flexDirection: "row",
+                              alignItems: "center",
+                              gap: 9,
+                            }}
+                          >
+                            <TeamAvatar
+                              name={bu.name}
+                              logoUrl={bu.avatarUrl}
+                              size={34}
+                            />
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text
+                                style={[styles.cardTitle, { fontSize: 13 }]}
+                                numberOfLines={1}
+                              >
+                                {bu.name}
+                              </Text>
+                              {bu.username ? (
+                                <Text style={styles.cardSub} numberOfLines={1}>
+                                  @{bu.username}
+                                </Text>
+                              ) : null}
+                            </View>
+                          </View>
+                          <Pressable
+                            disabled={unblockingId === bu.id}
+                            onPress={() => {
+                              void (async () => {
+                                triggerLightHaptic();
+                                setUnblockingId(bu.id);
+                                try {
+                                  await communityApi.toggleBlockUser(bu.id);
+                                  setBlockedUsers((prev) =>
+                                    prev.filter((u) => u.id !== bu.id),
+                                  );
+                                  showToast(
+                                    tr(
+                                      `${bu.name} unblocked.`,
+                                      `${bu.name} अनब्लॉक हो गए।`,
+                                    ),
+                                    "ok",
+                                    2500,
+                                  );
+                                } catch (err) {
+                                  showToast(
+                                    extractApiError(
+                                      err,
+                                      "Unable to unblock user.",
+                                    ),
+                                    "err",
+                                    3200,
+                                  );
+                                } finally {
+                                  setUnblockingId(null);
+                                }
+                              })();
+                            }}
+                            style={{
+                              paddingHorizontal: 12,
+                              paddingVertical: 6,
+                              borderRadius: 8,
+                              backgroundColor: colors.surfaceMuted,
+                              borderWidth: 1,
+                              borderColor: colors.border,
+                            }}
+                          >
+                            <Text
+                              style={{
+                                fontSize: 12,
+                                fontWeight: "700",
+                                color: colors.text,
+                              }}
+                            >
+                              {unblockingId === bu.id
+                                ? "..."
+                                : tr("Unblock", "अनब्लॉक")}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      ))
+                    )}
+                  </View>
                 </View>
               </AccordionContent>
             </View>

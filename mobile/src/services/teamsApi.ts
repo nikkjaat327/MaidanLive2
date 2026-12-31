@@ -249,6 +249,17 @@ export const teamsApi = {
     return data;
   },
 
+  async saveStartingLineup(
+    teamId: string,
+    payload: { formationLabel: string; slots: TeamLineupSlot[] }
+  ): Promise<{ ok: boolean; team?: TeamItem }> {
+    const { data } = await customerApi.put<{ ok: boolean; team?: TeamItem }>(
+      `/teams/${encodeURIComponent(teamId)}/lineup`,
+      payload
+    );
+    return data;
+  },
+
   async addSquadPlayer(
     teamId: string,
     payload: {

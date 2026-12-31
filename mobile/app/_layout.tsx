@@ -312,6 +312,10 @@ function ThemedAppShell() {
             name="qr-scanner"
             options={{ ...headerOpts, headerShown: false, title: tr('Scan QR', 'QR स्कैन करें') }}
           />
+          <Stack.Screen
+            name="studio"
+            options={{ ...headerOpts, headerShown: false, title: tr('Studio', 'स्टूडियो') }}
+          />
         </Stack>
       </View>
 

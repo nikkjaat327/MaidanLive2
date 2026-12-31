@@ -40,6 +40,7 @@ import {
   Send,
   SlidersHorizontal,
   Trash2,
+  Trophy,
   Video,
   X,
 } from 'lucide-react-native';
@@ -55,6 +56,7 @@ import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { VideoPlayerModal } from '../../src/components/common/InAppVideoPlayer';
 import { FeedSkeletonList } from '../../src/components/common/SkeletonLoader';
 import { HuddleViewersModal } from '../../src/components/community/HuddleViewersModal';
+import { SportsEcosystemModal } from '../../src/components/community/SportsEcosystemModal';
 import {
   COMMUNITY_SPORT_OPTIONS,
   POST_CATEGORY_OPTIONS,
@@ -124,6 +126,7 @@ export function UpdatesScreenContent() {
   const [sportFilter, setSportFilter] = useState('');
   const [sort, setSort] = useState<'recent' | 'popular'>('recent');
   const [filterOpen, setFilterOpen] = useState(false);
+  const [ecosystemOpen, setEcosystemOpen] = useState(false);
   const [hiddenPostIds, setHiddenPostIds] = useState<string[]>([]);
   const [pendingNewPosts, setPendingNewPosts] = useState<SocialPostData[]>([]);
   const [isZoomingPost, setIsZoomingPost] = useState(false);
@@ -1241,6 +1244,19 @@ export function UpdatesScreenContent() {
             })}
           </IndependentHorizontalScroll>
           <Pressable
+            onPress={() => setEcosystemOpen(true)}
+            style={[
+              styles.iconTopBtn,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+            accessibilityLabel={tr('Sports Huddle Hub', 'स्पोर्ट्स हडल हब')}
+          >
+            <Trophy size={16} color={colors.brand} />
+          </Pressable>
+          <Pressable
             onPress={() => setFilterOpen(true)}
             style={[
               styles.iconTopBtn,
@@ -1555,6 +1571,14 @@ export function UpdatesScreenContent() {
         )}
       </ScrollView>
       </SwipeTabWrapper>
+
+      <SportsEcosystemModal
+        visible={ecosystemOpen}
+        onClose={() => setEcosystemOpen(false)}
+        onSelectSuggestion={() => {
+          setCreateHuddleOpen(true);
+        }}
+      />
 
       {/* Filter Modal */}
       <Modal

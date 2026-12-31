@@ -29,6 +29,7 @@ import {
   TournamentFixtureItem,
   tournamentsApi,
 } from '../../src/services/tournamentsApi';
+import { leaderboardsApi } from '../../src/services/leaderboardsApi';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { COLORS } from '../../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
@@ -43,7 +44,7 @@ import { TournamentBracket } from '../../src/components/tournaments/TournamentBr
 import { ApplyTournamentModal } from '../../src/components/tournaments/ApplyTournamentModal';
 import { openLocationInMaps } from '../../src/utils/mapLink';
 
-type TabKey = 'matches' | 'fixtures' | 'bracket' | 'standings' | 'teams';
+type TabKey = 'matches' | 'fixtures' | 'bracket' | 'standings' | 'leaderboards' | 'teams';
 
 const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
 
@@ -60,8 +61,16 @@ export default function TournamentDetailScreen() {
   const tournamentId = typeof id === 'string' ? id : '';
 
   const [activeTab, setActiveTab] = useState<TabKey>('matches');
+  const [fixtureStage, setFixtureStage] = useState<'ALL' | 'LEAGUE' | 'KNOCKOUT'>('ALL');
   const [refreshing, setRefreshing] = useState(false);
   const [applyOpen, setApplyOpen] = useState(false);
+
+  const leaderboardQuery = useQuery({
+    queryKey: ['tournaments', 'leaderboards', tournamentId],
+    queryFn: () => leaderboardsApi.getLeaderboards({ tournamentId }),
+    enabled: Boolean(tournamentId) && activeTab === 'leaderboards',
+    staleTime: 30_000,
+  });
 
   const detailQuery = useQuery({
     queryKey: ['tournament-detail', tournamentId],
@@ -155,6 +164,7 @@ export default function TournamentDetailScreen() {
     { key: 'fixtures', label: `Fixtures (${fixtures.length})` },
     { key: 'bracket', label: 'Bracket' },
     { key: 'standings', label: `Table (${pointsTable.length})` },
+    { key: 'leaderboards', label: 'Stats' },
     { key: 'teams', label: `Teams (${teams.length})` },
   ];
 
@@ -334,7 +344,45 @@ export default function TournamentDetailScreen() {
             </View>
           ) : (
             <View style={styles.listGap}>
-              {fixtures.map((fx, idx) => {
+              <View style={{ flexDirection: 'row', gap: 8, marginBottom: 4 }}>
+                {(['ALL', 'LEAGUE', 'KNOCKOUT'] as const).map((st) => {
+                  const active = fixtureStage === st;
+                  return (
+                    <Pressable
+                      key={st}
+                      onPress={() => setFixtureStage(st)}
+                      style={{
+                        paddingHorizontal: 12,
+                        paddingVertical: 6,
+                        borderRadius: 16,
+                        backgroundColor: active ? COLORS.brand : COLORS.surface,
+                        borderWidth: 1,
+                        borderColor: active ? COLORS.brand : COLORS.border,
+                      }}
+                    >
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: active ? COLORS.white : COLORS.textSecondary,
+                        }}
+                      >
+                        {st === 'ALL' ? 'All' : st === 'LEAGUE' ? 'League' : 'Knockout'}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {fixtures
+                .filter((fx) => {
+                  if (fixtureStage === 'ALL') return true;
+                  const stageRaw = `${fx.stage || ''} ${fx.roundName || ''}`.toUpperCase();
+                  if (fixtureStage === 'KNOCKOUT') {
+                    return /FINAL|SEMI|QUARTER|KNOCKOUT|ELIMINATOR|PLAYOFF/.test(stageRaw);
+                  }
+                  return !/FINAL|SEMI|QUARTER|KNOCKOUT|ELIMINATOR|PLAYOFF/.test(stageRaw);
+                })
+                .map((fx, idx) => {
                 const streamId = extractStreamId(fx.liveStreamId);
                 return (
                   <Pressable
@@ -441,6 +489,45 @@ export default function TournamentDetailScreen() {
                       </Text>
                     </View>
                   ))}
+                </View>
+              ))}
+            </View>
+          )
+        ) : activeTab === 'leaderboards' ? (
+          leaderboardQuery.isLoading ? (
+            <View style={styles.emptyCard}>
+              <ActivityIndicator size="small" color={COLORS.brand} />
+              <Text style={styles.emptyDesc}>Loading tournament stats...</Text>
+            </View>
+          ) : (leaderboardQuery.data?.entries || []).length === 0 ? (
+            <View style={styles.emptyCard}>
+              <Trophy size={20} color={COLORS.textMuted} />
+              <Text style={styles.emptyTitle}>No leaderboard stats yet</Text>
+              <Text style={styles.emptyDesc}>
+                Player stats will populate automatically as tournament matches are scored.
+              </Text>
+            </View>
+          ) : (
+            <View style={styles.listGap}>
+              {(leaderboardQuery.data?.entries || []).slice(0, 25).map((entry, idx) => (
+                <View key={`${entry.playerId}-${idx}`} style={styles.teamRowCard}>
+                  <Text style={[styles.tdRank, { width: 22 }]}>{idx + 1}</Text>
+                  <TeamAvatar name={entry.playerName} logoUrl={entry.avatarUrl} size={34} />
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.teamRowName} numberOfLines={1}>{entry.playerName}</Text>
+                    <Text style={styles.teamRowMeta} numberOfLines={1}>
+                      {[entry.teamShortName || entry.teamName, `${entry.matches} M`].filter(Boolean).join(' · ')}
+                    </Text>
+                  </View>
+                  <Text style={[styles.tdPts, { fontSize: 13 }]}>
+                    {isCricket
+                      ? `${entry.runs ?? 0} R · ${entry.wickets ?? 0} W`
+                      : tournament.sportType === 'Kabaddi'
+                      ? `${entry.totalKabaddiPoints ?? 0} Pts`
+                      : tournament.sportType === 'Football'
+                      ? `${entry.goals ?? 0} G · ${entry.assists ?? 0} A`
+                      : `${entry.attackPoints ?? 0} Att · ${entry.blockPoints ?? 0} Blk`}
+                  </Text>
                 </View>
               ))}
             </View>

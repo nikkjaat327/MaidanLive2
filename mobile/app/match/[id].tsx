@@ -102,6 +102,7 @@ export default function LiveMatchDetailScreen() {
   const [liveStreamOverride, setLiveStreamOverride] = useState<LiveStreamData | null>(null);
   const [liveScoreOverride, setLiveScoreOverride] = useState<LiveScoreData | null>(null);
   const [liveHistoryOverride, setLiveHistoryOverride] = useState<ScoreHistoryItem[] | null>(null);
+  const [liveHighlightsOverride, setLiveHighlightsOverride] = useState<any[] | null>(null);
   const trackedSponsorsRef = useRef<Set<string>>(new Set());
 
   const detailQuery = useQuery({
@@ -115,7 +116,7 @@ export default function LiveMatchDetailScreen() {
   const stream = liveStreamOverride || bundle?.stream || null;
   const score = liveScoreOverride || bundle?.score || stream?.score || null;
   const history = liveHistoryOverride || bundle?.history || [];
-  const highlights = bundle?.highlights || [];
+  const highlights = liveHighlightsOverride || bundle?.highlights || [];
   const playerStats = bundle?.playerStats || [];
   const lineupPlayers = bundle?.lineupPlayers || { teamA: [], teamB: [] };
 
@@ -139,6 +140,7 @@ export default function LiveMatchDetailScreen() {
     setLiveStreamOverride(bundle.stream);
     if (bundle.score) setLiveScoreOverride(bundle.score);
     setLiveHistoryOverride(bundle.history || []);
+    setLiveHighlightsOverride(bundle.highlights || []);
   }, [bundle]);
 
   const handleSponsorImpression = useCallback((sponsorId: string) => {
@@ -149,6 +151,8 @@ export default function LiveMatchDetailScreen() {
 
   const refetchRef = useRef(detailQuery.refetch);
   refetchRef.current = detailQuery.refetch;
+  const highlightsRef = useRef<any[]>(bundle?.highlights || []);
+  highlightsRef.current = bundle?.highlights || [];
 
   useEffect(() => {
     if (!matchId) return;
@@ -234,6 +238,44 @@ export default function LiveMatchDetailScreen() {
       }
     };
 
+    const handleHighlightCreated = (payload: any) => {
+      if (!isSameMatch(payload)) return;
+      if (payload?.highlight) {
+        setLiveHighlightsOverride((prev) => [payload.highlight, ...(prev || highlightsRef.current)]);
+      } else {
+        void refetchRef.current();
+      }
+    };
+
+    const handleHighlightUpdated = (payload: any) => {
+      if (!isSameMatch(payload)) return;
+      const updated = payload?.highlight;
+      if (updated?.id) {
+        setLiveHighlightsOverride((prev) =>
+          (prev || highlightsRef.current).map((h: any) => (String(h.id || h._id) === String(updated.id) ? updated : h))
+        );
+      } else {
+        void refetchRef.current();
+      }
+    };
+
+    const handleHighlightDeleted = (payload: any) => {
+      if (!isSameMatch(payload)) return;
+      const delId = payload?.highlightId || payload?.id;
+      if (delId) {
+        setLiveHighlightsOverride((prev) =>
+          (prev || highlightsRef.current).filter((h: any) => String(h.id || h._id) !== String(delId))
+        );
+      } else {
+        void refetchRef.current();
+      }
+    };
+
+    const handleSponsorUpdated = (payload: any) => {
+      if (!isSameMatch(payload)) return;
+      void refetchRef.current();
+    };
+
     socket.on('connect', handleConnect);
     socket.on('disconnect', handleDisconnect);
     socket.on('score:updated', handleScoreUpdated);
@@ -242,6 +284,11 @@ export default function LiveMatchDetailScreen() {
     socket.on('kabaddi:state', handleScoreUpdated);
     socket.on('commentary:added', handleCommentaryAdded);
     socket.on('commentary:deleted', handleCommentaryDeleted);
+    socket.on('highlight:added', handleHighlightCreated);
+    socket.on('highlight:created', handleHighlightCreated);
+    socket.on('highlight:updated', handleHighlightUpdated);
+    socket.on('highlight:deleted', handleHighlightDeleted);
+    socket.on('sponsor:updated', handleSponsorUpdated);
     socket.on('match:timeline:updated', handleTimelineRefresh);
     socket.on('match:result:declared', handleTimelineRefresh);
     socket.on('match:result:updated', handleTimelineRefresh);
@@ -261,6 +308,11 @@ export default function LiveMatchDetailScreen() {
       socket.off('kabaddi:state', handleScoreUpdated);
       socket.off('commentary:added', handleCommentaryAdded);
       socket.off('commentary:deleted', handleCommentaryDeleted);
+      socket.off('highlight:added', handleHighlightCreated);
+      socket.off('highlight:created', handleHighlightCreated);
+      socket.off('highlight:updated', handleHighlightUpdated);
+      socket.off('highlight:deleted', handleHighlightDeleted);
+      socket.off('sponsor:updated', handleSponsorUpdated);
       socket.off('match:timeline:updated', handleTimelineRefresh);
       socket.off('match:result:declared', handleTimelineRefresh);
       socket.off('match:result:updated', handleTimelineRefresh);
@@ -568,6 +620,32 @@ export default function LiveMatchDetailScreen() {
                 </Text>
               </View>
             )}
+
+            {/* On-video active sponsor overlay chip (renders ONLY when real admin sponsor exists) */}
+            {publicSponsors[0] ? (
+              <Pressable
+                onPress={() => {
+                  const sp = publicSponsors[0];
+                  void homeApi.trackSponsorClick(sp.id);
+                  if (sp.websiteUrl) void Linking.openURL(sp.websiteUrl).catch(() => {});
+                }}
+                style={{
+                  position: 'absolute',
+                  right: 12,
+                  bottom: 12,
+                  backgroundColor: colors.scrim,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: colors.borderStrong,
+                }}
+              >
+                <Text style={{ color: colors.white, fontSize: 10.5, fontWeight: '700' }} numberOfLines={1}>
+                  {publicSponsors[0].name}
+                </Text>
+              </Pressable>
+            ) : null}
 
             {/* Spacer for balanced vertical centering */}
             <View style={styles.videoBottomSpacer} />

@@ -20,7 +20,17 @@
       "package": "com.maidanlive.app",
       "adaptiveIcon": {
         "backgroundColor": "#070D1A"
-      }
+      },
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            { "scheme": "maidanlive" }
+          ],
+          "category": ["BROWSABLE", "DEFAULT"]
+        }
+      ]
     },
     "web": {
       "bundler": "metro",
@@ -30,6 +40,12 @@
       "expo-router",
       "expo-secure-store",
       "expo-notifications",
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Allow MaidanLive to use Face ID to protect your account."
+        }
+      ],
       [
         "expo-av",
         {

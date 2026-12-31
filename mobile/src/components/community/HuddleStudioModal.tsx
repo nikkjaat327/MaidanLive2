@@ -37,6 +37,7 @@ import {
   Redo2,
   RotateCcw,
   RotateCw,
+  Scissors,
   Shapes,
   SlidersHorizontal,
   Smile,
@@ -65,6 +66,7 @@ import {
   HuddleStickersModal,
   type HuddleStickerDrawerTab,
 } from "./HuddleStickersModal";
+import { VideoTrimmerModal } from "./VideoTrimmerModal";
 import { TeamAvatar } from "../home/TeamAvatar";
 import {
   HuddleTextEditOverlay,
@@ -663,6 +665,12 @@ export function HuddleStudioModal({
   const [interactiveStickers, setInteractiveStickers] = useState<
     HuddleStickerItem[]
   >([]);
+  const [trimmerOpen, setTrimmerOpen] = useState(false);
+  const [trimRange, setTrimRange] = useState<{
+    startSeconds: number;
+    endSeconds: number;
+    durationSeconds: number;
+  } | null>(null);
 
   const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
@@ -728,6 +736,8 @@ export function HuddleStudioModal({
     setTextDraftAlign("center");
     setTrashState({ active: false, overTrash: false });
     setStickersOpen(false);
+    setTrimmerOpen(false);
+    setTrimRange(null);
     setEntityMentions([]);
     setInteractiveStickers([]);
     setHistoryPast([]);
@@ -1275,16 +1285,22 @@ export function HuddleStudioModal({
 
       if (
         picked!.mediaType === "video" &&
-        typeof picked!.durationSeconds === "number" &&
-        picked!.durationSeconds > MAX_SHORT_VIDEO_SECONDS + 0.15
+        (trimRange ||
+          (typeof picked!.durationSeconds === "number" &&
+            picked!.durationSeconds > MAX_SHORT_VIDEO_SECONDS + 0.15))
       ) {
-        showToast("Trimming video to 15s...");
+        const startSec = trimRange?.startSeconds ?? 0;
+        const durationSec = Math.min(
+          MAX_SHORT_VIDEO_SECONDS,
+          Math.max(1, trimRange?.durationSeconds ?? MAX_SHORT_VIDEO_SECONDS),
+        );
+        showToast(`Trimming video to ${Math.round(durationSec)}s...`);
         const trimmed = await trimVideoViaServer({
           uri: picked!.uri,
           name: picked!.name,
           mimeType: picked!.mimeType,
-          startSec: 0,
-          durationSec: MAX_SHORT_VIDEO_SECONDS,
+          startSec,
+          durationSec,
           maxDurationSeconds: MAX_SHORT_VIDEO_SECONDS,
         });
         trimCleanup = trimmed.cleanup;
@@ -2092,6 +2108,23 @@ export function HuddleStudioModal({
                     >
                       <Type size={20} color="#FFFFFF" strokeWidth={2.2} />
                     </Pressable>
+                    {picked?.mediaType === "video" ? (
+                      <Pressable
+                        onPress={() => {
+                          triggerLightHaptic();
+                          setActiveSheet("none");
+                          setTrimmerOpen(true);
+                        }}
+                        style={[
+                          styles.dropletBtn,
+                          trimRange && styles.dropletBtnActive,
+                        ]}
+                        hitSlop={6}
+                        accessibilityLabel="Trim video"
+                      >
+                        <Scissors size={20} color="#FFFFFF" strokeWidth={2.2} />
+                      </Pressable>
+                    ) : null}
                     <Pressable
                       onPress={() => {
                         triggerLightHaptic();
@@ -3116,6 +3149,20 @@ export function HuddleStudioModal({
           onAddSticker={(stk) => {
             setInteractiveStickers((prev) => [...prev, stk]);
             showToast("Sticker added");
+          }}
+        />
+
+        <VideoTrimmerModal
+          visible={trimmerOpen}
+          videoUri={picked?.mediaType === "video" ? picked.uri : null}
+          maxDurationSeconds={MAX_SHORT_VIDEO_SECONDS}
+          onClose={() => setTrimmerOpen(false)}
+          onConfirmTrim={(range) => {
+            setTrimRange(range);
+            setTrimmerOpen(false);
+            showToast(
+              `Trim set: ${Math.round(range.startSeconds)}s – ${Math.round(range.endSeconds)}s`,
+            );
           }}
         />
       </View>

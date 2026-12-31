@@ -24,6 +24,7 @@ export interface TournamentFixtureItem {
   _id?: string;
   roundNumber?: number;
   roundName?: string;
+  stage?: string;
   groupName?: string;
   matchNumber?: number;
   teamAName: string;
