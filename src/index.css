@@ -51,6 +51,12 @@
 
   input,
   textarea,
+  code,
+  address,
+  a[href^="tel:"],
+  a[href^="mailto:"],
+  [data-selectable="true"],
+  [data-selectable="true"] *,
   [contenteditable="true"],
   [contenteditable=""],
   .allow-select,

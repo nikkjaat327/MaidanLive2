@@ -43,6 +43,27 @@ export interface SearchAcademyResult {
   logoUrl?: string;
 }
 
+export interface SearchPostResult {
+  id: string;
+  caption?: string;
+  sportType?: string;
+  createdAt?: string;
+  author?: {
+    id?: string;
+    name?: string;
+    username?: string;
+    avatarUrl?: string;
+  };
+}
+
+export interface SearchOrganizerResult {
+  id: string;
+  name: string;
+  city?: string;
+  organizationName?: string;
+  avatarUrl?: string;
+}
+
 export interface SearchResultsPayload {
   query: string;
   matches: LiveStreamData[];
@@ -52,6 +73,8 @@ export interface SearchResultsPayload {
   venues: VenueData[];
   users: SearchUserResult[];
   academies: SearchAcademyResult[];
+  posts: SearchPostResult[];
+  organizers: SearchOrganizerResult[];
 }
 
 export const searchApi = {
@@ -78,6 +101,8 @@ export const searchApi = {
       venues: Array.isArray(data?.venues) ? data.venues : [],
       users: Array.isArray(data?.users) ? data.users : [],
       academies: Array.isArray(data?.academies) ? data.academies : [],
+      posts: Array.isArray(data?.posts) ? data.posts : [],
+      organizers: Array.isArray(data?.organizers) ? data.organizers : [],
     };
   },
 };

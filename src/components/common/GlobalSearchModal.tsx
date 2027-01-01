@@ -4,22 +4,36 @@ import axios from 'axios';
 import {
   ArrowRight,
   Building2,
+  Calendar,
   Clock,
+  Flame,
+  IdCard,
   Loader2,
   MapPin,
+  Radio,
   Search,
   Trophy,
   UserCheck,
   Users,
+  Wifi,
   X,
 } from 'lucide-react';
 import { useDebounce } from '../../hooks/useDebounce.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { useLowDataMode } from '../../utils/viewerPreferences.ts';
 import { SearchResultsPayload } from '../../types/index.ts';
 import { TeamAvatar } from './TeamAvatar.tsx';
 
-type QuickSearchCategory = 'all' | 'users' | 'tournaments' | 'teams' | 'players' | 'academies';
+type QuickSearchCategory =
+  | 'all'
+  | 'matches'
+  | 'users'
+  | 'tournaments'
+  | 'teams'
+  | 'players'
+  | 'academies'
+  | 'posts';
 
 const RECENT_SEARCHES_KEY = 'maidanlive_recent_searches';
 
@@ -62,6 +76,7 @@ interface GlobalSearchModalProps {
 export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
+  const { lowDataMode, toggleLowDataMode } = useLowDataMode();
 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<QuickSearchCategory>('all');
@@ -123,6 +138,12 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
     };
   }, [open, debouncedQuery, category]);
 
+  const visibleMatches = useMemo(() => {
+    if (!results?.matches) return [];
+    if (category !== 'all' && category !== 'matches') return [];
+    return results.matches.slice(0, category === 'all' ? 4 : 12);
+  }, [results, category]);
+
   const visibleUsers = useMemo(() => {
     if (!results?.users) return [];
     if (category !== 'all' && category !== 'users') return [];
@@ -153,8 +174,17 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
     return results.academies.slice(0, category === 'all' ? 4 : 12);
   }, [results, category]);
 
+  const visiblePosts = useMemo(() => {
+    if (!results?.posts) return [];
+    if (category !== 'all' && category !== 'posts') return [];
+    return results.posts.slice(0, category === 'all' ? 4 : 12);
+  }, [results, category]);
+
   const flatItems = useMemo<NavigableItem[]>(() => {
     const items: NavigableItem[] = [];
+    for (const m of visibleMatches) {
+      items.push({ key: `m-${m.id}`, to: `/live/${m.id}` });
+    }
     for (const u of visibleUsers) {
       items.push({
         key: `u-${u.id}`,
@@ -173,8 +203,19 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
     for (const ac of visibleAcademies) {
       items.push({ key: `ac-${ac.id}`, to: `/academies/${ac.id}` });
     }
+    for (const post of visiblePosts) {
+      items.push({ key: `post-${post.id}`, to: `/updates/${post.id}` });
+    }
     return items;
-  }, [visibleUsers, visibleTournaments, visibleTeams, visiblePlayers, visibleAcademies]);
+  }, [
+    visibleMatches,
+    visibleUsers,
+    visibleTournaments,
+    visibleTeams,
+    visiblePlayers,
+    visibleAcademies,
+    visiblePosts,
+  ]);
 
   const indexByKey = useMemo(() => {
     const map = new Map<string, number>();
@@ -236,16 +277,15 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
 
   const hasQuery = query.trim().length > 0;
   const totalEntityMatches =
+    visibleMatches.length +
     visibleUsers.length +
     visibleTournaments.length +
     visibleTeams.length +
     visiblePlayers.length +
-    visibleAcademies.length;
+    visibleAcademies.length +
+    visiblePosts.length;
   const extraMatchesCount =
-    (results?.matches.length ?? 0) +
-    (results?.venues.length ?? 0) +
-    (results?.organizers.length ?? 0) +
-    (results?.posts?.length ?? 0);
+    (results?.venues.length ?? 0) + (results?.organizers.length ?? 0);
 
   return (
     <div
@@ -306,6 +346,10 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
           {[
             { id: 'all' as const, label: 'All' },
             {
+              id: 'matches' as const,
+              label: `Matches${results?.matches ? ` (${results.matches.length})` : ''}`,
+            },
+            {
               id: 'users' as const,
               label: `People${results?.users ? ` (${results.users.length})` : ''}`,
             },
@@ -324,6 +368,10 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
             {
               id: 'academies' as const,
               label: `Academies${results?.academies ? ` (${results.academies.length})` : ''}`,
+            },
+            {
+              id: 'posts' as const,
+              label: `Posts${results?.posts ? ` (${results.posts.length})` : ''}`,
             },
           ].map((tab) => (
             <button
@@ -376,57 +424,118 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
                   </div>
                   <div className="flex flex-wrap gap-2">
                     {recentSearches.map((term) => (
-                      <button
+                      <div
                         key={term}
-                        type="button"
-                        onClick={() => setQuery(term)}
-                        className="px-3 py-1.5 rounded-lg bg-slate-50 border border-slate-200 text-xs font-medium text-slate-700 hover:border-[#EA580C] hover:text-[#EA580C] transition-colors"
+                        className="inline-flex items-center rounded-lg bg-slate-50 border border-slate-200 overflow-hidden"
                       >
-                        {term}
-                      </button>
+                        <button
+                          type="button"
+                          onClick={() => setQuery(term)}
+                          className="pl-3 pr-2 py-1.5 text-xs font-medium text-slate-700 hover:text-[#EA580C] transition-colors"
+                        >
+                          {term}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Remove ${term} from recent searches`}
+                          onClick={() => {
+                            const next = recentSearches.filter((s) => s !== term);
+                            setRecentSearches(next);
+                            try {
+                              localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+                            } catch {
+                              // ignore
+                            }
+                          }}
+                          className="pr-2 pl-1 py-1.5 text-slate-400 hover:text-slate-700 transition-colors"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
                     ))}
                   </div>
                 </div>
               )}
 
               <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-                  Quick Browse
+                <p className="text-[11px] font-semibold tracking-wide text-slate-500">
+                  Quick Actions &amp; Browse
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleNavigateTo('/tournaments')}
-                    className="p-3 rounded-xl border border-slate-200 hover:border-orange-300 bg-white text-left flex items-center gap-2.5 transition-colors"
-                  >
-                    <Trophy className="w-4 h-4 text-[#EA580C] shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">Tournaments</p>
-                      <p className="text-[11px] text-slate-500">Cups &amp; brackets</p>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleNavigateTo('/teams')}
-                    className="p-3 rounded-xl border border-slate-200 hover:border-emerald-300 bg-white text-left flex items-center gap-2.5 transition-colors"
-                  >
-                    <Users className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">Teams</p>
-                      <p className="text-[11px] text-slate-500">Squads &amp; cities</p>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleNavigateTo('/players')}
-                    className="p-3 rounded-xl border border-slate-200 hover:border-sky-300 bg-white text-left flex items-center gap-2.5 transition-colors"
-                  >
-                    <UserCheck className="w-4 h-4 text-sky-600 shrink-0" />
-                    <div>
-                      <p className="text-xs font-bold text-slate-900">Players</p>
-                      <p className="text-[11px] text-slate-500">Profiles &amp; stats</p>
-                    </div>
-                  </button>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    {
+                      to: '/live',
+                      label: 'Live Matches',
+                      sub: 'Watch now',
+                      icon: Radio,
+                      color: 'text-red-600',
+                    },
+                    {
+                      to: '/my-player-id',
+                      label: 'My Player ID',
+                      sub: 'Digital card & QR',
+                      icon: IdCard,
+                      color: 'text-[#EA580C]',
+                    },
+                    {
+                      to: '/academies',
+                      label: 'Academies',
+                      sub: 'Trials & batches',
+                      icon: Building2,
+                      color: 'text-sky-600',
+                    },
+                    {
+                      to: '/tournaments',
+                      label: 'Tournaments',
+                      sub: 'Cups & brackets',
+                      icon: Trophy,
+                      color: 'text-amber-600',
+                    },
+                    {
+                      to: '/teams',
+                      label: 'Teams',
+                      sub: 'Squads & cities',
+                      icon: Users,
+                      color: 'text-emerald-600',
+                    },
+                    {
+                      to: '/players',
+                      label: 'Players',
+                      sub: 'Profiles & stats',
+                      icon: UserCheck,
+                      color: 'text-sky-600',
+                    },
+                    {
+                      to: '/updates',
+                      label: 'Updates',
+                      sub: 'Stories & feed',
+                      icon: Flame,
+                      color: 'text-[#EA580C]',
+                    },
+                    {
+                      to: '/calendar',
+                      label: 'Calendar',
+                      sub: 'Upcoming fixtures',
+                      icon: Calendar,
+                      color: 'text-slate-700',
+                    },
+                  ].map((item) => {
+                    const Icon = item.icon;
+                    return (
+                      <button
+                        key={item.to}
+                        type="button"
+                        onClick={() => handleNavigateTo(item.to)}
+                        className="min-h-[56px] p-2.5 rounded-xl border border-slate-200 hover:border-orange-300 bg-white text-left flex items-center gap-2.5 transition-colors active:scale-[0.99]"
+                      >
+                        <Icon className={`w-4 h-4 shrink-0 ${item.color}`} />
+                        <div className="min-w-0">
+                          <p className="text-xs font-semibold text-slate-900 truncate">{item.label}</p>
+                          <p className="text-[11px] text-slate-500 truncate">{item.sub}</p>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             </div>
@@ -456,6 +565,64 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
             </div>
           ) : (
             <div className="space-y-4">
+              {/* Matches */}
+              {visibleMatches.length > 0 && (
+                <section className="space-y-1.5">
+                  <h3 className="px-1 text-[11px] font-semibold tracking-wide text-slate-500 flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5 text-red-600" />
+                    <span>Matches</span>
+                  </h3>
+                  <div className="space-y-1">
+                    {visibleMatches.map((m) => {
+                      const idx = indexByKey.get(`m-${m.id}`);
+                      const isActive = idx === activeIndex;
+                      const matchTitle =
+                        m.matchTitle ||
+                        [m.teamAName, m.teamBName].filter(Boolean).join(' vs ') ||
+                        'Live Match';
+                      return (
+                        <button
+                          key={m.id}
+                          type="button"
+                          onMouseEnter={() => {
+                            if (typeof idx === 'number') setActiveIndex(idx);
+                          }}
+                          onClick={() => handleNavigateTo(`/live/${m.id}`)}
+                          className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 transition-colors ${
+                            isActive
+                              ? 'bg-orange-50 border border-orange-200'
+                              : 'hover:bg-slate-50 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0">
+                              <Radio className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate">
+                                {matchTitle}
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {[
+                                  m.gameName,
+                                  m.status,
+                                  typeof m.venueId === 'object' && m.venueId
+                                    ? m.venueId.name
+                                    : m.location,
+                                ]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
+
               {/* Community People / Usernames */}
               {visibleUsers.length > 0 && (
                 <section className="space-y-1.5">
@@ -734,6 +901,53 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
                   </div>
                 </section>
               )}
+              {/* Posts */}
+              {visiblePosts.length > 0 && (
+                <section className="space-y-1.5">
+                  <h3 className="px-1 text-[11px] font-semibold tracking-wide text-slate-500 flex items-center gap-1.5">
+                    <Flame className="w-3.5 h-3.5 text-[#EA580C]" />
+                    <span>Posts &amp; Updates</span>
+                  </h3>
+                  <div className="space-y-1">
+                    {visiblePosts.map((post) => {
+                      const idx = indexByKey.get(`post-${post.id}`);
+                      const isActive = idx === activeIndex;
+                      return (
+                        <button
+                          key={post.id}
+                          type="button"
+                          onMouseEnter={() => {
+                            if (typeof idx === 'number') setActiveIndex(idx);
+                          }}
+                          onClick={() => handleNavigateTo(`/updates/${post.id}`)}
+                          className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-3 transition-colors ${
+                            isActive
+                              ? 'bg-orange-50 border border-orange-200'
+                              : 'hover:bg-slate-50 border border-transparent'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="w-9 h-9 rounded-lg bg-orange-50 text-[#EA580C] flex items-center justify-center shrink-0">
+                              <Flame className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="text-sm font-semibold text-slate-900 truncate">
+                                {post.caption || 'Community Update'}
+                              </p>
+                              <p className="text-xs text-slate-500 truncate">
+                                {[post.category, post.sportType]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </p>
+                            </div>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              )}
             </div>
           )}
         </div>
@@ -754,6 +968,19 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
               Open
             </span>
           </div>
+          <button
+            type="button"
+            onClick={toggleLowDataMode}
+            aria-pressed={lowDataMode}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 ${
+              lowDataMode
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'text-slate-600 hover:bg-slate-200/70'
+            }`}
+          >
+            <Wifi className="w-3.5 h-3.5" />
+            <span>{lowDataMode ? 'Data Saver On' : 'Data Saver'}</span>
+          </button>
           <button
             type="button"
             onClick={handleOpenFullSearch}

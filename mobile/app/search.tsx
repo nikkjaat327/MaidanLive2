@@ -10,12 +10,21 @@ import {
 } from 'react-native';
 import { Stack, router } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as Haptics from 'expo-haptics';
 import * as SecureStore from 'expo-secure-store';
 import {
   AlertCircle,
+  Award,
+  Briefcase,
   Building2,
+  Calendar,
   Clock,
+  Flame,
+  IdCard,
   MapPin,
+  QrCode,
+  Radio,
   Search as SearchIcon,
   ShieldCheck,
   Trophy,
@@ -40,7 +49,9 @@ type SearchTab =
   | 'players'
   | 'users'
   | 'academies'
-  | 'venues';
+  | 'posts'
+  | 'venues'
+  | 'organizers';
 
 const RECENT_KEY = 'maidanlive_recent_searches_v1';
 
@@ -52,17 +63,34 @@ const TABS: Array<{ key: SearchTab; label: string; hi: string }> = [
   { key: 'players', label: 'Players', hi: 'खिलाड़ी' },
   { key: 'users', label: 'Users', hi: 'यूज़र्स' },
   { key: 'academies', label: 'Academies', hi: 'एकेडमी' },
+  { key: 'posts', label: 'Posts', hi: 'पोस्ट' },
   { key: 'venues', label: 'Venues', hi: 'स्थान' },
+  { key: 'organizers', label: 'Organizers', hi: 'आयोजक' },
 ];
 
 async function readRecent(): Promise<string[]> {
   try {
-    const raw = await SecureStore.getItemAsync(RECENT_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
-      : [];
+    const raw = await AsyncStorage.getItem(RECENT_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? parsed.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        : [];
+    }
+    // One-time migration from SecureStore
+    const legacy = await SecureStore.getItemAsync(RECENT_KEY);
+    if (legacy) {
+      const parsed = JSON.parse(legacy);
+      if (Array.isArray(parsed)) {
+        const clean = parsed.filter(
+          (s): s is string => typeof s === 'string' && s.trim().length > 0
+        );
+        await AsyncStorage.setItem(RECENT_KEY, JSON.stringify(clean.slice(0, 6)));
+        void SecureStore.deleteItemAsync(RECENT_KEY).catch(() => {});
+        return clean;
+      }
+    }
+    return [];
   } catch {
     return [];
   }
@@ -70,7 +98,7 @@ async function readRecent(): Promise<string[]> {
 
 async function writeRecent(list: string[]): Promise<void> {
   try {
-    await SecureStore.setItemAsync(RECENT_KEY, JSON.stringify(list.slice(0, 6)));
+    await AsyncStorage.setItem(RECENT_KEY, JSON.stringify(list.slice(0, 6)));
   } catch {
     // Ignore storage errors
   }
@@ -124,13 +152,36 @@ export default function SearchScreen() {
       results.players.length +
       results.users.length +
       results.academies.length +
-      results.venues.length
+      results.venues.length +
+      results.posts.length +
+      results.organizers.length
     : 0;
 
   const clearRecent = () => {
+    void Haptics.selectionAsync().catch(() => {});
     setRecent([]);
     void writeRecent([]);
   };
+
+  const removeRecentTerm = (term: string) => {
+    void Haptics.selectionAsync().catch(() => {});
+    setRecent((prev) => {
+      const next = prev.filter((s) => s !== term);
+      void writeRecent(next);
+      return next;
+    });
+  };
+
+  const quickActions = [
+    { key: 'live', label: tr('Live Now', 'लाइव'), sub: tr('Active matches', 'चल रहे मैच'), icon: Radio, color: '#DC2626', route: '/(tabs)/live' },
+    { key: 'qr', label: tr('Scan QR', 'QR स्कैन'), sub: tr('Player / Team ID', 'आईडी स्कैन'), icon: QrCode, color: COLORS.brand, route: '/qr-scanner' },
+    { key: 'id', label: tr('My Player ID', 'मेरी प्लेयर आईडी'), sub: tr('Digital card', 'डिजिटल कार्ड'), icon: IdCard, color: '#0284C7', route: '/my-player-id' },
+    { key: 'academies', label: tr('Academies', 'एकेडमी'), sub: tr('Trials & fees', 'ट्रायल और फीस'), icon: Building2, color: '#059669', route: '/academies' },
+    { key: 'calendar', label: tr('Calendar', 'कैलेंडर'), sub: tr('Fixtures', 'आगामी मैच'), icon: Calendar, color: '#7C3AED', route: '/calendar' },
+    { key: 'leaderboards', label: tr('Rankings', 'रैंकिंग'), sub: tr('Top performers', 'शीर्ष खिलाड़ी'), icon: Award, color: '#D97706', route: '/leaderboards' },
+    { key: 'updates', label: tr('Updates', 'अपडेट्स'), sub: tr('Stories & posts', 'स्टोरी और पोस्ट'), icon: Flame, color: COLORS.brand, route: '/updates' },
+    { key: 'following', label: tr('Following', 'फ़ॉलोइंग'), sub: tr('Your circle', 'आपका सर्कल'), icon: Users, color: '#0F766E', route: '/following' },
+  ];
 
   return (
     <>
@@ -198,27 +249,61 @@ export default function SearchScreen() {
                   </View>
                   <View style={styles.recentChips}>
                     {recent.map((term) => (
-                      <Pressable
-                        key={term}
-                        onPress={() => setInput(term)}
-                        style={styles.recentChip}
-                      >
-                        <Text style={styles.recentChipText}>{term}</Text>
-                      </Pressable>
+                      <View key={term} style={styles.recentChip}>
+                        <Pressable
+                          onPress={() => {
+                            void Haptics.selectionAsync().catch(() => {});
+                            setInput(term);
+                          }}
+                          style={styles.recentChipMain}
+                        >
+                          <Text style={styles.recentChipText}>{term}</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => removeRecentTerm(term)}
+                          hitSlop={8}
+                          accessibilityLabel={`Remove ${term}`}
+                          style={styles.recentChipRemove}
+                        >
+                          <X size={12} color={COLORS.textMuted} />
+                        </Pressable>
+                      </View>
                     ))}
                   </View>
                 </View>
               ) : null}
 
-              <View style={styles.hintBox}>
-                <SearchIcon size={24} color={COLORS.textMuted} />
-                <Text style={styles.hintTitle}>{tr('Search MaidanLive', 'MaidanLive पर खोजें')}</Text>
-                <Text style={styles.hintDesc}>
-                  {tr(
-                    'Type at least 2 characters to search live matches, tournaments, teams, players, academies, and venues.',
-                    'लाइव मैच, टूर्नामेंट, टीमें, खिलाड़ी, एकेडमी और स्थान खोजने के लिए कम से कम 2 अक्षर लिखें।'
-                  )}
+              <View style={styles.quickSection}>
+                <Text style={styles.sectionLabel}>
+                  {tr('Quick Actions', 'त्वरित विकल्प')}
                 </Text>
+                <View style={styles.quickGrid}>
+                  {quickActions.map((action) => {
+                    const Icon = action.icon;
+                    return (
+                      <Pressable
+                        key={action.key}
+                        onPress={() => {
+                          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                          router.push(action.route as never);
+                        }}
+                        style={styles.quickCard}
+                      >
+                        <View style={[styles.quickIconWrap, { backgroundColor: `${action.color}18` }]}>
+                          <Icon size={18} color={action.color} />
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.quickTitle} numberOfLines={1}>
+                            {action.label}
+                          </Text>
+                          <Text style={styles.quickSub} numberOfLines={1}>
+                            {action.sub}
+                          </Text>
+                        </View>
+                      </Pressable>
+                    );
+                  })}
+                </View>
               </View>
             </View>
           ) : searchQuery.isPending && !results ? (
@@ -478,6 +563,62 @@ export default function SearchScreen() {
                   ))}
                 </View>
               ) : null}
+
+              {results?.posts && results.posts.length > 0 ? (
+                <View style={styles.group}>
+                  <Text style={styles.groupTitle}>
+                    {tr('Posts', 'पोस्ट')} ({results.posts.length})
+                  </Text>
+                  {results.posts.map((post) => (
+                    <Pressable
+                      key={post.id}
+                      onPress={() => router.push(`/updates/${post.id}` as never)}
+                      style={styles.rowCard}
+                    >
+                      <TeamAvatar
+                        name={post.author?.name || 'Post'}
+                        logoUrl={post.author?.avatarUrl}
+                        size={38}
+                      />
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={styles.rowTitle} numberOfLines={1}>
+                          {post.caption || tr('Community Update', 'कम्युनिटी अपडेट')}
+                        </Text>
+                        <Text style={styles.rowSub} numberOfLines={1}>
+                          {[post.author?.name, post.sportType].filter(Boolean).join(' · ')}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+
+              {results?.organizers && results.organizers.length > 0 ? (
+                <View style={styles.group}>
+                  <Text style={styles.groupTitle}>
+                    {tr('Organizers', 'आयोजक')} ({results.organizers.length})
+                  </Text>
+                  {results.organizers.map((org) => (
+                    <Pressable
+                      key={org.id}
+                      onPress={() => router.push(`/users/${org.id}` as never)}
+                      style={styles.rowCard}
+                    >
+                      <View style={styles.quickIconWrap}>
+                        <Briefcase size={18} color={COLORS.brand} />
+                      </View>
+                      <View style={{ flex: 1, gap: 2 }}>
+                        <Text style={styles.rowTitle} numberOfLines={1}>
+                          {org.organizationName || org.name}
+                        </Text>
+                        <Text style={styles.rowSub} numberOfLines={1}>
+                          {[org.name, org.city].filter(Boolean).join(' · ') || 'Organizer'}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
             </View>
           )}
         </ScrollView>
@@ -526,9 +667,11 @@ const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
     gap: 8,
   },
   tabBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 7,
+    minHeight: 38,
+    paddingHorizontal: 13,
+    paddingVertical: 8,
     borderRadius: 9,
+    justifyContent: 'center',
     backgroundColor: COLORS.surface,
     borderWidth: 1,
     borderColor: COLORS.border,
@@ -586,17 +729,66 @@ const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
     gap: 8,
   },
   recentChip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderRadius: 9,
     backgroundColor: COLORS.surfaceElevated,
     borderWidth: 1,
     borderColor: COLORS.border,
+    overflow: 'hidden',
+  },
+  recentChipMain: {
+    paddingLeft: 11,
+    paddingRight: 6,
+    paddingVertical: 8,
+  },
+  recentChipRemove: {
+    paddingRight: 9,
+    paddingLeft: 3,
+    paddingVertical: 8,
   },
   recentChipText: {
     color: COLORS.textPrimary,
     fontSize: 12,
     fontWeight: '600',
+  },
+  quickSection: {
+    gap: 10,
+  },
+  quickGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+  },
+  quickCard: {
+    width: '48.5%',
+    minHeight: 60,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.border,
+  },
+  quickIconWrap: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: COLORS.surfaceElevated,
+  },
+  quickTitle: {
+    color: COLORS.textPrimary,
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  quickSub: {
+    color: COLORS.textMuted,
+    fontSize: 11,
+    marginTop: 1,
   },
   hintBox: {
     paddingVertical: 38,

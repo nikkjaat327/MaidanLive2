@@ -2,16 +2,19 @@ import { useEffect, useRef, useState } from "react";
 import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
 import NetInfo from "@react-native-community/netinfo";
 import { Wifi, WifiOff, X } from "lucide-react-native";
+import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useLanguage } from "../../context/LanguageContext";
+import { usePreferences } from "../../context/PreferencesContext";
 import { useTheme } from "../../context/ThemeContext";
 
-type ConnectionState = "online" | "offline" | "restored";
+type ConnectionState = "online" | "slow" | "offline" | "restored";
 
 export function OfflineBanner() {
   const insets = useSafeAreaInsets();
   const { tr } = useLanguage();
-  const { colors, isDark } = useTheme();
+  const { dataSaver, setDataSaver } = usePreferences();
+  const { isDark } = useTheme();
 
   const [state, setState] = useState<ConnectionState>("online");
   const [dismissed, setDismissed] = useState(false);
@@ -35,6 +38,13 @@ export function OfflineBanner() {
       const wasOffline = prevOfflineRef.current;
       prevOfflineRef.current = offline;
 
+      const details = netState.details as { cellularGeneration?: string | null } | null;
+      const isSlowCell =
+        !offline &&
+        netState.type === "cellular" &&
+        (details?.cellularGeneration === "2g" ||
+          details?.cellularGeneration === "3g");
+
       if (offline) {
         // Going offline
         if (restoredTimerRef.current) {
@@ -53,6 +63,10 @@ export function OfflineBanner() {
           setState("online");
           restoredTimerRef.current = null;
         }, 2200);
+      } else if (isSlowCell && !dataSaver) {
+        setState((prev) => (prev === "restored" ? prev : "slow"));
+      } else {
+        setState((prev) => (prev === "slow" ? "online" : prev));
       }
     });
 
@@ -62,9 +76,12 @@ export function OfflineBanner() {
         clearTimeout(restoredTimerRef.current);
       }
     };
-  }, []);
+  }, [dataSaver]);
 
-  const visible = state !== "online" && !dismissed;
+  const visible =
+    state !== "online" &&
+    !(state === "slow" && dataSaver) &&
+    !dismissed;
 
   // -------- Slide in / out when visibility changes --------
   useEffect(() => {
@@ -109,16 +126,23 @@ export function OfflineBanner() {
 
   // -------- Colors --------
   const isRestored = state === "restored";
+  const isSlow = state === "slow";
   const dangerBg = isDark ? "#7F1D1D" : "#B91C1C";
+  const slowBg = isDark ? "#1E293B" : "#0F172A";
   const successBg = isDark ? "#065F46" : "#059669";
-  const bannerBg = isRestored ? successBg : dangerBg;
+  const bannerBg = isRestored ? successBg : isSlow ? slowBg : dangerBg;
 
   const message = isRestored
     ? tr("Back online", "फिर से ऑनलाइन")
-    : tr(
-        "No internet connection. Live scores will resume automatically.",
-        "इंटरनेट कनेक्शन नहीं है। लाइव स्कोर अपने आप फिर शुरू होंगे।",
-      );
+    : isSlow
+      ? tr(
+          "Slow network detected. Switch to Data Saver?",
+          "धीमा नेटवर्क। डेटा सेवर चालू करें?",
+        )
+      : tr(
+          "No internet. Saved Player ID & cached data remain available.",
+          "इंटरनेट नहीं है। सहेजा गया डेटा उपलब्ध रहेगा।",
+        );
 
   return (
     <Animated.View
@@ -135,8 +159,12 @@ export function OfflineBanner() {
     >
       {/* Icon */}
       <Animated.View style={{ transform: [{ scale: pulse }] }}>
-        {isRestored ? (
-          <Wifi size={15} color="#FFFFFF" strokeWidth={2.4} />
+        {isRestored || isSlow ? (
+          <Wifi
+            size={15}
+            color={isSlow ? "#FBBF24" : "#FFFFFF"}
+            strokeWidth={2.4}
+          />
         ) : (
           <WifiOff size={15} color="#FFFFFF" strokeWidth={2.4} />
         )}
@@ -147,13 +175,29 @@ export function OfflineBanner() {
         {message}
       </Text>
 
-      {/* Dismiss button — only for offline state, lets user hide for this session */}
+      {isSlow ? (
+        <Pressable
+          onPress={() => {
+            void Haptics.notificationAsync(
+              Haptics.NotificationFeedbackType.Success,
+            ).catch(() => {});
+            setDataSaver(true);
+            setState("online");
+          }}
+          style={styles.saverBtn}
+          accessibilityLabel="Enable Data Saver"
+        >
+          <Text style={styles.saverBtnText}>{tr("Save data", "डेटा बचाएं")}</Text>
+        </Pressable>
+      ) : null}
+
+      {/* Dismiss button — only for offline/slow state */}
       {!isRestored ? (
         <Pressable
           onPress={() => setDismissed(true)}
           hitSlop={12}
           style={styles.closeBtn}
-          accessibilityLabel="Dismiss offline banner"
+          accessibilityLabel="Dismiss network banner"
         >
           <X size={14} color="#FFFFFF" strokeWidth={2.6} />
         </Pressable>
@@ -187,10 +231,21 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     lineHeight: 16,
   },
+  saverBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: "#EA580C",
+  },
+  saverBtnText: {
+    color: "#FFFFFF",
+    fontSize: 11.5,
+    fontWeight: "800",
+  },
   closeBtn: {
-    width: 26,
-    height: 26,
-    borderRadius: 13,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: "rgba(255,255,255,0.18)",
     alignItems: "center",
     justifyContent: "center",

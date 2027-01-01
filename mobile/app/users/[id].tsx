@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Linking,
   Modal,
@@ -15,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
+import * as Haptics from 'expo-haptics';
 import {
   BadgeCheck,
   Ban,
@@ -86,6 +86,7 @@ export default function UserProfileScreen() {
   const [tab, setTab] = useState<'posts' | 'skills'>('posts');
   const [followBusy, setFollowBusy] = useState(false);
   const [unfollowOpen, setUnfollowOpen] = useState(false);
+  const [cancelRequestOpen, setCancelRequestOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
 
@@ -256,22 +257,13 @@ export default function UserProfileScreen() {
       return;
     }
     if (!skipConfirm && profile.followStatus === 'ACCEPTED') {
+      void Haptics.selectionAsync();
       setUnfollowOpen(true);
       return;
     }
     if (!skipConfirm && profile.followStatus === 'PENDING') {
-      Alert.alert(
-        'Cancel Follow Request?',
-        `Cancel your pending follow request to ${profile.username ? `@${profile.username}` : profile.name}?`,
-        [
-          { text: 'Keep Request', style: 'cancel' },
-          {
-            text: 'Cancel Request',
-            style: 'destructive',
-            onPress: () => void handleFollowToggle(true),
-          },
-        ]
-      );
+      void Haptics.selectionAsync();
+      setCancelRequestOpen(true);
       return;
     }
     const mode: 'follow' | 'unfollow' | 'cancel' =
@@ -281,7 +273,9 @@ export default function UserProfileScreen() {
           ? 'cancel'
           : 'follow';
     setUnfollowOpen(false);
+    setCancelRequestOpen(false);
     setFollowBusy(true);
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     try {
       const res = await communityApi.toggleFollowUser(profile.id, mode);
       const isFollowingNow = res.followStatus === 'ACCEPTED';
@@ -306,17 +300,21 @@ export default function UserProfileScreen() {
         void loadData(true);
       }
       if (res.followStatus === 'NONE') {
+        void Haptics.selectionAsync();
         showToast(
           mode === 'cancel'
             ? 'Follow request cancelled.'
             : `Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`
         );
       } else if (res.followStatus === 'PENDING') {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         showToast('Follow request sent.');
       } else {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
         showToast(`Following ${profile.username ? `@${profile.username}` : profile.name}.`);
       }
     } catch (err) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       showToast(extractApiError(err, 'Unable to update follow status.'));
     } finally {
       setFollowBusy(false);
@@ -1312,6 +1310,35 @@ export default function UserProfileScreen() {
               style={[styles.sheetRow, { borderBottomWidth: 0 }]}
             >
               <Text style={styles.sheetRowText}>Cancel</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Cancel Follow Request confirmation */}
+      <Modal
+        visible={cancelRequestOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCancelRequestOpen(false)}
+      >
+        <Pressable style={styles.backdrop} onPress={() => setCancelRequestOpen(false)}>
+          <Pressable style={styles.sheet} onPress={() => {}}>
+            <Text style={styles.sheetHeading}>
+              Cancel request to {profile.username ? `@${profile.username}` : profile.name}?
+            </Text>
+            <Pressable
+              onPress={() => void handleFollowToggle(true)}
+              style={[styles.sheetRow, { minHeight: 48 }]}
+            >
+              <UserMinus size={18} color={COLORS.live} />
+              <Text style={[styles.sheetRowText, { color: COLORS.live }]}>Cancel Request</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setCancelRequestOpen(false)}
+              style={[styles.sheetRow, { borderBottomWidth: 0, minHeight: 48 }]}
+            >
+              <Text style={styles.sheetRowText}>Keep Request</Text>
             </Pressable>
           </Pressable>
         </Pressable>

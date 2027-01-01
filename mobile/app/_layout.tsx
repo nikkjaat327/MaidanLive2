@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
@@ -27,6 +27,11 @@ import {
   registerExpoPushToken,
 } from '../src/services/pushService';
 import { COLORS } from '../src/theme/colors';
+import {
+  clearUserScopedQueryCache,
+  hydrateQueryClient,
+  subscribeQueryClientPersistence,
+} from '../src/utils/queryCachePersistence';
 
 void SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -112,9 +117,11 @@ function ThemedAppShell() {
   const { tr } = useLanguage();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const queryClient = useQueryClient();
   const pathname = usePathname() || '/';
   const isPrimaryRoute = isPrimaryPathname(pathname) !== null;
   const lastBackPressRef = useRef(0);
+  const prevUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (hydrated) {
@@ -134,9 +141,14 @@ function ThemedAppShell() {
   }, []);
 
   useEffect(() => {
-    if (!user?.id) return;
+    const currentId = user?.id || null;
+    if (prevUserIdRef.current && !currentId) {
+      void clearUserScopedQueryCache(queryClient);
+    }
+    prevUserIdRef.current = currentId;
+    if (!currentId) return;
     void registerExpoPushToken();
-  }, [user?.id]);
+  }, [queryClient, user?.id]);
 
   useEffect(() => {
     if (Platform.OS !== 'android') return;
@@ -351,6 +363,11 @@ export default function RootLayout() {
         },
       })
   );
+
+  useEffect(() => {
+    void hydrateQueryClient(queryClient);
+    return subscribeQueryClientPersistence(queryClient);
+  }, [queryClient]);
 
   return (
     <SafeAreaProvider>

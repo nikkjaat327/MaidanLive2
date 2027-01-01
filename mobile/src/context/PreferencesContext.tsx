@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import { Platform } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
 
 export type PreferredVideoQuality = 'auto' | 'hd' | 'saver';
@@ -21,7 +22,16 @@ async function readPref(key: string): Promise<string | null> {
     if (Platform.OS === 'web') {
       return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
     }
-    return await SecureStore.getItemAsync(key);
+    const stored = await AsyncStorage.getItem(key);
+    if (stored !== null) return stored;
+    // One-time migration from SecureStore
+    const legacy = await SecureStore.getItemAsync(key);
+    if (legacy !== null) {
+      await AsyncStorage.setItem(key, legacy);
+      void SecureStore.deleteItemAsync(key).catch(() => {});
+      return legacy;
+    }
+    return null;
   } catch {
     return null;
   }
@@ -33,7 +43,7 @@ async function writePref(key: string, val: string): Promise<void> {
       if (typeof localStorage !== 'undefined') localStorage.setItem(key, val);
       return;
     }
-    await SecureStore.setItemAsync(key, val);
+    await AsyncStorage.setItem(key, val);
   } catch {
     // Non-fatal
   }

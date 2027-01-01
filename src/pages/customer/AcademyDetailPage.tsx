@@ -58,6 +58,7 @@ import {
   AcademyMembershipData,
 } from '../../types/index.ts';
 import { academyService } from '../../services/academies/academyService.ts';
+import { CopyButton } from '../../components/common/CopyButton.tsx';
 import { communityService } from '../../services/community/communityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { AppImage } from '../../components/common/AppImage.tsx';
@@ -1185,39 +1186,68 @@ export function AcademyDetailPage() {
 
           {/* Contact Stack */}
           <div className="space-y-1.5 text-xs sm:text-sm text-slate-700 pt-0.5">
-            <a
-              href={buildAcademyMapUrl(academy)}
-              target="_blank"
-              rel="noopener noreferrer"
-              title={isHi ? 'Google Maps में स्थान खोलें' : 'Open academy location in Google Maps'}
-              className="flex items-start gap-2 hover:text-[#EA580C] transition-colors"
-            >
-              <MapPin className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
-              <span className="leading-snug">
-                {[academy.fullAddress, academy.city, academy.state, academy.country]
-                  .filter(Boolean)
-                  .join(', ')}
-              </span>
-            </a>
+            {(() => {
+              const fullAddr = [academy.fullAddress, academy.city, academy.state, academy.country]
+                .filter(Boolean)
+                .join(', ');
+              return (
+                <div className="flex items-start gap-1.5">
+                  <a
+                    href={buildAcademyMapUrl(academy)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={isHi ? 'Google Maps में स्थान खोलें' : 'Open academy location in Google Maps'}
+                    className="flex items-start gap-2 hover:text-[#EA580C] transition-colors flex-1 min-w-0"
+                  >
+                    <MapPin className="w-4 h-4 text-slate-500 shrink-0 mt-0.5" />
+                    <span className="leading-snug allow-select">{fullAddr}</span>
+                  </a>
+                  {fullAddr && (
+                    <CopyButton
+                      value={fullAddr}
+                      label={isHi ? 'पता कॉपी करें' : 'Copy address'}
+                      copiedLabel={isHi ? 'कॉपी हुआ' : 'Copied'}
+                      className="mt-0.5"
+                    />
+                  )}
+                </div>
+              );
+            })()}
 
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-              <a
-                href={`tel:${academy.contactMobile}`}
-                className="inline-flex items-center gap-1.5 hover:text-[#EA580C] font-medium tabular-nums"
-              >
-                <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                <span>{academy.contactMobile}</span>
-              </a>
+              <div className="inline-flex items-center gap-1.5">
+                <a
+                  href={`tel:${academy.contactMobile}`}
+                  className="inline-flex items-center gap-1.5 hover:text-[#EA580C] font-medium tabular-nums"
+                >
+                  <Phone className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                  <span>{academy.contactMobile}</span>
+                </a>
+                {academy.contactMobile && (
+                  <CopyButton
+                    value={academy.contactMobile}
+                    label={isHi ? 'नंबर कॉपी करें' : 'Copy phone number'}
+                    copiedLabel={isHi ? 'कॉपी हुआ' : 'Copied'}
+                  />
+                )}
+              </div>
               {academy.contactEmail && (
                 <>
                   <span className="text-slate-300">|</span>
-                  <a
-                    href={`mailto:${academy.contactEmail}`}
-                    className="inline-flex items-center gap-1.5 hover:text-[#EA580C] break-all"
-                  >
-                    <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-                    <span>{academy.contactEmail}</span>
-                  </a>
+                  <div className="inline-flex items-center gap-1.5 min-w-0">
+                    <a
+                      href={`mailto:${academy.contactEmail}`}
+                      className="inline-flex items-center gap-1.5 hover:text-[#EA580C] break-all"
+                    >
+                      <Mail className="w-3.5 h-3.5 text-slate-500 shrink-0" />
+                      <span>{academy.contactEmail}</span>
+                    </a>
+                    <CopyButton
+                      value={academy.contactEmail}
+                      label={isHi ? 'ईमेल कॉपी करें' : 'Copy email'}
+                      copiedLabel={isHi ? 'कॉपी हुआ' : 'Copied'}
+                    />
+                  </div>
                 </>
               )}
               {academy.websiteUrl && (
