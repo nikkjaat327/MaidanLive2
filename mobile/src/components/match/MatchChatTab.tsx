@@ -16,11 +16,13 @@ import {
   Lock,
   MessageCircle,
   Send,
+  Trophy,
 } from 'lucide-react-native';
 import {
   matchApi,
   type MatchChatMessage,
   type MatchPollItem,
+  type PredictionStreakSummary,
 } from '../../services/matchApi';
 import { getSocketClient } from '../../socket/client';
 import { extractApiError } from '../../api/client';
@@ -79,6 +81,7 @@ export function MatchChatTab({
   const [votingPollId, setVotingPollId] = useState<string | null>(null);
   const [reportedIds, setReportedIds] = useState<Record<string, boolean>>({});
   const [bursts, setBursts] = useState<CheerBurst[]>([]);
+  const [streak, setStreak] = useState<PredictionStreakSummary | null>(null);
 
   const burstIdRef = useRef(0);
   const lastCheerRef = useRef(0);
@@ -112,6 +115,28 @@ export function MatchChatTab({
   useEffect(() => {
     void loadInitial();
   }, [loadInitial]);
+
+  const resolvedPollsKey = useMemo(
+    () => polls.map((p) => `${p.id}:${p.correctOptionId || ''}`).join('|'),
+    [polls]
+  );
+
+  useEffect(() => {
+    if (!user?.id) {
+      setStreak(null);
+      return;
+    }
+    let active = true;
+    matchApi
+      .getMyPredictionStreak()
+      .then((res) => {
+        if (active) setStreak(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [user?.id, resolvedPollsKey]);
 
   useEffect(() => {
     if (!matchId) return;
@@ -318,6 +343,36 @@ export function MatchChatTab({
         </View>
       </View>
 
+      {/* Prediction Streak Summary */}
+      {streak && streak.totalResolved > 0 ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingHorizontal: 12,
+            paddingVertical: 8,
+            borderRadius: 12,
+            backgroundColor: '#ECFDF5',
+            borderWidth: 1,
+            borderColor: '#A7F3D0',
+          }}
+        >
+          <Trophy size={15} color="#047857" />
+          <Text style={{ fontSize: 12, fontWeight: '700', color: '#065F46', flex: 1 }}>
+            {streak.currentStreak > 0
+              ? tr(
+                  `${streak.currentStreak} win streak · ${streak.correctPicks}/${streak.totalResolved} predictions right`,
+                  `${streak.currentStreak} लगातार सही · ${streak.correctPicks}/${streak.totalResolved} अनुमान सही`
+                )
+              : tr(
+                  `${streak.correctPicks}/${streak.totalResolved} predictions right`,
+                  `${streak.correctPicks}/${streak.totalResolved} अनुमान सही`
+                )}
+          </Text>
+        </View>
+      ) : null}
+
       {/* Active / Recent Live Polls */}
       {activePolls.map((poll) => {
         const totalVotes = getPollTotal(poll);
@@ -325,6 +380,7 @@ export function MatchChatTab({
         const isClosed = poll.status !== 'OPEN';
         const showPercentages = alreadyVoted || isClosed;
         const isBusy = votingPollId === poll.id;
+        const hasWinner = Boolean(poll.correctOptionId);
 
         return (
           <View key={poll.id} style={styles.pollCard}>
@@ -332,7 +388,11 @@ export function MatchChatTab({
               <View style={styles.pollTitleRow}>
                 <BarChart3 size={15} color={colors.brand} />
                 <Text style={styles.pollBadgeText}>
-                  {isClosed ? tr('Poll Closed', 'पोल बंद') : tr('Live Poll', 'लाइव पोल')}
+                  {hasWinner
+                    ? tr('Result Declared', 'नतीजा घोषित')
+                    : isClosed
+                    ? tr('Poll Closed', 'पोल बंद')
+                    : tr('Live Poll', 'लाइव पोल')}
                 </Text>
               </View>
               <Text style={styles.pollMeta}>
@@ -345,6 +405,7 @@ export function MatchChatTab({
               {poll.options.map((opt) => {
                 const pct = totalVotes > 0 ? Math.round((opt.votes / totalVotes) * 100) : 0;
                 const isSelected = poll.myVoteOptionId === opt.id;
+                const isWinner = hasWinner && poll.correctOptionId === opt.id;
                 return (
                   <Pressable
                     key={opt.id}
@@ -353,6 +414,7 @@ export function MatchChatTab({
                     style={({ pressed }) => [
                       styles.pollOption,
                       isSelected && styles.pollOptionSelected,
+                      isWinner && { borderColor: '#059669', backgroundColor: '#ECFDF5' },
                       pressed && !alreadyVoted && !isClosed && { opacity: 0.85 },
                     ]}
                   >
@@ -362,23 +424,41 @@ export function MatchChatTab({
                           styles.pollFill,
                           {
                             width: `${pct}%`,
-                            backgroundColor: isSelected ? colors.brandSoft : colors.surfaceMuted,
+                            backgroundColor: isWinner
+                              ? '#A7F3D0'
+                              : isSelected
+                              ? colors.brandSoft
+                              : colors.surfaceMuted,
                           },
                         ]}
                       />
                     ) : null}
                     <View style={styles.pollOptionContent}>
                       <View style={styles.pollOptionLeft}>
-                        {isSelected ? (
+                        {isWinner ? (
+                          <Trophy size={14} color="#047857" />
+                        ) : isSelected ? (
                           <CheckCircle2 size={14} color={colors.brand} />
                         ) : null}
-                        <Text style={styles.pollOptionLabel} numberOfLines={2}>
+                        <Text
+                          style={[
+                            styles.pollOptionLabel,
+                            isWinner && { color: '#065F46', fontWeight: '700' },
+                          ]}
+                          numberOfLines={2}
+                        >
                           {opt.label}
                         </Text>
                       </View>
                       {showPercentages ? (
-                        <Text style={[styles.pollOptionPct, isSelected && { color: colors.brand }]}>
-                          {pct}%
+                        <Text
+                          style={[
+                            styles.pollOptionPct,
+                            isSelected && { color: colors.brand },
+                            isWinner && { color: '#065F46' },
+                          ]}
+                        >
+                          {isWinner ? `${pct}% ✓` : `${pct}%`}
                         </Text>
                       ) : isBusy ? (
                         <ActivityIndicator size="small" color={colors.brand} />
@@ -388,6 +468,21 @@ export function MatchChatTab({
                 );
               })}
             </View>
+            {hasWinner && poll.myVoteOptionId ? (
+              <Text
+                style={{
+                  marginTop: 6,
+                  fontSize: 11,
+                  fontWeight: '600',
+                  color:
+                    poll.myVoteOptionId === poll.correctOptionId ? '#047857' : colors.textMuted,
+                }}
+              >
+                {poll.myVoteOptionId === poll.correctOptionId
+                  ? tr('Spot on! Your pick won.', 'सही जवाब! आपका अनुमान जीता।')
+                  : tr('Missed this one — keep predicting!', 'इस बार चूक गए — अगला सही होगा!')}
+              </Text>
+            ) : null}
           </View>
         );
       })}

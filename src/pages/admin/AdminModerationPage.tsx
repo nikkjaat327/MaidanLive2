@@ -304,6 +304,17 @@ export function AdminModerationPage() {
     }
   }
 
+  async function handleResolvePoll(pollId: string, correctOptionId: string) {
+    try {
+      setError(null);
+      await engagementService.resolvePoll(pollId, correctOptionId);
+      setSuccess('Winning option marked and viewer streaks updated.');
+      await loadPolls(selectedStreamId);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to mark winning option.'));
+    }
+  }
+
   return (
     <div className="space-y-6">
       <div>
@@ -543,34 +554,62 @@ export function AdminModerationPage() {
                               {poll.status}
                             </span>
                           </div>
-                          <div className="space-y-1 text-xs">
+                          <div className="space-y-1.5 text-xs">
                             {poll.options.map((opt) => {
                               const pct =
                                 poll.totalVotes > 0
                                   ? Math.round((opt.votes / poll.totalVotes) * 100)
                                   : 0;
+                              const isWinner = Boolean(
+                                poll.correctOptionId && poll.correctOptionId === opt.id
+                              );
                               return (
-                                <div key={opt.id} className="flex items-center justify-between">
-                                  <span className="text-slate-700">{opt.label}</span>
-                                  <span className="font-mono tabular-nums text-slate-600">
-                                    {opt.votes} ({pct}%)
+                                <div
+                                  key={opt.id}
+                                  className={`flex items-center justify-between gap-2 rounded-md px-2 py-1 ${
+                                    isWinner ? 'bg-emerald-50 border border-emerald-200' : ''
+                                  }`}
+                                >
+                                  <span className="text-slate-800 font-medium inline-flex items-center gap-1.5 min-w-0">
+                                    <span className="truncate">{opt.label}</span>
+                                    {isWinner && (
+                                      <span className="px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold shrink-0">
+                                        Winner
+                                      </span>
+                                    )}
                                   </span>
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    <span className="font-mono tabular-nums text-slate-600">
+                                      {opt.votes} ({pct}%)
+                                    </span>
+                                    {!poll.correctOptionId && (
+                                      <button
+                                        type="button"
+                                        onClick={() => handleResolvePoll(poll.id, opt.id)}
+                                        className="px-2 py-0.5 rounded bg-emerald-100 hover:bg-emerald-200 text-emerald-800 text-[10px] font-bold cursor-pointer transition"
+                                      >
+                                        Mark Winner
+                                      </button>
+                                    )}
+                                  </div>
                                 </div>
                               );
                             })}
                           </div>
                           <div className="flex items-center justify-between pt-1 text-[11px] text-slate-500">
                             <span className="font-mono">{poll.totalVotes} total votes</span>
-                            {poll.status === 'OPEN' && (
+                            {poll.status === 'OPEN' ? (
                               <button
                                 type="button"
                                 onClick={() => handleClosePoll(poll.id)}
-                                className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-red-600"
+                                className="inline-flex items-center gap-1 font-semibold text-slate-700 hover:text-red-600 cursor-pointer"
                               >
                                 <CheckCircle2 className="w-3.5 h-3.5" />
                                 <span>Close Poll</span>
                               </button>
-                            )}
+                            ) : poll.correctOptionId ? (
+                              <span className="text-emerald-700 font-semibold">Resolved</span>
+                            ) : null}
                           </div>
                         </div>
                       ))

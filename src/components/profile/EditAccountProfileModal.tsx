@@ -623,7 +623,7 @@ export function EditAccountProfileModal({
                   <AppImage
                     src={coverPhotoUrl}
                     alt="Profile cover preview"
-                    variant="banner"
+                    variant="generic"
                     maxWidth={960}
                     allowTransientBlob={coverPhotoUrl.startsWith('blob:')}
                     showSkeleton={false}

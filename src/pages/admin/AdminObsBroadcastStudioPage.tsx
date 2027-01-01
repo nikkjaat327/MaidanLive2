@@ -4081,7 +4081,14 @@ export function AdminObsBroadcastStudioPage() {
                   endingBroadcast={endingBroadcast}
                   togglingScoreboard={togglingScoreboardOnYoutube}
                   canControlRecord={canControlRecord}
-                  executingObsAction={executingObsAction}
+                  executingObsAction={
+                    executingObsAction as
+                      | "start_record"
+                      | "start_stream"
+                      | "stop_record"
+                      | "stop_stream"
+                      | null
+                  }
                   onControlObsOutput={(action) => void handleObsOutputAction(action)}
                   onSelectMatch={(nextId) => {
                     if (nextId && nextId !== matchId) {
@@ -4103,7 +4110,7 @@ export function AdminObsBroadcastStudioPage() {
                   onRefreshProgramPreview={() =>
                     void handleCaptureActiveScenePreview()
                   }
-                  onRefreshAllPreviews={() => void handleRefreshAllPreviews()}
+                  onRefreshAllPreviews={() => void handleRefreshAllPreviews(cameras)}
                   onSwitchObsScene={(sceneName) =>
                     void handleSwitchSceneName(sceneName)
                   }

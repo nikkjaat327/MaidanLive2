@@ -129,7 +129,7 @@ export const LiveScoreStickerCard: React.FC<LiveScoreStickerCardProps> = ({
                 src={snap.teamALogo}
                 alt={snap.teamAName}
                 className="h-full w-full object-cover"
-                fallback={<Shield className="h-5 w-5 text-slate-700" />}
+                fallbackMode="icon"
               />
             ) : (
               <Shield className="h-5 w-5 text-slate-700" />
@@ -161,7 +161,7 @@ export const LiveScoreStickerCard: React.FC<LiveScoreStickerCardProps> = ({
                 src={snap.teamBLogo}
                 alt={snap.teamBName}
                 className="h-full w-full object-cover"
-                fallback={<Shield className="h-5 w-5 text-slate-700" />}
+                fallbackMode="icon"
               />
             ) : (
               <Shield className="h-5 w-5 text-slate-700" />

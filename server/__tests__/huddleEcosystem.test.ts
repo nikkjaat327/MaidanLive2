@@ -124,7 +124,7 @@ describe('Advanced Sports Huddle Ecosystem', () => {
       name: 'Chandena Jaat XI',
       sportType: 'Cricket',
       city: 'Delhi',
-      status: 'APPROVED',
+      status: 'ACTIVE',
       createdBy: captain._id,
     });
     teamId = String(team._id);
@@ -147,7 +147,6 @@ describe('Advanced Sports Huddle Ecosystem', () => {
       country: 'India',
       fullAddress: 'Sector 12, Dwarka, New Delhi',
       approvalStatus: 'APPROVED',
-      isPublished: true,
     });
     academyId = String(academy._id);
 

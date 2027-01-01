@@ -88,7 +88,8 @@ function buildNewTemplate(type: GraphicsTemplateType, sport: GraphicsSportCatego
 
 export function GraphicsStudioPage() {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { adminUser, customerUser } = useAuth();
+  const user = adminUser || customerUser;
   const isAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'ADMIN';
   const stickyMatchId = getStickyMatchId();
 

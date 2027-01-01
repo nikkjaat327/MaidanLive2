@@ -296,7 +296,7 @@ export async function updateActiveProgramData(
   appendHistory(doc, {
     activationId: doc.program.activationId,
     templateId: doc.program.templateId,
-    templateName: doc.program.templateSnapshot.name,
+    templateName: doc.program.templateSnapshot?.name || '',
     action: 'update',
     actorName: actor.name || 'Operator',
     obsSynced: Boolean(doc.program.obsSynced),

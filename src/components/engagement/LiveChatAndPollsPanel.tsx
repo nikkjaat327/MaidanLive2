@@ -9,9 +9,10 @@ import {
   Send,
   ShieldAlert,
   Trash2,
+  Trophy,
   VolumeX,
 } from 'lucide-react';
-import { ChatMessageData, PollData } from '../../types/index.ts';
+import { ChatMessageData, PollData, PredictionStreakData } from '../../types/index.ts';
 import { engagementService } from '../../services/engagement/engagementService.ts';
 import { getSocketClient, retainStreamRoom } from '../../services/socket/socketClient.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
@@ -71,8 +72,28 @@ export const LiveChatAndPollsPanel = memo(function LiveChatAndPollsPanel({
   const [retryToken, setRetryToken] = useState(0);
   const [sending, setSending] = useState(false);
   const [votingId, setVotingId] = useState<string | null>(null);
+  const [streak, setStreak] = useState<PredictionStreakData | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+
+  const resolvedPollsKey = useMemo(
+    () => polls.map((p) => `${p.id}:${p.correctOptionId || ''}`).join('|'),
+    [polls]
+  );
+
+  useEffect(() => {
+    if (!customerUser?.id || activeTab !== 'polls') return;
+    let active = true;
+    engagementService
+      .getMyPredictionStreak()
+      .then((res) => {
+        if (active) setStreak(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [customerUser?.id, activeTab, resolvedPollsKey]);
   const chatScrollRef = useRef<HTMLDivElement | null>(null);
   const lastCheerTapRef = useRef<number>(0);
 
@@ -637,122 +658,182 @@ export const LiveChatAndPollsPanel = memo(function LiveChatAndPollsPanel({
               {isHi ? 'अभी कोई लाइव मैच पोल नहीं बनाया गया है।' : 'No live match polls created yet.'}
             </div>
           ) : (
-            polls.map((poll) => {
-              const myVote =
-                poll.userVotedOptionId ||
-                poll.voters?.find((v) => v.userId === customerUser?.id)?.optionId ||
-                null;
-              const isClosed = poll.status === 'CLOSED';
-              const showResults = Boolean(myVote) || isClosed;
-
-              return (
+            <>
+              {streak && streak.totalResolved > 0 && (
                 <div
-                  key={poll.id}
-                  className={`p-3.5 rounded-xl border space-y-2.5 ${
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold ${
                     isDarkArena
-                      ? 'border-white/10 bg-[#0D1420]'
-                      : 'border-slate-200 bg-slate-50'
+                      ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300'
+                      : 'border-emerald-200 bg-emerald-50 text-emerald-800'
                   }`}
                 >
-                  <div className="flex items-start justify-between gap-2">
-                    <p
-                      className={`text-xs sm:text-sm font-bold ${
-                        isDarkArena ? 'text-white' : 'text-slate-900'
-                      }`}
-                    >
-                      {poll.question}
-                    </p>
-                    <span
-                      className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase shrink-0 ${
-                        isClosed
-                          ? isDarkArena
-                            ? 'bg-white/10 text-slate-300'
-                            : 'bg-slate-200 text-slate-700'
-                          : isDarkArena
-                            ? 'bg-emerald-500/20 text-emerald-300'
-                            : 'bg-emerald-100 text-emerald-800'
-                      }`}
-                    >
-                      {isClosed ? (isHi ? 'बंद' : 'CLOSED') : (isHi ? 'खुला' : 'OPEN')}
-                    </span>
-                  </div>
+                  <Trophy className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    {streak.currentStreak > 0
+                      ? isHi
+                        ? `${streak.currentStreak} लगातार सही · ${streak.correctPicks}/${streak.totalResolved} अनुमान सही`
+                        : `${streak.currentStreak} win streak · ${streak.correctPicks}/${streak.totalResolved} picks right`
+                      : isHi
+                      ? `${streak.correctPicks}/${streak.totalResolved} अनुमान सही`
+                      : `${streak.correctPicks}/${streak.totalResolved} picks right`}
+                  </span>
+                </div>
+              )}
+              {polls.map((poll) => {
+                const myVote =
+                  poll.userVotedOptionId ||
+                  poll.voters?.find((v) => v.userId === customerUser?.id)?.optionId ||
+                  null;
+                const isClosed = poll.status === 'CLOSED';
+                const hasWinner = Boolean(poll.correctOptionId);
+                const showResults = Boolean(myVote) || isClosed || hasWinner;
 
-                  <div className="space-y-1.5">
-                    {poll.options.map((opt) => {
-                      const pct =
-                        poll.totalVotes > 0 ? Math.round((opt.votes / poll.totalVotes) * 100) : 0;
-                      const isMyPick = myVote === opt.id;
-                      return (
-                        <button
-                          key={opt.id}
-                          type="button"
-                          disabled={showResults || votingId === poll.id}
-                          onClick={() => handleVote(poll.id, opt.id)}
-                          className={`relative w-full text-left px-3 py-2 rounded-lg border text-xs overflow-hidden transition-colors cursor-pointer disabled:cursor-default ${
-                            isMyPick
-                              ? isDarkArena
-                                ? 'border-emerald-400 bg-emerald-500/15'
-                                : 'border-emerald-600 bg-emerald-50/70'
-                              : isDarkArena
-                                ? 'border-white/10 bg-white/5 hover:border-white/25'
-                                : 'border-slate-200 bg-white hover:border-slate-300 disabled:hover:border-slate-200'
-                          }`}
-                        >
-                          {showResults && (
-                            <div
-                              className={`absolute inset-y-0 left-0 ${
-                                isMyPick
-                                  ? 'bg-emerald-500/20'
-                                  : isDarkArena
-                                    ? 'bg-white/10'
-                                    : 'bg-slate-200/60'
-                              }`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          )}
-                          <div className="relative flex items-center justify-between gap-2">
-                            <span
-                              className={`font-semibold inline-flex items-center gap-1.5 ${
-                                isDarkArena ? 'text-slate-100' : 'text-slate-900'
-                              }`}
-                            >
-                              {isMyPick && <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />}
-                              <span>{opt.label}</span>
-                            </span>
-                            {showResults && (
-                              <span
-                                className={`font-mono text-[11px] font-bold tabular-nums ${
-                                  isDarkArena ? 'text-slate-200' : 'text-slate-700'
-                                }`}
-                              >
-                                {pct}% ({opt.votes})
-                              </span>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <p
-                    className={`text-[11px] font-mono tabular-nums ${
-                      isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                return (
+                  <div
+                    key={poll.id}
+                    className={`p-3.5 rounded-xl border space-y-2.5 ${
+                      isDarkArena
+                        ? 'border-white/10 bg-[#0D1420]'
+                        : 'border-slate-200 bg-slate-50'
                     }`}
                   >
-                    {poll.totalVotes} {isHi ? 'वोट' : `vote${poll.totalVotes === 1 ? '' : 's'}`}
-                    {myVote
-                      ? isHi
-                        ? ' · वोट दर्ज हुआ'
-                        : ' · Vote recorded'
-                      : !isClosed && !customerUser
+                    <div className="flex items-start justify-between gap-2">
+                      <p
+                        className={`text-xs sm:text-sm font-bold ${
+                          isDarkArena ? 'text-white' : 'text-slate-900'
+                        }`}
+                      >
+                        {poll.question}
+                      </p>
+                      <span
+                        className={`px-2 py-0.5 rounded text-[10px] font-semibold uppercase shrink-0 ${
+                          hasWinner
+                            ? isDarkArena
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-emerald-100 text-emerald-800'
+                            : isClosed
+                            ? isDarkArena
+                              ? 'bg-white/10 text-slate-300'
+                              : 'bg-slate-200 text-slate-700'
+                            : isDarkArena
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {hasWinner
+                          ? isHi
+                            ? 'नतीजा घोषित'
+                            : 'RESOLVED'
+                          : isClosed
+                          ? isHi
+                            ? 'बंद'
+                            : 'CLOSED'
+                          : isHi
+                          ? 'खुला'
+                          : 'OPEN'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {poll.options.map((opt) => {
+                        const pct =
+                          poll.totalVotes > 0 ? Math.round((opt.votes / poll.totalVotes) * 100) : 0;
+                        const isMyPick = myVote === opt.id;
+                        const isWinner = hasWinner && poll.correctOptionId === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            disabled={showResults || votingId === poll.id}
+                            onClick={() => handleVote(poll.id, opt.id)}
+                            className={`relative w-full text-left px-3 py-2 rounded-lg border text-xs overflow-hidden transition-colors cursor-pointer disabled:cursor-default ${
+                              isWinner
+                                ? isDarkArena
+                                  ? 'border-emerald-400 bg-emerald-500/15'
+                                  : 'border-emerald-600 bg-emerald-50'
+                                : isMyPick
+                                ? isDarkArena
+                                  ? 'border-emerald-400 bg-emerald-500/15'
+                                  : 'border-emerald-600 bg-emerald-50/70'
+                                : isDarkArena
+                                  ? 'border-white/10 bg-white/5 hover:border-white/25'
+                                  : 'border-slate-200 bg-white hover:border-slate-300 disabled:hover:border-slate-200'
+                            }`}
+                          >
+                            {showResults && (
+                              <div
+                                className={`absolute inset-y-0 left-0 ${
+                                  isWinner || isMyPick
+                                    ? 'bg-emerald-500/20'
+                                    : isDarkArena
+                                      ? 'bg-white/10'
+                                      : 'bg-slate-200/60'
+                                }`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            )}
+                            <div className="relative flex items-center justify-between gap-2">
+                              <span
+                                className={`font-semibold inline-flex items-center gap-1.5 ${
+                                  isDarkArena ? 'text-slate-100' : 'text-slate-900'
+                                }`}
+                              >
+                                {isWinner ? (
+                                  <Trophy className="w-3.5 h-3.5 text-emerald-500" />
+                                ) : isMyPick ? (
+                                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500" />
+                                ) : null}
+                                <span>{opt.label}</span>
+                              </span>
+                              {showResults && (
+                                <span
+                                  className={`font-mono text-[11px] font-bold tabular-nums ${
+                                    isWinner
+                                      ? isDarkArena
+                                        ? 'text-emerald-300'
+                                        : 'text-emerald-800'
+                                      : isDarkArena
+                                      ? 'text-slate-200'
+                                      : 'text-slate-700'
+                                  }`}
+                                >
+                                  {pct}% ({opt.votes})
+                                </span>
+                              )}
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <p
+                      className={`text-[11px] font-mono tabular-nums ${
+                        isDarkArena ? 'text-slate-400' : 'text-slate-500'
+                      }`}
+                    >
+                      {poll.totalVotes} {isHi ? 'वोट' : `vote${poll.totalVotes === 1 ? '' : 's'}`}
+                      {hasWinner && myVote
+                        ? myVote === poll.correctOptionId
+                          ? isHi
+                            ? ' · सही अनुमान!'
+                            : ' · Correct pick!'
+                          : isHi
+                          ? ' · चूक गए'
+                          : ' · Missed'
+                        : myVote
                         ? isHi
-                          ? ' · वोट करने के लिए साइन इन करें'
-                          : ' · Sign in to vote'
-                        : ''}
-                  </p>
-                </div>
-              );
-            })
+                          ? ' · वोट दर्ज हुआ'
+                          : ' · Vote recorded'
+                        : !isClosed && !customerUser
+                          ? isHi
+                            ? ' · वोट करने के लिए साइन इन करें'
+                            : ' · Sign in to vote'
+                          : ''}
+                    </p>
+                  </div>
+                );
+              })}
+            </>
           )}
         </div>
       )}

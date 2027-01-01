@@ -16,6 +16,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
+import { derivePlayerMilestones } from '../../src/utils/playerMilestones';
 import {
   AlertTriangle,
   Award,
@@ -1200,13 +1201,62 @@ export default function VerifiedPlayerProfileScreen() {
 
         {/* TAB: ACHIEVEMENTS */}
         {activeTab === 'achievements' ? (
-          <View style={styles.card}>
-            <View style={styles.cardHeader}>
-              <Medal size={16} color={COLORS.brand} />
-              <Text style={styles.cardTitle}>
-                Verified Achievements ({verifiedAchievements.length})
-              </Text>
-            </View>
+          <View style={{ gap: 12 }}>
+            {(() => {
+              const milestones = derivePlayerMilestones({
+                verified: Boolean(player.uniquePlayerId),
+                matchesCount: cardStats.summary.matchesCount,
+                tournamentsCount: cardStats.summary.tournamentsCount,
+                mvpAwards: (cardStats.summary as { mvpAwards?: number }).mvpAwards,
+                runs: cardStats.cricket.runs || cardStats.summary.runs,
+                wickets: cardStats.cricket.wickets || cardStats.summary.wickets,
+                goals: cardStats.football.goals,
+                raidPoints: cardStats.kabaddi.raidPoints,
+                achievementsCount: verifiedAchievements.length,
+              });
+              if (milestones.length === 0) return null;
+              return (
+                <View style={styles.card}>
+                  <View style={styles.cardHeader}>
+                    <Award size={16} color={COLORS.amber} />
+                    <Text style={styles.cardTitle}>
+                      {tr('Earned Milestones', 'अर्जित माइलस्टोन')} ({milestones.length})
+                    </Text>
+                  </View>
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                    {milestones.map((b) => (
+                      <View
+                        key={b.id}
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 7,
+                          borderRadius: 12,
+                          borderWidth: 1,
+                          borderColor: 'rgba(245, 158, 11, 0.35)',
+                          backgroundColor: 'rgba(245, 158, 11, 0.1)',
+                          minWidth: '46%',
+                          flexGrow: 1,
+                        }}
+                      >
+                        <Text style={{ color: '#FDE68A', fontSize: 12, fontWeight: '700' }}>
+                          {b.label}
+                        </Text>
+                        <Text style={{ color: '#94A3B8', fontSize: 10, marginTop: 2 }}>
+                          {b.detail}
+                        </Text>
+                      </View>
+                    ))}
+                  </View>
+                </View>
+              );
+            })()}
+            <View style={styles.card}>
+              <View style={styles.cardHeader}>
+                <Medal size={16} color={COLORS.brand} />
+                <Text style={styles.cardTitle}>
+                  Verified Achievements ({verifiedAchievements.length})
+                </Text>
+              </View>
             {verifiedAchievements.length === 0 ? (
               <Text style={styles.emptyText}>No verified achievements published yet.</Text>
             ) : (
@@ -1232,6 +1282,7 @@ export default function VerifiedPlayerProfileScreen() {
                 </View>
               ))
             )}
+            </View>
           </View>
         ) : null}
       </ScrollView>

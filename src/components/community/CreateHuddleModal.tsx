@@ -1451,6 +1451,7 @@ export function CreateHuddleModal({
           name: item.name,
           username: item.username || '',
           avatarUrl: item.avatarUrl || '',
+          source: 'all',
         });
       } else {
         // Teams, Academies & Tournaments appear as draggable/style-cycleable/trash-deletable canvas stickers

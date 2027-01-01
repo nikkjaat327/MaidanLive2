@@ -12,12 +12,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router } from 'expo-router';
-import { ArrowLeft, Calendar, Check, MapPin, Plus, Shield, Users, X } from 'lucide-react-native';
+import { ArrowLeft, Bell, Calendar, Check, MapPin, MessageCircle, Plus, Shield, Users, X } from 'lucide-react-native';
 import { useTheme } from '../src/context/ThemeContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { useAuth } from '../src/context/AuthContext';
 import { useToast } from '../src/context/ToastContext';
 import { triggerLightHaptic } from '../src/utils/haptics';
+import { scheduleMatchReminderNotifications } from '../src/utils/matchReminders';
 import {
   groundsApi,
   type ChallengePostType,
@@ -39,6 +40,7 @@ export default function OpenGroundsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [busyId, setBusyId] = useState('');
+  const [remindedIds, setRemindedIds] = useState<Record<string, boolean>>({});
 
   // Post modal
   const [createOpen, setCreateOpen] = useState(false);
@@ -143,6 +145,38 @@ export default function OpenGroundsScreen() {
       showToast(err?.response?.data?.error || tr('Could not process request.', 'कार्रवाई नहीं हो सकी।'), 'err');
     } finally {
       setBusyId('');
+    }
+  };
+
+  const handleMessageUser = (targetUserId: string) => {
+    if (!user) {
+      showToast(tr('Sign in to message.', 'संदेश भेजने के लिए साइन इन करें।'), 'info');
+      router.push('/login' as never);
+      return;
+    }
+    triggerLightHaptic();
+    router.push({ pathname: '/messages', params: { userId: targetUserId } } as never);
+  };
+
+  const handleRemind = async (item: GroundChallengeItem) => {
+    triggerLightHaptic();
+    const res = await scheduleMatchReminderNotifications({
+      id: `ground_${item.id}`,
+      title: `${item.sport} at ${item.groundName}`,
+      matchDate: item.matchDate,
+      tournamentName: `${item.city} · ${item.timeWindow}`,
+    });
+    if (res.scheduled) {
+      setRemindedIds((prev) => ({ ...prev, [item.id]: true }));
+      showToast(
+        tr('Reminder scheduled before match time.', 'मैच से पहले रिमाइंडर सेट हुआ।'),
+        'ok'
+      );
+    } else {
+      showToast(
+        res.reason || tr('Could not schedule notification.', 'रिमाइंडर सेट नहीं हो सका।'),
+        'info'
+      );
     }
   };
 
@@ -323,6 +357,12 @@ export default function OpenGroundsScreen() {
                           {req.status === 'PENDING' ? (
                             <View style={{ flexDirection: 'row', gap: 6 }}>
                               <Pressable
+                                onPress={() => handleMessageUser(req.userId)}
+                                style={[styles.miniBtn, { backgroundColor: colors.surfaceMuted }]}
+                              >
+                                <MessageCircle size={13} color={colors.text} />
+                              </Pressable>
+                              <Pressable
                                 disabled={busyId === `${item.id}:${req.userId}`}
                                 onPress={() => void handleRespond(item.id, req.userId, 'ACCEPT')}
                                 style={[styles.miniBtn, { backgroundColor: '#059669' }]}
@@ -338,9 +378,19 @@ export default function OpenGroundsScreen() {
                               </Pressable>
                             </View>
                           ) : (
-                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: req.status === 'ACCEPTED' ? '#059669' : colors.muted }}>
-                              {req.status}
-                            </Text>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                              {req.status === 'ACCEPTED' ? (
+                                <Pressable
+                                  onPress={() => handleMessageUser(req.userId)}
+                                  style={[styles.miniBtn, { backgroundColor: colors.surfaceMuted }]}
+                                >
+                                  <MessageCircle size={13} color={colors.text} />
+                                </Pressable>
+                              ) : null}
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: req.status === 'ACCEPTED' ? '#059669' : colors.muted }}>
+                                {req.status}
+                              </Text>
+                            </View>
                           )}
                         </View>
                       ))
@@ -349,46 +399,113 @@ export default function OpenGroundsScreen() {
                         {tr('No responses yet.', 'अभी कोई जवाब नहीं आया।')}
                       </Text>
                     )}
+                    <Pressable
+                      onPress={() => void handleRemind(item)}
+                      style={[
+                        styles.secondaryBtn,
+                        {
+                          borderColor: remindedIds[item.id] ? '#059669' : colors.border,
+                          backgroundColor: remindedIds[item.id]
+                            ? 'rgba(5,150,105,0.1)'
+                            : colors.surfaceMuted,
+                        },
+                      ]}
+                    >
+                      <Bell size={13} color={remindedIds[item.id] ? '#059669' : colors.text} />
+                      <Text
+                        style={{
+                          fontSize: 12,
+                          fontWeight: '700',
+                          color: remindedIds[item.id] ? '#059669' : colors.text,
+                        }}
+                      >
+                        {remindedIds[item.id]
+                          ? tr('Reminder Set', 'रिमाइंडर सेट')
+                          : tr('Add Reminder', 'रिमाइंडर जोड़ें')}
+                      </Text>
+                    </Pressable>
                   </View>
                 ) : (
-                  <Pressable
-                    disabled={busyId === item.id || Boolean(item.myRequestStatus) || item.status !== 'OPEN'}
-                    onPress={() => void handleRequest(item)}
-                    style={[
-                      styles.actionBtn,
-                      {
-                        backgroundColor:
-                          item.myRequestStatus === 'ACCEPTED'
-                            ? 'rgba(5,150,105,0.14)'
-                            : item.myRequestStatus || item.status !== 'OPEN'
-                              ? colors.surfaceMuted
-                              : colors.brand,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={{
-                        fontSize: 13,
-                        fontWeight: '800',
-                        color:
-                          item.myRequestStatus === 'ACCEPTED'
-                            ? '#059669'
-                            : item.myRequestStatus || item.status !== 'OPEN'
-                              ? colors.muted
-                              : '#FFFFFF',
-                      }}
+                  <View style={{ gap: 8 }}>
+                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                      <Pressable
+                        onPress={() => handleMessageUser(item.createdBy)}
+                        style={[
+                          styles.secondaryBtn,
+                          { flex: 1, borderColor: colors.border, backgroundColor: colors.surfaceMuted },
+                        ]}
+                      >
+                        <MessageCircle size={14} color={colors.text} />
+                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.text }}>
+                          {tr('Message Host', 'मेज़बान से चैट')}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        onPress={() => void handleRemind(item)}
+                        style={[
+                          styles.secondaryBtn,
+                          {
+                            borderColor: remindedIds[item.id] ? '#059669' : colors.border,
+                            backgroundColor: remindedIds[item.id]
+                              ? 'rgba(5,150,105,0.1)'
+                              : colors.surfaceMuted,
+                            paddingHorizontal: 14,
+                          },
+                        ]}
+                      >
+                        <Bell size={14} color={remindedIds[item.id] ? '#059669' : colors.text} />
+                        <Text
+                          style={{
+                            fontSize: 12.5,
+                            fontWeight: '700',
+                            color: remindedIds[item.id] ? '#059669' : colors.text,
+                          }}
+                        >
+                          {remindedIds[item.id]
+                            ? tr('Set', 'सेट')
+                            : tr('Remind', 'अलर्ट')}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <Pressable
+                      disabled={busyId === item.id || Boolean(item.myRequestStatus) || item.status !== 'OPEN'}
+                      onPress={() => void handleRequest(item)}
+                      style={[
+                        styles.actionBtn,
+                        {
+                          backgroundColor:
+                            item.myRequestStatus === 'ACCEPTED'
+                              ? 'rgba(5,150,105,0.14)'
+                              : item.myRequestStatus || item.status !== 'OPEN'
+                                ? colors.surfaceMuted
+                                : colors.brand,
+                        },
+                      ]}
                     >
-                      {item.myRequestStatus === 'ACCEPTED'
-                        ? tr('Confirmed', 'कन्फर्म')
-                        : item.myRequestStatus === 'PENDING'
-                          ? tr('Request Sent', 'रिक्वेस्ट भेजी गई')
-                          : item.status !== 'OPEN'
-                            ? tr('Closed', 'बंद')
-                            : item.postType === 'OPPONENT_WANTED'
-                              ? tr('Send Challenge', 'चैलेंज भेजें')
-                              : tr('Join Spot', 'सीट लें')}
-                    </Text>
-                  </Pressable>
+                      <Text
+                        style={{
+                          fontSize: 13,
+                          fontWeight: '800',
+                          color:
+                            item.myRequestStatus === 'ACCEPTED'
+                              ? '#059669'
+                              : item.myRequestStatus || item.status !== 'OPEN'
+                                ? colors.muted
+                                : '#FFFFFF',
+                        }}
+                      >
+                        {item.myRequestStatus === 'ACCEPTED'
+                          ? tr('Confirmed', 'कन्फर्म')
+                          : item.myRequestStatus === 'PENDING'
+                            ? tr('Request Sent', 'रिक्वेस्ट भेजी गई')
+                            : item.status !== 'OPEN'
+                              ? tr('Closed', 'बंद')
+                              : item.postType === 'OPPONENT_WANTED'
+                                ? tr('Send Challenge', 'चैलेंज भेजें')
+                                : tr('Join Spot', 'सीट लें')}
+                      </Text>
+                    </Pressable>
+                  </View>
                 )}
               </View>
             );
@@ -513,6 +630,16 @@ const styles = StyleSheet.create({
   ownerWrap: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 8 },
   reqName: { fontSize: 13, fontWeight: '700', flex: 1 },
   miniBtn: { width: 34, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
+  secondaryBtn: {
+    minHeight: 38,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+  },
   actionBtn: {
     minHeight: 44,
     borderRadius: 12,

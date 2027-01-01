@@ -26,7 +26,16 @@ export interface MatchPollItem {
   totalVotes: number;
   myVoteOptionId?: string | null;
   hasVoted?: boolean;
+  isPredictionPoll?: boolean;
+  correctOptionId?: string;
+  resolvedAt?: string | null;
   createdAt?: string;
+}
+
+export interface PredictionStreakSummary {
+  correctPicks: number;
+  totalResolved: number;
+  currentStreak: number;
 }
 
 export const matchApi = {
@@ -85,5 +94,14 @@ export const matchApi = {
       { optionId }
     );
     return data.poll;
+  },
+
+  async getMyPredictionStreak(): Promise<PredictionStreakSummary> {
+    const { data } = await customerApi.get<Partial<PredictionStreakSummary>>('/polls/my-streak');
+    return {
+      correctPicks: Number(data?.correctPicks) || 0,
+      totalResolved: Number(data?.totalResolved) || 0,
+      currentStreak: Number(data?.currentStreak) || 0,
+    };
   },
 };

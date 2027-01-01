@@ -185,8 +185,8 @@ const matchMemorySchema = new Schema<IMatchMemory>(
     teamBScoreLabel: { type: String, trim: true, default: '', maxlength: 60 },
     resultSummary: { type: String, trim: true, default: '', maxlength: 260 },
     createdByUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
-    mediaItems: { type: [Schema.Types.Mixed], default: [] },
-    achievements: { type: [Schema.Types.Mixed], default: [] },
+    mediaItems: { type: [Schema.Types.Mixed] as any, default: [] },
+    achievements: { type: [Schema.Types.Mixed] as any, default: [] },
     isPublic: { type: Boolean, default: true, index: true },
   },
   { timestamps: true }

@@ -868,7 +868,7 @@ export function UserProfilePage() {
               <AppImage
                 src={bannerImageSrc}
                 alt={`${profile.name} cover`}
-                variant="banner"
+                variant="generic"
                 maxWidth={1280}
                 showSkeleton={false}
                 loading="eager"

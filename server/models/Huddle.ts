@@ -236,7 +236,7 @@ const huddleSchema = new Schema<IHuddle>(
       default: [],
     },
     interactiveStickers: {
-      type: [Schema.Types.Mixed],
+      type: [Schema.Types.Mixed] as any,
       default: [],
     },
     replayGroupId: { type: String, trim: true, default: '', index: true },

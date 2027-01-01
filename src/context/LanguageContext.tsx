@@ -230,8 +230,6 @@ const TRANSLATIONS: Record<string, { en: string; hi: string }> = {
   'live.resumeVideo': { en: 'Resume Video', hi: 'वीडियो चलाएं' },
   'home.upcomingToday': { en: 'Upcoming Today', hi: 'आज के आगामी मैच' },
   'home.seeAll': { en: 'See All', hi: 'सभी देखें' },
-  'home.remindMe': { en: 'Remind Me', hi: 'रिमाइंडर' },
-  'home.reminded': { en: 'Reminded', hi: 'याद दिलाएंगे' },
   'match.tabScorecard': { en: 'Scorecard', hi: 'स्कोरकार्ड' },
   'match.tabCommentary': { en: 'Commentary', hi: 'कमेंट्री' },
   'match.tabRaids': { en: 'Raids', hi: 'रेड' },

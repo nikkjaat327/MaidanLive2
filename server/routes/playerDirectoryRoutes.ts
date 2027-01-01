@@ -2993,7 +2993,7 @@ router.get(
             ? [{ entityType: 'PLAYER_ACHIEVEMENT', entityId: { $in: achIdStrings } }]
             : []),
         ],
-      })
+      } as any)
         .sort({ createdAt: -1 })
         .limit(100)
         .lean();
@@ -3345,7 +3345,7 @@ router.post(
         dedupeKey: `player-review-${profile._id.toString()}-${decision}-${Date.now()}`,
         metadata: {
           uniquePlayerId: profile.uniquePlayerId || '',
-          hasVerificationBadge: hasBadgeAfter,
+          hasVerificationBadge: String(hasBadgeAfter),
         },
       });
 

@@ -946,7 +946,6 @@ router.get(
       const userObjId = new mongoose.Types.ObjectId(String(req.user!._id));
       const userIdStr = String(req.user!._id);
       const resolved = await Poll.find({
-        isPredictionPoll: true,
         correctOptionId: { $ne: '' },
         'voters.userId': userObjId,
       })

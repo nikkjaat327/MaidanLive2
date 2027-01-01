@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Calendar, Check, MapPin, Plus, Shield, Users, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { Bell, Calendar, Check, MapPin, MessageCircle, Plus, Shield, Users, X } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
 import {
   groundsService,
@@ -8,6 +9,58 @@ import {
 } from '../../services/grounds/groundsService.ts';
 
 const SPORTS = ['All', 'Cricket', 'Football', 'Kabaddi', 'Volleyball', 'Badminton', 'Basketball'];
+
+function formatIcsDate(date: Date): string {
+  return date.toISOString().replace(/[-:]/g, '').split('.')[0] + 'Z';
+}
+
+function escapeIcs(text: string): string {
+  return text.replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
+}
+
+function downloadGroundReminderIcs(item: GroundChallengeItem): void {
+  const start = new Date(item.matchDate);
+  if (Number.isNaN(start.getTime())) return;
+  const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
+  const title = `${item.sport}: ${item.groundName}`;
+  const desc = [
+    item.postType === 'OPPONENT_WANTED' ? 'Friendly match challenge' : 'Fill-in player session',
+    item.timeWindow ? `Time: ${item.timeWindow}` : '',
+    item.teamName ? `Host: ${item.teamName}` : `Host: ${item.creatorName}`,
+    item.notes || '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const ics = [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//MaidanLive//Open Grounds//EN',
+    'BEGIN:VEVENT',
+    `UID:ground-${item.id}@maidanlive`,
+    `DTSTAMP:${formatIcsDate(new Date())}`,
+    `DTSTART:${formatIcsDate(start)}`,
+    `DTEND:${formatIcsDate(end)}`,
+    `SUMMARY:${escapeIcs(title)}`,
+    `LOCATION:${escapeIcs(`${item.groundName}, ${item.city}`)}`,
+    `DESCRIPTION:${escapeIcs(desc)}`,
+    'BEGIN:VALARM',
+    'TRIGGER:-PT30M',
+    'ACTION:DISPLAY',
+    `DESCRIPTION:${escapeIcs(`Reminder: ${title}`)}`,
+    'END:VALARM',
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  const blob = new Blob([ics], { type: 'text/calendar;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `maidanlive-${item.sport.toLowerCase()}-${item.id.slice(-6)}.ics`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
 
 export function OpenGroundsPage() {
   const { customerUser } = useAuth();
@@ -434,6 +487,13 @@ export function OpenGroundsPage() {
                             </div>
                             {req.status === 'PENDING' ? (
                               <div className="flex items-center gap-1.5 shrink-0">
+                                <Link
+                                  to={`/messages?userId=${encodeURIComponent(req.userId)}`}
+                                  className="inline-flex items-center justify-center rounded-lg bg-slate-100 hover:bg-slate-200 px-2 py-1 text-[11px] font-bold text-slate-700"
+                                  title={`Message ${req.userName}`}
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                </Link>
                                 <button
                                   type="button"
                                   disabled={busyId === `${item.id}:${req.userId}`}
@@ -452,9 +512,19 @@ export function OpenGroundsPage() {
                                 </button>
                               </div>
                             ) : (
-                              <span className={`font-bold ${req.status === 'ACCEPTED' ? 'text-emerald-700' : 'text-slate-400'}`}>
-                                {req.status}
-                              </span>
+                              <div className="flex items-center gap-2 shrink-0">
+                                {req.status === 'ACCEPTED' && (
+                                  <Link
+                                    to={`/messages?userId=${encodeURIComponent(req.userId)}`}
+                                    className="inline-flex items-center gap-1 rounded-lg bg-slate-100 hover:bg-slate-200 px-2 py-1 text-[11px] font-bold text-slate-700"
+                                  >
+                                    <MessageCircle className="w-3 h-3" /> Chat
+                                  </Link>
+                                )}
+                                <span className={`font-bold ${req.status === 'ACCEPTED' ? 'text-emerald-700' : 'text-slate-400'}`}>
+                                  {req.status}
+                                </span>
+                              </div>
                             )}
                           </div>
                         ))}
@@ -462,19 +532,54 @@ export function OpenGroundsPage() {
                     ) : (
                       <p className="text-xs text-slate-500">No responses yet.</p>
                     )}
-                    {item.status !== 'CLOSED' && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
                       <button
                         type="button"
-                        disabled={busyId === `close:${item.id}`}
-                        onClick={() => void handleClose(item.id)}
-                        className="text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                        onClick={() => {
+                          downloadGroundReminderIcs(item);
+                          flash('Calendar reminder downloaded.');
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 cursor-pointer"
                       >
-                        Close Opening
+                        <Bell className="w-3.5 h-3.5" />
+                        <span>Add Reminder</span>
                       </button>
-                    )}
+                      {item.status !== 'CLOSED' && (
+                        <button
+                          type="button"
+                          disabled={busyId === `close:${item.id}`}
+                          onClick={() => void handleClose(item.id)}
+                          className="text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                        >
+                          Close Opening
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ) : (
-                  <div className="pt-2 border-t border-slate-100 flex items-center justify-end">
+                  <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      {customerUser && (
+                        <Link
+                          to={`/messages?userId=${encodeURIComponent(item.createdBy)}`}
+                          className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 transition"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          <span>Message Host</span>
+                        </Link>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          downloadGroundReminderIcs(item);
+                          flash('Calendar reminder downloaded.');
+                        }}
+                        className="min-h-[38px] inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700 cursor-pointer transition"
+                      >
+                        <Bell className="w-3.5 h-3.5" />
+                        <span>Remind</span>
+                      </button>
+                    </div>
                     <button
                       type="button"
                       disabled={

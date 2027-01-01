@@ -624,10 +624,10 @@ router.post('/community/huddles/replay', authenticate, async (req: Authenticated
       const it = validItems[i];
       const doc: any = await Huddle.create({
         authorUserId: req.user!._id,
-        mediaType: it.mediaType,
+        mediaType: it.mediaType as 'image' | 'video' | 'text',
         mediaUrl: it.mediaUrl,
         mediaPublicId: '', // Do not delete source library asset on expiry
-        mediaResourceType: it.mediaType,
+        mediaResourceType: (it.mediaType === 'video' ? 'video' : it.mediaType === 'image' ? 'image' : '') as '' | 'image' | 'video',
         thumbnailUrl: it.thumbnailUrl || (it.mediaType === 'video' ? deriveServerVideoThumbnailUrl(it.mediaUrl) : ''),
         durationSeconds: it.durationSeconds,
         caption: it.caption,

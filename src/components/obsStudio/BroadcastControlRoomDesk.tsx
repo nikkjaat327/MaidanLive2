@@ -365,7 +365,7 @@ export function BroadcastControlRoomDesk({
 
   // Sport & period state (ObsStudioMatchSummary uses gameName)
   const rawMatchSport =
-    (matchStream as LiveStreamData | null)?.sportType ||
+    (matchStream as (LiveStreamData & { sportType?: string }) | null)?.sportType ||
     (matchStream as ObsStudioMatchSummary | null)?.gameName ||
     liveScore?.sportType;
   const detectedSport = normalizeSportKey(rawMatchSport);

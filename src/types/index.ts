@@ -912,7 +912,15 @@ export interface PollData {
   userVotedOptionId?: string | null;
   status: 'OPEN' | 'CLOSED';
   isPredictionPoll?: boolean;
+  correctOptionId?: string;
+  resolvedAt?: string | null;
   createdAt: string;
+}
+
+export interface PredictionStreakData {
+  correctPicks: number;
+  totalResolved: number;
+  currentStreak: number;
 }
 
 export interface NotificationData {

@@ -171,6 +171,31 @@ export const engagementService = {
     return data.poll;
   },
 
+  async resolvePoll(pollId: string, correctOptionId: string): Promise<PollData> {
+    const { data } = await adminApi.patch<{ poll: PollData }>(
+      `/polls/${encodeURIComponent(pollId)}/resolve`,
+      { correctOptionId }
+    );
+    return data.poll;
+  },
+
+  async getMyPredictionStreak(): Promise<{
+    correctPicks: number;
+    totalResolved: number;
+    currentStreak: number;
+  }> {
+    const { data } = await customerApi.get<{
+      correctPicks: number;
+      totalResolved: number;
+      currentStreak: number;
+    }>('/polls/my-streak');
+    return {
+      correctPicks: Number(data?.correctPicks) || 0,
+      totalResolved: Number(data?.totalResolved) || 0,
+      currentStreak: Number(data?.currentStreak) || 0,
+    };
+  },
+
   // Team Following
   async followTeam(
     teamId: string

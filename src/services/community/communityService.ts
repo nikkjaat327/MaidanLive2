@@ -1,6 +1,6 @@
 import { adminApi, customerApi, publicApi } from '../api/httpClient.ts';
 import type { SportOption } from '../../constants/sports.ts';
-import type { TeamSquadLimits } from '../../types/index.ts';
+import type { PlayerData, TeamSquadLimits } from '../../types/index.ts';
 
 export type TeamRoleInTeam =
   | 'CAPTAIN'
