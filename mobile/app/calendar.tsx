@@ -41,9 +41,13 @@ import {
   resolveMatchStatus,
 } from '../src/utils/matchStatus';
 import {
+  cancelMatchReminderNotifications,
   loadSavedMatchReminders,
   saveMatchReminders,
+  scheduleMatchReminderNotifications,
 } from '../src/utils/matchReminders';
+import { useToast } from '../src/context/ToastContext';
+import { triggerLightHaptic } from '../src/utils/haptics';
 import { openLocationInMaps } from '../src/utils/mapLink';
 import {
   LiveBroadcastCard,
@@ -89,6 +93,7 @@ function buildQuickDates(days = 14): { key: string; weekday: string; day: string
 export default function CalendarScreen() {
   const { COLORS } = useThemedColors();
   const { tr } = useLanguage();
+  const { showToast } = useToast();
   const styles = useScreenStyles();
   const [dateTab, setDateTab] = useState<DateRangeTab>('all');
   const [customDate, setCustomDate] = useState(() => toLocalDateKey(new Date()));
@@ -105,14 +110,6 @@ export default function CalendarScreen() {
     void loadSavedMatchReminders().then(setReminders);
   }, []);
 
-  const toggleReminder = useCallback((id: string) => {
-    setReminders((prev) => {
-      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
-      void saveMatchReminders(next);
-      return next;
-    });
-  }, []);
-
   const streamsQuery = useQuery({
     queryKey: ['calendar', 'streams'],
     queryFn: () => homeApi.getStreams({ limit: 100 }),
@@ -127,6 +124,47 @@ export default function CalendarScreen() {
 
   const { refetch: refetchStreams } = streamsQuery;
   const { refetch: refetchTournaments } = tournamentsQuery;
+
+  const toggleReminder = useCallback(
+    (id: string) => {
+      triggerLightHaptic();
+      const targetStream = (streamsQuery.data ?? []).find((s) => s.id === id);
+      const isRemoving = reminders.includes(id);
+      const next = isRemoving ? reminders.filter((x) => x !== id) : [id, ...reminders];
+      setReminders(next);
+      void saveMatchReminders(next);
+
+      if (isRemoving) {
+        void cancelMatchReminderNotifications(id);
+        showToast(tr('Match reminder removed.', 'मैच रिमाइंडर हटा दिया गया।'), 'ok', 2000);
+        return;
+      }
+
+      if (targetStream) {
+        const title =
+          targetStream.matchTitle ||
+          [targetStream.teamAName, targetStream.teamBName].filter(Boolean).join(' vs ') ||
+          'Upcoming Match';
+        void scheduleMatchReminderNotifications({
+          id: targetStream.id,
+          title,
+          matchDate: targetStream.matchDate,
+          tournamentName: targetStream.tournamentName,
+        }).then((res) => {
+          if (res.scheduled) {
+            showToast(
+              tr('Alert set for 15 min before kickoff!', 'किक-ऑफ से 15 मिनट पहले अलर्ट सेट!'),
+              'ok',
+              2400
+            );
+          } else {
+            showToast(res.reason || tr('Reminder saved.', 'रिमाइंडर सहेजा गया।'), 'ok', 2400);
+          }
+        });
+      }
+    },
+    [reminders, streamsQuery.data, showToast, tr]
+  );
 
   useEffect(() => {
     const socket = getSocketClient();
@@ -158,11 +196,41 @@ export default function CalendarScreen() {
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refetchStreams(), refetchTournaments()]);
+      const [streamsRes] = await Promise.all([refetchStreams(), refetchTournaments()]);
+      const latestStreams = streamsRes.data ?? [];
+      if (latestStreams.length > 0 && reminders.length > 0) {
+        const upcomingSaved = latestStreams.filter(
+          (s) => reminders.includes(s.id) && s.matchDate && new Date(s.matchDate).getTime() > Date.now()
+        );
+        await Promise.all(
+          upcomingSaved.slice(0, 12).map((s) => {
+            const title =
+              s.matchTitle ||
+              [s.teamAName, s.teamBName].filter(Boolean).join(' vs ') ||
+              'Upcoming Match';
+            return scheduleMatchReminderNotifications({
+              id: s.id,
+              title,
+              matchDate: s.matchDate,
+              tournamentName: s.tournamentName,
+            });
+          })
+        );
+        if (upcomingSaved.length > 0) {
+          showToast(
+            tr(
+              `Fixtures & ${upcomingSaved.length} alert(s) synced`,
+              `फ़िक्स्चर और ${upcomingSaved.length} अलर्ट सिंक हो गए`
+            ),
+            'ok',
+            2200
+          );
+        }
+      }
     } finally {
       setRefreshing(false);
     }
-  }, [refetchStreams, refetchTournaments]);
+  }, [refetchStreams, refetchTournaments, reminders, showToast, tr]);
 
   const streams = streamsQuery.data ?? [];
   const tournaments = tournamentsQuery.data ?? [];

@@ -16,6 +16,7 @@ import { ResizeMode, Video } from "expo-av";
 import { WebView } from "react-native-webview";
 import {
   Maximize2,
+  Minimize2,
   Pause,
   Play,
   Volume2,
@@ -71,6 +72,7 @@ export function FloatingMiniPlayer() {
   const pathname = usePathname() || "/";
 
   const [dismissing, setDismissing] = useState(false);
+  const [compactPill, setCompactPill] = useState(false);
 
   const isSameMatchRoute =
     Boolean(session?.matchId) && pathname === `/match/${session?.matchId}`;
@@ -92,13 +94,14 @@ export function FloatingMiniPlayer() {
     pos.setValue({ x: clampedX, y: clampedY });
   }, [maxX, minY, maxY, pos]);
 
-  // Reset dismissal state when a new session appears
+  // Reset dismissal & pill state when a new session appears
   useEffect(() => {
     if (session) {
       setDismissing(false);
+      setCompactPill(false);
       opacity.setValue(1);
     }
-  }, [session, opacity]);
+  }, [session?.matchId, opacity]);
 
   // Keep minimized score ticker live via match socket
   useEffect(() => {
@@ -218,6 +221,7 @@ export function FloatingMiniPlayer() {
       {...panResponder.panHandlers}
       style={[
         styles.wrapper,
+        compactPill && styles.pillWrapper,
         {
           backgroundColor: cardBg,
           borderColor: colors.borderStrong || colors.border,
@@ -226,6 +230,54 @@ export function FloatingMiniPlayer() {
         },
       ]}
     >
+      {compactPill ? (
+        <View style={styles.pillRow}>
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              setCompactPill(false);
+            }}
+            style={styles.pillMain}
+            accessibilityRole="button"
+            accessibilityLabel={`Expand live score for ${session.title}`}
+          >
+            {session.isLive ? <View style={styles.pillLiveDot} /> : null}
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={[styles.pillTitle, { color: colors.text }]} numberOfLines={1}>
+                {session.scoreText || session.title}
+              </Text>
+              {session.scoreText ? (
+                <Text
+                  style={[styles.pillSub, { color: colors.muted || "#94A3B8" }]}
+                  numberOfLines={1}
+                >
+                  {session.title}
+                </Text>
+              ) : null}
+            </View>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              expandMiniPlayer();
+            }}
+            hitSlop={8}
+            style={[styles.pillIconBtn, { backgroundColor: `${colors.brand || "#EA580C"}22` }]}
+            accessibilityLabel="Open full match"
+          >
+            <Maximize2 size={13} color={colors.brand || "#EA580C"} />
+          </Pressable>
+          <Pressable
+            onPress={handleDismiss}
+            hitSlop={8}
+            style={styles.pillIconBtn}
+            accessibilityLabel="Close live score pill"
+          >
+            <X size={13} color={colors.muted || "#94A3B8"} />
+          </Pressable>
+        </View>
+      ) : (
+        <>
       {/* Video area */}
       <Pressable
         onPress={() => {
@@ -289,6 +341,18 @@ export function FloatingMiniPlayer() {
             ) : null}
           </View>
           <View style={styles.topActions}>
+            <Pressable
+              onPress={(e) => {
+                e.stopPropagation();
+                triggerLightHaptic();
+                setCompactPill(true);
+              }}
+              hitSlop={10}
+              style={styles.iconCircle}
+              accessibilityLabel="Collapse to live score pill"
+            >
+              <Minimize2 size={12} color="#FFFFFF" />
+            </Pressable>
             <Pressable
               onPress={(e) => {
                 e.stopPropagation();
@@ -409,6 +473,8 @@ export function FloatingMiniPlayer() {
           <Maximize2 size={11} color={colors.brand || "#EA580C"} />
         </View>
       </Pressable>
+        </>
+      )}
     </Animated.View>
   );
 }
@@ -566,5 +632,48 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
+  },
+  pillWrapper: {
+    width: MINI_W,
+    borderRadius: 24,
+  },
+  pillRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 6,
+    minHeight: 48,
+  },
+  pillMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    minWidth: 0,
+  },
+  pillLiveDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: "#EF4444",
+    flexShrink: 0,
+  },
+  pillTitle: {
+    fontSize: 12,
+    fontWeight: "800",
+    fontVariant: ["tabular-nums"],
+  },
+  pillSub: {
+    fontSize: 10,
+    fontWeight: "600",
+  },
+  pillIconBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "rgba(148,163,184,0.16)",
   },
 });

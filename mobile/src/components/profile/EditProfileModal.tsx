@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Modal,
@@ -147,6 +146,7 @@ export function EditProfileModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [discardConfirm, setDiscardConfirm] = useState(false);
+  const [pendingPrivacyChange, setPendingPrivacyChange] = useState<boolean | null>(null);
 
   const danger = (colors as any).danger || (isDark ? "#FCA5A5" : "#DC2626");
   const dangerSoft =
@@ -1021,29 +1021,7 @@ export function EditProfileModal({
                   value={isPrivate}
                   onValueChange={(nextVal) => {
                     triggerLightHaptic();
-                    Alert.alert(
-                      nextVal
-                        ? tr("Switch to Private Account?", "प्राइवेट अकाउंट पर स्विच करें?")
-                        : tr("Switch to Public Account?", "पब्लिक अकाउंट पर स्विच करें?"),
-                      nextVal
-                        ? tr(
-                            "Existing followers stay connected. New followers must send a request for your approval before viewing your posts, reels, Huddles, and lists.",
-                            "मौजूदा फ़ॉलोअर्स बने रहेंगे। नए फ़ॉलोअर्स को आपकी पोस्ट, रील्स और लिस्ट देखने से पहले अनुमति लेनी होगी।",
-                          )
-                        : tr(
-                            "Anyone on MaidanLive will be able to follow you immediately and view your content and follower lists.",
-                            "MaidanLive पर कोई भी आपको तुरंत फ़ॉलो कर सकेगा और आपकी सामग्री देख सकेगा।",
-                          ),
-                      [
-                        { text: tr("Cancel", "रद्द करें"), style: "cancel" },
-                        {
-                          text: nextVal
-                            ? tr("Make Private", "प्राइवेट करें")
-                            : tr("Make Public", "पब्लिक करें"),
-                          onPress: () => setIsPrivate(nextVal),
-                        },
-                      ],
-                    );
+                    setPendingPrivacyChange(nextVal);
                   }}
                   trackColor={{
                     false: isDark ? "#334155" : "#CBD5E1",
@@ -1171,6 +1149,112 @@ export function EditProfileModal({
           </Pressable>
         </KeyboardAvoidingView>
       </Pressable>
+
+      {pendingPrivacyChange !== null ? (
+        <Pressable
+          onPress={() => setPendingPrivacyChange(null)}
+          style={{
+            position: "absolute",
+            top: 0,
+            right: 0,
+            bottom: 0,
+            left: 0,
+            backgroundColor: "rgba(2,6,23,0.62)",
+            justifyContent: "flex-end",
+          }}
+        >
+          <Pressable
+            onPress={() => {}}
+            style={{
+              backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
+              borderTopLeftRadius: 24,
+              borderTopRightRadius: 24,
+              borderTopWidth: 1,
+              borderTopColor: colors.border,
+              paddingHorizontal: 18,
+              paddingTop: 10,
+              paddingBottom: 24,
+              gap: 10,
+            }}
+          >
+            <View
+              style={{
+                width: 42,
+                height: 4,
+                borderRadius: 99,
+                backgroundColor: isDark ? "#475569" : "#CBD5E1",
+                alignSelf: "center",
+                marginBottom: 4,
+              }}
+            />
+            <Text
+              style={{
+                fontSize: 17,
+                fontWeight: "800",
+                color: colors.text,
+                textAlign: "center",
+              }}
+            >
+              {pendingPrivacyChange
+                ? tr("Switch to Private Account?", "प्राइवेट अकाउंट पर स्विच करें?")
+                : tr("Switch to Public Account?", "पब्लिक अकाउंट पर स्विच करें?")}
+            </Text>
+            <Text
+              style={{
+                fontSize: 13,
+                lineHeight: 19,
+                color: colors.muted,
+                textAlign: "center",
+                marginBottom: 4,
+              }}
+            >
+              {pendingPrivacyChange
+                ? tr(
+                    "Existing followers stay connected. New followers must send a request for your approval before viewing your posts, reels, Huddles, and lists.",
+                    "मौजूदा फ़ॉलोअर्स बने रहेंगे। नए फ़ॉलोअर्स को आपकी पोस्ट, रील्स और लिस्ट देखने से पहले अनुमति लेनी होगी।",
+                  )
+                : tr(
+                    "Anyone on MaidanLive will be able to follow you immediately and view your content and follower lists.",
+                    "MaidanLive पर कोई भी आपको तुरंत फ़ॉलो कर सकेगा और आपकी सामग्री देख सकेगा।",
+                  )}
+            </Text>
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                setIsPrivate(pendingPrivacyChange);
+                setPendingPrivacyChange(null);
+              }}
+              style={{
+                minHeight: 48,
+                borderRadius: 12,
+                backgroundColor: colors.brand,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text style={{ color: "#FFFFFF", fontSize: 14.5, fontWeight: "800" }}>
+                {pendingPrivacyChange
+                  ? tr("Make Private", "प्राइवेट करें")
+                  : tr("Make Public", "पब्लिक करें")}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setPendingPrivacyChange(null)}
+              style={{
+                minHeight: 48,
+                borderRadius: 12,
+                backgroundColor: colors.surfaceMuted,
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              <Text style={{ color: colors.text, fontSize: 14.5, fontWeight: "700" }}>
+                {tr("Cancel", "रद्द करें")}
+              </Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      ) : null}
     </Modal>
   );
 }

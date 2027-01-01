@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Image,
   KeyboardAvoidingView,
   Linking,
@@ -59,31 +58,21 @@ export function MediaComposerModal({
   const { colors } = useTheme();
   const { tr } = useLanguage();
   const [captionFocused, setCaptionFocused] = useState(false);
+  const [discardSheetOpen, setDiscardSheetOpen] = useState(false);
   const videoRef = useRef<Video>(null);
 
-  // Reset focus when modal closes
+  // Reset focus and sheet when modal closes
   useEffect(() => {
-    if (!media) setCaptionFocused(false);
+    if (!media) {
+      setCaptionFocused(false);
+      setDiscardSheetOpen(false);
+    }
   }, [media]);
 
   const handleCancel = () => {
     if (sending) return;
     if (caption.trim().length > 0) {
-      Alert.alert(
-        tr("Discard this media?", "यह मीडिया हटाएं?"),
-        tr("Your caption will be lost.", "आपका कैप्शन खो जाएगा।"),
-        [
-          {
-            text: tr("Keep editing", "एडिट जारी रखें"),
-            style: "cancel",
-          },
-          {
-            text: tr("Discard", "हटाएं"),
-            style: "destructive",
-            onPress: onCancel,
-          },
-        ],
-      );
+      setDiscardSheetOpen(true);
     } else {
       onCancel();
     }
@@ -218,6 +207,42 @@ export function MediaComposerModal({
               </Pressable>
             </View>
           </KeyboardAvoidingView>
+
+          {discardSheetOpen ? (
+            <Pressable
+              onPress={() => setDiscardSheetOpen(false)}
+              style={styles.sheetOverlay}
+            >
+              <Pressable onPress={() => {}} style={styles.confirmSheet}>
+                <View style={styles.sheetHandle} />
+                <Text style={styles.sheetTitle}>
+                  {tr("Discard this media?", "यह मीडिया हटाएं?")}
+                </Text>
+                <Text style={styles.sheetSub}>
+                  {tr("Your caption will be lost.", "आपका कैप्शन खो जाएगा।")}
+                </Text>
+                <Pressable
+                  onPress={() => {
+                    setDiscardSheetOpen(false);
+                    onCancel();
+                  }}
+                  style={[styles.sheetBtn, styles.sheetBtnDestructive]}
+                >
+                  <Text style={styles.sheetBtnDestructiveText}>
+                    {tr("Discard", "हटाएं")}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => setDiscardSheetOpen(false)}
+                  style={[styles.sheetBtn, styles.sheetBtnCancel]}
+                >
+                  <Text style={styles.sheetBtnCancelText}>
+                    {tr("Keep editing", "एडिट जारी रखें")}
+                  </Text>
+                </Pressable>
+              </Pressable>
+            </Pressable>
+          ) : null}
         </SafeAreaView>
       </View>
     </Modal>
@@ -564,5 +589,63 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     textAlign: "center",
     lineHeight: 19,
+  },
+  sheetOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(2,6,23,0.68)",
+    justifyContent: "flex-end",
+  },
+  confirmSheet: {
+    backgroundColor: "#0F172A",
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(255,255,255,0.14)",
+    paddingHorizontal: 18,
+    paddingBottom: 24,
+    paddingTop: 10,
+    gap: 10,
+  },
+  sheetHandle: {
+    width: 42,
+    height: 4,
+    borderRadius: 99,
+    backgroundColor: "rgba(255,255,255,0.3)",
+    alignSelf: "center",
+    marginBottom: 6,
+  },
+  sheetTitle: {
+    color: "#FFFFFF",
+    fontSize: 17,
+    fontWeight: "800",
+    textAlign: "center",
+  },
+  sheetSub: {
+    color: "rgba(255,255,255,0.7)",
+    fontSize: 13,
+    textAlign: "center",
+    marginBottom: 4,
+  },
+  sheetBtn: {
+    minHeight: 48,
+    borderRadius: 12,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheetBtnDestructive: {
+    backgroundColor: "#DC2626",
+  },
+  sheetBtnDestructiveText: {
+    color: "#FFFFFF",
+    fontSize: 14.5,
+    fontWeight: "800",
+  },
+  sheetBtnCancel: {
+    backgroundColor: "rgba(255,255,255,0.12)",
+  },
+  sheetBtnCancelText: {
+    color: "#FFFFFF",
+    fontSize: 14.5,
+    fontWeight: "700",
   },
 });
