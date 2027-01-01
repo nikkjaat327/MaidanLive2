@@ -40,6 +40,7 @@ import directChatRoutes from './server/routes/directChatRoutes.ts';
 import teamOpsRoutes from './server/routes/teamOpsRoutes.ts';
 import teamSocialRoutes from './server/routes/teamSocialRoutes.ts';
 import socialModerationRoutes from './server/routes/socialModerationRoutes.ts';
+import groundChallengeRoutes from './server/routes/groundChallengeRoutes.ts';
 import pushRoutes from './server/routes/pushRoutes.ts';
 import { initObsControllerBridge } from './server/services/obsControllerService.ts';
 import { initAdScheduleEngine, stopAdScheduleEngine } from './server/services/broadcastAdScheduleService.ts';
@@ -690,6 +691,7 @@ async function startServer() {
   app.use('/api', socialProfileRoutes);
   app.use('/api', directChatRoutes);
   app.use('/api', socialModerationRoutes);
+  app.use('/api', groundChallengeRoutes);
   app.use('/api', pushRoutes);
 
   // API 404 handler (never return index.html for unknown /api routes)

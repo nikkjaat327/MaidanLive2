@@ -550,6 +550,7 @@ export function LiveBroadcastView({
   const [statusCardOpen, setStatusCardOpen] = useState(false);
   const handleCloseStatusCard = useCallback(() => setStatusCardOpen(false), []);
   const [revealedSpoiler, setRevealedSpoiler] = useState(false);
+  const [recapCopied, setRecapCopied] = useState(false);
   const [highlightFilter, setHighlightFilter] = useState<'all' | 'wickets_goals' | 'boundaries' | 'turning'>('all');
   const { spoilerFree } = useSpoilerFreeMode();
   const { isReminded, toggleReminder } = useMatchReminders();
@@ -2490,6 +2491,40 @@ export function LiveBroadcastView({
               )}
               <BroadcastSportStrip broadcast={broadcast} />
               <RecentEventsStrip stream={stream} score={score} history={history} />
+              {(score?.tossWinner || broadcast.status === 'ENDED' || broadcast.status === 'LIVE') && (
+                <div className="mx-3 lg:mx-0 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <p className="text-xs font-medium text-slate-700 truncate">
+                    {score?.tossWinner
+                      ? `Toss: ${score.tossWinner === 'A' ? broadcast.teamA.name : broadcast.teamB.name}${score.tossDecision ? ` elected to ${score.tossDecision}` : ' won toss'}`
+                      : `${broadcast.teamA.name} vs ${broadcast.teamB.name} · ${broadcast.sport}`}
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const tossLine = score?.tossWinner
+                        ? `Toss: ${score.tossWinner === 'A' ? broadcast.teamA.name : broadcast.teamB.name}${score.tossDecision ? ` (${score.tossDecision})` : ''}`
+                        : '';
+                      const summary = [
+                        broadcast.tournamentName || 'MaidanLive Match Recap',
+                        `${broadcast.teamA.name} ${broadcast.teamA.primaryText || ''}`.trim() +
+                          ' vs ' +
+                          `${broadcast.teamB.primaryText || ''} ${broadcast.teamB.name}`.trim(),
+                        tossLine,
+                        score?.finalSummary || score?.resultDescription || '',
+                      ]
+                        .filter(Boolean)
+                        .join('\n');
+                      void navigator.clipboard?.writeText(summary).catch(() => {});
+                      setRecapCopied(true);
+                      window.setTimeout(() => setRecapCopied(false), 2000);
+                    }}
+                    className="whitespace-nowrap shrink-0 inline-flex items-center gap-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 px-3 py-1.5 text-xs font-bold text-slate-800 cursor-pointer transition"
+                  >
+                    {recapCopied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Share2 className="w-3.5 h-3.5" />}
+                    <span>{recapCopied ? (isHi ? 'कॉपी हुआ' : 'Copied Recap') : (isHi ? 'सारांश कॉपी' : 'Copy Recap')}</span>
+                  </button>
+                </div>
+              )}
             </div>
             <LiveFanCheerBar streamId={broadcast.id} sport={broadcast.sport} />
             <LiveMatchesQuickStrip

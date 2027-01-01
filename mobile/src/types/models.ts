@@ -26,6 +26,8 @@ export interface LiveScoreData {
   winningMargin?: string;
   resultDescription?: string;
   finalSummary?: string;
+  tossWinner?: 'A' | 'B' | '';
+  tossDecision?: string;
   lastUpdatedAt?: string;
 }
 

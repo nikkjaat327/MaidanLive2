@@ -32,6 +32,7 @@ import { useScrollRestoration } from '../../hooks/useScrollRestoration.ts';
 import { useNearMePreference, useNearMeRanked } from '../../utils/locationPref.ts';
 import { SPORT_KEYS, getSportLabel } from '../../components/home/homeHelpers.tsx';
 import { HomeHeroCarousel } from '../../components/home/HomeHeroCarousel.tsx';
+import { HomeLocalDiscoverStrip } from '../../components/home/HomeLocalDiscoverStrip.tsx';
 import { HomeLiveSection } from '../../components/home/HomeLiveSection.tsx';
 import { HomeForYouSection } from '../../components/home/HomeForYouSection.tsx';
 import { HomeMatchesSection } from '../../components/home/HomeMatchesSection.tsx';
@@ -462,6 +463,12 @@ export function HomePage() {
           sportShortcutIcons={sportShortcutIcons}
           isDarkArena={isDarkArena}
           t={t}
+        />
+
+        <HomeLocalDiscoverStrip
+          preferredCity={nearMePref.city}
+          myTeams={myTeams}
+          isDarkArena={isDarkArena}
         />
 
         <HomeContinueWatching

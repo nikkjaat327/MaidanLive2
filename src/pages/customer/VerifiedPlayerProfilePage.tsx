@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import QRCode from "qrcode";
 import { scrollTabIntoSmartView } from "../../utils/smartTabScroll.ts";
+import { derivePlayerMilestones } from "../../utils/playerMilestones.ts";
 import {
   Award,
   BadgeCheck,
@@ -1741,6 +1742,39 @@ export function VerifiedPlayerProfilePage() {
                   {isHi ? "MaidanLive द्वारा प्रमाणित" : "Proof-verified"}
                 </span>
               </div>
+
+              {(() => {
+                const milestones = derivePlayerMilestones({
+                  verified: Boolean(player.uniquePlayerId),
+                  matchesCount: cardStats.summary.matchesCount,
+                  tournamentsCount: cardStats.summary.tournamentsCount,
+                  mvpAwards: cardStats.summary.mvpAwards,
+                  runs: cardStats.summary.runs,
+                  wickets: cardStats.summary.wickets,
+                  goals: cardStats.summary.goals,
+                  raidPoints: cardStats.summary.raidPoints,
+                  achievementsCount: player.verifiedAchievements.length,
+                });
+                if (milestones.length === 0) return null;
+                return (
+                  <div className="space-y-2 pb-2 border-b border-slate-100">
+                    <p className="text-[11px] font-bold text-slate-500">
+                      {isHi ? "अर्जित माइलस्टोन" : "Earned Milestones"}
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {milestones.map((m) => (
+                        <div
+                          key={m.id}
+                          className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 flex flex-col"
+                        >
+                          <span className="text-xs font-extrabold text-slate-900">{m.label}</span>
+                          <span className="text-[11px] text-slate-500 font-mono tabular-nums">{m.detail}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {player.verifiedAchievements.length === 0 ? (
                 <p className="text-xs text-slate-500 py-3">

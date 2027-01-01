@@ -172,6 +172,7 @@ const PlayerRegistrationPage = lazyNamed(() => import("./pages/customer/PlayerRe
 const MyPlayerIdPage = lazyNamed(() => import("./pages/customer/MyPlayerIdPage.tsx"), "MyPlayerIdPage");
 const VerifiedPlayerProfilePage = lazyNamed(() => import("./pages/customer/VerifiedPlayerProfilePage.tsx"), "VerifiedPlayerProfilePage");
 const AcademyDirectoryPage = lazyNamed(() => import("./pages/customer/AcademyDirectoryPage.tsx"), "AcademyDirectoryPage");
+const OpenGroundsPage = lazyNamed(() => import("./pages/customer/OpenGroundsPage.tsx"), "OpenGroundsPage");
 const AcademyRegistrationPage = lazyNamed(() => import("./pages/customer/AcademyRegistrationPage.tsx"), "AcademyRegistrationPage");
 const AcademyDetailPage = lazyNamed(() => import("./pages/customer/AcademyDetailPage.tsx"), "AcademyDetailPage");
 const MyAcademyDashboardPage = lazyNamed(() => import("./pages/customer/MyAcademyDashboardPage.tsx"), "MyAcademyDashboardPage");
@@ -879,6 +880,7 @@ export default function App() {
                     <Route path="/players/:id" element={<PlayerDetailPage />} />
                     <Route path="/my-player-id" element={<MyPlayerIdPage />} />
                     <Route path="/academies" element={<AcademyDirectoryPage />} />
+                    <Route path="/grounds" element={<OpenGroundsPage />} />
                     <Route
                       path="/academies/register"
                       element={<AcademyRegistrationPage />}

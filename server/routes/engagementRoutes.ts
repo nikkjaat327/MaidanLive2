@@ -896,6 +896,90 @@ router.patch(
   }
 );
 
+router.patch(
+  '/polls/:pollId/resolve',
+  authenticate,
+  requireAdminPortal,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const { pollId } = req.params;
+      const winningOptionId = typeof req.body?.correctOptionId === 'string' ? req.body.correctOptionId.trim() : '';
+      if (!mongoose.Types.ObjectId.isValid(pollId) || !winningOptionId) {
+        res.status(400).json({ message: 'Valid poll ID and correctOptionId are required.' });
+        return;
+      }
+      const poll = await Poll.findById(pollId);
+      if (!poll) {
+        res.status(404).json({ message: 'Poll not found.' });
+        return;
+      }
+      const streamId = poll.liveStreamId.toString();
+      const allowed = await canManageStream(req.user!, streamId, 'score');
+      if (!allowed && !canModerateChat(req.user!)) {
+        res.status(403).json({ message: 'Forbidden: Not authorized to resolve this poll.' });
+        return;
+      }
+      if (!(poll.options || []).some((o: any) => String(o.id) === winningOptionId)) {
+        res.status(400).json({ message: 'Winning option does not belong to this poll.' });
+        return;
+      }
+      poll.correctOptionId = winningOptionId;
+      poll.resolvedAt = new Date();
+      poll.status = 'CLOSED';
+      await poll.save();
+
+      const payload = serializePollPayload(poll.toObject ? poll.toObject() : poll, req.user!._id.toString());
+      emitStreamEvent(streamId, 'poll:updated', { streamId, poll: payload });
+      res.json({ poll: payload });
+    } catch (err) {
+      console.error('[Polls] Resolve error:', err);
+      res.status(500).json({ message: 'Failed to resolve poll.' });
+    }
+  }
+);
+
+router.get(
+  '/polls/my-streak',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const userObjId = new mongoose.Types.ObjectId(String(req.user!._id));
+      const userIdStr = String(req.user!._id);
+      const resolved = await Poll.find({
+        isPredictionPoll: true,
+        correctOptionId: { $ne: '' },
+        'voters.userId': userObjId,
+      })
+        .select('correctOptionId resolvedAt voters createdAt')
+        .sort({ resolvedAt: -1, createdAt: -1 })
+        .limit(50)
+        .lean();
+
+      let correctPicks = 0;
+      let currentStreak = 0;
+      let streakBroken = false;
+      for (const p of resolved) {
+        const vote = (p.voters || []).find((v: any) => String(v.userId) === userIdStr);
+        const won = Boolean(vote && p.correctOptionId && String(vote.optionId) === String(p.correctOptionId));
+        if (won) {
+          correctPicks += 1;
+          if (!streakBroken) currentStreak += 1;
+        } else {
+          streakBroken = true;
+        }
+      }
+      res.json({
+        correctPicks,
+        totalResolved: resolved.length,
+        currentStreak,
+      });
+    } catch (err) {
+      console.error('[Polls] Streak error:', err);
+      res.status(500).json({ message: 'Failed to load prediction streak.' });
+    }
+  }
+);
+
 export function serializePollPayload(p: any, viewerUserId = '', includeVoters = false) {
   if (!p) return null;
   const voters = Array.isArray(p.voters) ? p.voters : [];
@@ -909,6 +993,8 @@ export function serializePollPayload(p: any, viewerUserId = '', includeVoters = 
     options: Array.isArray(p.options) ? p.options : [],
     status: p.status || 'OPEN',
     isPredictionPoll: Boolean(p.isPredictionPoll),
+    correctOptionId: p.correctOptionId ? String(p.correctOptionId) : '',
+    resolvedAt: p.resolvedAt ? new Date(p.resolvedAt).toISOString() : null,
     totalVotes: (Array.isArray(p.options) ? p.options : []).reduce(
       (acc: number, o: any) => acc + Number(o?.votes || 0),
       0

@@ -21,6 +21,8 @@ export interface IPoll extends Document {
   voters: IPollVote[];
   status: 'OPEN' | 'CLOSED';
   isPredictionPoll?: boolean;
+  correctOptionId?: string;
+  resolvedAt?: Date | null;
   createdBy: mongoose.Types.ObjectId;
   createdAt: Date;
   updatedAt: Date;
@@ -46,6 +48,8 @@ const pollSchema = new Schema<IPoll>(
     ],
     status: { type: String, enum: ['OPEN', 'CLOSED'], default: 'OPEN', index: true },
     isPredictionPoll: { type: Boolean, default: false, index: true },
+    correctOptionId: { type: String, trim: true, default: '' },
+    resolvedAt: { type: Date, default: null },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
   },
   { timestamps: true }

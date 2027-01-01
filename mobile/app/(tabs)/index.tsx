@@ -20,6 +20,7 @@ import {
   AlertCircle,
   Bell,
   CalendarDays,
+  Compass,
   LogIn,
   MapPin,
   Navigation,
@@ -903,6 +904,91 @@ export function HomeScreenContent() {
                     </Text>
                   </View>
                 )}
+              </View>
+
+              {/* Nearby City & Open Grounds Strip */}
+              <View
+                style={{
+                  marginHorizontal: 16,
+                  padding: 12,
+                  borderRadius: 14,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: colors.surface,
+                  flexDirection: "row",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 10,
+                }}
+              >
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    openNearMe();
+                  }}
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 8,
+                    flex: 1,
+                    minHeight: 38,
+                  }}
+                >
+                  <MapPin size={16} color={colors.brand} />
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={{
+                        fontSize: 12.5,
+                        fontWeight: "800",
+                        color: colors.text,
+                      }}
+                      numberOfLines={1}
+                    >
+                      {nearMePref.city || user?.city
+                        ? tr(
+                            `Near ${nearMePref.city || user?.city}`,
+                            `${nearMePref.city || user?.city} के पास`,
+                          )
+                        : tr("Pick your city", "अपना शहर चुनें")}
+                    </Text>
+                    <Text
+                      style={{ fontSize: 11, color: colors.muted }}
+                      numberOfLines={1}
+                    >
+                      {tr(
+                        "Tap to change local feed",
+                        "लोकल फ़ीड बदलने के लिए टैप करें",
+                      )}
+                    </Text>
+                  </View>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    router.push("/grounds");
+                  }}
+                  style={({ pressed }) => ({
+                    minHeight: 38,
+                    paddingHorizontal: 12,
+                    borderRadius: 10,
+                    backgroundColor: colors.brand,
+                    flexDirection: "row",
+                    alignItems: "center",
+                    gap: 5,
+                    opacity: pressed ? 0.85 : 1,
+                  })}
+                >
+                  <Compass size={14} color="#FFFFFF" />
+                  <Text
+                    style={{
+                      fontSize: 12,
+                      fontWeight: "800",
+                      color: "#FFFFFF",
+                    }}
+                  >
+                    {tr("Open Grounds", "ओपन ग्राउंड")}
+                  </Text>
+                </Pressable>
               </View>
 
               {/* Upcoming Tournaments */}

@@ -6,6 +6,7 @@ import {
   Pressable,
   RefreshControl,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
   View,
@@ -735,6 +736,70 @@ export default function LiveMatchDetailScreen() {
                   : shouldHideScore
                     ? tr('Reveal Score', 'स्कोर दिखाएं')
                     : tr('Hide Again', 'फिर छुपाएं')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
+        {/* Coin Toss & One-Tap Recap Export */}
+        {(score?.tossWinner || (!shouldHideScore && (isEnded || isLive))) ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              marginHorizontal: 14,
+              marginTop: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 9,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: colors.border,
+              backgroundColor: colors.surface,
+            }}
+          >
+            <Text
+              style={{
+                flex: 1,
+                fontSize: 12,
+                fontWeight: '600',
+                color: colors.textBody,
+              }}
+              numberOfLines={2}
+            >
+              {score?.tossWinner
+                ? `Toss: ${score.tossWinner === 'A' ? activeStream.teamAName : activeStream.teamBName}${score.tossDecision ? ` elected to ${score.tossDecision}` : ' won toss'}`
+                : `${activeStream.teamAName} vs ${activeStream.teamBName}`}
+            </Text>
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                const tossLine = score?.tossWinner
+                  ? `Toss: ${score.tossWinner === 'A' ? activeStream.teamAName : activeStream.teamBName}${score.tossDecision ? ` (${score.tossDecision})` : ''}`
+                  : '';
+                const lines = [
+                  activeStream.tournamentName || 'MaidanLive Match Recap',
+                  `${activeStream.teamAName} ${shouldHideScore ? '—' : heroScore.teamAText} vs ${shouldHideScore ? '—' : heroScore.teamBText} ${activeStream.teamBName}`,
+                  tossLine,
+                  !shouldHideScore ? score?.finalSummary || score?.resultDescription || '' : '',
+                ].filter(Boolean);
+                void Share.share({ message: lines.join('\n') }).catch(() => {});
+              }}
+              style={({ pressed }) => ({
+                minHeight: 34,
+                paddingHorizontal: 11,
+                borderRadius: 9,
+                backgroundColor: colors.surfaceMuted,
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 5,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <Share2 size={13} color={colors.text} />
+              <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.text }}>
+                {tr('Recap', 'सारांश')}
               </Text>
             </Pressable>
           </View>
