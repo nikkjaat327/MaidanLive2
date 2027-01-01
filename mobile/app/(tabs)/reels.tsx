@@ -2,9 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
+  AppState,
+  type AppStateStatus,
   FlatList,
   Image,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   Share,
@@ -12,6 +15,7 @@ import {
   Text,
   View,
 } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ResizeMode, Video } from "expo-av";
@@ -93,6 +97,7 @@ export function ReelsScreenContent() {
     >
   >({});
   const [muted, setMuted] = useState(false);
+  const [appActive, setAppActive] = useState(true);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [bufferingMap, setBufferingMap] = useState<Record<string, boolean>>({});
   const [videoErrMap, setVideoErrMap] = useState<Record<string, boolean>>({});
@@ -142,10 +147,30 @@ export function ReelsScreenContent() {
 
   useEffect(() => {
     void getStoredToken().then((tok) => setSignedIn(Boolean(tok)));
+    void AsyncStorage.getItem("maidanlive_reels_muted_v1")
+      .then((raw) => {
+        if (raw === "true") setMuted(true);
+      })
+      .catch(() => {});
+    const sub = AppState.addEventListener("change", (next: AppStateStatus) => {
+      setAppActive(next === "active");
+    });
     return () => {
+      sub.remove();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
     };
+  }, []);
+
+  const toggleMutedPersisted = useCallback(() => {
+    triggerLightHaptic();
+    setMuted((prev) => {
+      const next = !prev;
+      void AsyncStorage.setItem("maidanlive_reels_muted_v1", next ? "true" : "false").catch(
+        () => {},
+      );
+      return next;
+    });
   }, []);
 
   const feedQuery = useInfiniteQuery({
@@ -181,10 +206,21 @@ export function ReelsScreenContent() {
 
   useEffect(() => {
     const current = reels[activeIndex];
-    if (!current || viewedIdsRef.current.has(current.id)) return;
-    viewedIdsRef.current.add(current.id);
-    void reelsApi.recordView(current.id);
-  }, [activeIndex, reels]);
+    if (current && !viewedIdsRef.current.has(current.id)) {
+      viewedIdsRef.current.add(current.id);
+      void reelsApi.recordView(current.id);
+    }
+    // Prefetch next reel thumbnail when Data Saver is off
+    if (!dataSaver) {
+      const nextReel = reels[activeIndex + 1];
+      const nextThumb = nextReel?.thumbnailUrl
+        ? resolveApiMediaUrl(nextReel.thumbnailUrl) || nextReel.thumbnailUrl
+        : "";
+      if (nextThumb && /^https?:\/\//i.test(nextThumb)) {
+        void Image.prefetch(nextThumb).catch(() => {});
+      }
+    }
+  }, [activeIndex, reels, dataSaver]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -354,7 +390,7 @@ export function ReelsScreenContent() {
             resizeMode={ResizeMode.COVER}
             isLooping
             isMuted={muted}
-            shouldPlay={!isPaused}
+            shouldPlay={!isPaused && appActive}
             onLoadStart={() =>
               setBufferingMap((prev) => ({ ...prev, [item.id]: true }))
             }
@@ -466,7 +502,7 @@ export function ReelsScreenContent() {
         {/* Mute Toggle for Inline Direct Video */}
         {isDirectVideo ? (
           <Pressable
-            onPress={() => setMuted((m) => !m)}
+            onPress={toggleMutedPersisted}
             style={{
               position: "absolute",
               top: 72,
@@ -735,6 +771,14 @@ export function ReelsScreenContent() {
               pagingEnabled
               showsVerticalScrollIndicator={false}
               decelerationRate="fast"
+              windowSize={5}
+              initialNumToRender={2}
+              maxToRenderPerBatch={3}
+              removeClippedSubviews={Platform.OS === "android"}
+              getItemLayout={(_, index) => {
+                const h = stageHeight > 0 ? stageHeight : 560;
+                return { length: h, offset: h * index, index };
+              }}
               onViewableItemsChanged={onViewableItemsChanged}
               viewabilityConfig={viewabilityConfig}
               onEndReached={() => {

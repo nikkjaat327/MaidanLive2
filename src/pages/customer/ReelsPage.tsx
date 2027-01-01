@@ -91,7 +91,21 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
   const [feedMode, setFeedMode] = useState<ReelsFeedMode>('for-you');
   const [sportFilter, setSportFilter] = useState<string>('ALL');
   const [skillFilter, setSkillFilter] = useState<string>('ALL');
-  const [muted, setMuted] = useState<boolean>(false);
+  const [muted, setMuted] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      return window.localStorage.getItem('maidanlive_reels_muted_v1') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  useEffect(() => {
+    try {
+      window.localStorage.setItem('maidanlive_reels_muted_v1', muted ? 'true' : 'false');
+    } catch {
+      // ignore storage errors
+    }
+  }, [muted]);
   const [activeIndex, setActiveIndex] = useState(0);
   const [followingOverrides, setFollowingOverrides] = useState<Record<string, boolean>>({});
   const [postVideoOverride, setPostVideoOverride] = useState<{

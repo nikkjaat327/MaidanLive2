@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { captureRef } from 'react-native-view-shot';
 import * as Sharing from 'expo-sharing';
-import { BadgeCheck, ImageDown, Share2, Trophy, X } from 'lucide-react-native';
+import { Award, BadgeCheck, ImageDown, Share2, Trophy, X } from 'lucide-react-native';
 import { useTheme, type ThemePalette } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
@@ -32,6 +32,8 @@ export interface MatchShareCardData {
   teamBLogo?: string | null;
   teamBScore: string;
   resultNote?: string;
+  mvpName?: string;
+  mvpStatLine?: string;
   shareUrl?: string;
 }
 
@@ -69,23 +71,45 @@ export function ShareableCardModal({
 
   const cardRef = useRef<View | null>(null);
   const [capturing, setCapturing] = useState(false);
-  const [surfaceStyle, setSurfaceStyle] = useState<'theme' | 'accent'>('theme');
+  const [surfaceStyle, setSurfaceStyle] = useState<'theme' | 'arena' | 'accent'>('theme');
 
   if (!data) return null;
 
   const isAccentCard = surfaceStyle === 'accent';
-  const cardBg = isAccentCard ? colors.brand : colors.surfaceElevated;
-  const cardBorder = isAccentCard ? colors.brandDark : colors.borderStrong;
-  const primaryText = isAccentCard ? colors.white : colors.text;
-  const secondaryText = isAccentCard ? 'rgba(255,255,255,0.84)' : colors.textBody;
-  const mutedText = isAccentCard ? 'rgba(255,255,255,0.72)' : colors.muted;
-  const dividerColor = isAccentCard ? 'rgba(255,255,255,0.22)' : colors.border;
+  const isArenaCard = surfaceStyle === 'arena';
+  const cardBg = isAccentCard
+    ? colors.brand
+    : isArenaCard
+      ? '#0B1220'
+      : colors.surfaceElevated;
+  const cardBorder = isAccentCard
+    ? colors.brandDark
+    : isArenaCard
+      ? 'rgba(255,107,0,0.45)'
+      : colors.borderStrong;
+  const primaryText = isAccentCard || isArenaCard ? '#FFFFFF' : colors.text;
+  const secondaryText = isAccentCard
+    ? 'rgba(255,255,255,0.84)'
+    : isArenaCard
+      ? 'rgba(226,232,240,0.86)'
+      : colors.textBody;
+  const mutedText = isAccentCard
+    ? 'rgba(255,255,255,0.72)'
+    : isArenaCard
+      ? 'rgba(148,163,184,0.92)'
+      : colors.muted;
+  const dividerColor = isAccentCard
+    ? 'rgba(255,255,255,0.22)'
+    : isArenaCard
+      ? 'rgba(255,255,255,0.12)'
+      : colors.border;
 
   const fallbackShareText =
     data.kind === 'match'
       ? [
           `${data.teamAName} ${data.teamAScore} vs ${data.teamBScore} ${data.teamBName}`,
           data.tournamentName,
+          data.mvpName ? `MVP: ${data.mvpName}${data.mvpStatLine ? ` (${data.mvpStatLine})` : ''}` : undefined,
           data.resultNote,
           data.shareUrl,
         ]
@@ -185,7 +209,23 @@ export function ShareableCardModal({
                   surfaceStyle === 'theme' && styles.switchTextActive,
                 ]}
               >
-                {isDark ? tr('Dark Card', 'डार्क कार्ड') : tr('Clean Card', 'क्लीन कार्ड')}
+                {isDark ? tr('Dark', 'डार्क') : tr('Clean', 'क्लीन')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => setSurfaceStyle('arena')}
+              style={[
+                styles.switchBtn,
+                surfaceStyle === 'arena' && styles.switchBtnActive,
+              ]}
+            >
+              <Text
+                style={[
+                  styles.switchText,
+                  surfaceStyle === 'arena' && styles.switchTextActive,
+                ]}
+              >
+                {tr('Poster', 'पोस्टर')}
               </Text>
             </Pressable>
             <Pressable
@@ -201,7 +241,7 @@ export function ShareableCardModal({
                   surfaceStyle === 'accent' && styles.switchTextActive,
                 ]}
               >
-                {tr('Accent Card', 'ब्रांड कार्ड')}
+                {tr('Brand', 'ब्रांड')}
               </Text>
             </Pressable>
           </View>
@@ -275,6 +315,59 @@ export function ShareableCardModal({
                   <Text style={[styles.resultNote, { color: secondaryText }]} numberOfLines={2}>
                     {data.resultNote}
                   </Text>
+                ) : null}
+
+                {data.mvpName ? (
+                  <View
+                    style={{
+                      width: '100%',
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      paddingHorizontal: 12,
+                      paddingVertical: 9,
+                      borderRadius: 12,
+                      borderWidth: 1,
+                      borderColor: isAccentCard
+                        ? 'rgba(255,255,255,0.28)'
+                        : isArenaCard
+                          ? 'rgba(251,191,36,0.42)'
+                          : colors.border,
+                      backgroundColor: isAccentCard
+                        ? 'rgba(0,0,0,0.16)'
+                        : isArenaCard
+                          ? 'rgba(245,158,11,0.12)'
+                          : colors.surfaceMuted,
+                    }}
+                  >
+                    <Award
+                      size={16}
+                      color={isAccentCard ? '#FFFFFF' : isArenaCard ? '#FBBF24' : colors.brand}
+                    />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text
+                        style={{
+                          fontSize: 10.5,
+                          fontWeight: '800',
+                          letterSpacing: 0.6,
+                          color: isAccentCard ? 'rgba(255,255,255,0.82)' : isArenaCard ? '#FCD34D' : colors.brand,
+                        }}
+                      >
+                        {tr('PLAYER OF THE MATCH', 'प्लेयर ऑफ़ द मैच')}
+                      </Text>
+                      <Text
+                        style={{
+                          fontSize: 13.5,
+                          fontWeight: '800',
+                          color: primaryText,
+                        }}
+                        numberOfLines={1}
+                      >
+                        {data.mvpName}
+                        {data.mvpStatLine ? ` · ${data.mvpStatLine}` : ''}
+                      </Text>
+                    </View>
+                  </View>
                 ) : null}
               </View>
             ) : (

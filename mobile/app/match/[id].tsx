@@ -661,6 +661,85 @@ export default function LiveMatchDetailScreen() {
           onRevealScore={() => setRevealedScore(true)}
         />
 
+        {/* Prominent Replay Spoiler-Free Control Bar */}
+        {isEnded ? (
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 10,
+              marginHorizontal: 14,
+              marginTop: 8,
+              paddingHorizontal: 12,
+              paddingVertical: 10,
+              borderRadius: 12,
+              borderWidth: 1,
+              borderColor: shouldHideScore ? colors.brand : colors.border,
+              backgroundColor: shouldHideScore ? colors.brandSoft : colors.surface,
+            }}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+              {shouldHideScore ? (
+                <EyeOff size={15} color={colors.brand} />
+              ) : (
+                <Eye size={15} color={colors.muted} />
+              )}
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: '700',
+                  color: colors.text,
+                  flexShrink: 1,
+                }}
+                numberOfLines={1}
+              >
+                {shouldHideScore
+                  ? tr('Spoiler-free replay · Score hidden', 'स्पॉइलर-फ्री रीप्ले · स्कोर छुपा है')
+                  : spoilerFree
+                    ? tr('Final score revealed', 'अंतिम स्कोर दिख रहा है')
+                    : tr('Replay mode · Spoiler-free off', 'रीप्ले मोड · स्पॉइलर-फ्री बंद')}
+              </Text>
+            </View>
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                if (!spoilerFree) {
+                  void setSpoilerFree(true);
+                  setRevealedScore(false);
+                } else if (shouldHideScore) {
+                  setRevealedScore(true);
+                } else {
+                  setRevealedScore(false);
+                }
+              }}
+              style={({ pressed }) => ({
+                minHeight: 34,
+                paddingHorizontal: 12,
+                borderRadius: 10,
+                backgroundColor: shouldHideScore ? colors.brand : colors.surfaceMuted,
+                justifyContent: 'center',
+                alignItems: 'center',
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <Text
+                style={{
+                  fontSize: 11.5,
+                  fontWeight: '800',
+                  color: shouldHideScore ? '#FFFFFF' : colors.text,
+                }}
+              >
+                {!spoilerFree
+                  ? tr('Hide Score', 'स्कोर छुपाएं')
+                  : shouldHideScore
+                    ? tr('Reveal Score', 'स्कोर दिखाएं')
+                    : tr('Hide Again', 'फिर छुपाएं')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Real Admin-Published Sponsor / Ad Carousel (renders NOTHING if no active admin ads) */}
         <MatchSponsorCarousel
           sponsors={publicSponsors}
@@ -732,21 +811,43 @@ export default function LiveMatchDetailScreen() {
       <ShareableCardModal
         visible={shareCardOpen}
         onClose={() => setShareCardOpen(false)}
-        data={{
-          kind: 'match',
-          title: headerTitle,
-          tournamentName: activeStream.tournamentName || undefined,
-          sport: activeStream.gameName || activeStream.score?.sportType || undefined,
-          statusLabel: isLive ? 'LIVE' : isEnded ? 'FINAL' : 'UPCOMING',
-          isLive,
-          teamAName: activeStream.teamAName,
-          teamALogo: activeStream.teamALogo || undefined,
-          teamAScore: shouldHideScore ? '—' : heroScore.teamAText,
-          teamBName: activeStream.teamBName,
-          teamBLogo: activeStream.teamBLogo || undefined,
-          teamBScore: shouldHideScore ? '—' : heroScore.teamBText,
-          resultNote: shouldHideScore ? undefined : score?.finalSummary || score?.resultDescription || undefined,
-        }}
+        data={(() => {
+          let mvpName: string | undefined;
+          let mvpStatLine: string | undefined;
+          if (!shouldHideScore && playerStats.length > 0) {
+            const top = [...playerStats].sort((a, b) => {
+              const scoreA = (a.runs || 0) + (a.wickets || 0) * 20;
+              const scoreB = (b.runs || 0) + (b.wickets || 0) * 20;
+              return scoreB - scoreA;
+            })[0];
+            if (top && typeof top.playerId === 'object' && top.playerId?.name) {
+              const parts: string[] = [];
+              if ((top.runs || 0) > 0) parts.push(`${top.runs} runs`);
+              if ((top.wickets || 0) > 0) parts.push(`${top.wickets} wkts`);
+              if (parts.length > 0) {
+                mvpName = top.playerId.name;
+                mvpStatLine = parts.join(' · ');
+              }
+            }
+          }
+          return {
+            kind: 'match' as const,
+            title: headerTitle,
+            tournamentName: activeStream.tournamentName || undefined,
+            sport: activeStream.gameName || activeStream.score?.sportType || undefined,
+            statusLabel: isLive ? 'LIVE' : isEnded ? 'FINAL' : 'UPCOMING',
+            isLive,
+            teamAName: activeStream.teamAName,
+            teamALogo: activeStream.teamALogo || undefined,
+            teamAScore: shouldHideScore ? '—' : heroScore.teamAText,
+            teamBName: activeStream.teamBName,
+            teamBLogo: activeStream.teamBLogo || undefined,
+            teamBScore: shouldHideScore ? '—' : heroScore.teamBText,
+            resultNote: shouldHideScore ? undefined : score?.finalSummary || score?.resultDescription || undefined,
+            mvpName,
+            mvpStatLine,
+          };
+        })()}
       />
 
       {/* Overflow Options Sheet */}

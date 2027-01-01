@@ -49,6 +49,7 @@ export type ShareCardPayload =
       resultText: string;
       winnerName?: string;
       mvpName?: string;
+      mvpStatLine?: string;
       teamAName: string;
       teamBName: string;
       teamAScore: string;
@@ -994,11 +995,10 @@ export function ShareCardModal({
           if (card.type === 'MATCH_RESULT' && card.mvpName) {
             ctx.fillStyle = '#FDE68A';
             ctx.font = '700 23px system-ui, -apple-system, sans-serif';
-            ctx.fillText(
-              `Player of the Match: ${card.mvpName}`,
-              132,
-              infoY + cardH - 22
-            );
+            const mvpLine = card.mvpStatLine
+              ? `Player of the Match: ${card.mvpName} · ${card.mvpStatLine}`
+              : `Player of the Match: ${card.mvpName}`;
+            ctx.fillText(mvpLine.slice(0, 56), 132, infoY + cardH - 22);
           }
         } else if (card.type === 'UPCOMING_MATCH') {
           const scheduleInfo = [card.scheduledText, card.venueName ? `Venue: ${card.venueName}` : '']

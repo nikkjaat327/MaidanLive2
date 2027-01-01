@@ -21,6 +21,7 @@ import { Audio } from 'expo-av';
 import { IndependentHorizontalScroll } from '../src/components/common/IndependentHorizontalScroll';
 import {
   Archive,
+  ArrowDown,
   ArrowLeft,
   Ban,
   Camera,
@@ -317,6 +318,9 @@ export function MessagesScreenContent() {
   const openReqSeqRef = useRef(0);
   const msgOffsetsRef = useRef<Record<string, number>>({});
   const skipAutoScrollRef = useRef(false);
+  const isNearBottomRef = useRef(true);
+  const [scrolledUp, setScrolledUp] = useState(false);
+  const [unreadWhileUp, setUnreadWhileUp] = useState(0);
   const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const highlightAnim = useRef(new Animated.Value(0)).current;
   const [highlightedMsgId, setHighlightedMsgId] = useState<string | null>(null);
@@ -424,10 +428,16 @@ export function MessagesScreenContent() {
     setChatLoading(false);
     setInChatSearchOpen(false);
     setInChatQuery('');
+    isNearBottomRef.current = true;
+    setScrolledUp(false);
+    setUnreadWhileUp(0);
   }, []);
 
   const scrollToLatest = useCallback((animated = false) => {
     skipAutoScrollRef.current = false;
+    isNearBottomRef.current = true;
+    setScrolledUp(false);
+    setUnreadWhileUp(0);
     setTimeout(() => {
       chatScrollRef.current?.scrollToEnd({ animated });
     }, 40);
@@ -637,7 +647,11 @@ export function MessagesScreenContent() {
         if (msg.senderUserId !== user.id) {
           void messagesApi.markConversationSeen(payload.conversationId).catch(() => {});
         }
-        scrollToLatest(true);
+        if (isNearBottomRef.current) {
+          scrollToLatest(true);
+        } else if (msg.senderUserId !== user.id) {
+          setUnreadWhileUp((c) => c + 1);
+        }
       }
       void loadConversations(true);
     };
@@ -782,9 +796,10 @@ export function MessagesScreenContent() {
   };
 
   // Optimistic text send with revert on failure
-  const handleSendText = async () => {
-    if (!activeConv || !draft.trim() || sending || !user) return;
-    const text = draft.trim();
+  const handleSendText = async (overrideText?: string) => {
+    const raw = typeof overrideText === 'string' ? overrideText : draft;
+    if (!activeConv || !raw.trim() || sending || !user) return;
+    const text = raw.trim();
     const tempId = `temp-${Date.now()}`;
     const replyRef = replyTarget;
     const optimisticMsg: DirectMessageItem = {
@@ -1873,8 +1888,24 @@ export function MessagesScreenContent() {
               ref={chatScrollRef}
               contentContainerStyle={styles.chatScroll}
               keyboardShouldPersistTaps="handled"
+              scrollEventThrottle={16}
+              onScroll={(e) => {
+                const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
+                const distFromBottom =
+                  contentSize.height - (contentOffset.y + layoutMeasurement.height);
+                const nearBottom = distFromBottom < 120;
+                isNearBottomRef.current = nearBottom;
+                setScrolledUp((prev) => (prev === !nearBottom ? prev : !nearBottom));
+                if (nearBottom) {
+                  setUnreadWhileUp((c) => (c === 0 ? 0 : 0));
+                }
+              }}
               onContentSizeChange={() => {
-                if (!inChatQuery.trim() && !skipAutoScrollRef.current) {
+                if (
+                  !inChatQuery.trim() &&
+                  !skipAutoScrollRef.current &&
+                  isNearBottomRef.current
+                ) {
                   chatScrollRef.current?.scrollToEnd({ animated: false });
                 }
               }}
@@ -2205,6 +2236,75 @@ export function MessagesScreenContent() {
             ) : null}
 
             {/* Composer */}
+            {scrolledUp && !inChatSearchOpen ? (
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  scrollToLatest(true);
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={tr('Jump to latest messages', 'नवीनतम मैसेज पर जाएं')}
+                style={[
+                  styles.jumpBottomFab,
+                  {
+                    backgroundColor: isDark ? '#1A2436' : '#FFFFFF',
+                    borderColor: colors.border,
+                  },
+                ]}
+              >
+                <ArrowDown size={18} color={colors.text} />
+                {unreadWhileUp > 0 ? (
+                  <View style={[styles.jumpUnreadBadge, { backgroundColor: colors.brand }]}>
+                    <Text style={styles.jumpUnreadText}>
+                      {unreadWhileUp > 99 ? '99+' : unreadWhileUp}
+                    </Text>
+                  </View>
+                ) : null}
+              </Pressable>
+            ) : null}
+            {!isRecording && !draft.trim() && activeConv ? (
+              <View
+                style={[
+                  styles.quickReplyWrap,
+                  { backgroundColor: colors.headerBg, borderTopColor: colors.border },
+                ]}
+              >
+                <IndependentHorizontalScroll
+                  contentContainerStyle={styles.quickReplyRow}
+                >
+                  {[
+                    tr('On my way', 'आ रहा हूँ'),
+                    tr("What's the score?", 'स्कोर क्या है?'),
+                    tr('Need 1 player', '1 खिलाड़ी चाहिए'),
+                    tr('Reached ground', 'मैदान पहुँच गया'),
+                  ].map((label) => (
+                    <Pressable
+                      key={label}
+                      disabled={sending}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        void handleSendText(label);
+                      }}
+                      style={({ pressed }) => [
+                        styles.quickReplyChip,
+                        {
+                          backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                          borderColor: colors.border,
+                          opacity: pressed ? 0.72 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[styles.quickReplyText, { color: colors.text }]}
+                        numberOfLines={1}
+                      >
+                        {label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </IndependentHorizontalScroll>
+              </View>
+            ) : null}
             <View
               style={[
                 styles.composer,
@@ -3413,6 +3513,61 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderRadius: 13,
     padding: 10,
+  },
+  jumpBottomFab: {
+    position: 'absolute',
+    right: 14,
+    bottom: 112,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 6,
+    elevation: 6,
+    zIndex: 12,
+  },
+  jumpUnreadBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -4,
+    minWidth: 20,
+    height: 20,
+    borderRadius: 10,
+    paddingHorizontal: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  jumpUnreadText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  quickReplyWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingVertical: 7,
+  },
+  quickReplyRow: {
+    paddingHorizontal: 12,
+    gap: 8,
+    alignItems: 'center',
+  },
+  quickReplyChip: {
+    height: 36,
+    paddingHorizontal: 13,
+    borderRadius: 18,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickReplyText: {
+    fontSize: 12.5,
+    fontWeight: '700',
   },
 });
 

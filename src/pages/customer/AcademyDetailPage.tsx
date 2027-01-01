@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { AcademyGrowthPanel } from '../../components/academies/AcademyGrowthPanel.tsx';
 import QRCode from 'qrcode';
 import {
   Award,
@@ -2046,6 +2047,13 @@ export function AcademyDetailPage() {
           </p>
         )}
       </section>
+
+      {/* Trial Slots & Coach Report Cards */}
+      <AcademyGrowthPanel
+        academyId={academy.id}
+        isAuthenticated={Boolean(customerUser)}
+        defaultSport={academy.sports?.[0]?.sportName || 'Cricket'}
+      />
 
       {/* Real-Time Admission Enquiry Chat Modal */}
       <Modal

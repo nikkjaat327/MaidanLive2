@@ -1438,10 +1438,11 @@ export function MessagesPage() {
     }
   }
 
-  function handleSendText(e: React.FormEvent) {
-    e.preventDefault();
-    if (!conversationId || !customerUser || !textInput.trim()) return;
-    const textToSend = textInput.trim();
+  function handleSendText(e?: React.FormEvent, overrideText?: string) {
+    if (e) e.preventDefault();
+    const raw = typeof overrideText === 'string' ? overrideText : textInput;
+    if (!conversationId || !customerUser || !raw.trim()) return;
+    const textToSend = raw.trim();
     const replyTarget = replyingTo;
     const clientTempId = makeClientTempId();
     const nowIso = new Date().toISOString();
@@ -5250,6 +5251,24 @@ export function MessagesPage() {
                         className="hidden"
                       />
 
+                      {!textInput.trim() && !uploadingMedia && activeConv && (
+                        <div className="px-3 sm:px-4 pt-2 flex items-center gap-2 overflow-x-auto no-scrollbar">
+                          {['On my way', "What's the score?", 'Need 1 player', 'Reached ground'].map((chip) => (
+                            <button
+                              key={chip}
+                              type="button"
+                              onClick={() => handleSendText(undefined, chip)}
+                              className={`whitespace-nowrap shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                                isDarkArena
+                                  ? 'border-white/15 bg-white/5 hover:bg-white/10 text-slate-200'
+                                  : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                              }`}
+                            >
+                              {chip}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                       <form
                         onSubmit={handleSendText}
                         className="px-3 sm:px-4 pt-2.5 flex items-center gap-2.5"

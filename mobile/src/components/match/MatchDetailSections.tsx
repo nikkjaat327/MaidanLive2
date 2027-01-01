@@ -1,5 +1,5 @@
-import { useMemo } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { useMemo, useState } from "react";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import {
   Activity,
   Award,
@@ -764,6 +764,19 @@ export function SquadsSection({
 /* ═══════════════════════════════════════════════════════════════
  * HIGHLIGHTS SECTION
  * ═══════════════════════════════════════════════════════════════ */
+export type HighlightFilterKey = "all" | "wickets_goals" | "boundaries" | "turning";
+
+function classifyHighlightMoment(hl: MatchHighlightData): Exclude<HighlightFilterKey, "all"> {
+  const txt = `${hl.eventType || ""} ${hl.description || ""}`.toLowerCase();
+  if (/(wicket|out|bowled|caught|lbw|stump|run\s*out|goal|penalty\s*goal|raid\s*out|super\s*tackle)/.test(txt)) {
+    return "wickets_goals";
+  }
+  if (/(six|four|boundary|\b4\b|\b6\b|three[\s-]*point|dunk|smash|ace)/.test(txt)) {
+    return "boundaries";
+  }
+  return "turning";
+}
+
 export function HighlightsSection({
   highlights,
   stream,
@@ -775,6 +788,21 @@ export function HighlightsSection({
 }) {
   const { colors } = useTheme();
   const styles = useScreenStyles();
+  const [filterKey, setFilterKey] = useState<HighlightFilterKey>("all");
+
+  const filteredHighlights = useMemo(() => {
+    if (filterKey === "all") return highlights;
+    return highlights.filter((hl) => classifyHighlightMoment(hl) === filterKey);
+  }, [filterKey, highlights]);
+
+  const counts = useMemo(() => {
+    const out = { all: highlights.length, wickets_goals: 0, boundaries: 0, turning: 0 };
+    for (const hl of highlights) {
+      out[classifyHighlightMoment(hl)] += 1;
+    }
+    return out;
+  }, [highlights]);
+
   if (highlights.length === 0) {
     return (
       <View style={styles.emptyCard}>
@@ -794,9 +822,73 @@ export function HighlightsSection({
     );
   }
 
+  const chipItems: { key: HighlightFilterKey; label: string; count: number }[] = [
+    { key: "all", label: "All", count: counts.all },
+    { key: "wickets_goals", label: "Wickets / Goals", count: counts.wickets_goals },
+    { key: "boundaries", label: "Boundaries", count: counts.boundaries },
+    { key: "turning", label: "Turning Points", count: counts.turning },
+  ];
+
   return (
     <View style={styles.listGap}>
-      {highlights.map((hl, idx) => {
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 8, paddingBottom: 4 }}
+      >
+        {chipItems.map((chip) => {
+          const active = filterKey === chip.key;
+          return (
+            <Pressable
+              key={chip.key}
+              onPress={() => {
+                triggerLightHaptic();
+                setFilterKey(chip.key);
+              }}
+              style={{
+                minHeight: 36,
+                paddingHorizontal: 13,
+                borderRadius: 18,
+                borderWidth: 1,
+                borderColor: active ? colors.brand : colors.border,
+                backgroundColor: active ? colors.brand : colors.surface,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 6,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: active ? "#FFFFFF" : colors.text,
+                }}
+              >
+                {chip.label}
+              </Text>
+              <Text
+                style={{
+                  fontSize: 11,
+                  fontWeight: "700",
+                  fontVariant: ["tabular-nums"],
+                  color: active ? "rgba(255,255,255,0.85)" : colors.muted,
+                }}
+              >
+                {chip.count}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+      {filteredHighlights.length === 0 ? (
+        <View style={styles.emptyCard}>
+          <Text style={styles.emptyTitle}>No moments in this filter</Text>
+          <Text style={styles.emptyDesc}>
+            Tap &ldquo;All&rdquo; to view every tagged highlight timestamp.
+          </Text>
+        </View>
+      ) : (
+        filteredHighlights.map((hl, idx) => {
         const jumpUrl = resolveYouTubeWatchUrl(
           stream,
           true,
@@ -865,7 +957,8 @@ export function HighlightsSection({
             ) : null}
           </Pressable>
         );
-      })}
+      })
+      )}
     </View>
   );
 }

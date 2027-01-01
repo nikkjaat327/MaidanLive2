@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { TeamMatchOpsPanel } from '../../components/teams/TeamMatchOpsPanel.tsx';
 import QRCode from 'qrcode';
 import {
   AlertTriangle,
@@ -1942,6 +1943,15 @@ export function TeamDetailPage() {
           </div>
         );
       })()}
+
+      {/* Team Match Day Ops: RSVP & Fee Tracker */}
+      {(isApprovedMember || isCreator) && (
+        <TeamMatchOpsPanel
+          teamId={team.id}
+          isMember={Boolean(isApprovedMember || isCreator)}
+          isLeader={Boolean(rosterMgmt?.isCaptainOrManager || isCreator)}
+        />
+      )}
 
       {/* Invite / QR Modal (Keeps Squad tab uncluttered while retaining every invite tool) */}
       {rosterMgmt?.isCaptainOrManager && (

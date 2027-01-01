@@ -550,6 +550,7 @@ export function LiveBroadcastView({
   const [statusCardOpen, setStatusCardOpen] = useState(false);
   const handleCloseStatusCard = useCallback(() => setStatusCardOpen(false), []);
   const [revealedSpoiler, setRevealedSpoiler] = useState(false);
+  const [highlightFilter, setHighlightFilter] = useState<'all' | 'wickets_goals' | 'boundaries' | 'turning'>('all');
   const { spoilerFree } = useSpoilerFreeMode();
   const { isReminded, toggleReminder } = useMatchReminders();
   const [activeTab, setActiveTab] = useState<DetailTab>(() =>
@@ -558,6 +559,7 @@ export function LiveBroadcastView({
   useEffect(() => {
     userPickedTabRef.current = false;
     setRevealedSpoiler(false);
+    setHighlightFilter('all');
     setMiniDismissed(false);
     setActiveTab(broadcast.sport === 'Cricket' ? 'scorecard' : 'commentary');
   }, [broadcast.id]);
@@ -2456,6 +2458,21 @@ export function LiveBroadcastView({
           </div>
         ) : (
           <>
+            {(wantsReplay || broadcast.status === 'ENDED') && spoilerFree && revealedSpoiler && (
+              <div className="bg-slate-50 border border-slate-200 rounded-xl px-3.5 py-2 flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-slate-600 inline-flex items-center gap-1.5">
+                  <Eye className="w-3.5 h-3.5 text-[#EA580C]" />
+                  {isHi ? 'स्पॉइलर-फ्री स्कोर अभी दिख रहा है' : 'Spoiler-free score revealed'}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRevealedSpoiler(false)}
+                  className="text-xs font-semibold text-slate-900 hover:text-[#EA580C] cursor-pointer whitespace-nowrap"
+                >
+                  {isHi ? 'फिर छुपाएं' : 'Hide Score'}
+                </button>
+              </div>
+            )}
             <div className="-mx-3 lg:mx-0 space-y-2.5 lg:space-y-3">
               {scoreboardVisible &&
                 normalizedOverlayConfig.viewerVisible !== false &&
@@ -3993,33 +4010,89 @@ export function LiveBroadcastView({
                   </Link>
                 </div>
               </div>
-            ) : (
-              <div className="flex flex-wrap gap-2">
-                {highlights.map((h) => (
-                  <button
-                    key={h.id}
-                    type="button"
-                    onClick={() => onJumpHighlight(h.videoTimestampSeconds)}
-                    className={`min-h-[40px] inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-colors cursor-pointer ${
-                      isDarkArena
-                        ? 'bg-white/5 border-white/10 hover:border-[#FF6B00]/60 text-slate-100'
-                        : 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-900'
-                    }`}
-                  >
-                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono tabular-nums text-[11px]">
-                      <Clock className="w-3 h-3 text-orange-400" />
-                      {formatTimestamp(h.videoTimestampSeconds)}
-                    </span>
-                    <span className="font-semibold">{h.eventType}</span>
-                    {h.playerName && (
-                      <span className={isDarkArena ? 'text-slate-400' : 'text-slate-600'}>
-                        ({h.playerName})
-                      </span>
-                    )}
-                  </button>
-                ))}
-              </div>
-            )}
+            ) : (() => {
+              const bucketOf = (h: MatchHighlightData): 'wickets_goals' | 'boundaries' | 'turning' => {
+                const txt = `${h.eventType || ''} ${h.description || ''}`.toLowerCase();
+                if (/(wicket|out|bowled|caught|lbw|stump|run\s*out|goal|penalty\s*goal|raid\s*out|super\s*tackle)/.test(txt)) {
+                  return 'wickets_goals';
+                }
+                if (/(six|four|boundary|\b4\b|\b6\b|three[\s-]*point|dunk|smash|ace)/.test(txt)) {
+                  return 'boundaries';
+                }
+                return 'turning';
+              };
+              const counts = { all: highlights.length, wickets_goals: 0, boundaries: 0, turning: 0 };
+              for (const h of highlights) counts[bucketOf(h)] += 1;
+              const filtered =
+                highlightFilter === 'all'
+                  ? highlights
+                  : highlights.filter((h) => bucketOf(h) === highlightFilter);
+              const filterChips: { id: 'all' | 'wickets_goals' | 'boundaries' | 'turning'; label: string; count: number }[] = [
+                { id: 'all', label: isHi ? 'सभी' : 'All', count: counts.all },
+                { id: 'wickets_goals', label: isHi ? 'विकेट / गोल' : 'Wickets / Goals', count: counts.wickets_goals },
+                { id: 'boundaries', label: isHi ? 'बाउंड्री' : 'Boundaries', count: counts.boundaries },
+                { id: 'turning', label: isHi ? 'मुख्य पल' : 'Turning Points', count: counts.turning },
+              ];
+              return (
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-1">
+                    {filterChips.map((chip) => {
+                      const active = highlightFilter === chip.id;
+                      return (
+                        <button
+                          key={chip.id}
+                          type="button"
+                          onClick={() => setHighlightFilter(chip.id)}
+                          className={`whitespace-nowrap shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer inline-flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-[#FF6B00] border-[#FF6B00] text-white'
+                              : isDarkArena
+                                ? 'border-white/15 bg-white/5 text-slate-200 hover:bg-white/10'
+                                : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                          }`}
+                        >
+                          <span>{chip.label}</span>
+                          <span className={`font-mono tabular-nums text-[11px] ${active ? 'text-white/85' : isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                            {chip.count}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {filtered.length === 0 ? (
+                    <p className={`text-xs ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+                      {isHi ? 'इस फ़िल्टर में कोई हाइलाइट नहीं है।' : 'No highlights match this filter yet.'}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {filtered.map((h) => (
+                        <button
+                          key={h.id}
+                          type="button"
+                          onClick={() => onJumpHighlight(h.videoTimestampSeconds)}
+                          className={`min-h-[40px] inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs transition-colors cursor-pointer ${
+                            isDarkArena
+                              ? 'bg-white/5 border-white/10 hover:border-[#FF6B00]/60 text-slate-100'
+                              : 'bg-slate-50 border-slate-200 hover:bg-orange-50 hover:border-orange-300 text-slate-900'
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-900 text-white font-mono tabular-nums text-[11px]">
+                            <Clock className="w-3 h-3 text-orange-400" />
+                            {formatTimestamp(h.videoTimestampSeconds)}
+                          </span>
+                          <span className="font-semibold">{h.eventType}</span>
+                          {h.playerName && (
+                            <span className={isDarkArena ? 'text-slate-400' : 'text-slate-600'}>
+                              ({h.playerName})
+                            </span>
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
 

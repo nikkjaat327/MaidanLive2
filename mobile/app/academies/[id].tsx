@@ -6,6 +6,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { AcademyGrowthSection } from "../../src/components/academies/AcademyGrowthSection";
 import {
   ActivityIndicator,
   Dimensions,
@@ -1473,6 +1474,7 @@ export default function AcademyDetailScreen() {
             ) : null}
           </View>
         ) : null}
+        <AcademyGrowthSection academyId={academy.id} />
       </ScrollView>
 
       {/* Lightbox Modal */}

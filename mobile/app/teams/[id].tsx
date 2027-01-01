@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { TeamMatchOpsSection } from '../../src/components/teams/TeamMatchOpsSection';
 import {
   ActivityIndicator,
   Modal,
@@ -907,6 +908,11 @@ export default function TeamDetailScreen() {
               )}
             </View>
           )}
+          <TeamMatchOpsSection
+            teamId={teamId}
+            isMember={Boolean(myMembership)}
+            isLeader={canManageTeam}
+          />
         </ScrollView>
       )}
 
