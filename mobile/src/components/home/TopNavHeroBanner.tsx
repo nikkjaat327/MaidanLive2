@@ -210,12 +210,14 @@ function HeroActionPill({
  */
 export function ForYouWelcomeSlide({
   width,
+  fullWidth = false,
   liveSlides,
   featuredSlide,
   onWatchLive,
   onExploreTournaments,
 }: {
   width: number;
+  fullWidth?: boolean;
   liveSlides: LiveStreamData[];
   featuredSlide: LiveStreamData | null;
   onWatchLive: () => void;
@@ -239,7 +241,13 @@ export function ForYouWelcomeSlide({
     .join(" · ");
 
   return (
-    <View style={[styles.welcomeCard, { width }]}>
+    <View
+      style={[
+        styles.welcomeCard,
+        { width },
+        fullWidth && { borderRadius: 0, borderLeftWidth: 0, borderRightWidth: 0 },
+      ]}
+    >
       <Image
         source={TOP_NAV_HERO_BANNERS["for-you"]}
         style={styles.welcomeImage}

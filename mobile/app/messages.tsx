@@ -27,6 +27,7 @@ import {
   Camera,
   Check,
   CheckCheck,
+  ChevronRight,
   CornerUpLeft,
   FileText,
   Flag,
@@ -269,6 +270,27 @@ function getSharedLabel(msg: DirectMessageItem): string {
   return msg.text || 'Shared file';
 }
 
+function ChatInlineImage({ uri, style }: { uri: string; style: any }) {
+  const [imgLoading, setImgLoading] = useState(true);
+  return (
+    <View style={[styles.msgImageWrap, style]}>
+      <Image
+        source={{ uri }}
+        style={[StyleSheet.absoluteFillObject, { borderRadius: 10 }]}
+        resizeMode="cover"
+        onLoadStart={() => setImgLoading(true)}
+        onLoadEnd={() => setImgLoading(false)}
+        onError={() => setImgLoading(false)}
+      />
+      {imgLoading ? (
+        <View style={styles.msgImageLoader}>
+          <ActivityIndicator size="small" color="#FFFFFF" />
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
 export function MessagesScreenContent() {
   const { user, loading: authLoading } = useAuth();
   const { colors, isDark } = useTheme();
@@ -280,12 +302,14 @@ export function MessagesScreenContent() {
     userId?: string;
   }>();
 
-  const [tab, setTab] = useState<MessagesTab>('inbox');
+  const [tab, setTab] = useState<MessagesTab>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [conversations, setConversations] = useState<DirectConversationItem[]>([]);
-  const [teamCount, setTeamCount] = useState(0);
-  const [requestCount, setRequestCount] = useState(0);
-  const [archivedCount, setArchivedCount] = useState(0);
+  const [allUnreadCount, setAllUnreadCount] = useState(0);
+  const [inboxUnreadCount, setInboxUnreadCount] = useState(0);
+  const [groupUnreadCount, setGroupUnreadCount] = useState(0);
+  const [requestUnreadCount, setRequestUnreadCount] = useState(0);
+  const [archivedUnreadCount, setArchivedUnreadCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -358,6 +382,14 @@ export function MessagesScreenContent() {
   const [userSearch, setUserSearch] = useState('');
   const [userResults, setUserResults] = useState<DiscoverUserItem[]>([]);
   const [userSearching, setUserSearching] = useState(false);
+  const [dmSearchedQuery, setDmSearchedQuery] = useState('');
+
+  const tabScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
+  const tabLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
+  const tabViewportRef = useRef(0);
+  const pendingInitialScrollRef = useRef(false);
+  const initialRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [chatBottomReady, setChatBottomReady] = useState(true);
 
   const chatScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const composerInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
@@ -467,6 +499,12 @@ export function MessagesScreenContent() {
     activeConvIdRef.current = '';
     msgOffsetsRef.current = {};
     skipAutoScrollRef.current = false;
+    pendingInitialScrollRef.current = false;
+    if (initialRevealTimerRef.current) {
+      clearTimeout(initialRevealTimerRef.current);
+      initialRevealTimerRef.current = null;
+    }
+    setChatBottomReady(true);
     setHighlightedMsgId(null);
     setChatOpen(false);
     setActiveConv(null);
@@ -481,15 +519,45 @@ export function MessagesScreenContent() {
     setUnreadWhileUp(0);
   }, []);
 
+  const revealChatAtBottom = useCallback(() => {
+    chatScrollRef.current?.scrollToEnd({ animated: false });
+    pendingInitialScrollRef.current = false;
+    if (initialRevealTimerRef.current) {
+      clearTimeout(initialRevealTimerRef.current);
+      initialRevealTimerRef.current = null;
+    }
+    requestAnimationFrame(() => {
+      chatScrollRef.current?.scrollToEnd({ animated: false });
+      setChatBottomReady(true);
+    });
+  }, []);
+
   const scrollToLatest = useCallback((animated = false) => {
     skipAutoScrollRef.current = false;
     isNearBottomRef.current = true;
     setScrolledUp(false);
     setUnreadWhileUp(0);
+    if (!animated) {
+      chatScrollRef.current?.scrollToEnd({ animated: false });
+      return;
+    }
     setTimeout(() => {
-      chatScrollRef.current?.scrollToEnd({ animated });
-    }, 40);
+      chatScrollRef.current?.scrollToEnd({ animated: true });
+    }, 30);
   }, []);
+
+  const scrollTabIntoView = useCallback((key: MessagesTab) => {
+    const layout = tabLayoutsRef.current[key];
+    const vp = tabViewportRef.current;
+    if (!layout || !vp || !tabScrollRef.current) return;
+    const targetX = Math.max(0, layout.x - vp / 2 + layout.width / 2);
+    tabScrollRef.current.scrollTo({ x: targetX, animated: true });
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => scrollTabIntoView(tab), 60);
+    return () => clearTimeout(t);
+  }, [tab, scrollTabIntoView]);
 
   const loadConversations = useCallback(
     async (quiet = false) => {
@@ -498,9 +566,11 @@ export function MessagesScreenContent() {
       try {
         const res = await messagesApi.listConversations(tab, searchQuery.trim());
         setConversations(res.conversations);
-        setTeamCount(res.groupCount);
-        setRequestCount(res.requestCount);
-        setArchivedCount(res.archivedCount);
+        setAllUnreadCount(res.allUnreadCount);
+        setInboxUnreadCount(res.inboxUnreadCount);
+        setGroupUnreadCount(res.groupUnreadCount);
+        setRequestUnreadCount(res.requestUnreadCount);
+        setArchivedUnreadCount(res.archivedUnreadCount);
         // Quietly warm the cache for the top recent threads so opening feels WhatsApp-instant
         if (!searchQuery.trim()) {
           res.conversations.slice(0, 6).forEach((conv) => {
@@ -554,6 +624,15 @@ export function MessagesScreenContent() {
       setMessages(cached ? cached.messages : []);
       msgOffsetsRef.current = {};
       skipAutoScrollRef.current = false;
+      isNearBottomRef.current = true;
+      setScrolledUp(false);
+      setUnreadWhileUp(0);
+      pendingInitialScrollRef.current = true;
+      setChatBottomReady(Boolean(cached && cached.messages.length === 0));
+      if (initialRevealTimerRef.current) clearTimeout(initialRevealTimerRef.current);
+      initialRevealTimerRef.current = setTimeout(() => {
+        revealChatAtBottom();
+      }, 220);
       setHighlightedMsgId(null);
       setChatLoading(!cached);
       setReplyTarget(null);
@@ -566,10 +645,6 @@ export function MessagesScreenContent() {
       setConversations((prev) =>
         prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
       );
-
-      if (cached) {
-        scrollToLatest(false);
-      }
 
       try {
         const res = await messagesApi.getConversationMessages(convId);
@@ -584,9 +659,17 @@ export function MessagesScreenContent() {
         }
         setActiveConv(res.conversation);
         setMessages(res.messages);
+        if (!cached) {
+          pendingInitialScrollRef.current = true;
+          setChatBottomReady(res.messages.length === 0);
+          if (initialRevealTimerRef.current) clearTimeout(initialRevealTimerRef.current);
+          initialRevealTimerRef.current = setTimeout(() => {
+            revealChatAtBottom();
+          }, 220);
+        }
         setChatLoading(false);
         void messagesApi.markConversationSeen(convId).catch(() => {});
-        scrollToLatest(false);
+        void loadConversations(true);
       } catch (err) {
         if (reqSeq !== openReqSeqRef.current || activeConvIdRef.current !== convId) {
           return;
@@ -1525,24 +1608,44 @@ export function MessagesScreenContent() {
     }
   };
 
-  const handleSearchUsers = async () => {
-    const q = userSearch.trim();
-    if (!q) return;
+  const handleSearchUsers = useCallback(async (overrideQuery?: string) => {
+    const q = (overrideQuery ?? userSearch).trim();
+    if (!q) {
+      setUserResults([]);
+      setDmSearchedQuery('');
+      return;
+    }
     setUserSearching(true);
     try {
       const users = await messagesApi.searchUsers(q);
       setUserResults(users.filter((u) => u.id !== user?.id));
+      setDmSearchedQuery(q);
     } catch (err) {
       showToast(extractApiError(err, 'Could not search users.'), 'err', 3500);
     } finally {
       setUserSearching(false);
     }
-  };
+  }, [userSearch, user?.id, showToast]);
+
+  useEffect(() => {
+    if (!newDmOpen) return;
+    const q = userSearch.trim();
+    if (q.length < 2) {
+      setUserResults([]);
+      setDmSearchedQuery('');
+      return;
+    }
+    const t = setTimeout(() => {
+      void handleSearchUsers(q);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [newDmOpen, userSearch, handleSearchUsers]);
 
   const handleStartDirectChat = async (targetUser: DiscoverUserItem) => {
     setNewDmOpen(false);
     setUserSearch('');
     setUserResults([]);
+    setDmSearchedQuery('');
     try {
       const conv = await messagesApi.openDirectConversation(targetUser.id);
       void openConversation(conv.id);
@@ -1598,11 +1701,12 @@ export function MessagesScreenContent() {
     );
   }
 
-  const tabs: Array<{ key: MessagesTab; label: string; count?: number }> = [
-    { key: 'inbox', label: tr('Inbox', 'इनबॉक्स') },
-    { key: 'groups', label: tr('Teams', 'टीमें'), count: teamCount },
-    { key: 'requests', label: tr('Requests', 'अनुरोध'), count: requestCount },
-    { key: 'archived', label: tr('Archived', 'आर्काइव'), count: archivedCount },
+  const tabs: Array<{ key: MessagesTab; label: string; count: number }> = [
+    { key: 'all', label: tr('All', 'सभी'), count: allUnreadCount },
+    { key: 'inbox', label: tr('Inbox', 'इनबॉक्स'), count: inboxUnreadCount },
+    { key: 'groups', label: tr('Teams', 'टीमें'), count: groupUnreadCount },
+    { key: 'requests', label: tr('Requests', 'अनुरोध'), count: requestUnreadCount },
+    { key: 'archived', label: tr('Archived', 'आर्काइव'), count: archivedUnreadCount },
   ];
 
   const renderPreviewContent = (conv: DirectConversationItem) => {
@@ -1675,6 +1779,7 @@ export function MessagesScreenContent() {
               onPress={() => {
                 setUserSearch('');
                 setUserResults([]);
+                setDmSearchedQuery('');
                 setNewDmOpen(true);
               }}
               style={[styles.iconBtnPrimary, { backgroundColor: colors.brand }]}
@@ -1721,6 +1826,10 @@ export function MessagesScreenContent() {
 
         {/* Tabs */}
         <IndependentHorizontalScroll
+          ref={tabScrollRef}
+          onLayout={(e) => {
+            tabViewportRef.current = e.nativeEvent.layout.width;
+          }}
           showsHorizontalScrollIndicator={false}
           style={[
             styles.tabBarScroll,
@@ -1733,7 +1842,14 @@ export function MessagesScreenContent() {
             return (
               <Pressable
                 key={t.key}
-                onPress={() => setTab(t.key)}
+                onLayout={(e) => {
+                  const { x, width: w } = e.nativeEvent.layout;
+                  tabLayoutsRef.current[t.key] = { x, width: w };
+                }}
+                onPress={() => {
+                  setTab(t.key);
+                  scrollTabIntoView(t.key);
+                }}
                 style={[
                   styles.tabChip,
                   {
@@ -1750,14 +1866,14 @@ export function MessagesScreenContent() {
                 >
                   {t.label}
                 </Text>
-                {typeof t.count === 'number' && t.count > 0 ? (
+                {t.count > 0 ? (
                   <View
                     style={[
                       styles.tabCountBadge,
                       { backgroundColor: active ? 'rgba(255,255,255,0.28)' : colors.brand },
                     ]}
                   >
-                    <Text style={styles.tabCountText}>{t.count}</Text>
+                    <Text style={styles.tabCountText}>{t.count > 99 ? '99+' : t.count}</Text>
                   </View>
                 ) : null}
               </Pressable>
@@ -2033,6 +2149,7 @@ export function MessagesScreenContent() {
             <ChatWallpaperBackdrop wallpaperKey={wallpaperKey} isDark={isDark} />
             <ScrollView
               ref={chatScrollRef}
+              style={{ opacity: chatBottomReady || chatLoading || visibleMessages.length === 0 ? 1 : 0 }}
               contentContainerStyle={styles.chatScroll}
               keyboardShouldPersistTaps="handled"
               scrollEventThrottle={16}
@@ -2048,6 +2165,10 @@ export function MessagesScreenContent() {
                 }
               }}
               onContentSizeChange={() => {
+                if (pendingInitialScrollRef.current && !chatLoading) {
+                  revealChatAtBottom();
+                  return;
+                }
                 if (
                   !inChatQuery.trim() &&
                   !skipAutoScrollRef.current &&
@@ -2220,11 +2341,7 @@ export function MessagesScreenContent() {
 
                           {/* WhatsApp-style Image bubble (single tap fullscreen) */}
                           {imgUri ? (
-                            <Image
-                              source={{ uri: imgUri }}
-                              style={styles.msgImage}
-                              resizeMode="cover"
-                            />
+                            <ChatInlineImage uri={imgUri} style={styles.msgImage} />
                           ) : null}
 
                           {/* Video card */}
@@ -2424,49 +2541,6 @@ export function MessagesScreenContent() {
                   </View>
                 ) : null}
               </Pressable>
-            ) : null}
-            {!isRecording && !draft.trim() && activeConv ? (
-              <View
-                style={[
-                  styles.quickReplyWrap,
-                  { backgroundColor: colors.headerBg, borderTopColor: colors.border },
-                ]}
-              >
-                <IndependentHorizontalScroll
-                  contentContainerStyle={styles.quickReplyRow}
-                >
-                  {[
-                    tr('On my way', 'आ रहा हूँ'),
-                    tr("What's the score?", 'स्कोर क्या है?'),
-                    tr('Need 1 player', '1 खिलाड़ी चाहिए'),
-                    tr('Reached ground', 'मैदान पहुँच गया'),
-                  ].map((label) => (
-                    <Pressable
-                      key={label}
-                      disabled={sending}
-                      onPress={() => {
-                        triggerLightHaptic();
-                        void handleSendText(label);
-                      }}
-                      style={({ pressed }) => [
-                        styles.quickReplyChip,
-                        {
-                          backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
-                          borderColor: colors.border,
-                          opacity: pressed ? 0.72 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[styles.quickReplyText, { color: colors.text }]}
-                        numberOfLines={1}
-                      >
-                        {label}
-                      </Text>
-                    </Pressable>
-                  ))}
-                </IndependentHorizontalScroll>
-              </View>
             ) : null}
             <View
               style={[
@@ -2931,66 +3005,185 @@ export function MessagesScreenContent() {
               { backgroundColor: colors.surface, borderColor: colors.border },
             ]}
           >
-            <View style={[styles.chatHeader, { borderBottomColor: colors.border }]}>
-              <Text style={[styles.dialogTitle, { color: colors.text }]}>
-                {tr('New Direct Message', 'नई चैट शुरू करें')}
-              </Text>
-              <Pressable onPress={() => setNewDmOpen(false)} hitSlop={8}>
-                <X size={20} color={colors.muted} />
+            {/* Drag Handle */}
+            <View style={styles.dmHandleWrap}>
+              <View
+                style={[
+                  styles.dmHandle,
+                  { backgroundColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1' },
+                ]}
+              />
+            </View>
+
+            {/* Header */}
+            <View style={[styles.dmHeader, { borderBottomColor: colors.border }]}>
+              <View style={[styles.dmHeaderIcon, { backgroundColor: `${colors.brand}18` }]}>
+                <MessageCircle size={19} color={colors.brand} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={[styles.dialogTitle, { color: colors.text }]}>
+                  {tr('New Message', 'नया मैसेज')}
+                </Text>
+                <Text style={[styles.dmHeaderSub, { color: colors.muted }]} numberOfLines={1}>
+                  {tr('Find players, teammates or fans to chat', 'चैट करने के लिए खिलाड़ी या साथी खोजें')}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setNewDmOpen(false)}
+                hitSlop={8}
+                style={[
+                  styles.dmCloseBtn,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}
+                accessibilityLabel={tr('Close', 'बंद करें')}
+              >
+                <X size={18} color={colors.text} />
               </Pressable>
             </View>
+
             <View style={styles.modalBody}>
-              <View style={styles.searchRow}>
+              {/* Embedded pill search bar */}
+              <View
+                style={[
+                  styles.dmSearchBar,
+                  { backgroundColor: colors.inputBg, borderColor: colors.border },
+                ]}
+              >
+                <Search size={17} color={colors.muted} />
                 <TextInput
                   value={userSearch}
                   onChangeText={setUserSearch}
                   placeholder={tr(
-                    'Search users by name or @username...',
+                    'Search by name or @username...',
                     'नाम या @यूज़रनेम से खोजें...'
                   )}
                   placeholderTextColor={colors.muted}
-                  style={[
-                    styles.input,
-                    {
-                      flex: 1,
-                      backgroundColor: colors.inputBg,
-                      borderColor: colors.border,
-                      color: colors.text,
-                    },
-                  ]}
+                  style={[styles.dmSearchInput, { color: colors.text }]}
                   onSubmitEditing={() => void handleSearchUsers()}
                   returnKeyType="search"
+                  autoCapitalize="none"
+                  autoCorrect={false}
                 />
-                <Pressable
-                  onPress={() => void handleSearchUsers()}
-                  style={[styles.iconBtnPrimary, { backgroundColor: colors.brand }]}
-                >
-                  {userSearching ? (
-                    <ActivityIndicator size="small" color="#FFFFFF" />
-                  ) : (
-                    <Search size={16} color="#FFFFFF" />
-                  )}
-                </Pressable>
-              </View>
-              <ScrollView contentContainerStyle={{ gap: 8 }}>
-                {userResults.map((u) => (
+                {userSearching ? (
+                  <ActivityIndicator size="small" color={colors.brand} />
+                ) : userSearch.length > 0 ? (
                   <Pressable
-                    key={u.id}
-                    onPress={() => void handleStartDirectChat(u)}
-                    style={[
-                      styles.userResultRow,
-                      { backgroundColor: colors.bg, borderColor: colors.border },
-                    ]}
+                    onPress={() => {
+                      setUserSearch('');
+                      setUserResults([]);
+                      setDmSearchedQuery('');
+                    }}
+                    hitSlop={8}
                   >
-                    <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={42} />
-                    <View style={{ flex: 1 }}>
-                      <Text style={[styles.convName, { color: colors.text }]}>{u.name}</Text>
-                      <Text style={[styles.convPreview, { color: colors.muted }]}>
-                        {u.username ? `@${u.username}` : u.favoriteSport || u.city || ''}
-                      </Text>
-                    </View>
+                    <X size={16} color={colors.muted} />
                   </Pressable>
-                ))}
+                ) : null}
+              </View>
+
+              {/* Results / Hint / Empty States */}
+              <ScrollView
+                style={{ flex: 1 }}
+                contentContainerStyle={{ gap: 10, paddingBottom: 24, flexGrow: 1 }}
+                keyboardShouldPersistTaps="handled"
+              >
+                {userSearching && userResults.length === 0 ? (
+                  <View style={styles.dmStateBox}>
+                    <ActivityIndicator size="small" color={colors.brand} />
+                    <Text style={[styles.dmStateSub, { color: colors.muted }]}>
+                      {tr('Searching players...', 'खिलाड़ी खोजे जा रहे हैं...')}
+                    </Text>
+                  </View>
+                ) : userResults.length > 0 ? (
+                  userResults.map((u) => {
+                    const meta = [
+                      u.username ? `@${u.username}` : '',
+                      u.favoriteSport || '',
+                      u.city || '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ');
+                    return (
+                      <Pressable
+                        key={u.id}
+                        onPress={() => void handleStartDirectChat(u)}
+                        style={({ pressed }) => [
+                          styles.dmUserCard,
+                          {
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.03)' : colors.bg,
+                            borderColor: colors.border,
+                            opacity: pressed ? 0.8 : 1,
+                          },
+                        ]}
+                      >
+                        <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={46} />
+                        <View style={styles.dmUserMeta}>
+                          <Text style={[styles.convName, { color: colors.text }]} numberOfLines={1}>
+                            {u.name}
+                          </Text>
+                          {meta ? (
+                            <Text
+                              style={[styles.convPreview, { color: colors.muted }]}
+                              numberOfLines={1}
+                            >
+                              {meta}
+                            </Text>
+                          ) : null}
+                        </View>
+                        <View
+                          style={[
+                            styles.dmMsgPill,
+                            { backgroundColor: `${colors.brand}16`, borderColor: `${colors.brand}40` },
+                          ]}
+                        >
+                          <Text style={[styles.dmMsgPillText, { color: colors.brand }]}>
+                            {tr('Chat', 'चैट')}
+                          </Text>
+                          <ChevronRight size={13} color={colors.brand} />
+                        </View>
+                      </Pressable>
+                    );
+                  })
+                ) : dmSearchedQuery ? (
+                  <View style={styles.dmStateBox}>
+                    <View
+                      style={[
+                        styles.dmStateIconCircle,
+                        { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                      ]}
+                    >
+                      <Users size={22} color={colors.muted} />
+                    </View>
+                    <Text style={[styles.dmStateTitle, { color: colors.text }]}>
+                      {tr('No users found', 'कोई यूज़र नहीं मिला')}
+                    </Text>
+                    <Text style={[styles.dmStateSub, { color: colors.muted }]}>
+                      {tr(
+                        `Try a different name or @username for "${dmSearchedQuery}"`,
+                        `"${dmSearchedQuery}" के लिए कोई दूसरा नाम या @यूज़रनेम आज़माएं`
+                      )}
+                    </Text>
+                  </View>
+                ) : (
+                  <View style={styles.dmStateBox}>
+                    <View
+                      style={[
+                        styles.dmStateIconCircle,
+                        { backgroundColor: `${colors.brand}14`, borderColor: `${colors.brand}30` },
+                      ]}
+                    >
+                      <Search size={22} color={colors.brand} />
+                    </View>
+                    <Text style={[styles.dmStateTitle, { color: colors.text }]}>
+                      {tr('Start a conversation', 'बातचीत शुरू करें')}
+                    </Text>
+                    <Text style={[styles.dmStateSub, { color: colors.muted }]}>
+                      {tr(
+                        'Type at least 2 letters of a player’s name or @username to find them instantly.',
+                        'किसी खिलाड़ी का नाम या @यूज़रनेम के कम से कम 2 अक्षर लिखें।'
+                      )}
+                    </Text>
+                  </View>
+                )}
               </ScrollView>
             </View>
           </Pressable>
@@ -3484,6 +3677,16 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     backgroundColor: '#1E293B',
   },
+  msgImageWrap: {
+    position: 'relative',
+    overflow: 'hidden',
+  },
+  msgImageLoader: {
+    ...StyleSheet.absoluteFillObject,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(15,23,42,0.42)',
+  },
   fileCard: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -3569,7 +3772,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 8,
-    padding: 8,
+    paddingHorizontal: 8,
+    paddingTop: 8,
+    paddingBottom: 13,
     borderTopWidth: StyleSheet.hairlineWidth,
   },
   attachBtn: {
@@ -3609,11 +3814,116 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
   },
   dmSheet: {
-    height: '80%',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    height: '82%',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
     borderTopWidth: 1,
     overflow: 'hidden',
+  },
+  dmHandleWrap: {
+    alignItems: 'center',
+    paddingTop: 10,
+    paddingBottom: 4,
+  },
+  dmHandle: {
+    width: 40,
+    height: 4,
+    borderRadius: 99,
+  },
+  dmHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingHorizontal: 16,
+    paddingTop: 6,
+    paddingBottom: 13,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  dmHeaderIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dmHeaderSub: {
+    fontSize: 12,
+    marginTop: 1,
+  },
+  dmCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dmSearchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    borderRadius: 14,
+    borderWidth: 1,
+    paddingHorizontal: 14,
+    height: 46,
+  },
+  dmSearchInput: {
+    flex: 1,
+    fontSize: 14.5,
+    paddingVertical: 0,
+  },
+  dmStateBox: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 28,
+    paddingVertical: 40,
+    gap: 10,
+  },
+  dmStateIconCircle: {
+    width: 54,
+    height: 54,
+    borderRadius: 27,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  dmStateTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  dmStateSub: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  dmUserCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 11,
+  },
+  dmUserMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  dmMsgPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 99,
+    borderWidth: 1,
+  },
+  dmMsgPillText: {
+    fontSize: 12,
+    fontWeight: '800',
   },
   dialogCard: {
     borderWidth: 1,

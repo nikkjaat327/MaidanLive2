@@ -129,7 +129,7 @@ export interface DiscoverUserItem {
   city?: string;
 }
 
-export type MessagesTab = 'inbox' | 'groups' | 'requests' | 'archived';
+export type MessagesTab = 'all' | 'inbox' | 'groups' | 'requests' | 'archived';
 
 export const messagesApi = {
   async getUnreadDmSummary(): Promise<{ unreadCount: number; unreadUsersCount: number }> {
@@ -139,30 +139,45 @@ export const messagesApi = {
     }>('/messages/unread-count');
     return {
       unreadCount: Number(data?.unreadCount || 0),
-      unreadUsersCount: Number(data?.unreadUsersCount ?? data?.unreadCount ?? 0),
+      unreadUsersCount: Number(data?.unreadUsersCount || 0),
     };
   },
 
   async listConversations(
-    tab: MessagesTab = 'inbox',
+    tab: MessagesTab = 'all',
     q = ''
   ): Promise<{
     conversations: DirectConversationItem[];
     groupCount: number;
     requestCount: number;
     archivedCount: number;
+    allUnreadCount: number;
+    inboxUnreadCount: number;
+    groupUnreadCount: number;
+    requestUnreadCount: number;
+    archivedUnreadCount: number;
   }> {
     const { data } = await customerApi.get<{
       conversations?: DirectConversationItem[];
       groupCount?: number;
       requestCount?: number;
       archivedCount?: number;
+      allUnreadCount?: number;
+      inboxUnreadCount?: number;
+      groupUnreadCount?: number;
+      requestUnreadCount?: number;
+      archivedUnreadCount?: number;
     }>('/messages/conversations', { params: { tab, q: q || undefined } });
     return {
       conversations: Array.isArray(data?.conversations) ? data.conversations : [],
       groupCount: Number(data?.groupCount || 0),
       requestCount: Number(data?.requestCount || 0),
       archivedCount: Number(data?.archivedCount || 0),
+      allUnreadCount: Number(data?.allUnreadCount || 0),
+      inboxUnreadCount: Number(data?.inboxUnreadCount || 0),
+      groupUnreadCount: Number(data?.groupUnreadCount || 0),
+      requestUnreadCount: Number(data?.requestUnreadCount || 0),
+      archivedUnreadCount: Number(data?.archivedUnreadCount || 0),
     };
   },
 

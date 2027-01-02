@@ -87,10 +87,12 @@ export function SectionHeader({
 export function HeroMatchCard({
   stream,
   width,
+  fullWidth = false,
   onPress,
 }: {
   stream: LiveStreamData;
   width: number;
+  fullWidth?: boolean;
   onPress: () => void;
 }) {
   const { COLORS } = useThemedColors();
@@ -120,6 +122,7 @@ export function HeroMatchCard({
       style={({ pressed }) => [
         styles.heroCard,
         { width },
+        fullWidth && { borderRadius: 0, borderLeftWidth: 0, borderRightWidth: 0 },
         pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] },
       ]}
       accessibilityRole="button"

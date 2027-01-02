@@ -36,9 +36,9 @@ import {
   Link2,
   LogIn,
   MapPin,
-  MoreVertical,
   Newspaper,
   Play,
+  Settings,
   Share2,
   Shield,
   UserCheck,
@@ -71,6 +71,7 @@ import {
 } from "../../src/theme/themedPalette";
 import { TeamAvatar } from "../../src/components/home/TeamAvatar";
 import { StoryHighlightsRow } from "../../src/components/community/StoryHighlightsRow";
+import { CreateHighlightFromArchiveModal } from "../../src/components/community/CreateHighlightFromArchiveModal";
 import { MediaLightboxModal } from "../../src/components/community/MediaLightboxModal";
 import { HuddleStoryViewerModal } from "../../src/components/community/HuddleStoryViewerModal";
 import { HuddleViewersModal } from "../../src/components/community/HuddleViewersModal";
@@ -128,6 +129,7 @@ export default function ProfileTabScreen() {
   const [followListMode, setFollowListMode] = useState<
     "followers" | "following" | null
   >(null);
+  const [highlightPickerOpen, setHighlightPickerOpen] = useState(false);
 
   // Cover photo / avatar / huddle viewers
   const [coverPhotoUrl, setCoverPhotoUrl] = useState("");
@@ -563,9 +565,9 @@ export default function ProfileTabScreen() {
                 }}
                 style={styles.topIconBtn}
                 hitSlop={8}
-                accessibilityLabel={tr("Profile menu", "प्रोफ़ाइल मेन्यू")}
+                accessibilityLabel={tr("Profile settings", "प्रोफ़ाइल सेटिंग्स")}
               >
-                <MoreVertical size={22} color={colors.text} strokeWidth={2.2} />
+                <Settings size={22} color={colors.text} strokeWidth={2} />
                 {menuHasAttention ? <View style={styles.dotBadge} /> : null}
               </Pressable>
             </View>
@@ -891,7 +893,7 @@ export default function ProfileTabScreen() {
                 userId={user.id}
                 isOwner
                 refreshKey={highlightsRefreshKey}
-                onAddNew={() => router.push("/story-settings" as never)}
+                onAddNew={() => setHighlightPickerOpen(true)}
               />
             </View>
 
@@ -1156,6 +1158,13 @@ export default function ProfileTabScreen() {
                 setHuddleViewerOpen(true);
               }
             }}
+          />
+
+          {/* CREATE HIGHLIGHT FROM ARCHIVE MODAL */}
+          <CreateHighlightFromArchiveModal
+            visible={highlightPickerOpen}
+            onClose={() => setHighlightPickerOpen(false)}
+            onCreated={() => setHighlightsRefreshKey((k) => k + 1)}
           />
 
           {/* FULLSCREEN LIGHTBOX (Cover Photo & Profile Picture) */}

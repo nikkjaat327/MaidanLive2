@@ -6,14 +6,16 @@ import {
   Image,
   Modal,
   PanResponder,
+  Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   useWindowDimensions,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { X } from "lucide-react-native";
 import { resolveApiMediaUrl } from "../../api/client";
 import { triggerLightHaptic } from "../../utils/haptics";
@@ -281,6 +283,12 @@ export function MediaLightboxModal({
   onClose: () => void;
 }) {
   const { width, height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const safeTop = Math.max(
+    insets.top,
+    Platform.OS === "android" ? StatusBar.currentHeight || 0 : 0,
+    24,
+  );
   const [index, setIndex] = useState(initialIndex);
   const [zoomed, setZoomed] = useState(false);
   const [chromeVisible, setChromeVisible] = useState(true);
@@ -352,10 +360,13 @@ export function MediaLightboxModal({
             })}
           </ScrollView>
 
-          {/* Top chrome — counter + close */}
+          {/* Top chrome — counter + close (positioned safely below status bar) */}
           <Animated.View
             pointerEvents={chromeVisible ? "auto" : "none"}
-            style={[styles.topBar, { opacity: chromeOpacity }]}
+            style={[
+              styles.topBar,
+              { paddingTop: safeTop + 14, opacity: chromeOpacity },
+            ]}
           >
             <View style={styles.counterPill}>
               <Text style={styles.counter}>
@@ -436,7 +447,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingBottom: 12,
     zIndex: 20,
   },
   counterPill: {

@@ -8,12 +8,13 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  StatusBar,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { Video, ResizeMode } from "expo-av";
 import {
   Download,
@@ -57,6 +58,12 @@ export function MediaComposerModal({
 }: MediaComposerModalProps) {
   const { colors } = useTheme();
   const { tr } = useLanguage();
+  const insets = useSafeAreaInsets();
+  const safeTop = Math.max(
+    insets.top,
+    Platform.OS === "android" ? StatusBar.currentHeight || 0 : 0,
+    24
+  );
   const [captionFocused, setCaptionFocused] = useState(false);
   const [discardSheetOpen, setDiscardSheetOpen] = useState(false);
   const videoRef = useRef<Video>(null);
@@ -90,13 +97,13 @@ export function MediaComposerModal({
       statusBarTranslucent
     >
       <View style={styles.darkScreen}>
-        <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom"]}>
+        <SafeAreaView style={{ flex: 1 }} edges={["bottom"]}>
           <KeyboardAvoidingView
             style={{ flex: 1 }}
             behavior={Platform.OS === "ios" ? "padding" : undefined}
           >
             {/* Top bar with scrim */}
-            <View style={styles.topBar}>
+            <View style={[styles.topBar, { paddingTop: safeTop + 10 }]}>
               <Pressable
                 onPress={handleCancel}
                 style={styles.iconCircle}
@@ -275,6 +282,12 @@ export function FullscreenMediaViewer({
 }: FullscreenMediaViewerProps) {
   const { colors } = useTheme();
   const { tr } = useLanguage();
+  const insets = useSafeAreaInsets();
+  const safeTop = Math.max(
+    insets.top,
+    Platform.OS === "android" ? StatusBar.currentHeight || 0 : 0,
+    24
+  );
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
 
@@ -302,9 +315,9 @@ export function FullscreenMediaViewer({
       statusBarTranslucent
     >
       <View style={styles.darkScreen}>
-        <SafeAreaView style={{ flex: 1 }} edges={["top", "bottom"]}>
+        <SafeAreaView style={{ flex: 1 }} edges={["bottom"]}>
           {/* Top bar */}
-          <View style={styles.topBar}>
+          <View style={[styles.topBar, { paddingTop: safeTop + 10 }]}>
             <Pressable onPress={onClose} style={styles.iconCircle} hitSlop={10}>
               <X size={22} color="#FFFFFF" />
             </Pressable>
@@ -379,6 +392,12 @@ export function FullscreenMediaViewer({
                 useNativeControls
                 shouldPlay
                 onLoad={() => setLoading(false)}
+                onReadyForDisplay={() => setLoading(false)}
+                onPlaybackStatusUpdate={(st) => {
+                  if (st.isLoaded) {
+                    setLoading(Boolean(st.isBuffering && !st.isPlaying));
+                  }
+                }}
                 onError={() => {
                   setLoading(false);
                   setError(true);

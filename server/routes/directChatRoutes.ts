@@ -600,6 +600,9 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       const isIncomingDmRequest =
         !isGroup && c.status === 'REQUEST' && String(c.requestedByUserId || '') !== meId;
 
+      if (tab === 'all') {
+        return true;
+      }
       if (tab === 'requests') {
         return (isIncomingDmRequest || isPendingGroupInvite) && !isArchived;
       }
@@ -646,6 +649,14 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       });
     }
 
+    const isConvUnread = (c: any): boolean => {
+      const isGroup = isGroupConv(c);
+      if (isGroup && !isParticipant(c, meId) && isInvited(c, meId)) return true;
+      const count = Number(c.unreadByUser?.[meId] || 0);
+      const markedUnread = Boolean(c.markedUnreadByUser?.[meId]);
+      return count > 0 || markedUnread;
+    };
+
     const requestCount = visibleConvs.filter((c) => {
       const isArchived = Boolean(c.archivedByUser?.[meId]);
       if (isArchived) return false;
@@ -669,7 +680,51 @@ router.get('/messages/conversations', authenticate, async (req: AuthenticatedReq
       (c) => Boolean(c.archivedByUser?.[meId]) && !(isGroupConv(c) && !isParticipant(c, meId))
     ).length;
 
-    res.json({ conversations: items, groupCount, requestCount, archivedCount });
+    let allUnreadCount = 0;
+    let inboxUnreadCount = 0;
+    let groupUnreadCount = 0;
+    let requestUnreadCount = 0;
+    let archivedUnreadCount = 0;
+
+    for (const c of visibleConvs) {
+      if (!isConvUnread(c)) continue;
+      const isArchived = Boolean(c.archivedByUser?.[meId]);
+      const isGroup = isGroupConv(c);
+      const isPendingGroupInvite = isGroup && !isParticipant(c, meId) && isInvited(c, meId);
+      const isIncomingDmRequest =
+        !isGroup && c.status === 'REQUEST' && String(c.requestedByUserId || '') !== meId;
+
+      allUnreadCount += 1;
+      if (isArchived && !isPendingGroupInvite) {
+        archivedUnreadCount += 1;
+        continue;
+      }
+      if (!isArchived && (isIncomingDmRequest || isPendingGroupInvite)) {
+        requestUnreadCount += 1;
+      }
+      if (!isArchived && isGroup && isParticipant(c, meId)) {
+        groupUnreadCount += 1;
+      }
+      if (
+        !isArchived &&
+        !isPendingGroupInvite &&
+        (c.status === 'ACTIVE' || String(c.requestedByUserId || '') === meId)
+      ) {
+        inboxUnreadCount += 1;
+      }
+    }
+
+    res.json({
+      conversations: items,
+      groupCount,
+      requestCount,
+      archivedCount,
+      allUnreadCount,
+      inboxUnreadCount,
+      groupUnreadCount,
+      requestUnreadCount,
+      archivedUnreadCount,
+    });
   } catch (err) {
     console.error('[DirectChat] Conversations list error:', err);
     res.status(500).json({ message: 'Failed to load messages.' });

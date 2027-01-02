@@ -81,9 +81,7 @@ export function GlobalBottomBar() {
     }
     try {
       const summary = await messagesApi.getUnreadDmSummary();
-      const nextCount = Number(
-        summary.unreadUsersCount ?? summary.unreadCount ?? 0,
-      );
+      const nextCount = Number(summary.unreadUsersCount || 0);
       setUnreadDmCount(nextCount > 0 ? nextCount : 0);
     } catch {
       // Non-fatal

@@ -45,6 +45,7 @@ export function VoiceMessageBubble({
 }) {
   const soundRef = useRef<Audio.Sound | null>(null);
   const [loading, setLoading] = useState(false);
+  const [buffering, setBuffering] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [positionSec, setPositionSec] = useState(0);
   const [totalSec, setTotalSec] = useState(Number(durationSeconds || 0));
@@ -86,6 +87,7 @@ export function VoiceMessageBubble({
       if (prev) await prev.unloadAsync().catch(() => {});
       if (!cancelled) {
         setPlaying(false);
+        setBuffering(false);
         setPositionSec(0);
         setTotalSec(Number(durationSeconds || 0));
         setError(false);
@@ -232,6 +234,7 @@ export function VoiceMessageBubble({
     // Only set playing if not finishing
     if (!finishedRef.current) {
       setPlaying(status.isPlaying);
+      setBuffering(Boolean(status.isBuffering && !status.isPlaying));
     }
   };
 
@@ -418,7 +421,7 @@ export function VoiceMessageBubble({
           ]}
           hitSlop={8}
         >
-          {loading ? (
+          {loading || buffering ? (
             <ActivityIndicator size="small" color="#FFFFFF" />
           ) : isAtEnd ? (
             <RotateCcw size={15} color="#FFFFFF" strokeWidth={2.5} />
@@ -463,13 +466,15 @@ export function VoiceMessageBubble({
             <Text style={[styles.label, { color: textColor }]}>
               {error
                 ? 'Failed — tap to retry'
-                : playing
-                  ? 'Playing'
-                  : isAtEnd
-                    ? 'Tap to replay'
-                    : positionSec > 0
-                      ? 'Paused'
-                      : 'Voice note'}
+                : loading || buffering
+                  ? 'Loading…'
+                  : playing
+                    ? 'Playing'
+                    : isAtEnd
+                      ? 'Tap to replay'
+                      : positionSec > 0
+                        ? 'Paused'
+                        : 'Voice note'}
             </Text>
             {speed !== 1 ? (
               <Pressable

@@ -53,6 +53,15 @@ export async function deleteHuddleWithMedia(huddleId: string): Promise<{
 
   await HuddleView.deleteMany({ huddleId: doc._id });
   await Huddle.deleteOne({ _id: doc._id });
+  try {
+    const { StoryHighlight } = await import('../models/HuddleEcosystem.ts');
+    await StoryHighlight.updateMany(
+      { huddleIds: doc._id },
+      { $pull: { huddleIds: doc._id } }
+    );
+  } catch {
+    // Non-fatal highlight cleanup
+  }
   return { ok: true, mediaDeleted: true };
 }
 
@@ -73,7 +82,7 @@ export async function runHuddleExpirationCleanup(): Promise<{
     const now = new Date();
     const candidates = await Huddle.find({
       $or: [
-        { expiresAt: { $lte: now } },
+        { expiresAt: { $lte: now }, isArchived: { $ne: true } },
         { cleanupStatus: 'cleanup_pending' },
         { isDeleted: true },
       ],

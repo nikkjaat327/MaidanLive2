@@ -106,14 +106,75 @@ async function approvePendingFollowRequestsForOwner(ownerUserId: string, ownerUs
   return approvedCount;
 }
 
+async function getActiveFollowCountsAndPruneOrphans(uid: string): Promise<{
+  followersCount: number;
+  followingCount: number;
+}> {
+  if (!mongoose.Types.ObjectId.isValid(uid)) {
+    return { followersCount: 0, followingCount: 0 };
+  }
+  const [followerRows, followingRows]: any[][] = await Promise.all([
+    UserFollow.find({ followingUserId: uid, status: 'ACCEPTED' })
+      .select('_id followerUserId')
+      .lean(),
+    UserFollow.find({ followerUserId: uid, status: 'ACCEPTED' })
+      .select('_id followingUserId')
+      .lean(),
+  ]);
+
+  const peerIds = Array.from(
+    new Set(
+      [
+        ...followerRows.map((r) => String(r.followerUserId)),
+        ...followingRows.map((r) => String(r.followingUserId)),
+      ].filter((id) => mongoose.Types.ObjectId.isValid(id))
+    )
+  );
+
+  const peerDocs: any[] = peerIds.length
+    ? await User.find({ _id: { $in: peerIds } })
+        .select('_id isActive')
+        .lean()
+    : [];
+
+  const existingIds = new Set(peerDocs.map((u) => String(u._id)));
+  const activeIds = new Set(
+    peerDocs.filter((u) => u.isActive !== false).map((u) => String(u._id))
+  );
+
+  const orphanRowIds: any[] = [];
+  let followersCount = 0;
+  for (const r of followerRows) {
+    const fid = String(r.followerUserId);
+    if (!existingIds.has(fid)) {
+      orphanRowIds.push(r._id);
+    } else if (activeIds.has(fid)) {
+      followersCount += 1;
+    }
+  }
+
+  let followingCount = 0;
+  for (const r of followingRows) {
+    const tid = String(r.followingUserId);
+    if (!existingIds.has(tid)) {
+      orphanRowIds.push(r._id);
+    } else if (activeIds.has(tid)) {
+      followingCount += 1;
+    }
+  }
+
+  if (orphanRowIds.length > 0) {
+    await UserFollow.deleteMany({ _id: { $in: orphanRowIds } }).catch(() => {});
+  }
+
+  return { followersCount, followingCount };
+}
+
 async function syncUserFollowCounts(userIds: string[]) {
   const uniqueIds = Array.from(new Set(userIds.filter((id) => mongoose.Types.ObjectId.isValid(id))));
   await Promise.all(
     uniqueIds.map(async (uid) => {
-      const [followersCount, followingCount] = await Promise.all([
-        UserFollow.countDocuments({ followingUserId: uid, status: 'ACCEPTED' }),
-        UserFollow.countDocuments({ followerUserId: uid, status: 'ACCEPTED' }),
-      ]);
+      const { followersCount, followingCount } = await getActiveFollowCountsAndPruneOrphans(uid);
       await User.findByIdAndUpdate(uid, { followersCount, followingCount });
       invalidateAuthUserCache(uid);
     })
@@ -219,10 +280,9 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
     const canViewContent =
       isSelf || !target.isPrivateProfile || followStatus === 'ACCEPTED';
 
-    const [followersCount, followingCount, postsCount, skillsCount, playerProfile, playerRow, createdTeams] =
+    const [followCounts, postsCount, skillsCount, playerProfile, playerRow, createdTeams] =
       await Promise.all([
-        UserFollow.countDocuments({ followingUserId: targetId, status: 'ACCEPTED' }),
-        UserFollow.countDocuments({ followerUserId: targetId, status: 'ACCEPTED' }),
+        getActiveFollowCountsAndPruneOrphans(targetId),
         SocialPost.countDocuments({
           authorUserId: targetId,
           isDeleted: { $ne: true },
@@ -248,6 +308,14 @@ router.get('/community/users/:identifier', optionalAuthenticate, async (req: Aut
           .lean()
           .catch(() => []),
       ]);
+    const { followersCount, followingCount } = followCounts;
+    if (
+      Number(target.followersCount || 0) !== followersCount ||
+      Number(target.followingCount || 0) !== followingCount
+    ) {
+      void User.findByIdAndUpdate(targetId, { followersCount, followingCount }).catch(() => {});
+      invalidateAuthUserCache(targetId);
+    }
 
     const teamMap = new Map<string, any>();
     for (const tm of createdTeams) {
@@ -1132,11 +1200,20 @@ router.get('/community/users/:userId/followers', optionalAuthenticate, async (re
       .limit(200)
       .lean();
     const ids = rows.map((r: any) => String(r.followerUserId));
-    const users = ids.length
-      ? await User.find({ _id: { $in: ids }, isActive: true })
-          .select('name username avatarUrl bio favoriteSport city')
+    const allUsers = ids.length
+      ? await User.find({ _id: { $in: ids } })
+          .select('name username avatarUrl bio favoriteSport city isActive')
           .lean()
       : [];
+    const existingSet = new Set<string>(allUsers.map((u: any) => String(u._id)));
+    const orphanIds = rows
+      .filter((r: any) => !existingSet.has(String(r.followerUserId)))
+      .map((r: any) => r._id);
+    if (orphanIds.length > 0) {
+      await UserFollow.deleteMany({ _id: { $in: orphanIds } }).catch(() => {});
+      void syncUserFollowCounts([targetId]).catch(() => {});
+    }
+    const users = allUsers.filter((u: any) => u.isActive !== false);
     const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
 
     const viewerFollowStatusMap = new Map<string, 'ACCEPTED' | 'PENDING'>();
@@ -1253,11 +1330,20 @@ router.get('/community/users/:userId/following', optionalAuthenticate, async (re
         ? [viewerId, ...rawIds.filter((uid) => uid !== viewerId)]
         : rawIds;
 
-    const users = ids.length
-      ? await User.find({ _id: { $in: ids }, isActive: true })
-          .select('name username avatarUrl bio favoriteSport city')
+    const allUsers = ids.length
+      ? await User.find({ _id: { $in: ids } })
+          .select('name username avatarUrl bio favoriteSport city isActive')
           .lean()
       : [];
+    const existingSet = new Set<string>(allUsers.map((u: any) => String(u._id)));
+    const orphanIds = rows
+      .filter((r: any) => !existingSet.has(String(r.followingUserId)))
+      .map((r: any) => r._id);
+    if (orphanIds.length > 0) {
+      await UserFollow.deleteMany({ _id: { $in: orphanIds } }).catch(() => {});
+      void syncUserFollowCounts([targetId]).catch(() => {});
+    }
+    const users = allUsers.filter((u: any) => u.isActive !== false);
     const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
 
     const viewerFollowStatusMap = new Map<string, 'ACCEPTED' | 'PENDING'>();

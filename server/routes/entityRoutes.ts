@@ -2846,6 +2846,40 @@ router.delete(
         res.status(404).json({ message: 'User not found.' });
         return;
       }
+      // Remove orphaned follow relationships & resync peer counts immediately
+      try {
+        const relatedFollows: any[] = await UserFollow.find({
+          $or: [{ followerUserId: id }, { followingUserId: id }],
+        })
+          .select('followerUserId followingUserId')
+          .lean();
+        await UserFollow.deleteMany({
+          $or: [{ followerUserId: id }, { followingUserId: id }],
+        });
+        const peerIds = Array.from(
+          new Set(
+            relatedFollows
+              .flatMap((r) => [String(r.followerUserId), String(r.followingUserId)])
+              .filter((pid) => pid !== id && mongoose.Types.ObjectId.isValid(pid))
+          )
+        );
+        if (peerIds.length > 0) {
+          await Promise.all(
+            peerIds.map(async (pid) => {
+              const [fc, fwc] = await Promise.all([
+                UserFollow.countDocuments({ followingUserId: pid, status: 'ACCEPTED' }),
+                UserFollow.countDocuments({ followerUserId: pid, status: 'ACCEPTED' }),
+              ]);
+              await User.findByIdAndUpdate(pid, {
+                followersCount: fc,
+                followingCount: fwc,
+              }).catch(() => {});
+            })
+          );
+        }
+      } catch (followErr) {
+        console.warn('[AdminUsers] Follow cleanup warning:', followErr);
+      }
       if (deleted.avatarUrl) {
         void deleteStoredCommunityMedia({ url: deleted.avatarUrl, resourceType: 'image' }).catch(
           () => false

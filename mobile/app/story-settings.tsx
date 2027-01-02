@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   Image,
   Modal,
   Pressable,
@@ -21,6 +22,7 @@ import {
   Lock,
   Search,
   Star,
+  Trash2,
   Users,
   VolumeX,
   X,
@@ -58,6 +60,7 @@ export default function StorySettingsScreen() {
   const [searching, setSearching] = useState(false);
 
   const [archiveOpen, setArchiveOpen] = useState(false);
+  const [deletingArchiveId, setDeletingArchiveId] = useState<string | null>(null);
   const [archiveItems, setArchiveItems] = useState<HuddleArchiveItem[]>([]);
   const [archiveLoading, setArchiveLoading] = useState(false);
 
@@ -692,6 +695,39 @@ export default function StorySettingsScreen() {
             <ScrollView contentContainerStyle={styles.archiveGrid}>
               {archiveItems.map((it) => {
                 const imgUri = resolveApiMediaUrl(it.thumbnailUrl || it.mediaUrl);
+                const isDeleting = deletingArchiveId === it.id;
+                const confirmDelete = () => {
+                  if (isDeleting) return;
+                  Alert.alert(
+                    tr('Delete story permanently?', 'स्टोरी स्थायी रूप से हटाएं?'),
+                    tr(
+                      'This archived story will be removed permanently and cannot be restored.',
+                      'यह आर्काइव की गई स्टोरी स्थायी रूप से हट जाएगी और वापस नहीं आएगी।'
+                    ),
+                    [
+                      { text: tr('Cancel', 'रद्द करें'), style: 'cancel' },
+                      {
+                        text: tr('Delete', 'हटाएं'),
+                        style: 'destructive',
+                        onPress: () => {
+                          void (async () => {
+                            setDeletingArchiveId(it.id);
+                            try {
+                              await communityApi.deleteHuddle(it.id);
+                              setArchiveItems((prev) => prev.filter((item) => item.id !== it.id));
+                              triggerLightHaptic();
+                              showToast(tr('Story deleted permanently', 'स्टोरी स्थायी रूप से हट गई'));
+                            } catch (err) {
+                              showToast(extractApiError(err, tr('Failed to delete story', 'स्टोरी हटाने में समस्या आई')));
+                            } finally {
+                              setDeletingArchiveId(null);
+                            }
+                          })();
+                        },
+                      },
+                    ]
+                  );
+                };
                 return (
                   <View
                     key={it.id}
@@ -711,6 +747,20 @@ export default function StorySettingsScreen() {
                     ) : (
                       <View style={[styles.archiveTextBg, { backgroundColor: '#1E293B' }]} />
                     )}
+                    <Pressable
+                      onPress={confirmDelete}
+                      disabled={isDeleting}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                      accessibilityLabel={tr('Delete archived story', 'आर्काइव स्टोरी हटाएं')}
+                      style={styles.archiveDeleteBtn}
+                    >
+                      {isDeleting ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Trash2 size={13} color="#FFFFFF" />
+                      )}
+                    </Pressable>
                     <View style={styles.archiveMeta}>
                       <Text style={styles.archiveMetaText}>
                         {it.viewsCount} {tr('views', 'व्यूज़')}
@@ -876,6 +926,17 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   archiveTextCopy: { color: '#FFFFFF', fontSize: 11, fontWeight: '700', textAlign: 'center' },
+  archiveDeleteBtn: {
+    position: 'absolute',
+    top: 6,
+    right: 6,
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    backgroundColor: 'rgba(15,23,42,0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   archiveMeta: {
     position: 'absolute',
     left: 0,

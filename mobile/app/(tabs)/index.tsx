@@ -100,7 +100,7 @@ export function HomeScreenContent() {
     isActive: nearMeActive,
     openPicker: openNearMe,
   } = useNearMe();
-  const heroWidth = Math.max(280, width - 32);
+  const heroWidth = width;
 
   const [activeSection, setActiveSection] = useState<HomeSectionKey>("for-you");
   const [selectedSport, setSelectedSport] = useState<"ALL" | SportKey>("ALL");
@@ -360,7 +360,7 @@ export function HomeScreenContent() {
   const handleHeroScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const x = e.nativeEvent.contentOffset.x;
-      const idx = Math.round(x / (heroWidth + 12));
+      const idx = Math.round(x / heroWidth);
       setHeroIndex(Math.max(0, Math.min(carouselSlides.length - 1, idx)));
     },
     [heroWidth, carouselSlides.length],
@@ -371,7 +371,7 @@ export function HomeScreenContent() {
       heroManualPausedRef.current = true;
       setHeroIndex(idx);
       heroListRef.current?.scrollToOffset({
-        offset: idx * (heroWidth + 12),
+        offset: idx * heroWidth,
         animated: true,
       });
     },
@@ -391,7 +391,7 @@ export function HomeScreenContent() {
       setHeroIndex((prev) => {
         const next = (prev + 1) % carouselSlides.length;
         heroListRef.current?.scrollToOffset({
-          offset: next * (heroWidth + 12),
+          offset: next * heroWidth,
           animated: true,
         });
         return next;
@@ -657,12 +657,10 @@ export function HomeScreenContent() {
                     data={carouselSlides}
                     showsHorizontalScrollIndicator={false}
                     keyExtractor={(item: any) => item.id}
-                    snapToInterval={heroWidth + 12}
+                    pagingEnabled
+                    snapToInterval={heroWidth}
                     decelerationRate="fast"
                     contentContainerStyle={styles.heroListContent}
-                    ItemSeparatorComponent={() => (
-                      <View style={{ width: 12 }} />
-                    )}
                     onScrollBeginDrag={() => {
                       heroManualPausedRef.current = true;
                     }}
@@ -671,6 +669,7 @@ export function HomeScreenContent() {
                       item.kind === "welcome" ? (
                         <ForYouWelcomeSlide
                           width={heroWidth}
+                          fullWidth
                           liveSlides={heroLiveSlides}
                           featuredSlide={featuredHeroSlide}
                           onWatchLive={() => handleSelectSection("live")}
@@ -682,6 +681,7 @@ export function HomeScreenContent() {
                         <HeroMatchCard
                           stream={item.stream}
                           width={heroWidth}
+                          fullWidth
                           onPress={() => openMatch(item.stream.id)}
                         />
                       )
@@ -1330,7 +1330,7 @@ const styles = StyleSheet.create({
     paddingTop: 12,
   },
   heroListContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 0,
   },
   dotsRow: {
     flexDirection: "row",
