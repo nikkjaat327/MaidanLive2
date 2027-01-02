@@ -22,6 +22,7 @@ import {
 } from '../../services/community/communityService.ts';
 import { reelService, type ReelItem } from '../../services/community/reelService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import {
   buildAcademyUrl,
@@ -88,6 +89,7 @@ interface ShareContentModalProps {
   payload: ShareModalPayload | null;
   onClose: () => void;
   onShared?: (info?: { kind: 'chat' | 'external'; sharesCount?: number }) => void;
+  onAddToHuddle?: (payload: ShareModalPayload) => void;
   manageOverlayAttr?: boolean;
   zIndexClass?: string;
 }
@@ -97,10 +99,12 @@ export function ShareContentModal({
   payload,
   onClose,
   onShared,
+  onAddToHuddle,
   manageOverlayAttr = true,
   zIndexClass = 'z-[80]',
 }: ShareContentModalProps) {
   const { customerUser } = useAuth();
+  const { isDarkArena } = useCustomerTheme();
   const queryClient = useQueryClient();
   const [chats, setChats] = useState<DirectConversationItem[]>([]);
   const [loadingChats, setLoadingChats] = useState(false);
@@ -439,6 +443,11 @@ export function ShareContentModal({
 
   async function handleAddReelToHuddle() {
     if (payload?.mode !== 'reel' || !customerUser || addingToHuddle || addedToHuddle) return;
+    if (onAddToHuddle) {
+      onClose();
+      onAddToHuddle(payload);
+      return;
+    }
     setAddingToHuddle(true);
     setFeedbackError(null);
     try {
@@ -472,9 +481,17 @@ export function ShareContentModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-md bg-white text-slate-900 rounded-t-2xl sm:rounded-2xl max-h-[84dvh] flex flex-col overflow-hidden shadow-2xl border border-slate-200"
+        className={`w-full sm:max-w-md rounded-t-2xl sm:rounded-2xl max-h-[84dvh] flex flex-col overflow-hidden shadow-2xl border ${
+          isDarkArena
+            ? 'bg-[#0F1624] text-slate-100 border-white/10'
+            : 'bg-white text-slate-900 border-slate-200'
+        }`}
       >
-        <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between shrink-0">
+        <div
+          className={`px-4 py-3 border-b flex items-center justify-between shrink-0 ${
+            isDarkArena ? 'border-white/10' : 'border-slate-200'
+          }`}
+        >
           <span className="font-display font-bold text-sm flex items-center gap-2">
             <Send className="w-4 h-4 text-[#EA580C]" />
             <span>{shareMeta.title}</span>
@@ -483,7 +500,9 @@ export function ShareContentModal({
             type="button"
             onClick={onClose}
             aria-label="Close share sheet"
-            className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+            className={`p-1.5 rounded-lg cursor-pointer ${
+              isDarkArena ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-500'
+            }`}
           >
             <X className="w-4 h-4" />
           </button>
@@ -813,21 +832,34 @@ export function ShareContentModal({
 
         {/* Bottom Platform Share Navbar */}
         {payload.mode === 'post' && (
-          <div className="shrink-0 border-t border-slate-200 bg-white px-3 pt-2.5 pb-1">
+          <div
+            className={`shrink-0 border-t px-3 pt-2.5 pb-1 ${
+              isDarkArena ? 'border-white/10 bg-[#0F1624]' : 'border-slate-200 bg-white'
+            }`}
+          >
             <button
               type="button"
               onClick={() => {
+                if (onAddToHuddle) {
+                  onClose();
+                  onAddToHuddle(payload);
+                  return;
+                }
                 onClose();
                 window.location.href = `/updates?sharePost=${encodeURIComponent(payload.post.id)}`;
               }}
-              className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] hover:brightness-105 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm transition"
+              className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] hover:brightness-105 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
             >
               <Share2 className="w-3.5 h-3.5 shrink-0" />
-              <span>Share Post to Your Story</span>
+              <span>Add to Huddle</span>
             </button>
           </div>
         )}
-        <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] grid grid-cols-3 gap-2">
+        <div
+          className={`shrink-0 border-t px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] grid grid-cols-3 gap-2 ${
+            isDarkArena ? 'border-white/10 bg-[#0B101B]' : 'border-slate-200 bg-slate-50'
+          }`}
+        >
           <a
             href={`https://wa.me/?text=${encodeURIComponent(shareTextWithUrl)}`}
             target="_blank"

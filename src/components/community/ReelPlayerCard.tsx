@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
@@ -115,7 +115,6 @@ export function ReelPlayerCard({
   onDeleteReel,
   onViewed,
 }: ReelPlayerCardProps) {
-  const navigate = useNavigate();
   const { isDarkArena } = useCustomerTheme();
   const cardRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
@@ -573,9 +572,7 @@ export function ReelPlayerCard({
           className="absolute inset-0 z-10 cursor-pointer"
         />
 
-        {/* Feather-light Gradient Readability Scrims (video stays clear) */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/40 to-transparent z-10" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/60 via-black/22 to-transparent z-10" />
+        {/* Clean Video Surface — no dark gradient cover over the video */}
 
         {/* Buffering / Slow-Network Indicator (shows over poster thumbnail until stream loads) */}
         {lifecycle === 'active' && !videoError && (buffering || !hasFirstFrame) && (
@@ -837,8 +834,8 @@ export function ReelPlayerCard({
                   <Download className="w-5 h-5" />
                 )}
               </span>
-              <span className="text-[10px] font-bold leading-none">
-                {reel.allowDownload === false ? 'Off' : 'Save'}
+              <span className="text-[10px] font-bold leading-none [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]">
+                {reel.allowDownload === false ? 'Off' : 'Download'}
               </span>
             </button>
           )}
@@ -926,7 +923,6 @@ export function ReelPlayerCard({
               to={creatorProfilePath}
               onClick={(e) => {
                 e.stopPropagation();
-                navigate(creatorProfilePath);
               }}
               className="inline-flex items-center gap-2.5 min-w-0"
             >
@@ -942,7 +938,7 @@ export function ReelPlayerCard({
               />
               <div className="min-w-0">
                 <div className="flex items-center gap-1 min-w-0">
-                  <p className="text-sm font-bold leading-tight truncate drop-shadow">
+                  <p className="text-sm font-bold leading-tight truncate [text-shadow:0_1px_5px_rgba(0,0,0,0.9)]">
                     {reel.author?.username
                       ? `@${reel.author.username}`
                       : reel.author?.name || 'Athlete'}
@@ -950,11 +946,11 @@ export function ReelPlayerCard({
                   {reel.author?.isVerifiedPlayer && (
                     <BadgeCheck
                       aria-label="Verified Athlete"
-                      className="w-4 h-4 text-emerald-400 shrink-0"
+                      className="w-4 h-4 text-emerald-400 shrink-0 drop-shadow-[0_1px_3px_rgba(0,0,0,0.8)]"
                     />
                   )}
                 </div>
-                <p className="text-[11px] text-white/85 font-medium truncate tabular-nums">
+                <p className="text-[11px] text-white/95 font-medium truncate tabular-nums [text-shadow:0_1px_4px_rgba(0,0,0,0.9)]">
                   {[
                     reel.sportType,
                     reel.skillTag,
@@ -1008,19 +1004,21 @@ export function ReelPlayerCard({
             <button
               type="button"
               onClick={() => setCaptionExpanded((v) => !v)}
-              className={`text-left block w-full transition ${
-                captionExpanded ? 'rounded-xl bg-black/45 backdrop-blur-xs px-2.5 py-1.5' : ''
+              className={`text-left block w-full transition cursor-pointer ${
+                captionExpanded
+                  ? 'max-h-36 overflow-y-auto no-scrollbar rounded-xl bg-black/40 backdrop-blur-xs px-2.5 py-1.5 border border-white/10'
+                  : ''
               }`}
             >
               <p
-                className={`text-xs text-white/95 leading-snug drop-shadow ${
-                  captionExpanded ? '' : 'line-clamp-1'
+                className={`text-xs text-white leading-snug [text-shadow:0_1px_4px_rgba(0,0,0,0.9)] ${
+                  captionExpanded ? 'whitespace-pre-line' : 'line-clamp-1'
                 }`}
               >
                 {reel.caption}
               </p>
-              {reel.caption.length > 42 && (
-                <span className="text-[11px] font-bold text-slate-300">
+              {reel.caption.length > 36 && (
+                <span className="text-[11px] font-bold text-white/85 [text-shadow:0_1px_4px_rgba(0,0,0,0.9)]">
                   {captionExpanded ? 'less' : 'more'}
                 </span>
               )}

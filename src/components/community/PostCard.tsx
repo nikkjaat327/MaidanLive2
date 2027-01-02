@@ -17,6 +17,7 @@ import {
   MessageCircle,
   MoreVertical,
   Pencil,
+  PlusCircle,
   Radio,
   Send,
   ShieldCheck,
@@ -50,6 +51,7 @@ interface PostCardProps {
   onToggleBookmark: (postId: string) => void;
   onOpenComments: (post: SocialPostData) => void;
   onShare: (post: SocialPostData) => void;
+  onAddToHuddle?: (post: SocialPostData) => void;
   onFollowAuthor?: (authorUserId: string) => void;
   onEdit?: (post: SocialPostData) => void;
   onDelete?: (post: SocialPostData) => void;
@@ -213,6 +215,7 @@ export function PostCard({
   onToggleBookmark,
   onOpenComments,
   onShare,
+  onAddToHuddle,
   onFollowAuthor,
   onEdit,
   onDelete,
@@ -1146,6 +1149,25 @@ export function PostCard({
             <Send className="w-[20px] h-[20px] stroke-[1.9]" />
             {post.sharesCount > 0 && <span>{post.sharesCount}</span>}
           </button>
+
+          {onAddToHuddle && (
+            <button
+              type="button"
+              disabled={isPreview}
+              aria-label={isHi ? 'हडल में जोड़ें' : 'Add to Huddle'}
+              title={isHi ? 'हडल में जोड़ें' : 'Add to Huddle'}
+              onClick={() => {
+                hapticLight();
+                onAddToHuddle(post);
+              }}
+              className={`min-h-[38px] inline-flex items-center gap-1.5 text-[13px] font-semibold transition active:scale-95 cursor-pointer ${
+                isDarkArena ? 'text-slate-100 hover:text-[#FF6B00]' : 'text-[#0B162B] hover:text-[#FF6B00]'
+              }`}
+            >
+              <PlusCircle className="w-[21px] h-[21px] stroke-[1.9]" />
+              <span className="hidden sm:inline">{isHi ? 'हडल' : 'Huddle'}</span>
+            </button>
+          )}
         </div>
 
         <button

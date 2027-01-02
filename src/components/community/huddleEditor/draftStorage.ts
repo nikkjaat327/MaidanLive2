@@ -36,7 +36,7 @@ export interface SavedHuddleDraft {
   cardText: string;
   bgStyle: string;
   sportType: string;
-  privacy: 'public' | 'followers' | 'team_only';
+  privacy: 'public' | 'followers' | 'team_only' | 'close_friends' | 'custom';
   teamId: string;
   layers: SavedHuddleDraftLayer[];
 }

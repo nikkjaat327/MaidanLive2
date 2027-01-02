@@ -137,7 +137,7 @@ export function StorySettingsModal({ open, onClose, onChanged }: StorySettingsMo
       const q = searchQ.trim();
       setSearching(true);
       void communityService
-        .searchHuddleMentions(q, 'user')
+        .searchHuddleMentions(q, 'players')
         .then((res) => {
           setSearchResults(
             (res || []).map((r) => ({

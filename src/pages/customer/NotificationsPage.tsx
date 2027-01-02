@@ -3,7 +3,6 @@ import { Link, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { scrollTabIntoSmartView } from '../../utils/smartTabScroll.ts';
 import {
-  ArrowRight,
   BadgeCheck,
   Bell,
   Calendar,
@@ -296,7 +295,7 @@ export function NotificationsPage() {
   } = useAuth();
 
   const [category, setCategory] = useState<NotificationCategory>('all');
-  const [showAll, setShowAll] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(12);
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -307,6 +306,7 @@ export function NotificationsPage() {
   const inFlightReadIdsRef = useRef<Set<string>>(new Set());
   const inFlightDeleteIdsRef = useRef<Set<string>>(new Set());
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
 
   const notifKey = queryKeys.notifications('customer', customerScope);
 
@@ -779,10 +779,31 @@ export function NotificationsPage() {
     return notifications.filter((n) => classifyNotificationCategory(n) === category);
   }, [notifications, category]);
 
-  const visibleNotifications = useMemo(() => {
-    if (showAll) return filteredNotifications;
-    return filteredNotifications.slice(0, 10);
-  }, [filteredNotifications, showAll]);
+  const visibleNotifications = useMemo(
+    () => filteredNotifications.slice(0, visibleCount),
+    [filteredNotifications, visibleCount]
+  );
+  const hasMoreNotifications = filteredNotifications.length > visibleCount;
+
+  useEffect(() => {
+    setVisibleCount(12);
+  }, [category]);
+
+  useEffect(() => {
+    if (!hasMoreNotifications) return;
+    const sentinel = loadMoreSentinelRef.current;
+    if (!sentinel) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisibleCount((prev) => prev + 12);
+        }
+      },
+      { rootMargin: '220px 0px' }
+    );
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreNotifications, visibleNotifications.length]);
 
   const categoryTabs: Array<{
     id: NotificationCategory;
@@ -963,29 +984,6 @@ export function NotificationsPage() {
           >
             {isHi ? 'हाल की सूचनाएं' : 'Recent Notifications'}
           </p>
-          <button
-            type="button"
-            onClick={() => {
-              if (category !== 'all') {
-                setCategory('all');
-                setShowAll(true);
-              } else {
-                setShowAll((v) => !v);
-              }
-            }}
-            className="inline-flex items-center gap-1 text-[12.5px] font-bold text-[#FF6B00] hover:text-[#EA580C] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <span>
-              {showAll && category === 'all'
-                ? isHi
-                  ? 'कम देखें'
-                  : 'Show Less'
-                : isHi
-                  ? 'सभी देखें'
-                  : 'View All'}
-            </span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
         </div>
 
         {visibleNotifications.length === 0 ? (
@@ -1303,6 +1301,15 @@ export function NotificationsPage() {
                 </div>
               );
             })}
+            {hasMoreNotifications && (
+              <div
+                ref={loadMoreSentinelRef}
+                className={`py-4 flex items-center justify-center gap-2 text-xs font-semibold ${muted}`}
+              >
+                <Loader2 className="w-4 h-4 animate-spin text-[#FF6B00]" />
+                <span>{isHi ? 'और सूचनाएं लोड हो रही हैं...' : 'Loading more notifications...'}</span>
+              </div>
+            )}
           </div>
         )}
       </section>

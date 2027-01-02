@@ -26,6 +26,7 @@ import {
   RotateCw,
   Scissors,
   Search,
+  Settings,
   SlidersHorizontal,
   Smile,
   Sparkles,
@@ -54,6 +55,7 @@ import {
 } from '../../utils/mediaProcessing.ts';
 import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { VideoTrimmerModal } from './VideoTrimmerModal.tsx';
+import { StorySettingsModal } from './StorySettingsModal.tsx';
 import {
   DEFAULT_STORY_ADJUST,
   FONT_STYLE_OPTIONS,
@@ -370,6 +372,7 @@ export function CreateHuddleModal({
   const [shapeToast, setShapeToast] = useState<string | null>(null);
   const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [storySettingsOpen, setStorySettingsOpen] = useState(false);
 
   // Story metadata
   const [caption, setCaption] = useState('');
@@ -664,7 +667,14 @@ export function CreateHuddleModal({
         }
       })
       .catch(() => {});
-  }, [open, initialMode, reshareSource?.huddleId, customerUser?.favoriteSport]);
+  }, [
+    open,
+    initialMode,
+    reshareSource?.huddleId,
+    reshareSource?.postId,
+    reshareSource?.mediaUrl,
+    customerUser?.favoriteSport,
+  ]);
 
   // Track stage size for exact WYSIWYG layout & reshare attribution
   useEffect(() => {
@@ -2489,20 +2499,35 @@ export function CreateHuddleModal({
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
                 {!draftsViewOpen && (
-                  <button
-                    type="button"
-                    onClick={() => setDraftsViewOpen(true)}
-                    className={`h-8 px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 border transition cursor-pointer ${
-                      savedDrafts.length > 0
-                        ? 'bg-[#0095F6] hover:bg-[#0081D6] border-[#0095F6] text-white'
-                        : isDarkArena
-                          ? 'bg-white/8 border-white/15 text-slate-200'
-                          : 'bg-slate-100 border-slate-200 text-slate-700'
-                    }`}
-                  >
-                    <Bookmark className="w-3 h-3" />
-                    <span>Drafts{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}</span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setDraftsViewOpen(true)}
+                      className={`h-8 px-3 rounded-full text-[11px] font-extrabold inline-flex items-center gap-1 border transition cursor-pointer ${
+                        savedDrafts.length > 0
+                          ? 'bg-[#0095F6] hover:bg-[#0081D6] border-[#0095F6] text-white'
+                          : isDarkArena
+                            ? 'bg-white/8 border-white/15 text-slate-200 hover:bg-white/12'
+                            : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                      }`}
+                    >
+                      <Bookmark className="w-3 h-3" />
+                      <span>Drafts{savedDrafts.length > 0 ? ` (${savedDrafts.length})` : ''}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setStorySettingsOpen(true)}
+                      aria-label="Story Settings"
+                      title="Story Settings"
+                      className={`w-8 h-8 rounded-full border inline-flex items-center justify-center transition cursor-pointer ${
+                        isDarkArena
+                          ? 'bg-white/10 hover:bg-white/18 border-white/15 text-slate-200 hover:text-[#FF6B00]'
+                          : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700 hover:text-[#EA580C]'
+                      }`}
+                    >
+                      <Settings className="w-4 h-4" />
+                    </button>
+                  </>
                 )}
                 <button
                   type="button"
@@ -2608,6 +2633,11 @@ export function CreateHuddleModal({
             const first = files[0];
             if (first) void handleUnifiedMediaFile(first);
           }}
+        />
+
+        <StorySettingsModal
+          open={storySettingsOpen}
+          onClose={() => setStorySettingsOpen(false)}
         />
       </>,
       document.body

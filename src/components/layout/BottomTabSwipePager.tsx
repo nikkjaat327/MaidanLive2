@@ -480,10 +480,16 @@ export const BottomTabSwipePager = memo(function BottomTabSwipePager({
       const rawDy = touch.clientY - startY;
 
       if (axis === 'pending') {
-        if (Math.abs(rawDx) < AXIS_LOCK_PX && Math.abs(rawDy) < AXIS_LOCK_PX) {
+        const isSkillsTab = tabsRef.current[startIdx]?.id === 'skills';
+        const minLockPx = isSkillsTab ? 18 : AXIS_LOCK_PX;
+        if (Math.abs(rawDx) < minLockPx && Math.abs(rawDy) < AXIS_LOCK_PX) {
           return;
         }
-        if (Math.abs(rawDy) > Math.abs(rawDx) * 1.05) {
+        // On the vertical Reels/Skills feed, bias strongly toward vertical scroll so swiping videos never hijacks tab switching
+        const horizontalBias = isSkillsTab ? 2.1 : 1.05;
+        if (
+          Math.abs(rawDy) > (isSkillsTab ? Math.abs(rawDx) / horizontalBias : Math.abs(rawDx) * horizontalBias)
+        ) {
           axis = 'vertical';
           tracking = false;
           return;

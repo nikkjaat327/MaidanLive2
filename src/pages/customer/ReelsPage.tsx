@@ -14,6 +14,7 @@ import {
   Plus,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Target,
   Wifi,
   WifiOff,
@@ -43,6 +44,7 @@ import { ReelPlayerCard, type ReelLifecycleState } from '../../components/commun
 import { ReelCommentsDrawer } from '../../components/community/ReelCommentsDrawer.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import { ShareContentModal, type ShareModalPayload } from '../../components/community/ShareContentModal.tsx';
+import { CreateHuddleModal, type HuddleReshareSource } from '../../components/community/CreateHuddleModal.tsx';
 import {
   InvitePlayerToTeamModal,
   type InvitePlayerTarget,
@@ -120,6 +122,10 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     authorId: string;
   } | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareModalPayload | null>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [draftSportFilter, setDraftSportFilter] = useState<string>('ALL');
+  const [draftSkillFilter, setDraftSkillFilter] = useState<string>('ALL');
+  const [huddleReshare, setHuddleReshare] = useState<HuddleReshareSource | null>(null);
   const [inviteTarget, setInviteTarget] = useState<InvitePlayerTarget | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
@@ -144,9 +150,10 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
   }, []);
 
   const isFullscreen = nativeFullscreen || cssFullscreen;
-  const drillOptions = useMemo(
-    () => getSkillDrillTags(sportFilter === 'ALL' ? undefined : sportFilter),
-    [sportFilter]
+  const activeFilterCount = (sportFilter !== 'ALL' ? 1 : 0) + (skillFilter !== 'ALL' ? 1 : 0);
+  const draftDrillOptions = useMemo(
+    () => getSkillDrillTags(draftSportFilter === 'ALL' ? undefined : draftSportFilter),
+    [draftSportFilter]
   );
 
   const filters = useMemo(
@@ -653,180 +660,101 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
             }`
       }
     >
-      {/* Compact Single-Row Top Navigation & Filter Pills */}
+      {/* Compact Single-Row Top Navigation (For You | Verified | Following | Filter) */}
       <div
         className={
           isFullscreen
-            ? 'absolute inset-x-0 top-0 z-40 px-1 sm:px-5 pt-2 pb-4 bg-gradient-to-b from-black/75 via-black/30 to-transparent pointer-events-none'
-            : `shrink-0 z-40 px-2 sm:px-5 py-2 border-b backdrop-blur-xs transition-colors ${
+            ? 'absolute inset-x-0 top-0 z-40 px-2.5 sm:px-5 pt-2 pb-4 pointer-events-none'
+            : `shrink-0 z-40 px-2.5 sm:px-5 py-2 border-b backdrop-blur-xs transition-colors ${
                 isDarkArena
                   ? 'bg-[#0B101B]/95 border-white/10 text-white'
                   : 'bg-white/95 border-slate-200 text-slate-900'
               }`
         }
       >
-        <div
-          role="tablist"
-          aria-label="Skills feed mode"
-          className="pointer-events-auto w-full flex flex-nowrap items-center justify-between sm:justify-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar"
-        >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={feedMode === 'for-you'}
-            onClick={() => setFeedMode('for-you')}
-            className={`shrink-0 h-8 sm:h-9 px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center ${
-              feedMode === 'for-you'
-                ? 'bg-[#EA580C] text-white shadow-sm'
-                : useDarkControls
-                  ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
-                  : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
-            }`}
+        <div className="pointer-events-auto w-full flex items-center justify-between gap-2 max-w-[460px] mx-auto">
+          <div
+            role="tablist"
+            aria-label="Skills feed mode"
+            className="flex items-center gap-1.5 overflow-x-auto no-scrollbar"
           >
-            For You
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={feedMode === 'following'}
-            onClick={() => setFeedMode('following')}
-            className={`shrink-0 h-8 sm:h-9 px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center ${
-              feedMode === 'following'
-                ? 'bg-[#EA580C] text-white shadow-sm'
-                : useDarkControls
-                  ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
-                  : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
-            }`}
-          >
-            Following
-          </button>
-
-          <span
-            aria-hidden="true"
-            className={`hidden sm:block h-4 w-px shrink-0 ${
-              useDarkControls ? 'bg-white/15' : 'bg-slate-200'
-            }`}
-          />
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={feedMode === 'verified'}
-            aria-label="Verified Talent"
-            onClick={() => setFeedMode('verified')}
-            className={`shrink-0 h-8 sm:h-9 px-2 sm:px-3.5 rounded-full text-[11px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center gap-1 ${
-              feedMode === 'verified'
-                ? 'bg-[#EA580C] text-white shadow-sm'
-                : useDarkControls
-                  ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
-                  : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
-            }`}
-          >
-            <ShieldCheck
-              className={`w-3.5 h-3.5 shrink-0 ${
-                feedMode === 'verified' ? 'text-white' : 'text-[#EA580C]'
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedMode === 'for-you'}
+              onClick={() => setFeedMode('for-you')}
+              className={`shrink-0 h-8 sm:h-9 px-3 sm:px-4 rounded-full text-[11.5px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center cursor-pointer ${
+                feedMode === 'for-you'
+                  ? 'bg-[#EA580C] text-white shadow-sm'
+                  : useDarkControls
+                    ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
+                    : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
               }`}
-            />
-            <span className="sm:hidden">Verified</span>
-            <span className="hidden sm:inline">Verified Talent</span>
+            >
+              For You
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedMode === 'verified'}
+              aria-label="Verified Talent"
+              onClick={() => setFeedMode('verified')}
+              className={`shrink-0 h-8 sm:h-9 px-3 sm:px-4 rounded-full text-[11.5px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center gap-1 cursor-pointer ${
+                feedMode === 'verified'
+                  ? 'bg-[#EA580C] text-white shadow-sm'
+                  : useDarkControls
+                    ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
+                    : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
+              }`}
+            >
+              <ShieldCheck
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  feedMode === 'verified' ? 'text-white' : 'text-[#EA580C]'
+                }`}
+              />
+              <span>Verified</span>
+            </button>
+
+            <button
+              type="button"
+              role="tab"
+              aria-selected={feedMode === 'following'}
+              onClick={() => setFeedMode('following')}
+              className={`shrink-0 h-8 sm:h-9 px-3 sm:px-4 rounded-full text-[11.5px] sm:text-xs font-bold whitespace-nowrap transition inline-flex items-center justify-center cursor-pointer ${
+                feedMode === 'following'
+                  ? 'bg-[#EA580C] text-white shadow-sm'
+                  : useDarkControls
+                    ? 'bg-white/10 hover:bg-white/15 border border-white/15 text-white/90'
+                    : 'bg-slate-100 hover:bg-slate-200 border border-slate-200 text-slate-700'
+              }`}
+            >
+              Following
+            </button>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDraftSportFilter(sportFilter);
+              setDraftSkillFilter(skillFilter);
+              setFilterOpen(true);
+            }}
+            aria-label="Filter Skills"
+            title="Filter Skills"
+            className={`relative shrink-0 h-8 sm:h-9 min-w-[34px] px-2.5 rounded-full border inline-flex items-center justify-center gap-1 text-xs font-bold transition cursor-pointer ${
+              activeFilterCount > 0
+                ? 'bg-[#EA580C] border-[#EA580C] text-white shadow-sm'
+                : useDarkControls
+                  ? 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
+                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            {activeFilterCount > 0 && (
+              <span className="text-[10px] font-mono tabular-nums">{activeFilterCount}</span>
+            )}
           </button>
-
-          <span
-            aria-hidden="true"
-            className={`hidden sm:block h-4 w-px shrink-0 ${
-              useDarkControls ? 'bg-white/15' : 'bg-slate-200'
-            }`}
-          />
-
-          <div
-            className={`relative shrink-0 h-8 sm:h-9 rounded-full overflow-hidden border transition ${
-              sportFilter !== 'ALL'
-                ? useDarkControls
-                  ? 'bg-[#EA580C]/25 border-[#EA580C]/70 text-orange-200'
-                  : 'bg-orange-50 border-orange-300 text-[#EA580C]'
-                : useDarkControls
-                  ? 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
-                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-            }`}
-          >
-            <div className="pointer-events-none h-full px-2 sm:px-3 flex items-center gap-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap">
-              <Activity
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  sportFilter !== 'ALL'
-                    ? useDarkControls
-                      ? 'text-orange-300'
-                      : 'text-[#EA580C]'
-                    : 'text-[#EA580C]'
-                }`}
-              />
-              <span className="max-w-[56px] sm:max-w-[110px] truncate">
-                {sportFilter === 'ALL' ? 'Sports' : sportFilter}
-              </span>
-              <ChevronDown className="w-3 h-3 shrink-0 opacity-80" />
-            </div>
-            <select
-              aria-label="Filter skills by sport"
-              value={sportFilter}
-              onChange={(e) => {
-                setSportFilter(e.target.value);
-                setSkillFilter('ALL');
-              }}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            >
-              <option value="ALL" className={selectOptionClass}>
-                {t('common.allSports', 'All Sports')}
-              </option>
-              {SPORT_OPTIONS.map((sp) => (
-                <option key={sp} value={sp} className={selectOptionClass}>
-                  {sp}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div
-            className={`relative shrink-0 h-8 sm:h-9 rounded-full overflow-hidden border transition ${
-              skillFilter !== 'ALL'
-                ? useDarkControls
-                  ? 'bg-[#EA580C]/25 border-[#EA580C]/70 text-orange-200'
-                  : 'bg-orange-50 border-orange-300 text-[#EA580C]'
-                : useDarkControls
-                  ? 'bg-white/10 hover:bg-white/15 border-white/15 text-white/90'
-                  : 'bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-700'
-            }`}
-          >
-            <div className="pointer-events-none h-full px-2 sm:px-3 flex items-center gap-1 text-[11px] sm:text-xs font-semibold whitespace-nowrap">
-              <Target
-                className={`w-3.5 h-3.5 shrink-0 ${
-                  skillFilter !== 'ALL'
-                    ? useDarkControls
-                      ? 'text-orange-300'
-                      : 'text-[#EA580C]'
-                    : 'text-[#EA580C]'
-                }`}
-              />
-              <span className="max-w-[56px] sm:max-w-[120px] truncate">
-                {skillFilter === 'ALL' ? 'Drills' : skillFilter}
-              </span>
-              <ChevronDown className="w-3 h-3 shrink-0 opacity-80" />
-            </div>
-            <select
-              aria-label="Filter skills by drill"
-              value={skillFilter}
-              onChange={(e) => setSkillFilter(e.target.value)}
-              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
-            >
-              <option value="ALL" className={selectOptionClass}>
-                All Drills
-              </option>
-              {drillOptions.map((tag) => (
-                <option key={tag} value={tag} className={selectOptionClass}>
-                  {tag}
-                </option>
-              ))}
-            </select>
-          </div>
         </div>
       </div>
 
@@ -1088,7 +1016,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
         ) : (
           <div
             ref={feedContainerRef}
-            className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth no-scrollbar"
+            className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth no-scrollbar touch-pan-y overscroll-y-contain"
           >
             {reels.map((reel, idx) => {
               const isPostProxy = reel.id.startsWith('post-video:');
@@ -1246,6 +1174,50 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
       <ShareContentModal
         open={Boolean(sharePayload)}
         payload={sharePayload}
+        onAddToHuddle={(p) => {
+          if (!customerUser) {
+            navigate('/login?next=/skills');
+            return;
+          }
+          if (p.mode === 'reel') {
+            setHuddleReshare({
+              huddleId: `reel:${p.reel.id}`,
+              mediaType: 'video',
+              mediaUrl: p.reel.playbackUrl || p.reel.dataSaverUrl || '',
+              thumbnailUrl: p.reel.thumbnailUrl || '',
+              durationSeconds: p.reel.durationSeconds ?? null,
+              sportType: p.reel.sportType || '',
+              creatorUserId: p.reel.authorUserId,
+              creatorName: p.reel.author?.name || 'Athlete',
+              creatorUsername: p.reel.author?.username || '',
+              creatorAvatarUrl: p.reel.author?.avatarUrl || '',
+            });
+          } else if (p.mode === 'post') {
+            const firstMedia = p.post.mediaItems?.[0] || null;
+            const mediaType: 'image' | 'video' | 'text' = firstMedia
+              ? firstMedia.type === 'video'
+                ? 'video'
+                : 'image'
+              : 'text';
+            setHuddleReshare({
+              huddleId: `post:${p.post.id}`,
+              postId: p.post.id,
+              mediaType,
+              mediaUrl: firstMedia?.url || firstMedia?.thumbnailUrl || '',
+              thumbnailUrl: firstMedia?.thumbnailUrl || firstMedia?.url || '',
+              durationSeconds: firstMedia?.durationSeconds ?? null,
+              textCard:
+                mediaType === 'text'
+                  ? { text: p.post.caption || 'Shared post', bgStyle: 'ember' }
+                  : null,
+              sportType: p.post.sportType || '',
+              creatorUserId: p.post.authorUserId,
+              creatorName: p.post.author?.name || 'Athlete',
+              creatorUsername: p.post.author?.username || '',
+              creatorAvatarUrl: p.post.author?.avatarUrl || '',
+            });
+          }
+        }}
         onClose={() => setSharePayload(null)}
         onShared={(info) => {
           if (sharePayload?.mode === 'reel' && typeof info?.sharesCount === 'number') {
@@ -1261,6 +1233,145 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
           }
         }}
       />
+
+      <CreateHuddleModal
+        open={Boolean(huddleReshare)}
+        reshareSource={huddleReshare}
+        onClose={() => setHuddleReshare(null)}
+        onCreated={() => {
+          setHuddleReshare(null);
+          void queryClient.invalidateQueries({ queryKey: ['community', 'huddles'] });
+          showActionNotice('Added to your Huddle!');
+        }}
+      />
+
+      {filterOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setFilterOpen(false);
+          }}
+          className="fixed inset-0 z-[90] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border shadow-2xl overflow-hidden ${
+              isDarkArena
+                ? 'bg-[#0F1624] border-white/10 text-slate-100'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div
+              className={`px-4 py-3.5 border-b flex items-center justify-between ${
+                isDarkArena ? 'border-white/10' : 'border-slate-200'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-4 h-4 text-[#EA580C]" />
+                <h2 className="font-display font-bold text-sm">Filter Skills</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setFilterOpen(false)}
+                aria-label="Close filter sheet"
+                className={`w-8 h-8 rounded-full inline-flex items-center justify-center cursor-pointer ${
+                  isDarkArena ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-500'
+                }`}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-4">
+              <div className="space-y-1.5">
+                <label className={`text-xs font-bold flex items-center gap-1.5 ${isDarkArena ? 'text-slate-300' : 'text-slate-700'}`}>
+                  <Activity className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>Sport</span>
+                </label>
+                <select
+                  value={draftSportFilter}
+                  onChange={(e) => {
+                    setDraftSportFilter(e.target.value);
+                    setDraftSkillFilter('ALL');
+                  }}
+                  className={`w-full min-h-[42px] px-3 rounded-xl border text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#EA580C] ${
+                    isDarkArena
+                      ? 'bg-[#121927] border-white/15 text-white'
+                      : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                >
+                  <option value="ALL" className={selectOptionClass}>
+                    {t('common.allSports', 'All Sports')}
+                  </option>
+                  {SPORT_OPTIONS.map((sp) => (
+                    <option key={sp} value={sp} className={selectOptionClass}>
+                      {sp}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className={`text-xs font-bold flex items-center gap-1.5 ${isDarkArena ? 'text-slate-300' : 'text-slate-700'}`}>
+                  <Target className="w-3.5 h-3.5 text-[#EA580C]" />
+                  <span>Drill / Category</span>
+                </label>
+                <select
+                  value={draftSkillFilter}
+                  onChange={(e) => setDraftSkillFilter(e.target.value)}
+                  className={`w-full min-h-[42px] px-3 rounded-xl border text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#EA580C] ${
+                    isDarkArena
+                      ? 'bg-[#121927] border-white/15 text-white'
+                      : 'bg-slate-50 border-slate-200 text-slate-900'
+                  }`}
+                >
+                  <option value="ALL" className={selectOptionClass}>
+                    All Drills
+                  </option>
+                  {draftDrillOptions.map((tag) => (
+                    <option key={tag} value={tag} className={selectOptionClass}>
+                      {tag}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div
+              className={`px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] border-t flex items-center gap-2.5 ${
+                isDarkArena ? 'border-white/10 bg-[#0B101B]' : 'border-slate-200 bg-slate-50'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftSportFilter('ALL');
+                  setDraftSkillFilter('ALL');
+                  setSportFilter('ALL');
+                  setSkillFilter('ALL');
+                  setFilterOpen(false);
+                }}
+                className={`flex-1 min-h-[42px] rounded-xl border text-xs font-bold cursor-pointer ${
+                  isDarkArena
+                    ? 'border-white/15 text-slate-200 hover:bg-white/10'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                Reset
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSportFilter(draftSportFilter);
+                  setSkillFilter(draftSkillFilter);
+                  setFilterOpen(false);
+                }}
+                className="flex-1 min-h-[42px] rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold shadow-sm cursor-pointer"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       <InvitePlayerToTeamModal
         open={Boolean(inviteTarget)}

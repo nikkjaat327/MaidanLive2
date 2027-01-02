@@ -916,6 +916,40 @@ export function UpdatesPage() {
     setSharePayload({ mode: "post", post });
   }
 
+  function handleAddPostToHuddle(post: SocialPostData) {
+    if (!customerUser) {
+      navigate("/login?next=/updates");
+      return;
+    }
+    const firstMedia =
+      Array.isArray(post.mediaItems) && post.mediaItems.length > 0
+        ? post.mediaItems[0]
+        : null;
+    const mediaType: "image" | "video" | "text" = firstMedia
+      ? firstMedia.type === "video"
+        ? "video"
+        : "image"
+      : "text";
+    setPostReshareSource({
+      huddleId: `post:${post.id}`,
+      postId: post.id,
+      mediaType,
+      mediaUrl: firstMedia?.url || firstMedia?.thumbnailUrl || "",
+      thumbnailUrl: firstMedia?.thumbnailUrl || firstMedia?.url || "",
+      durationSeconds: firstMedia?.durationSeconds ?? null,
+      textCard:
+        mediaType === "text"
+          ? { text: post.caption || "Shared post", bgStyle: "ember" }
+          : null,
+      sportType: post.sportType || "",
+      creatorUserId: post.authorUserId,
+      creatorName: post.author?.name || "Athlete",
+      creatorUsername: post.author?.username || "",
+      creatorAvatarUrl: post.author?.avatarUrl || "",
+    });
+    setCreateHuddleOpen(true);
+  }
+
   async function confirmDeletePost() {
     if (!deletingPost || deletingBusy) return;
     setDeletingBusy(true);
@@ -1298,6 +1332,7 @@ export function UpdatesPage() {
                 onToggleBookmark={handleToggleBookmark}
                 onOpenComments={(p) => setCommentsPost(p)}
                 onShare={handleShare}
+                onAddToHuddle={handleAddPostToHuddle}
                 onFollowAuthor={handleFollowAuthor}
                 onEdit={(p) => {
                   setEditingPost(p);
@@ -1634,6 +1669,11 @@ export function UpdatesPage() {
         open={Boolean(sharePayload)}
         manageOverlayAttr={false}
         payload={sharePayload}
+        onAddToHuddle={(p) => {
+          if (p.mode === "post") {
+            handleAddPostToHuddle(p.post);
+          }
+        }}
         onClose={() => setSharePayload(null)}
         onShared={(info) => {
           if (
