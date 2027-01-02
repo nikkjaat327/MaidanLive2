@@ -10,6 +10,12 @@ export type DefaultReminderToneId =
 
 export type ReminderShareStatus = 'none' | 'pending' | 'approved' | 'declined';
 
+export interface INoteRecipientEntry {
+  userId: mongoose.Types.ObjectId;
+  status: 'pending' | 'approved' | 'declined';
+  respondedAt: Date | null;
+}
+
 export interface INoteReminder extends Document {
   ownerId: mongoose.Types.ObjectId;
   title: string;
@@ -25,11 +31,28 @@ export interface INoteReminder extends Document {
   customToneStartSec: number;
   customToneDurationSec: number;
   sharedWithUserId: mongoose.Types.ObjectId | null;
+  sharedWithConversationId: mongoose.Types.ObjectId | null;
+  sharedGroupName: string;
+  sharedGroupAvatarUrl: string;
+  sharedRecipients: INoteRecipientEntry[];
   shareStatus: ReminderShareStatus;
   respondedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
+
+const noteRecipientSchema = new Schema<INoteRecipientEntry>(
+  {
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+    status: {
+      type: String,
+      enum: ['pending', 'approved', 'declined'],
+      default: 'pending',
+    },
+    respondedAt: { type: Date, default: null },
+  },
+  { _id: false }
+);
 
 const noteReminderSchema = new Schema<INoteReminder>(
   {
@@ -51,6 +74,15 @@ const noteReminderSchema = new Schema<INoteReminder>(
     customToneStartSec: { type: Number, default: 0, min: 0 },
     customToneDurationSec: { type: Number, default: 10, min: 1, max: 10 },
     sharedWithUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+    sharedWithConversationId: {
+      type: Schema.Types.ObjectId,
+      ref: 'DirectConversation',
+      default: null,
+      index: true,
+    },
+    sharedGroupName: { type: String, trim: true, maxlength: 120, default: '' },
+    sharedGroupAvatarUrl: { type: String, trim: true, default: '' },
+    sharedRecipients: { type: [noteRecipientSchema], default: [] },
     shareStatus: {
       type: String,
       enum: ['none', 'pending', 'approved', 'declined'],
@@ -64,6 +96,7 @@ const noteReminderSchema = new Schema<INoteReminder>(
 
 noteReminderSchema.index({ ownerId: 1, isPinned: -1, updatedAt: -1 });
 noteReminderSchema.index({ sharedWithUserId: 1, shareStatus: 1, reminderAt: 1 });
+noteReminderSchema.index({ 'sharedRecipients.userId': 1, reminderAt: 1 });
 
 const MongooseNoteReminder = mongoose.model<INoteReminder>('NoteReminder', noteReminderSchema);
 export const NoteReminder = createDualModel<INoteReminder>('note_reminders', MongooseNoteReminder);

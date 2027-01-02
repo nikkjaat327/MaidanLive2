@@ -21,6 +21,7 @@ export type DirectMessageType =
   | 'shared_academy'
   | 'shared_player'
   | 'group_invite'
+  | 'team_alarm'
   | 'system';
 
 export interface GroupSettings {
@@ -154,6 +155,7 @@ const directConversationSchema = new Schema<IDirectConversation>(
         'shared_academy',
         'shared_player',
         'group_invite',
+        'team_alarm',
         'system',
       ],
       default: 'text',
@@ -263,6 +265,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
         'shared_academy',
         'shared_player',
         'group_invite',
+        'team_alarm',
         'system',
       ],
       default: 'text',

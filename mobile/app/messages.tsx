@@ -21,6 +21,7 @@ import { Stack, router, useLocalSearchParams } from 'expo-router';
 import { Audio } from 'expo-av';
 import { IndependentHorizontalScroll } from '../src/components/common/IndependentHorizontalScroll';
 import {
+  AlarmClock,
   Archive,
   ArrowDown,
   ArrowLeft,
@@ -74,6 +75,7 @@ import {
   ChatNicknameModal,
 } from '../src/components/chat/ChatActionModals';
 import { NotesRemindersModal } from '../src/components/chat/NotesRemindersModal';
+import { TeamAlarmRequestsModal } from '../src/components/chat/TeamAlarmRequestsModal';
 import { notesApi } from '../src/services/notesApi';
 import { SwipeTabWrapper } from '../src/components/layout/SwipeTabWrapper';
 import { useIsInsidePagerSlot, usePrimaryPager } from '../src/context/PrimaryPagerContext';
@@ -400,6 +402,7 @@ export function MessagesScreenContent() {
   const [nicknameTargetConv, setNicknameTargetConv] = useState<DirectConversationItem | null>(null);
   const [selectMode, setSelectMode] = useState(false);
   const [notesModalOpen, setNotesModalOpen] = useState(false);
+  const [teamAlarmNoteId, setTeamAlarmNoteId] = useState<string | null>(null);
   const [pendingNotesCount, setPendingNotesCount] = useState(0);
   const [selectedConvIds, setSelectedConvIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -1376,6 +1379,11 @@ export function MessagesScreenContent() {
       });
       return;
     }
+    if (msg.messageType === 'team_alarm') {
+      const nid = String((msg.sharedPayload || {}).noteId || '');
+      if (nid) setTeamAlarmNoteId(nid);
+      return;
+    }
     const sharedRoute = getSharedRoute(msg);
     if (sharedRoute) {
       setChatOpen(false);
@@ -2005,6 +2013,9 @@ export function MessagesScreenContent() {
     } else if (t === 'audio') {
       mediaIcon = <Mic size={13} color={colors.muted} />;
       fallbackText = tr('Voice note', 'वॉइस नोट');
+    } else if (t === 'team_alarm') {
+      mediaIcon = <AlarmClock size={13} color={colors.brand} />;
+      fallbackText = tr('Team alarm', 'टीम अलार्म');
     } else if (t.startsWith('shared_') || t === 'group_invite') {
       mediaIcon = <FileText size={13} color={colors.muted} />;
       fallbackText = t === 'group_invite' ? tr('Team invite', 'टीम आमंत्रण') : tr('Shared item', 'शेयर किया');
@@ -2824,8 +2835,107 @@ export function MessagesScreenContent() {
                             />
                           ) : null}
 
-                          {/* Story & Post Mention DM Card */}
-                          {msg.messageType === 'huddle_mention' ||
+                          {/* Team Alarm Card with View Request button */}
+                          {msg.messageType === 'team_alarm' ? (
+                            <View
+                              style={[
+                                styles.sharedCard,
+                                {
+                                  flexDirection: 'column',
+                                  alignItems: 'stretch',
+                                  gap: 8,
+                                  minWidth: 215,
+                                  backgroundColor: isDark
+                                    ? 'rgba(0,0,0,0.28)'
+                                    : mine
+                                      ? 'rgba(255,255,255,0.14)'
+                                      : `${colors.brand}12`,
+                                  borderWidth: 1,
+                                  borderColor: mine
+                                    ? 'rgba(255,255,255,0.25)'
+                                    : `${colors.brand}45`,
+                                },
+                              ]}
+                            >
+                              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                <View
+                                  style={{
+                                    width: 34,
+                                    height: 34,
+                                    borderRadius: 10,
+                                    backgroundColor: mine ? 'rgba(255,255,255,0.18)' : `${colors.brand}22`,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                  }}
+                                >
+                                  <AlarmClock size={18} color={mine ? '#FFFFFF' : colors.brand} />
+                                </View>
+                                <View style={{ flex: 1 }}>
+                                  <Text
+                                    style={[
+                                      styles.sharedHint,
+                                      {
+                                        color: mine ? 'rgba(255,255,255,0.78)' : colors.brand,
+                                        fontWeight: '800',
+                                        fontSize: 10.5,
+                                      },
+                                    ]}
+                                  >
+                                    {tr('TEAM ALARM', 'टीम अलार्म')}
+                                  </Text>
+                                  <Text
+                                    style={[styles.sharedLabel, { color: textColor, fontSize: 14 }]}
+                                    numberOfLines={2}
+                                  >
+                                    {String((msg.sharedPayload || {}).title || msg.text || tr('Team Alarm', 'टीम अलार्म'))}
+                                  </Text>
+                                </View>
+                              </View>
+                              {(msg.sharedPayload || {}).reminderAt ? (
+                                <Text
+                                  style={[styles.sharedHint, { color: timeColor, fontSize: 11.5 }]}
+                                  numberOfLines={1}
+                                >
+                                  {new Date(String((msg.sharedPayload || {}).reminderAt)).toLocaleString('en-IN', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    hour12: true,
+                                  })}
+                                </Text>
+                              ) : null}
+                              <Pressable
+                                onPress={(e) => {
+                                  e.stopPropagation();
+                                  const nid = String((msg.sharedPayload || {}).noteId || '');
+                                  if (nid) setTeamAlarmNoteId(nid);
+                                }}
+                                style={{
+                                  flexDirection: 'row',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  gap: 6,
+                                  paddingVertical: 8,
+                                  paddingHorizontal: 12,
+                                  borderRadius: 10,
+                                  backgroundColor: mine ? '#FFFFFF' : colors.brand,
+                                }}
+                              >
+                                <Users size={14} color={mine ? '#111C2D' : '#FFFFFF'} />
+                                <Text
+                                  style={{
+                                    color: mine ? '#111C2D' : '#FFFFFF',
+                                    fontSize: 12.5,
+                                    fontWeight: '800',
+                                  }}
+                                >
+                                  {tr('View Request', 'रिक्वेस्ट देखें')}
+                                </Text>
+                              </Pressable>
+                            </View>
+                          ) : msg.messageType === 'huddle_mention' ||
                           msg.messageType === 'post_mention' ? (
                             <MentionDmCard
                               msg={msg}
@@ -2867,7 +2977,8 @@ export function MessagesScreenContent() {
 
                           {msg.text &&
                           msg.messageType !== 'huddle_mention' &&
-                          msg.messageType !== 'post_mention' ? (
+                          msg.messageType !== 'post_mention' &&
+                          msg.messageType !== 'team_alarm' ? (
                             <Text style={[styles.msgText, { color: textColor }]}>
                               {msg.text}
                             </Text>
@@ -4061,7 +4172,16 @@ export function MessagesScreenContent() {
       {/* Notes & Alarms Modal */}
       <NotesRemindersModal
         visible={notesModalOpen}
-        onClose={() => setNotesModalOpen(false)}
+        onClose={() => {
+          setNotesModalOpen(false);
+          if (params.openNotes) {
+            router.setParams({
+              openNotes: undefined,
+              notesTab: undefined,
+              notesSub: undefined,
+            });
+          }
+        }}
         onPendingCountChange={setPendingNotesCount}
         initialTab={
           params.notesTab === 'shared'
@@ -4077,6 +4197,13 @@ export function MessagesScreenContent() {
               ? 'received'
               : undefined
         }
+      />
+
+      {/* Team Alarm Requests Status Modal (from group chat View Request button) */}
+      <TeamAlarmRequestsModal
+        visible={Boolean(teamAlarmNoteId)}
+        noteId={teamAlarmNoteId}
+        onClose={() => setTeamAlarmNoteId(null)}
       />
     </SafeAreaView>
   );

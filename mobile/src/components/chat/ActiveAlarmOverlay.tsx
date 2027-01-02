@@ -34,6 +34,7 @@ import {
 } from '../../utils/noteAlarmService';
 
 const DUE_LOOKBACK_MS = 10 * 60 * 1000;
+const ALARM_RING_SECONDS = 60;
 
 export function ActiveAlarmOverlay() {
   const { user } = useAuth();
@@ -42,6 +43,7 @@ export function ActiveAlarmOverlay() {
 
   const [notes, setNotes] = useState<NoteReminderItem[]>([]);
   const [ringingNote, setRingingNote] = useState<NoteReminderItem | null>(null);
+  const [secondsLeft, setSecondsLeft] = useState<number>(ALARM_RING_SECONDS);
   const notesRef = useRef<NoteReminderItem[]>([]);
   notesRef.current = notes;
   const ringingRef = useRef<NoteReminderItem | null>(null);
@@ -50,26 +52,80 @@ export function ActiveAlarmOverlay() {
   userIdRef.current = user?.id || '';
   const notifiedInvitesRef = useRef<Set<string>>(new Set());
   const initialLoadDoneRef = useRef(false);
+  const autoSnoozeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
-  const triggerAlarm = useCallback(async (note: NoteReminderItem) => {
-    if (ringingRef.current?.id === note.id) return;
-    setRingingNote(note);
+  const stopRingTimers = useCallback(() => {
+    if (autoSnoozeTimerRef.current) {
+      clearTimeout(autoSnoozeTimerRef.current);
+      autoSnoozeTimerRef.current = null;
+    }
+    if (countdownRef.current) {
+      clearInterval(countdownRef.current);
+      countdownRef.current = null;
+    }
+  }, []);
+
+  const stopAllVibration = useCallback(() => {
     if (Platform.OS !== 'web') {
       try {
-        Vibration.vibrate([0, 400, 200, 400, 200, 400], false);
+        Vibration.cancel();
       } catch {
         // ignore
       }
     }
-    await playToneClip({
-      toneType: note.toneType,
-      defaultToneId: note.defaultToneId,
-      customToneUrl: note.customToneUrl,
-      startSec: note.toneType === 'custom' ? 0 : 0,
-      durationSec: Math.min(10, Math.max(1, note.customToneDurationSec || 10)),
-      loop: false,
-    });
   }, []);
+
+  const triggerAlarm = useCallback(
+    async (note: NoteReminderItem) => {
+      if (ringingRef.current?.id === note.id) return;
+      stopRingTimers();
+      setRingingNote(note);
+      ringingRef.current = note;
+      setSecondsLeft(ALARM_RING_SECONDS);
+
+      if (Platform.OS !== 'web') {
+        try {
+          Vibration.vibrate([0, 500, 300, 500], true);
+        } catch {
+          // ignore
+        }
+      }
+
+      // Live 1-second countdown
+      const startedAt = Date.now();
+      countdownRef.current = setInterval(() => {
+        const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+        setSecondsLeft(Math.max(0, ALARM_RING_SECONDS - elapsed));
+      }, 1000);
+
+      // If user does NOT dismiss within 60 seconds, automatically re-ring after 5 minutes
+      autoSnoozeTimerRef.current = setTimeout(() => {
+        const active = ringingRef.current;
+        const uid = userIdRef.current;
+        stopRingTimers();
+        stopAllVibration();
+        setRingingNote(null);
+        ringingRef.current = null;
+        void stopToneClip();
+        if (active && uid && active.id === note.id) {
+          void snoozeAlarmFiveMin(uid, active);
+        }
+      }, ALARM_RING_SECONDS * 1000);
+
+      // Loop tone clip continuously for 1 full minute (60s)
+      await playToneClip({
+        toneType: note.toneType,
+        defaultToneId: note.defaultToneId,
+        customToneUrl: note.customToneUrl,
+        startSec: 0,
+        durationSec: Math.min(10, Math.max(1, note.customToneDurationSec || 10)),
+        maxPlaySeconds: ALARM_RING_SECONDS,
+        loop: true,
+      });
+    },
+    [stopAllVibration, stopRingTimers]
+  );
 
   const checkDueAlarms = useCallback(async () => {
     const uid = userIdRef.current;
@@ -149,6 +205,8 @@ export function ActiveAlarmOverlay() {
 
   useEffect(() => {
     if (!user?.id) {
+      stopRingTimers();
+      stopAllVibration();
       setNotes([]);
       setRingingNote(null);
       void stopToneClip();
@@ -160,7 +218,7 @@ export function ActiveAlarmOverlay() {
     const handleUpdate = () => void fetchAndSync();
     socket.on('note:reminder-updated', handleUpdate);
 
-    const poll = setInterval(() => void checkDueAlarms(), 10_000);
+    const poll = setInterval(() => void checkDueAlarms(), 5_000);
     const appSub = AppState.addEventListener('change', (st: AppStateStatus) => {
       if (st === 'active') void fetchAndSync();
     });
@@ -169,45 +227,45 @@ export function ActiveAlarmOverlay() {
       socket.off('note:reminder-updated', handleUpdate);
       clearInterval(poll);
       appSub.remove();
+      stopRingTimers();
     };
-  }, [user?.id, fetchAndSync, checkDueAlarms]);
+  }, [user?.id, fetchAndSync, checkDueAlarms, stopRingTimers, stopAllVibration]);
 
   const handleDismiss = useCallback(async () => {
+    const active = ringingRef.current;
+    const uid = userIdRef.current;
+    stopRingTimers();
+    stopAllVibration();
     setRingingNote(null);
-    if (Platform.OS !== 'web') {
-      try {
-        Vibration.cancel();
-      } catch {
-        // ignore
-      }
-    }
+    ringingRef.current = null;
     await stopToneClip();
-  }, []);
+    if (active && uid) {
+      await clearSnooze(uid, active.id);
+    }
+  }, [stopRingTimers, stopAllVibration]);
 
   const handleSnooze = useCallback(async () => {
-    const active = ringingNote;
+    const active = ringingRef.current;
     const uid = userIdRef.current;
+    stopRingTimers();
+    stopAllVibration();
     setRingingNote(null);
-    if (Platform.OS !== 'web') {
-      try {
-        Vibration.cancel();
-      } catch {
-        // ignore
-      }
-    }
+    ringingRef.current = null;
     await stopToneClip();
     if (active && uid) {
       await snoozeAlarmFiveMin(uid, active);
     }
-  }, [ringingNote]);
+  }, [stopRingTimers, stopAllVibration]);
 
   if (!ringingNote) return null;
 
+  const isTeamAlarm = Boolean(ringingNote.sharedWithConversationId);
   const isShared = Boolean(
-    ringingNote.sharedWithUserId && ringingNote.shareStatus === 'approved'
+    isTeamAlarm || (ringingNote.sharedWithUserId && ringingNote.shareStatus === 'approved')
   );
-  const partnerName =
-    ringingNote.ownerId === user?.id
+  const partnerName = isTeamAlarm
+    ? ringingNote.sharedGroupName || tr('Team Group', 'टीम ग्रुप')
+    : ringingNote.ownerId === user?.id
       ? ringingNote.sharedWithUser?.name
       : ringingNote.owner?.name;
 
@@ -270,6 +328,13 @@ export function ActiveAlarmOverlay() {
               </View>
             ) : null}
           </View>
+
+          <Text style={[styles.metaText, { color: colors.muted, marginTop: 2, textAlign: 'center' }]}>
+            {tr(
+              `Ringing • ${secondsLeft}s left (auto-rings in 5 min if missed)`,
+              `बज रहा है • ${secondsLeft}s बाकी (बंद न करने पर 5 मिनट बाद फिर बजेगा)`
+            )}
+          </Text>
 
           <View style={styles.actions}>
             <Pressable

@@ -10,6 +10,7 @@ import {
   StyleSheet,
   Text,
   TextInput,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import DateTimePicker, {
@@ -47,7 +48,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { useToast } from '../../context/ToastContext';
-import { type DiscoverUserItem, messagesApi } from '../../services/messagesApi';
+import { resolveApiMediaUrl } from '../../api/client';
+import {
+  type DirectConversationItem,
+  type DiscoverUserItem,
+  messagesApi,
+} from '../../services/messagesApi';
 import {
   type DefaultReminderTone,
   type DefaultReminderToneId,
@@ -58,12 +64,38 @@ import {
   type NoteReminderItem,
   notesApi,
 } from '../../services/notesApi';
+import { getSocketClient } from '../../socket/client';
 import {
   playToneClip,
   stopToneClip,
   syncNoteAlarmNotifications,
 } from '../../utils/noteAlarmService';
 import { CachedImage } from '../common/CachedImage';
+import { TeamAvatar } from '../home/TeamAvatar';
+import { CreateTeamChatSheet } from './CreateTeamChatSheet';
+import { TeamAlarmRequestsModal } from './TeamAlarmRequestsModal';
+
+function getInitials(name: string): string {
+  const parts = String(name || '')
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 0) return 'P';
+  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
+  return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
+}
+
+function resolveUserAvatar(raw?: string | null): string {
+  const val = String(raw || '').trim();
+  if (!val) return '';
+  return resolveApiMediaUrl(val) || val;
+}
+
+const TAB_KEYS: Array<'mine' | 'shared' | 'notifications'> = [
+  'mine',
+  'shared',
+  'notifications',
+];
 
 const ACCENT_SWATCHES = [
   '#EA580C',
@@ -145,6 +177,10 @@ export function NotesRemindersModal({
   const { tr, lang } = useLanguage();
   const { showToast } = useToast();
 
+  const { width: screenWidth } = useWindowDimensions();
+  const pagerRef = useRef<ScrollView | null>(null);
+  const pageWidth = Math.max(300, screenWidth);
+
   const [tab, setTab] = useState<'mine' | 'shared' | 'notifications'>(initialTab || 'mine');
   const [notifSubTab, setNotifSubTab] = useState<'received' | 'sending'>(
     initialNotifSubTab || 'received'
@@ -185,8 +221,17 @@ export function NotesRemindersModal({
   const [isRecording, setIsRecording] = useState(false);
   const [recordElapsed, setRecordElapsed] = useState(0);
 
-  // Friend picker state
+  // Friend & Team Group picker state
   const [selectedFriend, setSelectedFriend] = useState<NoteMiniUser | null>(null);
+  const [selectedGroup, setSelectedGroup] = useState<{
+    id: string;
+    name: string;
+    avatarUrl: string;
+    memberCount: number;
+  } | null>(null);
+  const [myGroups, setMyGroups] = useState<DirectConversationItem[]>([]);
+  const [createTeamOpen, setCreateTeamOpen] = useState(false);
+  const [viewRequestNoteId, setViewRequestNoteId] = useState<string | null>(null);
   const [friendSearchOpen, setFriendSearchOpen] = useState(false);
   const [friendQuery, setFriendQuery] = useState('');
   const [friendResults, setFriendResults] = useState<DiscoverUserItem[]>([]);
@@ -195,6 +240,15 @@ export function NotesRemindersModal({
   // Delete confirmation modal
   const [deleteTarget, setDeleteTarget] = useState<NoteReminderItem | null>(null);
   const [deleting, setDeleting] = useState(false);
+
+  // Filtered team groups matching the unified search box
+  const matchingGroups = useMemo(() => {
+    const q = friendQuery.trim().toLowerCase();
+    if (!q) return myGroups.slice(0, 4);
+    return myGroups
+      .filter((g) => String(g.group?.name || '').toLowerCase().includes(q))
+      .slice(0, 5);
+  }, [myGroups, friendQuery]);
 
   // Only count active (non-expired) pending incoming requests
   const receivedPendingCount = useMemo(
@@ -205,34 +259,61 @@ export function NotesRemindersModal({
     [sharedIncoming]
   );
 
-  // Active approved shared alarms (both received & sent)
+  // Active approved shared alarms (both received & sent, including team alarms)
   const approvedSharedNotes = useMemo(
     () => [
       ...sharedIncoming.filter((n) => n.shareStatus === 'approved'),
-      ...mine.filter((n) => Boolean(n.sharedWithUserId) && n.shareStatus === 'approved'),
+      ...mine.filter(
+        (n) =>
+          (Boolean(n.sharedWithUserId) || Boolean(n.sharedWithConversationId)) &&
+          n.shareStatus === 'approved'
+      ),
     ],
     [mine, sharedIncoming]
   );
 
-  // Outgoing alarm requests sent by me
+  // Outgoing alarm requests sent by me (both 1-to-1 and team groups)
   const sentRequests = useMemo(
-    () => mine.filter((n) => Boolean(n.sharedWithUserId)),
+    () =>
+      mine.filter(
+        (n) => Boolean(n.sharedWithUserId) || Boolean(n.sharedWithConversationId)
+      ),
     [mine]
   );
-  const sentPendingCount = useMemo(
-    () =>
-      sentRequests.filter(
-        (n) => n.shareStatus === 'pending' && !isNoteReminderExpired(n.reminderAt)
-      ).length,
-    [sentRequests]
-  );
-  const sentAcceptedCount = useMemo(
-    () => sentRequests.filter((n) => n.shareStatus === 'approved').length,
-    [sentRequests]
-  );
-  const sentRejectedCount = useMemo(
-    () => sentRequests.filter((n) => n.shareStatus === 'declined').length,
-    [sentRequests]
+  const { sentPendingCount, sentAcceptedCount, sentRejectedCount } = useMemo(() => {
+    let pending = 0;
+    let accepted = 0;
+    let rejected = 0;
+    for (const n of sentRequests) {
+      const expired = isNoteReminderExpired(n.reminderAt);
+      if (n.sharedWithConversationId && Array.isArray(n.recipients) && n.recipients.length > 0) {
+        for (const r of n.recipients) {
+          if (r.status === 'approved') accepted += 1;
+          else if (r.status === 'declined') rejected += 1;
+          else if (!expired) pending += 1;
+        }
+      } else {
+        if (n.shareStatus === 'approved') accepted += 1;
+        else if (n.shareStatus === 'declined') rejected += 1;
+        else if (!expired) pending += 1;
+      }
+    }
+    return {
+      sentPendingCount: pending,
+      sentAcceptedCount: accepted,
+      sentRejectedCount: rejected,
+    };
+  }, [sentRequests]);
+
+  const switchTab = useCallback(
+    (next: 'mine' | 'shared' | 'notifications', animated = true) => {
+      setTab(next);
+      const idx = TAB_KEYS.indexOf(next);
+      if (idx >= 0) {
+        pagerRef.current?.scrollTo({ x: idx * pageWidth, animated });
+      }
+    },
+    [pageWidth]
   );
 
   useEffect(() => {
@@ -241,9 +322,15 @@ export function NotesRemindersModal({
 
   useEffect(() => {
     if (!visible) return;
-    if (initialTab) setTab(initialTab);
+    if (initialTab) {
+      setTab(initialTab);
+      const idx = TAB_KEYS.indexOf(initialTab);
+      setTimeout(() => {
+        pagerRef.current?.scrollTo({ x: Math.max(0, idx) * pageWidth, animated: false });
+      }, 40);
+    }
     if (initialNotifSubTab) setNotifSubTab(initialNotifSubTab);
-  }, [visible, initialTab, initialNotifSubTab]);
+  }, [visible, initialTab, initialNotifSubTab, pageWidth]);
 
   const stopPreview = useCallback(async () => {
     setPlayingPreviewKey(null);
@@ -281,37 +368,67 @@ export function NotesRemindersModal({
     }
   }, []);
 
-  const loadData = useCallback(async () => {
+  const loadGroups = useCallback(async () => {
     if (!user?.id) return;
-    setLoading(true);
     try {
-      const [listRes, tonesRes] = await Promise.all([
-        notesApi.listNotes(),
-        notesApi.getDefaultTones(),
-      ]);
-      setMine(listRes.mine);
-      setSharedIncoming(listRes.sharedIncoming);
-      setTones(tonesRes);
-      await syncNoteAlarmNotifications(
-        [...listRes.mine, ...listRes.sharedIncoming],
-        user.id
-      );
+      const groups = await messagesApi.listConversations('groups');
+      setMyGroups(Array.isArray(groups) ? groups.filter((g) => g.conversationType === 'group') : []);
     } catch {
-      showToast(tr('Unable to load notes', 'नोट्स लोड नहीं हो सके'), 'err');
-    } finally {
-      setLoading(false);
+      // Non-fatal
     }
-  }, [user?.id, showToast, tr]);
+  }, [user?.id]);
+
+  const loadData = useCallback(
+    async (silent = false) => {
+      if (!user?.id) return;
+      if (!silent) setLoading(true);
+      try {
+        const [listRes, tonesRes] = await Promise.all([
+          notesApi.listNotes(),
+          notesApi.getDefaultTones(),
+        ]);
+        setMine(listRes.mine);
+        setSharedIncoming(listRes.sharedIncoming);
+        setTones(tonesRes);
+        await syncNoteAlarmNotifications(
+          [...listRes.mine, ...listRes.sharedIncoming],
+          user.id
+        );
+      } catch {
+        if (!silent) {
+          showToast(tr('Unable to load notes', 'नोट्स लोड नहीं हो सके'), 'err');
+        }
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [user?.id, showToast, tr]
+  );
 
   useEffect(() => {
     if (visible) {
-      void loadData();
+      void loadData(false);
+      void loadGroups();
     } else {
       void stopPreview();
       void stopActiveRecording(false);
       setEditorOpen(false);
+      setCreateTeamOpen(false);
     }
-  }, [visible, loadData, stopPreview, stopActiveRecording]);
+  }, [visible, loadData, loadGroups, stopPreview, stopActiveRecording]);
+
+  // Real-time live updates whenever any note/alarm/approval changes on any device
+  useEffect(() => {
+    if (!visible || !user?.id) return;
+    const socket = getSocketClient();
+    const handleRealtimeUpdate = () => {
+      void loadData(true);
+    };
+    socket.on('note:reminder-updated', handleRealtimeUpdate);
+    return () => {
+      socket.off('note:reminder-updated', handleRealtimeUpdate);
+    };
+  }, [visible, user?.id, loadData]);
 
   useEffect(() => {
     if (!friendSearchOpen || !visible) return;
@@ -352,10 +469,12 @@ export function NotesRemindersModal({
     setTrimStartSec(0);
     setTrimDurationSec(MAX_CUSTOM_TONE_SECONDS);
     setSelectedFriend(null);
+    setSelectedGroup(null);
     setFriendSearchOpen(false);
     setFriendQuery('');
+    void loadGroups();
     setEditorOpen(true);
-  }, [stopPreview]);
+  }, [stopPreview, loadGroups]);
 
   const openEditEditor = useCallback(
     (note: NoteReminderItem) => {
@@ -384,12 +503,24 @@ export function NotesRemindersModal({
       setPickedAudio(null);
       setTrimStartSec(0);
       setTrimDurationSec(MAX_CUSTOM_TONE_SECONDS);
-      setSelectedFriend(note.sharedWithUser || null);
+      if (note.sharedWithConversationId) {
+        setSelectedFriend(null);
+        setSelectedGroup({
+          id: note.sharedWithConversationId,
+          name: note.sharedGroupName || tr('Team Group', 'टीम ग्रुप'),
+          avatarUrl: note.sharedGroupAvatarUrl || '',
+          memberCount: (note.recipients?.length || 0) + 1,
+        });
+      } else {
+        setSelectedGroup(null);
+        setSelectedFriend(note.sharedWithUser || null);
+      }
       setFriendSearchOpen(false);
       setFriendQuery('');
+      void loadGroups();
       setEditorOpen(true);
     },
-    [stopPreview]
+    [stopPreview, loadGroups, tr]
   );
 
   const probeDurationSec = useCallback(async (uri: string): Promise<number> => {
@@ -589,9 +720,12 @@ export function NotesRemindersModal({
       showToast(tr('Please enter a note title', 'कृपया नोट का शीर्षक लिखें'), 'err');
       return;
     }
-    if (selectedFriend && !hasReminder) {
+    if ((selectedFriend || selectedGroup) && !hasReminder) {
       showToast(
-        tr('Pick a reminder date & time to share an alarm with a friend', 'दोस्त के साथ अलार्म शेयर करने के लिए समय चुनें'),
+        tr(
+          'Pick a reminder date & time to send an alarm request',
+          'अलार्म रिक्वेस्ट भेजने के लिए तारीख और समय चुनें'
+        ),
         'err'
       );
       return;
@@ -640,7 +774,8 @@ export function NotesRemindersModal({
         customToneName: finalCustomName,
         customToneStartSec: finalCustomStart,
         customToneDurationSec: finalCustomDur,
-        sharedWithUserId: selectedFriend ? selectedFriend.id : null,
+        sharedWithUserId: selectedGroup ? null : selectedFriend ? selectedFriend.id : null,
+        sharedWithConversationId: selectedGroup ? selectedGroup.id : null,
       };
 
       if (editingNote) {
@@ -649,20 +784,30 @@ export function NotesRemindersModal({
       } else {
         await notesApi.createNote(payload);
         showToast(
-          selectedFriend
+          selectedGroup
             ? tr(
-                `Saved! Sent approval request to ${selectedFriend.name}`,
-                `सेव हो गया! ${selectedFriend.name} को मंज़ूरी रिक्वेस्ट भेज दी गई`
+                `Team alarm sent to ${selectedGroup.name}!`,
+                `${selectedGroup.name} टीम ग्रुप में अलार्म भेज दिया गया!`
               )
-            : tr('Note saved', 'नोट सेव हो गया'),
+            : selectedFriend
+              ? tr(
+                  `Saved! Sent approval request to ${selectedFriend.name}`,
+                  `सेव हो गया! ${selectedFriend.name} को मंज़ूरी रिक्वेस्ट भेज दी गई`
+                )
+              : tr('Note saved', 'नोट सेव हो गया'),
           'ok'
         );
       }
 
       setEditorOpen(false);
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
-      showToast(err?.message || tr('Failed to save note', 'नोट सेव नहीं हो सका'), 'err');
+      showToast(
+        err?.response?.data?.message ||
+          err?.message ||
+          tr('Failed to save note', 'नोट सेव नहीं हो सका'),
+        'err'
+      );
     } finally {
       setSaving(false);
     }
@@ -682,6 +827,7 @@ export function NotesRemindersModal({
     existingCustomName,
     existingCustomDur,
     selectedFriend,
+    selectedGroup,
     editingNote,
     stopPreview,
     loadData,
@@ -693,7 +839,7 @@ export function NotesRemindersModal({
     async (note: NoteReminderItem) => {
       try {
         await notesApi.updateNote(note.id, { isDone: !note.isDone });
-        await loadData();
+        await loadData(true);
       } catch {
         showToast(tr('Could not update note', 'अपडेट नहीं हो सका'), 'err');
       }
@@ -705,7 +851,7 @@ export function NotesRemindersModal({
     async (note: NoteReminderItem) => {
       try {
         await notesApi.updateNote(note.id, { isPinned: !note.isPinned });
-        await loadData();
+        await loadData(true);
       } catch {
         showToast(tr('Could not update pin', 'पिन अपडेट नहीं हो सका'), 'err');
       }
@@ -720,7 +866,7 @@ export function NotesRemindersModal({
       await notesApi.deleteNote(deleteTarget.id);
       setDeleteTarget(null);
       showToast(tr('Note deleted', 'नोट डिलीट हो गया'), 'ok');
-      await loadData();
+      await loadData(true);
     } catch {
       showToast(tr('Delete failed', 'डिलीट नहीं हो सका'), 'err');
     } finally {
@@ -738,11 +884,11 @@ export function NotesRemindersModal({
             : tr('Alarm request rejected.', 'अलार्म रिक्वेस्ट रिजेक्ट कर दी गई।'),
           'ok'
         );
-        await loadData();
+        await loadData(true);
       } catch (err: any) {
         const msg = err?.response?.data?.message;
         if (err?.response?.status === 409) {
-          await loadData();
+          await loadData(true);
         }
         showToast(
           msg || tr('Failed to respond', 'जवाब भेजा नहीं जा सका'),
@@ -804,10 +950,10 @@ export function NotesRemindersModal({
 
         {!editorOpen ? (
           <>
-            {/* 3 Primary Tabs: My Notes | Shared Notes | Notifications */}
+            {/* 3 Primary Tabs (tap OR swipe between pages) */}
             <View style={[styles.tabsRow, { borderBottomColor: colors.border }]}>
               <Pressable
-                onPress={() => setTab('mine')}
+                onPress={() => switchTab('mine')}
                 style={[
                   styles.tabBtn,
                   tab === 'mine' && { borderBottomColor: colors.brand, borderBottomWidth: 2.5 },
@@ -820,11 +966,11 @@ export function NotesRemindersModal({
                   ]}
                   numberOfLines={1}
                 >
-                  {tr(`My Notes`, `मेरे नोट्स`)} ({mine.length})
+                  {tr('My Notes', 'मेरे नोट्स')} ({mine.length})
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setTab('shared')}
+                onPress={() => switchTab('shared')}
                 style={[
                   styles.tabBtn,
                   tab === 'shared' && { borderBottomColor: colors.brand, borderBottomWidth: 2.5 },
@@ -841,7 +987,7 @@ export function NotesRemindersModal({
                 </Text>
               </Pressable>
               <Pressable
-                onPress={() => setTab('notifications')}
+                onPress={() => switchTab('notifications')}
                 style={[
                   styles.tabBtn,
                   tab === 'notifications' && { borderBottomColor: colors.brand, borderBottomWidth: 2.5 },
@@ -866,82 +1012,34 @@ export function NotesRemindersModal({
               </Pressable>
             </View>
 
-            {tab === 'notifications' ? (
-              <View
-                style={[
-                  styles.subTabBar,
-                  { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
-                ]}
+            {/* Horizontal Swipe Pager for My Notes | Shared Notes | Alerts */}
+            <ScrollView
+              ref={pagerRef}
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              keyboardShouldPersistTaps="handled"
+              onMomentumScrollEnd={(e) => {
+                const idx = Math.round(e.nativeEvent.contentOffset.x / pageWidth);
+                const next = TAB_KEYS[Math.max(0, Math.min(TAB_KEYS.length - 1, idx))];
+                if (next && next !== tab) setTab(next);
+              }}
+              contentOffset={{
+                x: Math.max(0, TAB_KEYS.indexOf(tab)) * pageWidth,
+                y: 0,
+              }}
+              style={{ flex: 1 }}
+            >
+              {/* PAGE 1: MY NOTES */}
+              <ScrollView
+                style={{ width: pageWidth }}
+                contentContainerStyle={styles.listContent}
               >
-                <Pressable
-                  onPress={() => setNotifSubTab('received')}
-                  style={[
-                    styles.subTabBtn,
-                    {
-                      borderColor: notifSubTab === 'received' ? colors.brand : colors.border,
-                      backgroundColor:
-                        notifSubTab === 'received' ? `${colors.brand}1A` : colors.surface,
-                    },
-                  ]}
-                >
-                  <Inbox
-                    size={14}
-                    color={notifSubTab === 'received' ? colors.brand : colors.muted}
-                  />
-                  <Text
-                    style={[
-                      styles.subTabText,
-                      { color: notifSubTab === 'received' ? colors.brand : colors.text },
-                    ]}
-                  >
-                    {tr('Received', 'मिली हुई')}
-                  </Text>
-                  {receivedPendingCount > 0 ? (
-                    <View style={[styles.badge, { backgroundColor: '#EF4444' }]}>
-                      <Text style={styles.badgeText}>{receivedPendingCount}</Text>
-                    </View>
-                  ) : null}
-                </Pressable>
-
-                <Pressable
-                  onPress={() => setNotifSubTab('sending')}
-                  style={[
-                    styles.subTabBtn,
-                    {
-                      borderColor: notifSubTab === 'sending' ? colors.brand : colors.border,
-                      backgroundColor:
-                        notifSubTab === 'sending' ? `${colors.brand}1A` : colors.surface,
-                    },
-                  ]}
-                >
-                  <Send
-                    size={14}
-                    color={notifSubTab === 'sending' ? colors.brand : colors.muted}
-                  />
-                  <Text
-                    style={[
-                      styles.subTabText,
-                      { color: notifSubTab === 'sending' ? colors.brand : colors.text },
-                    ]}
-                  >
-                    {tr('Sending', 'भेजी गई')}
-                  </Text>
-                  <View style={[styles.countChip, { backgroundColor: isDark ? '#1E2430' : '#E2E8F0' }]}>
-                    <Text style={[styles.countChipText, { color: colors.text }]}>
-                      {sentPendingCount}P • {sentAcceptedCount}A
-                    </Text>
+                {loading ? (
+                  <View style={styles.emptyWrap}>
+                    <ActivityIndicator color={colors.brand} size="large" />
                   </View>
-                </Pressable>
-              </View>
-            ) : null}
-
-            <ScrollView contentContainerStyle={styles.listContent}>
-              {loading ? (
-                <View style={styles.emptyWrap}>
-                  <ActivityIndicator color={colors.brand} size="large" />
-                </View>
-              ) : tab === 'mine' ? (
-                mine.length === 0 ? (
+                ) : mine.length === 0 ? (
                   <View style={styles.emptyWrap}>
                     <StickyNote size={42} color={colors.muted} />
                     <Text style={[styles.emptyTitle, { color: colors.text }]}>
@@ -949,171 +1047,197 @@ export function NotesRemindersModal({
                     </Text>
                     <Text style={[styles.emptySub, { color: colors.muted }]}>
                       {tr(
-                        'Save reminders, upload your own 10s song clip, or set a shared alarm with a friend.',
-                        'रिमाइंडर सेव करें, 10s का गाना लगाएं, या दोस्त के साथ अलार्म सेट करें।'
+                        'Save reminders, upload your own 10s song clip, or set a friend/team alarm.',
+                        'रिमाइंडर सेव करें, 10s का गाना लगाएं, या दोस्त/टीम के साथ अलार्म सेट करें।'
                       )}
                     </Text>
                   </View>
                 ) : (
-                  mine.map((item) => (
-                    <View
-                      key={item.id}
-                      style={[
-                        styles.noteCard,
-                        {
-                          backgroundColor: colors.surface,
-                          borderColor: colors.border,
-                          borderLeftColor: item.color || colors.brand,
-                          opacity: item.isDone ? 0.68 : 1,
-                        },
-                      ]}
-                    >
-                      <View style={styles.noteTop}>
-                        <Pressable
-                          onPress={() => void handleToggleDone(item)}
-                          style={styles.doneBtn}
-                        >
-                          {item.isDone ? (
-                            <CheckCircle2 size={20} color="#059669" />
-                          ) : (
-                            <Circle size={20} color={colors.muted} />
-                          )}
-                        </Pressable>
-                        <View style={styles.noteTitleWrap}>
-                          <Text
-                            style={[
-                              styles.noteTitle,
-                              {
-                                color: colors.text,
-                                textDecorationLine: item.isDone ? 'line-through' : 'none',
-                              },
-                            ]}
+                  mine.map((item) => {
+                    const isTeam = Boolean(item.sharedWithConversationId);
+                    const recipients = item.recipients || [];
+                    const approvedCnt = recipients.filter((r) => r.status === 'approved').length;
+                    return (
+                      <View
+                        key={item.id}
+                        style={[
+                          styles.noteCard,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                            borderLeftColor: item.color || colors.brand,
+                            opacity: item.isDone ? 0.68 : 1,
+                          },
+                        ]}
+                      >
+                        <View style={styles.noteTop}>
+                          <Pressable
+                            onPress={() => void handleToggleDone(item)}
+                            style={styles.doneBtn}
                           >
-                            {item.title}
-                          </Text>
-                          {item.content ? (
-                            <Text style={[styles.noteBody, { color: colors.muted }]} numberOfLines={3}>
-                              {item.content}
-                            </Text>
-                          ) : null}
-                        </View>
-                        <Pressable onPress={() => void handleTogglePin(item)} style={styles.miniAction}>
-                          <Pin
-                            size={16}
-                            color={item.isPinned ? colors.brand : colors.muted}
-                            fill={item.isPinned ? colors.brand : 'transparent'}
-                          />
-                        </Pressable>
-                      </View>
-
-                      <View style={styles.pillsRow}>
-                        {item.reminderAt ? (
-                          <View style={[styles.pill, { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' }]}>
-                            <AlarmClock size={12} color={item.color || colors.brand} />
-                            <Text style={[styles.pillText, { color: colors.text }]}>
-                              {formatReminderLabel(item.reminderAt)}
-                            </Text>
-                          </View>
-                        ) : null}
-                        <View style={[styles.pill, { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' }]}>
-                          <Music size={12} color={colors.muted} />
-                          <Text style={[styles.pillText, { color: colors.muted }]} numberOfLines={1}>
-                            {item.toneType === 'custom'
-                              ? item.customToneName || tr('Custom 10s', 'कस्टम 10s')
-                              : tones.find((t) => t.id === item.defaultToneId)?.name || 'Classic Whistle'}
-                          </Text>
-                        </View>
-                        {item.sharedWithUser ? (
-                          <View
-                            style={[
-                              styles.pill,
-                              {
-                                backgroundColor:
-                                  item.shareStatus === 'approved'
-                                    ? '#05966920'
-                                    : item.shareStatus === 'declined'
-                                      ? '#EF444420'
-                                      : '#D9770620',
-                              },
-                            ]}
-                          >
-                            <Users
-                              size={12}
-                              color={
-                                item.shareStatus === 'approved'
-                                  ? '#059669'
-                                  : item.shareStatus === 'declined'
-                                    ? '#EF4444'
-                                    : '#D97706'
-                              }
-                            />
+                            {item.isDone ? (
+                              <CheckCircle2 size={20} color="#059669" />
+                            ) : (
+                              <Circle size={20} color={colors.muted} />
+                            )}
+                          </Pressable>
+                          <View style={styles.noteTitleWrap}>
                             <Text
                               style={[
-                                styles.pillText,
+                                styles.noteTitle,
                                 {
-                                  color:
-                                    item.shareStatus === 'approved'
-                                      ? '#059669'
-                                      : item.shareStatus === 'declined'
-                                        ? '#EF4444'
-                                        : '#D97706',
+                                  color: colors.text,
+                                  textDecorationLine: item.isDone ? 'line-through' : 'none',
                                 },
                               ]}
                             >
-                              {item.sharedWithUser.name} •{' '}
-                              {item.shareStatus === 'approved'
-                                ? tr('Approved', 'मंज़ूर')
-                                : item.shareStatus === 'declined'
-                                  ? tr('Declined', 'मना')
-                                  : tr('Pending', 'लंबित')}
+                              {item.title}
+                            </Text>
+                            {item.content ? (
+                              <Text style={[styles.noteBody, { color: colors.muted }]} numberOfLines={3}>
+                                {item.content}
+                              </Text>
+                            ) : null}
+                          </View>
+                          <Pressable onPress={() => void handleTogglePin(item)} style={styles.miniAction}>
+                            <Pin
+                              size={16}
+                              color={item.isPinned ? colors.brand : colors.muted}
+                              fill={item.isPinned ? colors.brand : 'transparent'}
+                            />
+                          </Pressable>
+                        </View>
+
+                        <View style={styles.pillsRow}>
+                          {item.reminderAt ? (
+                            <View style={[styles.pill, { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' }]}>
+                              <AlarmClock size={12} color={item.color || colors.brand} />
+                              <Text style={[styles.pillText, { color: colors.text }]}>
+                                {formatReminderLabel(item.reminderAt)}
+                              </Text>
+                            </View>
+                          ) : null}
+                          <View style={[styles.pill, { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' }]}>
+                            <Music size={12} color={colors.muted} />
+                            <Text style={[styles.pillText, { color: colors.muted }]} numberOfLines={1}>
+                              {item.toneType === 'custom'
+                                ? item.customToneName || tr('Custom 10s', 'कस्टम 10s')
+                                : tones.find((t) => t.id === item.defaultToneId)?.name || 'Classic Whistle'}
                             </Text>
                           </View>
-                        ) : null}
+                          {isTeam ? (
+                            <Pressable
+                              onPress={() => setViewRequestNoteId(item.id)}
+                              style={[styles.pill, { backgroundColor: `${colors.brand}1C` }]}
+                            >
+                              <Users size={12} color={colors.brand} />
+                              <Text style={[styles.pillText, { color: colors.brand }]}>
+                                {item.sharedGroupName || tr('Team', 'टीम')} • {approvedCnt}/{recipients.length}{' '}
+                                {tr('Approved', 'मंज़ूर')}
+                              </Text>
+                            </Pressable>
+                          ) : item.sharedWithUser ? (
+                            <View
+                              style={[
+                                styles.pill,
+                                {
+                                  backgroundColor:
+                                    item.shareStatus === 'approved'
+                                      ? '#05966920'
+                                      : item.shareStatus === 'declined'
+                                        ? '#EF444420'
+                                        : '#D9770620',
+                                },
+                              ]}
+                            >
+                              <Users
+                                size={12}
+                                color={
+                                  item.shareStatus === 'approved'
+                                    ? '#059669'
+                                    : item.shareStatus === 'declined'
+                                      ? '#EF4444'
+                                      : '#D97706'
+                                }
+                              />
+                              <Text
+                                style={[
+                                  styles.pillText,
+                                  {
+                                    color:
+                                      item.shareStatus === 'approved'
+                                        ? '#059669'
+                                        : item.shareStatus === 'declined'
+                                          ? '#EF4444'
+                                          : '#D97706',
+                                  },
+                                ]}
+                              >
+                                {item.sharedWithUser.name} •{' '}
+                                {item.shareStatus === 'approved'
+                                  ? tr('Approved', 'मंज़ूर')
+                                  : item.shareStatus === 'declined'
+                                    ? tr('Declined', 'मना')
+                                    : tr('Pending', 'लंबित')}
+                              </Text>
+                            </View>
+                          ) : null}
+                        </View>
+
+                        <View style={styles.cardFooter}>
+                          <Pressable
+                            onPress={() =>
+                              item.toneType === 'custom' && item.customToneUrl
+                                ? void handlePlayExistingCustom(
+                                    `note:${item.id}`,
+                                    item.customToneUrl,
+                                    item.customToneDurationSec
+                                  )
+                                : void handlePlayDefaultTone(item.defaultToneId)
+                            }
+                            style={styles.cardActionBtn}
+                          >
+                            {playingPreviewKey === `note:${item.id}` ||
+                            playingPreviewKey === `def:${item.defaultToneId}` ? (
+                              <Square size={13} color={colors.brand} />
+                            ) : (
+                              <Play size={13} color={colors.brand} />
+                            )}
+                            <Text style={[styles.cardActionText, { color: colors.brand }]}>
+                              {tr('Tone', 'टोन')}
+                            </Text>
+                          </Pressable>
+
+                          <Pressable onPress={() => openEditEditor(item)} style={styles.cardActionBtn}>
+                            <Pencil size={13} color={colors.text} />
+                            <Text style={[styles.cardActionText, { color: colors.text }]}>
+                              {tr('Edit', 'एडिट')}
+                            </Text>
+                          </Pressable>
+
+                          <Pressable onPress={() => setDeleteTarget(item)} style={styles.cardActionBtn}>
+                            <Trash2 size={13} color="#EF4444" />
+                            <Text style={[styles.cardActionText, { color: '#EF4444' }]}>
+                              {tr('Delete', 'डिलीट')}
+                            </Text>
+                          </Pressable>
+                        </View>
                       </View>
+                    );
+                  })
+                )}
+              </ScrollView>
 
-                      <View style={styles.cardFooter}>
-                        <Pressable
-                          onPress={() =>
-                            item.toneType === 'custom' && item.customToneUrl
-                              ? void handlePlayExistingCustom(
-                                  `note:${item.id}`,
-                                  item.customToneUrl,
-                                  item.customToneDurationSec
-                                )
-                              : void handlePlayDefaultTone(item.defaultToneId)
-                          }
-                          style={styles.cardActionBtn}
-                        >
-                          {playingPreviewKey === `note:${item.id}` ||
-                          playingPreviewKey === `def:${item.defaultToneId}` ? (
-                            <Square size={13} color={colors.brand} />
-                          ) : (
-                            <Play size={13} color={colors.brand} />
-                          )}
-                          <Text style={[styles.cardActionText, { color: colors.brand }]}>
-                            {tr('Tone', 'टोन')}
-                          </Text>
-                        </Pressable>
-
-                        <Pressable onPress={() => openEditEditor(item)} style={styles.cardActionBtn}>
-                          <Pencil size={13} color={colors.text} />
-                          <Text style={[styles.cardActionText, { color: colors.text }]}>
-                            {tr('Edit', 'एडिट')}
-                          </Text>
-                        </Pressable>
-
-                        <Pressable onPress={() => setDeleteTarget(item)} style={styles.cardActionBtn}>
-                          <Trash2 size={13} color="#EF4444" />
-                          <Text style={[styles.cardActionText, { color: '#EF4444' }]}>
-                            {tr('Delete', 'डिलीट')}
-                          </Text>
-                        </Pressable>
-                      </View>
-                    </View>
-                  ))
-                )
-              ) : tab === 'shared' ? (
-                approvedSharedNotes.length === 0 ? (
+              {/* PAGE 2: SHARED NOTES */}
+              <ScrollView
+                style={{ width: pageWidth }}
+                contentContainerStyle={styles.listContent}
+              >
+                {loading ? (
+                  <View style={styles.emptyWrap}>
+                    <ActivityIndicator color={colors.brand} size="large" />
+                  </View>
+                ) : approvedSharedNotes.length === 0 ? (
                   <View style={styles.emptyWrap}>
                     <Users size={42} color={colors.muted} />
                     <Text style={[styles.emptyTitle, { color: colors.text }]}>
@@ -1121,16 +1245,20 @@ export function NotesRemindersModal({
                     </Text>
                     <Text style={[styles.emptySub, { color: colors.muted }]}>
                       {tr(
-                        'Accepted shared alarms between you and your friends will appear here.',
-                        'दोनों की मंज़ूरी वाले शेयर्ड अलार्म यहाँ दिखाई देंगे।'
+                        'Accepted friend & team alarms will appear here.',
+                        'दोनों की मंज़ूरी वाले दोस्त और टीम अलार्म यहाँ दिखाई देंगे।'
                       )}
                     </Text>
                   </View>
                 ) : (
                   approvedSharedNotes.map((item) => {
                     const isOwner = item.ownerId === user?.id;
+                    const isTeam = Boolean(item.sharedWithConversationId);
                     const partner = isOwner ? item.sharedWithUser : item.owner;
                     const expired = isNoteReminderExpired(item.reminderAt);
+                    const displayLabel = isTeam
+                      ? item.sharedGroupName || tr('Team Group', 'टीम ग्रुप')
+                      : partner?.name || tr('Friend', 'दोस्त');
                     return (
                       <View
                         key={`shared:${item.id}`}
@@ -1144,16 +1272,37 @@ export function NotesRemindersModal({
                         ]}
                       >
                         <View style={styles.sharedHeaderRow}>
-                          <CachedImage
-                            uri={partner?.avatarUrl || ''}
-                            style={styles.smallAvatar}
-                            fallbackText={partner?.name || 'F'}
-                          />
+                          {isTeam ? (
+                            <TeamAvatar
+                              name={displayLabel}
+                              imageUrl={item.sharedGroupAvatarUrl}
+                              size={36}
+                            />
+                          ) : (
+                            <CachedImage
+                              uri={resolveUserAvatar(partner?.avatarUrl)}
+                              style={styles.smallAvatar}
+                              fallback={
+                                <View
+                                  style={[
+                                    styles.smallAvatarFallback,
+                                    { backgroundColor: `${colors.brand}22` },
+                                  ]}
+                                >
+                                  <Text style={[styles.avatarInitials, { color: colors.brand }]}>
+                                    {getInitials(displayLabel)}
+                                  </Text>
+                                </View>
+                              }
+                            />
+                          )}
                           <View style={{ flex: 1 }}>
                             <Text style={[styles.ownerText, { color: colors.muted }]}>
-                              {isOwner
-                                ? tr(`Shared with ${partner?.name || 'Friend'}`, `${partner?.name || 'दोस्त'} के साथ`)
-                                : tr(`From ${partner?.name || 'Friend'}`, `${partner?.name || 'दोस्त'} द्वारा`)}
+                              {isTeam
+                                ? tr(`Team Alarm • ${displayLabel}`, `टीम अलार्म • ${displayLabel}`)
+                                : isOwner
+                                  ? tr(`Shared with ${displayLabel}`, `${displayLabel} के साथ`)
+                                  : tr(`From ${displayLabel}`, `${displayLabel} द्वारा`)}
                             </Text>
                             <Text style={[styles.noteTitle, { color: colors.text }]}>{item.title}</Text>
                           </View>
@@ -1208,302 +1357,537 @@ export function NotesRemindersModal({
                               {tr('Preview tone', 'टोन सुनें')}
                             </Text>
                           </Pressable>
-                        </View>
-                      </View>
-                    );
-                  })
-                )
-              ) : notifSubTab === 'received' ? (
-                sharedIncoming.length === 0 ? (
-                  <View style={styles.emptyWrap}>
-                    <Inbox size={42} color={colors.muted} />
-                    <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                      {tr('No received requests', 'कोई मिली हुई रिक्वेस्ट नहीं')}
-                    </Text>
-                    <Text style={[styles.emptySub, { color: colors.muted }]}>
-                      {tr(
-                        'Alarm requests sent by friends appear here so you can Set Reminder or Reject.',
-                        'दोस्तों द्वारा भेजी गई अलार्म रिक्वेस्ट यहाँ आएंगी।'
-                      )}
-                    </Text>
-                  </View>
-                ) : (
-                  sharedIncoming.map((item) => {
-                    const expired = isNoteReminderExpired(item.reminderAt);
-                    const isPendingActive = item.shareStatus === 'pending' && !expired;
-                    const statusLabel =
-                      item.shareStatus === 'approved'
-                        ? tr('Reminder Set', 'रिमाइंडर सेट')
-                        : item.shareStatus === 'declined'
-                          ? tr('Rejected', 'रिजेक्ट')
-                          : expired
-                            ? tr('Expired', 'समाप्त')
-                            : tr('Pending', 'लंबित');
-                    const statusColor =
-                      item.shareStatus === 'approved'
-                        ? '#059669'
-                        : item.shareStatus === 'declined'
-                          ? '#EF4444'
-                          : expired
-                            ? colors.muted
-                            : '#D97706';
-                    return (
-                      <View
-                        key={`recv:${item.id}`}
-                        style={[
-                          styles.noteCard,
-                          {
-                            backgroundColor: colors.surface,
-                            borderColor: isPendingActive ? colors.brand : colors.border,
-                            borderLeftColor: item.color || colors.brand,
-                          },
-                        ]}
-                      >
-                        <View style={styles.sharedHeaderRow}>
-                          <CachedImage
-                            uri={item.owner?.avatarUrl || ''}
-                            style={styles.smallAvatar}
-                            fallbackText={item.owner?.name || 'F'}
-                          />
-                          <View style={{ flex: 1 }}>
-                            <Text style={[styles.ownerText, { color: colors.muted }]}>
-                              {tr('From', 'द्वारा')} {item.owner?.name || 'Friend'}
-                            </Text>
-                            <Text style={[styles.noteTitle, { color: colors.text }]}>
-                              {item.title}
-                            </Text>
-                          </View>
-                          <View
-                            style={[styles.statusTag, { backgroundColor: `${statusColor}20` }]}
-                          >
-                            <Text style={[styles.statusTagText, { color: statusColor }]}>
-                              {statusLabel}
-                            </Text>
-                          </View>
-                        </View>
-                        {item.content ? (
-                          <Text style={[styles.noteBody, { color: colors.muted, marginTop: 4 }]}>
-                            {item.content}
-                          </Text>
-                        ) : null}
-                        <View style={styles.pillsRow}>
-                          {item.reminderAt ? (
-                            <View
-                              style={[
-                                styles.pill,
-                                { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' },
-                              ]}
+                          {isTeam ? (
+                            <Pressable
+                              onPress={() => setViewRequestNoteId(item.id)}
+                              style={[styles.pill, { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' }]}
                             >
-                              <AlarmClock size={12} color={expired ? colors.muted : colors.brand} />
-                              <Text
-                                style={[
-                                  styles.pillText,
-                                  { color: expired ? colors.muted : colors.text },
-                                ]}
-                              >
-                                {formatReminderLabel(item.reminderAt)}
+                              <Users size={12} color={colors.text} />
+                              <Text style={[styles.pillText, { color: colors.text }]}>
+                                {tr('View Status', 'स्टेटस देखें')}
                               </Text>
-                            </View>
+                            </Pressable>
                           ) : null}
-                          <Pressable
-                            onPress={() =>
-                              item.toneType === 'custom' && item.customToneUrl
-                                ? void handlePlayExistingCustom(
-                                    `recv:${item.id}`,
-                                    item.customToneUrl,
-                                    item.customToneDurationSec
-                                  )
-                                : void handlePlayDefaultTone(item.defaultToneId)
-                            }
-                            style={[styles.pill, { backgroundColor: `${colors.brand}18` }]}
-                          >
-                            {playingPreviewKey === `recv:${item.id}` ? (
-                              <Square size={12} color={colors.brand} />
-                            ) : (
-                              <Play size={12} color={colors.brand} />
-                            )}
-                            <Text style={[styles.pillText, { color: colors.brand }]}>
-                              {tr('Preview tone', 'टोन सुनें')}
-                            </Text>
-                          </Pressable>
                         </View>
-                        {isPendingActive ? (
-                          <View style={styles.inviteBtns}>
-                            <Pressable
-                              onPress={() => void handleRespondInvite(item, 'decline')}
-                              style={[
-                                styles.inviteDeclineBtn,
-                                { borderColor: colors.border, backgroundColor: colors.bg },
-                              ]}
-                            >
-                              <XCircle size={15} color="#EF4444" />
-                              <Text style={[styles.inviteBtnText, { color: '#EF4444' }]}>
-                                {tr('Reject', 'रिजेक्ट')}
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              onPress={() => void handleRespondInvite(item, 'approve')}
-                              style={[styles.inviteApproveBtn, { backgroundColor: colors.brand }]}
-                            >
-                              <AlarmClock size={15} color="#FFFFFF" />
-                              <Text style={[styles.inviteBtnText, { color: '#FFFFFF' }]}>
-                                {tr('Set Reminder', 'रिमाइंडर सेट करें')}
-                              </Text>
-                            </Pressable>
-                          </View>
-                        ) : null}
                       </View>
                     );
                   })
-                )
-              ) : (
-                <>
-                  {/* Sending summary counters */}
-                  <View style={styles.summaryRow}>
-                    <View
+                )}
+              </ScrollView>
+
+              {/* PAGE 3: ALERTS (Received & Sending) */}
+              <View style={{ width: pageWidth, flex: 1 }}>
+                <View
+                  style={[
+                    styles.subTabBar,
+                    { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
+                  ]}
+                >
+                  <Pressable
+                    onPress={() => setNotifSubTab('received')}
+                    style={[
+                      styles.subTabBtn,
+                      {
+                        borderColor: notifSubTab === 'received' ? colors.brand : colors.border,
+                        backgroundColor:
+                          notifSubTab === 'received' ? `${colors.brand}1A` : colors.surface,
+                      },
+                    ]}
+                  >
+                    <Inbox
+                      size={14}
+                      color={notifSubTab === 'received' ? colors.brand : colors.muted}
+                    />
+                    <Text
                       style={[
-                        styles.summaryCard,
-                        { backgroundColor: '#D9770618', borderColor: '#D9770645' },
+                        styles.subTabText,
+                        { color: notifSubTab === 'received' ? colors.brand : colors.text },
                       ]}
                     >
-                      <Text style={[styles.summaryValue, { color: '#D97706' }]}>
-                        {sentPendingCount}
-                      </Text>
-                      <Text style={[styles.summaryLabel, { color: colors.text }]}>
-                        {tr('Pending', 'लंबित')}
-                      </Text>
-                    </View>
-                    <View
-                      style={[
-                        styles.summaryCard,
-                        { backgroundColor: '#05966918', borderColor: '#05966945' },
-                      ]}
-                    >
-                      <Text style={[styles.summaryValue, { color: '#059669' }]}>
-                        {sentAcceptedCount}
-                      </Text>
-                      <Text style={[styles.summaryLabel, { color: colors.text }]}>
-                        {tr('Accepted', 'स्वीकृत')}
-                      </Text>
-                    </View>
-                    {sentRejectedCount > 0 ? (
-                      <View
-                        style={[
-                          styles.summaryCard,
-                          { backgroundColor: '#EF444418', borderColor: '#EF444445' },
-                        ]}
-                      >
-                        <Text style={[styles.summaryValue, { color: '#EF4444' }]}>
-                          {sentRejectedCount}
-                        </Text>
-                        <Text style={[styles.summaryLabel, { color: colors.text }]}>
-                          {tr('Rejected', 'रिजेक्ट')}
-                        </Text>
+                      {tr('Received', 'मिली हुई')}
+                    </Text>
+                    {receivedPendingCount > 0 ? (
+                      <View style={[styles.badge, { backgroundColor: '#EF4444' }]}>
+                        <Text style={styles.badgeText}>{receivedPendingCount}</Text>
                       </View>
                     ) : null}
-                  </View>
+                  </Pressable>
 
-                  {sentRequests.length === 0 ? (
-                    <View style={styles.emptyWrap}>
-                      <Send size={40} color={colors.muted} />
-                      <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                        {tr('No sent requests yet', 'अभी कोई रिक्वेस्ट नहीं भेजी')}
-                      </Text>
-                      <Text style={[styles.emptySub, { color: colors.muted }]}>
-                        {tr(
-                          'When you set an alarm with a friend, track pending and accepted status here.',
-                          'दोस्त के साथ अलार्म सेट करने पर उसका स्टेटस यहाँ दिखेगा।'
-                        )}
+                  <Pressable
+                    onPress={() => setNotifSubTab('sending')}
+                    style={[
+                      styles.subTabBtn,
+                      {
+                        borderColor: notifSubTab === 'sending' ? colors.brand : colors.border,
+                        backgroundColor:
+                          notifSubTab === 'sending' ? `${colors.brand}1A` : colors.surface,
+                      },
+                    ]}
+                  >
+                    <Send
+                      size={14}
+                      color={notifSubTab === 'sending' ? colors.brand : colors.muted}
+                    />
+                    <Text
+                      style={[
+                        styles.subTabText,
+                        { color: notifSubTab === 'sending' ? colors.brand : colors.text },
+                      ]}
+                    >
+                      {tr('Sending', 'भेजी गई')}
+                    </Text>
+                    <View style={[styles.countChip, { backgroundColor: isDark ? '#1E2430' : '#E2E8F0' }]}>
+                      <Text style={[styles.countChipText, { color: colors.text }]}>
+                        {sentPendingCount}P • {sentAcceptedCount}A
                       </Text>
                     </View>
-                  ) : (
-                    sentRequests.map((item) => {
-                      const expired = isNoteReminderExpired(item.reminderAt);
-                      const statusLabel =
-                        item.shareStatus === 'approved'
-                          ? tr('Accepted', 'स्वीकृत')
-                          : item.shareStatus === 'declined'
-                            ? tr('Rejected', 'रिजेक्ट')
-                            : expired
-                              ? tr('Expired', 'समाप्त')
-                              : tr('Pending', 'लंबित');
-                      const statusColor =
-                        item.shareStatus === 'approved'
-                          ? '#059669'
-                          : item.shareStatus === 'declined'
-                            ? '#EF4444'
-                            : expired
-                              ? colors.muted
-                              : '#D97706';
-                      return (
-                        <View
-                          key={`sent:${item.id}`}
-                          style={[
-                            styles.noteCard,
-                            {
-                              backgroundColor: colors.surface,
-                              borderColor: colors.border,
-                              borderLeftColor: item.color || colors.brand,
-                            },
-                          ]}
-                        >
-                          <View style={styles.sharedHeaderRow}>
-                            <CachedImage
-                              uri={item.sharedWithUser?.avatarUrl || ''}
-                              style={styles.smallAvatar}
-                              fallbackText={item.sharedWithUser?.name || 'F'}
-                            />
-                            <View style={{ flex: 1 }}>
-                              <Text style={[styles.ownerText, { color: colors.muted }]}>
-                                {tr('Sent to', 'भेजा गया')} {item.sharedWithUser?.name || 'Friend'}
-                              </Text>
-                              <Text style={[styles.noteTitle, { color: colors.text }]}>
-                                {item.title}
-                              </Text>
-                            </View>
-                            <View
-                              style={[styles.statusTag, { backgroundColor: `${statusColor}20` }]}
-                            >
-                              <Text style={[styles.statusTagText, { color: statusColor }]}>
-                                {statusLabel}
-                              </Text>
-                            </View>
-                          </View>
-                          <View style={styles.pillsRow}>
-                            {item.reminderAt ? (
-                              <View
-                                style={[
-                                  styles.pill,
-                                  { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' },
-                                ]}
-                              >
-                                <AlarmClock size={12} color={colors.brand} />
-                                <Text style={[styles.pillText, { color: colors.text }]}>
-                                  {formatReminderLabel(item.reminderAt)}
+                  </Pressable>
+                </View>
+
+                <ScrollView contentContainerStyle={styles.listContent}>
+                  {loading ? (
+                    <View style={styles.emptyWrap}>
+                      <ActivityIndicator color={colors.brand} size="large" />
+                    </View>
+                  ) : notifSubTab === 'received' ? (
+                    sharedIncoming.length === 0 ? (
+                      <View style={styles.emptyWrap}>
+                        <Inbox size={42} color={colors.muted} />
+                        <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                          {tr('No received requests', 'कोई मिली हुई रिक्वेस्ट नहीं')}
+                        </Text>
+                        <Text style={[styles.emptySub, { color: colors.muted }]}>
+                          {tr(
+                            'Alarm requests sent by friends or teams appear here so you can Set Reminder or Reject.',
+                            'दोस्तों या टीम द्वारा भेजी गई अलार्म रिक्वेस्ट यहाँ आएंगी।'
+                          )}
+                        </Text>
+                      </View>
+                    ) : (
+                      sharedIncoming.map((item) => {
+                        const expired = isNoteReminderExpired(item.reminderAt);
+                        const isPendingActive = item.shareStatus === 'pending' && !expired;
+                        const isTeam = Boolean(item.sharedWithConversationId);
+                        const statusLabel =
+                          item.shareStatus === 'approved'
+                            ? tr('Reminder Set', 'रिमाइंडर सेट')
+                            : item.shareStatus === 'declined'
+                              ? tr('Rejected', 'रिजेक्ट')
+                              : expired
+                                ? tr('Expired', 'समाप्त')
+                                : tr('Pending', 'लंबित');
+                        const statusColor =
+                          item.shareStatus === 'approved'
+                            ? '#059669'
+                            : item.shareStatus === 'declined'
+                              ? '#EF4444'
+                              : expired
+                                ? colors.muted
+                                : '#D97706';
+                        return (
+                          <View
+                            key={`recv:${item.id}`}
+                            style={[
+                              styles.noteCard,
+                              {
+                                backgroundColor: colors.surface,
+                                borderColor: isPendingActive ? colors.brand : colors.border,
+                                borderLeftColor: item.color || colors.brand,
+                              },
+                            ]}
+                          >
+                            <View style={styles.sharedHeaderRow}>
+                              <CachedImage
+                                uri={resolveUserAvatar(item.owner?.avatarUrl)}
+                                style={styles.smallAvatar}
+                                fallback={
+                                  <View
+                                    style={[
+                                      styles.smallAvatarFallback,
+                                      { backgroundColor: `${colors.brand}22` },
+                                    ]}
+                                  >
+                                    <Text style={[styles.avatarInitials, { color: colors.brand }]}>
+                                      {getInitials(item.owner?.name || 'F')}
+                                    </Text>
+                                  </View>
+                                }
+                              />
+                              <View style={{ flex: 1 }}>
+                                <Text style={[styles.ownerText, { color: colors.muted }]}>
+                                  {isTeam
+                                    ? tr(
+                                        `${item.sharedGroupName || 'Team'} • from ${item.owner?.name || 'Member'}`,
+                                        `${item.sharedGroupName || 'टीम'} • ${item.owner?.name || 'सदस्य'} द्वारा`
+                                      )
+                                    : `${tr('From', 'द्वारा')} ${item.owner?.name || 'Friend'}`}
                                 </Text>
+                                <Text style={[styles.noteTitle, { color: colors.text }]}>
+                                  {item.title}
+                                </Text>
+                              </View>
+                              <View
+                                style={[styles.statusTag, { backgroundColor: `${statusColor}20` }]}
+                              >
+                                <Text style={[styles.statusTagText, { color: statusColor }]}>
+                                  {statusLabel}
+                                </Text>
+                              </View>
+                            </View>
+                            {item.content ? (
+                              <Text style={[styles.noteBody, { color: colors.muted, marginTop: 4 }]}>
+                                {item.content}
+                              </Text>
+                            ) : null}
+                            <View style={styles.pillsRow}>
+                              {item.reminderAt ? (
+                                <View
+                                  style={[
+                                    styles.pill,
+                                    { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' },
+                                  ]}
+                                >
+                                  <AlarmClock size={12} color={expired ? colors.muted : colors.brand} />
+                                  <Text
+                                    style={[
+                                      styles.pillText,
+                                      { color: expired ? colors.muted : colors.text },
+                                    ]}
+                                  >
+                                    {formatReminderLabel(item.reminderAt)}
+                                  </Text>
+                                </View>
+                              ) : null}
+                              <Pressable
+                                onPress={() =>
+                                  item.toneType === 'custom' && item.customToneUrl
+                                    ? void handlePlayExistingCustom(
+                                        `recv:${item.id}`,
+                                        item.customToneUrl,
+                                        item.customToneDurationSec
+                                      )
+                                    : void handlePlayDefaultTone(item.defaultToneId)
+                                }
+                                style={[styles.pill, { backgroundColor: `${colors.brand}18` }]}
+                              >
+                                {playingPreviewKey === `recv:${item.id}` ? (
+                                  <Square size={12} color={colors.brand} />
+                                ) : (
+                                  <Play size={12} color={colors.brand} />
+                                )}
+                                <Text style={[styles.pillText, { color: colors.brand }]}>
+                                  {tr('Preview tone', 'टोन सुनें')}
+                                </Text>
+                              </Pressable>
+                              {isTeam ? (
+                                <Pressable
+                                  onPress={() => setViewRequestNoteId(item.id)}
+                                  style={[styles.pill, { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' }]}
+                                >
+                                  <Users size={12} color={colors.text} />
+                                  <Text style={[styles.pillText, { color: colors.text }]}>
+                                    {tr('View Request', 'रिक्वेस्ट देखें')}
+                                  </Text>
+                                </Pressable>
+                              ) : null}
+                            </View>
+                            {isPendingActive ? (
+                              <View style={styles.inviteBtns}>
+                                <Pressable
+                                  onPress={() => void handleRespondInvite(item, 'decline')}
+                                  style={[
+                                    styles.inviteDeclineBtn,
+                                    { borderColor: colors.border, backgroundColor: colors.bg },
+                                  ]}
+                                >
+                                  <XCircle size={15} color="#EF4444" />
+                                  <Text style={[styles.inviteBtnText, { color: '#EF4444' }]}>
+                                    {tr('Reject', 'रिजेक्ट')}
+                                  </Text>
+                                </Pressable>
+                                <Pressable
+                                  onPress={() => void handleRespondInvite(item, 'approve')}
+                                  style={[styles.inviteApproveBtn, { backgroundColor: colors.brand }]}
+                                >
+                                  <AlarmClock size={15} color="#FFFFFF" />
+                                  <Text style={[styles.inviteBtnText, { color: '#FFFFFF' }]}>
+                                    {tr('Set Reminder', 'रिमाइंडर सेट करें')}
+                                  </Text>
+                                </Pressable>
                               </View>
                             ) : null}
                           </View>
-                          <View style={styles.cardFooter}>
-                            <Pressable onPress={() => openEditEditor(item)} style={styles.cardActionBtn}>
-                              <Pencil size={13} color={colors.text} />
-                              <Text style={[styles.cardActionText, { color: colors.text }]}>
-                                {tr('Edit', 'एडिट')}
-                              </Text>
-                            </Pressable>
-                            <Pressable onPress={() => setDeleteTarget(item)} style={styles.cardActionBtn}>
-                              <Trash2 size={13} color="#EF4444" />
-                              <Text style={[styles.cardActionText, { color: '#EF4444' }]}>
-                                {tr('Delete', 'डिलीट')}
-                              </Text>
-                            </Pressable>
-                          </View>
+                        );
+                      })
+                    )
+                  ) : (
+                    <>
+                      {/* Sending summary counters */}
+                      <View style={styles.summaryRow}>
+                        <View
+                          style={[
+                            styles.summaryCard,
+                            { backgroundColor: '#D9770618', borderColor: '#D9770645' },
+                          ]}
+                        >
+                          <Text style={[styles.summaryValue, { color: '#D97706' }]}>
+                            {sentPendingCount}
+                          </Text>
+                          <Text style={[styles.summaryLabel, { color: colors.text }]}>
+                            {tr('Pending', 'लंबित')}
+                          </Text>
                         </View>
-                      );
-                    })
+                        <View
+                          style={[
+                            styles.summaryCard,
+                            { backgroundColor: '#05966918', borderColor: '#05966945' },
+                          ]}
+                        >
+                          <Text style={[styles.summaryValue, { color: '#059669' }]}>
+                            {sentAcceptedCount}
+                          </Text>
+                          <Text style={[styles.summaryLabel, { color: colors.text }]}>
+                            {tr('Accepted', 'स्वीकृत')}
+                          </Text>
+                        </View>
+                        {sentRejectedCount > 0 ? (
+                          <View
+                            style={[
+                              styles.summaryCard,
+                              { backgroundColor: '#EF444418', borderColor: '#EF444445' },
+                            ]}
+                          >
+                            <Text style={[styles.summaryValue, { color: '#EF4444' }]}>
+                              {sentRejectedCount}
+                            </Text>
+                            <Text style={[styles.summaryLabel, { color: colors.text }]}>
+                              {tr('Rejected', 'रिजेक्ट')}
+                            </Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      {sentRequests.length === 0 ? (
+                        <View style={styles.emptyWrap}>
+                          <Send size={40} color={colors.muted} />
+                          <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                            {tr('No sent requests yet', 'अभी कोई रिक्वेस्ट नहीं भेजी')}
+                          </Text>
+                          <Text style={[styles.emptySub, { color: colors.muted }]}>
+                            {tr(
+                              'When you set an alarm with a friend or team, every member status appears separately here.',
+                              'दोस्त या टीम के साथ अलार्म सेट करने पर हर यूज़र का स्टेटस अलग से यहाँ दिखेगा।'
+                            )}
+                          </Text>
+                        </View>
+                      ) : (
+                        sentRequests.map((item) => {
+                          const expired = isNoteReminderExpired(item.reminderAt);
+                          const isTeam = Boolean(item.sharedWithConversationId);
+                          const recipients = item.recipients || [];
+                          const statusLabel =
+                            item.shareStatus === 'approved'
+                              ? tr('Accepted', 'स्वीकृत')
+                              : item.shareStatus === 'declined'
+                                ? tr('Rejected', 'रिजेक्ट')
+                                : expired
+                                  ? tr('Expired', 'समाप्त')
+                                  : tr('Pending', 'लंबित');
+                          const statusColor =
+                            item.shareStatus === 'approved'
+                              ? '#059669'
+                              : item.shareStatus === 'declined'
+                                ? '#EF4444'
+                                : expired
+                                  ? colors.muted
+                                  : '#D97706';
+                          return (
+                            <View
+                              key={`sent:${item.id}`}
+                              style={[
+                                styles.noteCard,
+                                {
+                                  backgroundColor: colors.surface,
+                                  borderColor: colors.border,
+                                  borderLeftColor: item.color || colors.brand,
+                                },
+                              ]}
+                            >
+                              <View style={styles.sharedHeaderRow}>
+                                {isTeam ? (
+                                  <TeamAvatar
+                                    name={item.sharedGroupName || 'Team'}
+                                    imageUrl={item.sharedGroupAvatarUrl}
+                                    size={34}
+                                  />
+                                ) : (
+                                  <CachedImage
+                                    uri={resolveUserAvatar(item.sharedWithUser?.avatarUrl)}
+                                    style={styles.smallAvatar}
+                                    fallback={
+                                      <View
+                                        style={[
+                                          styles.smallAvatarFallback,
+                                          { backgroundColor: `${colors.brand}22` },
+                                        ]}
+                                      >
+                                        <Text style={[styles.avatarInitials, { color: colors.brand }]}>
+                                          {getInitials(item.sharedWithUser?.name || 'F')}
+                                        </Text>
+                                      </View>
+                                    }
+                                  />
+                                )}
+                                <View style={{ flex: 1 }}>
+                                  <Text style={[styles.ownerText, { color: colors.muted }]}>
+                                    {isTeam
+                                      ? tr(
+                                          `Team: ${item.sharedGroupName || 'Group'} (${recipients.length} users)`,
+                                          `टीम: ${item.sharedGroupName || 'ग्रुप'} (${recipients.length} यूज़र)`
+                                        )
+                                      : `${tr('Sent to', 'भेजा गया')} ${item.sharedWithUser?.name || 'Friend'}`}
+                                  </Text>
+                                  <Text style={[styles.noteTitle, { color: colors.text }]}>
+                                    {item.title}
+                                  </Text>
+                                </View>
+                                {!isTeam ? (
+                                  <View
+                                    style={[styles.statusTag, { backgroundColor: `${statusColor}20` }]}
+                                  >
+                                    <Text style={[styles.statusTagText, { color: statusColor }]}>
+                                      {statusLabel}
+                                    </Text>
+                                  </View>
+                                ) : null}
+                              </View>
+
+                              {/* Separate per-user status rows for team alarms */}
+                              {isTeam && recipients.length > 0 ? (
+                                <View style={{ gap: 6, marginTop: 4 }}>
+                                  {recipients.map((r) => {
+                                    const rName = r.user?.name || tr('Player', 'खिलाड़ी');
+                                    const rHandle = r.user?.username ? `@${r.user.username}` : '';
+                                    const rColor =
+                                      r.status === 'approved'
+                                        ? '#059669'
+                                        : r.status === 'declined'
+                                          ? '#EF4444'
+                                          : expired
+                                            ? colors.muted
+                                            : '#D97706';
+                                    const rLabel =
+                                      r.status === 'approved'
+                                        ? tr('Approved', 'मंज़ूर')
+                                        : r.status === 'declined'
+                                          ? tr('Rejected', 'रिजेक्ट')
+                                          : expired
+                                            ? tr('Expired', 'समाप्त')
+                                            : tr('Pending', 'लंबित');
+                                    return (
+                                      <View
+                                        key={`${item.id}:${r.userId}`}
+                                        style={[
+                                          styles.recipientLine,
+                                          { backgroundColor: colors.bg, borderColor: colors.border },
+                                        ]}
+                                      >
+                                        <CachedImage
+                                          uri={resolveUserAvatar(r.user?.avatarUrl)}
+                                          style={styles.tinyAvatar}
+                                          fallback={
+                                            <View
+                                              style={[
+                                                styles.tinyAvatarFallback,
+                                                { backgroundColor: `${colors.brand}22` },
+                                              ]}
+                                            >
+                                              <Text
+                                                style={{
+                                                  fontSize: 10,
+                                                  fontWeight: '800',
+                                                  color: colors.brand,
+                                                }}
+                                              >
+                                                {getInitials(rName)}
+                                              </Text>
+                                            </View>
+                                          }
+                                        />
+                                        <View style={{ flex: 1 }}>
+                                          <Text
+                                            style={[styles.toneName, { color: colors.text, fontSize: 12.5 }]}
+                                            numberOfLines={1}
+                                          >
+                                            {rName}{' '}
+                                            {rHandle ? (
+                                              <Text style={{ color: colors.muted, fontWeight: '600', fontSize: 11.5 }}>
+                                                {rHandle}
+                                              </Text>
+                                            ) : null}
+                                          </Text>
+                                        </View>
+                                        <View
+                                          style={[styles.statusTag, { backgroundColor: `${rColor}20` }]}
+                                        >
+                                          <Text style={[styles.statusTagText, { color: rColor }]}>
+                                            {rLabel}
+                                          </Text>
+                                        </View>
+                                      </View>
+                                    );
+                                  })}
+                                </View>
+                              ) : null}
+
+                              <View style={styles.pillsRow}>
+                                {item.reminderAt ? (
+                                  <View
+                                    style={[
+                                      styles.pill,
+                                      { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' },
+                                    ]}
+                                  >
+                                    <AlarmClock size={12} color={colors.brand} />
+                                    <Text style={[styles.pillText, { color: colors.text }]}>
+                                      {formatReminderLabel(item.reminderAt)}
+                                    </Text>
+                                  </View>
+                                ) : null}
+                              </View>
+                              <View style={styles.cardFooter}>
+                                {isTeam ? (
+                                  <Pressable
+                                    onPress={() => setViewRequestNoteId(item.id)}
+                                    style={styles.cardActionBtn}
+                                  >
+                                    <Users size={13} color={colors.brand} />
+                                    <Text style={[styles.cardActionText, { color: colors.brand }]}>
+                                      {tr('View Request', 'रिक्वेस्ट देखें')}
+                                    </Text>
+                                  </Pressable>
+                                ) : null}
+                                <Pressable onPress={() => openEditEditor(item)} style={styles.cardActionBtn}>
+                                  <Pencil size={13} color={colors.text} />
+                                  <Text style={[styles.cardActionText, { color: colors.text }]}>
+                                    {tr('Edit', 'एडिट')}
+                                  </Text>
+                                </Pressable>
+                                <Pressable onPress={() => setDeleteTarget(item)} style={styles.cardActionBtn}>
+                                  <Trash2 size={13} color="#EF4444" />
+                                  <Text style={[styles.cardActionText, { color: '#EF4444' }]}>
+                                    {tr('Delete', 'डिलीट')}
+                                  </Text>
+                                </Pressable>
+                              </View>
+                            </View>
+                          );
+                        })
+                      )}
+                    </>
                   )}
-                </>
-              )}
+                </ScrollView>
+              </View>
             </ScrollView>
 
             {/* Floating Create Button */}
@@ -2065,27 +2449,68 @@ export function NotesRemindersModal({
                     </View>
                   ) : null}
 
-                  {/* Share Alarm with Friend */}
+                  {/* Share Alarm with Friend OR Team Group */}
                   <View
                     style={[
                       styles.friendBox,
                       { backgroundColor: colors.bg, borderColor: colors.border },
                     ]}
                   >
-                    <View style={styles.sectionTitleWrap}>
-                      <UserPlus size={15} color={colors.brand} />
-                      <Text style={[styles.toneName, { color: colors.text }]}>
-                        {tr('Set alarm with friend (optional)', 'दोस्त के साथ अलार्म सेट करें')}
-                      </Text>
+                    <View style={styles.sectionHeaderRow}>
+                      <View style={styles.sectionTitleWrap}>
+                        <UserPlus size={15} color={colors.brand} />
+                        <Text style={[styles.toneName, { color: colors.text }]}>
+                          {tr('Friend or Team alarm', 'दोस्त या टीम अलार्म')}
+                        </Text>
+                      </View>
+                      <Pressable
+                        onPress={() => setCreateTeamOpen(true)}
+                        style={[
+                          styles.createTeamChip,
+                          { backgroundColor: `${colors.brand}18`, borderColor: colors.brand },
+                        ]}
+                      >
+                        <Users size={12} color={colors.brand} />
+                        <Text style={[styles.createTeamChipText, { color: colors.brand }]}>
+                          {tr('+ Create Team', '+ टीम बनाएं')}
+                        </Text>
+                      </Pressable>
                     </View>
-                    <Text style={[styles.toneMeta, { color: colors.muted, marginTop: 2 }]}>
+                    <Text style={[styles.toneMeta, { color: colors.muted, marginTop: 3 }]}>
                       {tr(
-                        'It will ring for your friend ONLY after they approve it.',
-                        'दोस्त के पास अलार्म तभी बजेगा जब वह इसे मंज़ूर करेगा।'
+                        'Rings continuously for 1 min (auto-rings in 5 min if missed). Friends/members only hear it after approving.',
+                        'अलार्म 1 मिनट बजेगा (बंद न करने पर 5 मिनट बाद फिर बजेगा)। मंज़ूरी के बाद ही दूसरे फ़ोन पर बजेगा।'
                       )}
                     </Text>
 
-                    {selectedFriend ? (
+                    {selectedGroup ? (
+                      <View
+                        style={[
+                          styles.selectedFriendPill,
+                          { backgroundColor: `${colors.brand}16`, borderColor: colors.brand },
+                        ]}
+                      >
+                        <TeamAvatar
+                          name={selectedGroup.name}
+                          imageUrl={selectedGroup.avatarUrl}
+                          size={30}
+                        />
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.toneName, { color: colors.text }]} numberOfLines={1}>
+                            {selectedGroup.name}
+                          </Text>
+                          <Text style={[styles.toneMeta, { color: colors.brand }]}>
+                            {tr(
+                              `Team Group • ${Math.max(1, selectedGroup.memberCount)} members`,
+                              `टीम ग्रुप • ${Math.max(1, selectedGroup.memberCount)} सदस्य`
+                            )}
+                          </Text>
+                        </View>
+                        <Pressable onPress={() => setSelectedGroup(null)}>
+                          <X size={16} color={colors.muted} />
+                        </Pressable>
+                      </View>
+                    ) : selectedFriend ? (
                       <View
                         style={[
                           styles.selectedFriendPill,
@@ -2093,13 +2518,31 @@ export function NotesRemindersModal({
                         ]}
                       >
                         <CachedImage
-                          uri={selectedFriend.avatarUrl || ''}
+                          uri={resolveUserAvatar(selectedFriend.avatarUrl)}
                           style={styles.miniAvatar}
-                          fallbackText={selectedFriend.name}
+                          fallback={
+                            <View
+                              style={[
+                                styles.miniAvatarFallback,
+                                { backgroundColor: `${colors.brand}26` },
+                              ]}
+                            >
+                              <Text style={{ fontSize: 11, fontWeight: '800', color: colors.brand }}>
+                                {getInitials(selectedFriend.name)}
+                              </Text>
+                            </View>
+                          }
                         />
-                        <Text style={[styles.toneName, { color: colors.text, flex: 1 }]}>
-                          {selectedFriend.name}
-                        </Text>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[styles.toneName, { color: colors.text }]} numberOfLines={1}>
+                            {selectedFriend.name}
+                          </Text>
+                          {selectedFriend.username ? (
+                            <Text style={[styles.toneMeta, { color: colors.muted }]}>
+                              @{selectedFriend.username}
+                            </Text>
+                          ) : null}
+                        </View>
                         <Pressable onPress={() => setSelectedFriend(null)}>
                           <X size={16} color={colors.muted} />
                         </Pressable>
@@ -2120,19 +2563,76 @@ export function NotesRemindersModal({
                               setFriendQuery(t);
                               setFriendSearchOpen(true);
                             }}
-                            placeholder={tr('Search friend by name...', 'दोस्त का नाम खोजें...')}
+                            placeholder={tr(
+                              'Search friend or team group...',
+                              'दोस्त या टीम ग्रुप का नाम खोजें...'
+                            )}
                             placeholderTextColor={colors.muted}
                             style={[styles.searchInput, { color: colors.text }]}
                           />
                         </View>
+
+                        {/* Matching Team Groups */}
+                        {friendSearchOpen && matchingGroups.length > 0 ? (
+                          <View style={{ gap: 6 }}>
+                            <Text style={[styles.smallLabel, { color: colors.muted }]}>
+                              {tr('Team Groups', 'टीम ग्रुप')}
+                            </Text>
+                            {matchingGroups.map((g) => {
+                              const gName = g.group?.name || tr('Team Group', 'टीम ग्रुप');
+                              const count = g.group?.memberCount || g.group?.members?.length || 1;
+                              return (
+                                <Pressable
+                                  key={`grp:${g.id}`}
+                                  onPress={() => {
+                                    setSelectedFriend(null);
+                                    setSelectedGroup({
+                                      id: g.id,
+                                      name: gName,
+                                      avatarUrl: g.group?.avatarUrl || '',
+                                      memberCount: count,
+                                    });
+                                    setFriendQuery('');
+                                    setFriendSearchOpen(false);
+                                  }}
+                                  style={[
+                                    styles.friendRow,
+                                    { backgroundColor: colors.surface, borderColor: colors.border },
+                                  ]}
+                                >
+                                  <TeamAvatar
+                                    name={gName}
+                                    imageUrl={g.group?.avatarUrl}
+                                    size={30}
+                                  />
+                                  <View style={{ flex: 1 }}>
+                                    <Text style={[styles.toneName, { color: colors.text }]} numberOfLines={1}>
+                                      {gName}
+                                    </Text>
+                                    <Text style={[styles.toneMeta, { color: colors.muted }]}>
+                                      {tr(`Team • ${count} members`, `टीम • ${count} सदस्य`)}
+                                    </Text>
+                                  </View>
+                                  <Users size={14} color={colors.brand} />
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        ) : null}
+
+                        {/* Matching Friends (with resolved DP) */}
                         {searchingFriends ? (
                           <ActivityIndicator size="small" color={colors.brand} />
                         ) : friendSearchOpen && friendResults.length > 0 ? (
                           <View style={{ gap: 6 }}>
-                            {friendResults.slice(0, 5).map((u) => (
+                            <Text style={[styles.smallLabel, { color: colors.muted }]}>
+                              {tr('Friends', 'दोस्त')}
+                            </Text>
+                            {friendResults.slice(0, 6).map((u) => (
                               <Pressable
                                 key={u.id}
                                 onPress={() => {
+                                  setSelectedGroup(null);
                                   setSelectedFriend({
                                     id: u.id,
                                     name: u.name,
@@ -2148,16 +2648,27 @@ export function NotesRemindersModal({
                                 ]}
                               >
                                 <CachedImage
-                                  uri={u.avatarUrl || ''}
+                                  uri={resolveUserAvatar(u.avatarUrl)}
                                   style={styles.miniAvatar}
-                                  fallbackText={u.name}
+                                  fallback={
+                                    <View
+                                      style={[
+                                        styles.miniAvatarFallback,
+                                        { backgroundColor: `${colors.brand}22` },
+                                      ]}
+                                    >
+                                      <Text style={{ fontSize: 11, fontWeight: '800', color: colors.brand }}>
+                                        {getInitials(u.name)}
+                                      </Text>
+                                    </View>
+                                  }
                                 />
                                 <View style={{ flex: 1 }}>
-                                  <Text style={[styles.toneName, { color: colors.text }]}>
+                                  <Text style={[styles.toneName, { color: colors.text }]} numberOfLines={1}>
                                     {u.name}
                                   </Text>
                                   {u.username ? (
-                                    <Text style={[styles.toneMeta, { color: colors.muted }]}>
+                                    <Text style={[styles.toneMeta, { color: colors.muted }]} numberOfLines={1}>
                                       @{u.username}
                                     </Text>
                                   ) : null}
@@ -2251,6 +2762,41 @@ export function NotesRemindersModal({
             </View>
           </View>
         </Modal>
+
+        {/* Create Team Group directly inside Notes */}
+        <CreateTeamChatSheet
+          visible={createTeamOpen}
+          currentUserId={user?.id || ''}
+          onClose={() => setCreateTeamOpen(false)}
+          onCreated={(conv) => {
+            setCreateTeamOpen(false);
+            setMyGroups((prev) => [conv, ...prev.filter((g) => g.id !== conv.id)]);
+            setSelectedFriend(null);
+            setSelectedGroup({
+              id: conv.id,
+              name: conv.group?.name || tr('Team Group', 'टीम ग्रुप'),
+              avatarUrl: conv.group?.avatarUrl || '',
+              memberCount: conv.group?.memberCount || conv.group?.members?.length || 2,
+            });
+            setFriendQuery('');
+            setFriendSearchOpen(false);
+            showToast(
+              tr(
+                `Team "${conv.group?.name || 'Group'}" created & selected!`,
+                `टीम "${conv.group?.name || 'ग्रुप'}" बन गई और सेलेक्ट हो गई!`
+              ),
+              'ok'
+            );
+          }}
+        />
+
+        {/* Per-member Team Alarm Requests Status Modal */}
+        <TeamAlarmRequestsModal
+          visible={Boolean(viewRequestNoteId)}
+          noteId={viewRequestNoteId}
+          onClose={() => setViewRequestNoteId(null)}
+          onResponded={() => void loadData(true)}
+        />
       </View>
     </Modal>
   );
@@ -2348,7 +2894,49 @@ const styles = StyleSheet.create({
   cardActionText: { fontSize: 12.5, fontWeight: '700' },
   sharedHeaderRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   smallAvatar: { width: 34, height: 34, borderRadius: 17 },
-  miniAvatar: { width: 28, height: 28, borderRadius: 14 },
+  smallAvatarFallback: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  miniAvatar: { width: 30, height: 30, borderRadius: 15 },
+  miniAvatarFallback: {
+    width: 30,
+    height: 30,
+    borderRadius: 15,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tinyAvatar: { width: 24, height: 24, borderRadius: 12 },
+  tinyAvatarFallback: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  avatarInitials: { fontSize: 12, fontWeight: '800' },
+  recipientLine: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  createTeamChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+  },
+  createTeamChipText: { fontSize: 11.5, fontWeight: '800' },
   ownerText: { fontSize: 11.5, fontWeight: '600' },
   statusTag: { paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999 },
   statusTagText: { fontSize: 10.5, fontWeight: '800' },

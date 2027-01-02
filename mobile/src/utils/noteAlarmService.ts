@@ -205,17 +205,21 @@ export async function playToneClip(params: {
   customToneUrl?: string;
   startSec?: number;
   durationSec?: number;
+  maxPlaySeconds?: number;
   loop?: boolean;
   onFinished?: () => void;
 }): Promise<boolean> {
   await stopToneClip();
   const playId = ++activePlayId;
 
-  const maxMs =
-    Math.min(
-      MAX_CUSTOM_TONE_SECONDS,
-      Math.max(1, Number(params.durationSec || MAX_CUSTOM_TONE_SECONDS))
-    ) * 1000;
+  const capSec =
+    typeof params.maxPlaySeconds === 'number' && params.maxPlaySeconds > 0
+      ? Math.min(120, Math.max(1, params.maxPlaySeconds))
+      : Math.min(
+          MAX_CUSTOM_TONE_SECONDS,
+          Math.max(1, Number(params.durationSec || MAX_CUSTOM_TONE_SECONDS))
+        );
+  const maxMs = capSec * 1000;
 
   let uri = '';
   if (params.toneType === 'custom' && params.customToneUrl) {
@@ -260,7 +264,7 @@ export async function playToneClip(params: {
       }
     });
 
-    // Strict cap so custom tone / preview never exceeds 10 seconds
+    // Cap playback duration (10s for previews/clips, 60s for active ringing alarms)
     stopTimer = setTimeout(() => {
       if (playId !== activePlayId) return;
       void stopToneClip();
@@ -285,6 +289,13 @@ export function isNoteActiveAlarmForUser(
   // Shared friend alarm ONLY rings AFTER the invited friend explicitly approves it
   if (note.sharedWithUserId === currentUserId && note.shareStatus === 'approved') {
     return true;
+  }
+  // Team/group alarm ONLY rings for a member AFTER that member approves it
+  if (Array.isArray(note.recipients) && note.recipients.length > 0) {
+    const mineEntry = note.recipients.find((r) => r.userId === currentUserId);
+    if (mineEntry && mineEntry.status === 'approved') {
+      return true;
+    }
   }
   return false;
 }
@@ -323,12 +334,22 @@ export async function syncNoteAlarmNotifications(
       const fireDate = new Date(note.reminderAt!);
       if (Number.isNaN(fireDate.getTime()) || fireDate.getTime() <= nowMs + 2000) continue;
 
-      const isShared = Boolean(note.sharedWithUserId && note.shareStatus === 'approved');
-      const partnerName =
-        note.ownerId === currentUserId ? note.sharedWithUser?.name : note.owner?.name;
+      const isTeam = Boolean(note.sharedWithConversationId);
+      const isShared = Boolean(
+        isTeam || (note.sharedWithUserId && note.shareStatus === 'approved')
+      );
+      const partnerName = isTeam
+        ? note.sharedGroupName || 'Team Group'
+        : note.ownerId === currentUserId
+          ? note.sharedWithUser?.name
+          : note.owner?.name;
       const bodyParts: string[] = [];
       if (note.content) bodyParts.push(note.content.slice(0, 120));
-      if (isShared && partnerName) bodyParts.push(`Shared alarm with ${partnerName}`);
+      if (isShared && partnerName) {
+        bodyParts.push(
+          isTeam ? `Team alarm • ${partnerName}` : `Shared alarm with ${partnerName}`
+        );
+      }
       if (bodyParts.length === 0) bodyParts.push('Reminder alarm is ringing now.');
 
       try {

@@ -16,6 +16,28 @@ export interface NoteMiniUser {
   avatarUrl: string;
 }
 
+export interface NoteRecipientItem {
+  userId: string;
+  user: NoteMiniUser | null;
+  status: 'pending' | 'approved' | 'declined';
+  respondedAt: string | null;
+}
+
+export interface TeamAlarmStatusDetail {
+  id: string;
+  ownerId: string;
+  owner: NoteMiniUser | null;
+  title: string;
+  content: string;
+  color: string;
+  reminderAt: string | null;
+  conversationId: string | null;
+  groupName: string;
+  groupAvatarUrl: string;
+  recipients: NoteRecipientItem[];
+  myStatus: ReminderShareStatus;
+}
+
 export interface NoteReminderItem {
   id: string;
   ownerId: string;
@@ -34,6 +56,10 @@ export interface NoteReminderItem {
   customToneDurationSec: number;
   sharedWithUserId: string | null;
   sharedWithUser: NoteMiniUser | null;
+  sharedWithConversationId?: string | null;
+  sharedGroupName?: string;
+  sharedGroupAvatarUrl?: string;
+  recipients?: NoteRecipientItem[];
   shareStatus: ReminderShareStatus;
   respondedAt: string | null;
   createdAt: string;
@@ -107,6 +133,7 @@ export interface NotePayload {
   customToneStartSec?: number;
   customToneDurationSec?: number;
   sharedWithUserId?: string | null;
+  sharedWithConversationId?: string | null;
   timeZone?: string;
 }
 
@@ -141,7 +168,23 @@ export const notesApi = {
     const pendingCount = sharedIncoming.filter(
       (n) => n.shareStatus === 'pending' && !isNoteReminderExpired(n.reminderAt)
     ).length;
-    const sentItems = mine.filter((n) => Boolean(n.sharedWithUserId));
+    let fallbackPending = 0;
+    let fallbackApproved = 0;
+    let fallbackDeclined = 0;
+    for (const n of mine) {
+      const expired = isNoteReminderExpired(n.reminderAt);
+      if (n.sharedWithConversationId && Array.isArray(n.recipients) && n.recipients.length > 0) {
+        for (const r of n.recipients) {
+          if (r.status === 'approved') fallbackApproved += 1;
+          else if (r.status === 'declined') fallbackDeclined += 1;
+          else if (!expired) fallbackPending += 1;
+        }
+      } else if (n.sharedWithUserId) {
+        if (n.shareStatus === 'approved') fallbackApproved += 1;
+        else if (n.shareStatus === 'declined') fallbackDeclined += 1;
+        else if (!expired) fallbackPending += 1;
+      }
+    }
     return {
       mine,
       sharedIncoming,
@@ -149,18 +192,21 @@ export const notesApi = {
       sentPendingCount:
         typeof res.data?.sentPendingCount === 'number'
           ? res.data.sentPendingCount
-          : sentItems.filter(
-              (n) => n.shareStatus === 'pending' && !isNoteReminderExpired(n.reminderAt)
-            ).length,
+          : fallbackPending,
       sentApprovedCount:
         typeof res.data?.sentApprovedCount === 'number'
           ? res.data.sentApprovedCount
-          : sentItems.filter((n) => n.shareStatus === 'approved').length,
+          : fallbackApproved,
       sentDeclinedCount:
         typeof res.data?.sentDeclinedCount === 'number'
           ? res.data.sentDeclinedCount
-          : sentItems.filter((n) => n.shareStatus === 'declined').length,
+          : fallbackDeclined,
     };
+  },
+
+  async getNoteStatus(id: string): Promise<TeamAlarmStatusDetail> {
+    const res = await customerApi.get<{ alarm: TeamAlarmStatusDetail }>(`/notes/${id}/status`);
+    return res.data.alarm;
   },
 
   async createNote(payload: NotePayload): Promise<NoteReminderItem> {

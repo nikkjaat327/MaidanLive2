@@ -17,6 +17,7 @@ export type DirectMessageType =
   | 'shared_academy'
   | 'shared_player'
   | 'group_invite'
+  | 'team_alarm'
   | 'system';
 
 export interface GroupChatSettings {
