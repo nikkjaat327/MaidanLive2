@@ -10,17 +10,17 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Stack, router } from 'expo-router';
+import { Stack, router, useLocalSearchParams } from 'expo-router';
 import {
   ArrowLeft,
   ChevronRight,
+  Lock,
   Monitor,
   Radio,
   RotateCcw,
   Shield,
   Sliders,
   Trophy,
-  Users,
 } from 'lucide-react-native';
 import { useTheme, type ThemePalette } from '../src/context/ThemeContext';
 import { useAuth } from '../src/context/AuthContext';
@@ -28,6 +28,7 @@ import { useLanguage } from '../src/context/LanguageContext';
 import { useToast } from '../src/context/ToastContext';
 import { customerApi, extractApiError } from '../src/api/client';
 import { triggerLightHaptic } from '../src/utils/haptics';
+import { getStudioAccess, type StudioToolKey } from '../src/utils/studioPermissions';
 
 interface MatchRow {
   id: string;
@@ -42,46 +43,91 @@ interface MatchRow {
   };
 }
 
-const STUDIO_PORTALS = [
+const STUDIO_PORTALS: Array<{
+  key: StudioToolKey;
+  title: string;
+  titleHi: string;
+  subtitle: string;
+  subtitleHi: string;
+  Icon: typeof Trophy;
+}> = [
   {
     key: 'scorer',
     title: 'Live Scoreboard Controller',
+    titleHi: 'लाइव स्कोरबोर्ड कंट्रोलर',
     subtitle: 'Score Cricket, Football, Kabaddi & Volleyball live from the ground',
+    subtitleHi: 'मैदान से क्रिकेट, फुटबॉल, कबड्डी और वॉलीबॉल का लाइव स्कोर करें',
     Icon: Trophy,
   },
   {
     key: 'broadcaster',
     title: 'Broadcaster Studio',
+    titleHi: 'ब्रॉडकास्टर स्टूडियो',
     subtitle: 'Monitor active streams, viewer health, and broadcast controls',
+    subtitleHi: 'सक्रिय स्ट्रीम, दर्शक स्वास्थ्य और ब्रॉडकास्ट कंट्रोल देखें',
     Icon: Radio,
   },
   {
     key: 'obs',
     title: 'OBS Control Room & Graphics',
+    titleHi: 'OBS कंट्रोल रूम और ग्राफिक्स',
     subtitle: 'Control overlays, Preview/Program graphics, and OBS status',
+    subtitleHi: 'ओवरले, ग्राफिक्स और OBS स्थिति नियंत्रित करें',
     Icon: Monitor,
+  },
+  {
+    key: 'organizer',
+    title: 'Tournament Organizer Tools',
+    titleHi: 'टूर्नामेंट ऑर्गनाइज़र टूल्स',
+    subtitle: 'Manage assigned tournaments, fixtures, and team rosters',
+    subtitleHi: 'टूर्नामेंट, फ़िक्सचर और टीम रोस्टर प्रबंधित करें',
+    Icon: Sliders,
   },
   {
     key: 'admin',
     title: 'Admin Operations & Moderation',
+    titleHi: 'एडमिन ऑपरेशन और मॉडरेशन',
     subtitle: 'Review reports, player/academy verifications, sponsors, and logs',
+    subtitleHi: 'रिपोर्ट, सत्यापन, स्पॉन्सर और लॉग की समीक्षा करें',
     Icon: Shield,
   },
 ];
 
 export default function StudioHubScreen() {
   const { colors } = useTheme();
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const { tr } = useLanguage();
   const { showToast } = useToast();
   const styles = useMemo(() => createStyles(colors), [colors]);
+  const params = useLocalSearchParams<{ tab?: string }>();
 
-  const [tab, setTab] = useState<'scorer' | 'portals'>('scorer');
+  const access = useMemo(() => getStudioAccess(user), [user]);
+  const visiblePortals = useMemo(
+    () => STUDIO_PORTALS.filter((p) => access.allowedTools.includes(p.key)),
+    [access.allowedTools]
+  );
+
+  const initialTab: 'scorer' | 'portals' =
+    params.tab === 'portals'
+      ? 'portals'
+      : access.canScore
+        ? 'scorer'
+        : 'portals';
+
+  const [tab, setTab] = useState<'scorer' | 'portals'>(initialTab);
   const [matches, setMatches] = useState<MatchRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [selected, setSelected] = useState<MatchRow | null>(null);
   const [scoreBusy, setScoreBusy] = useState(false);
+
+  useEffect(() => {
+    if (!access.canScore && tab === 'scorer') {
+      setTab('portals');
+    } else if (params.tab === 'portals' && tab !== 'portals') {
+      setTab('portals');
+    }
+  }, [access.canScore, params.tab, tab]);
 
   const loadMatches = useCallback(async () => {
     try {
@@ -107,8 +153,12 @@ export default function StudioHubScreen() {
   }, []);
 
   useEffect(() => {
-    void loadMatches();
-  }, [loadMatches]);
+    if (!authLoading && access.hasAnyAccess && access.canScore) {
+      void loadMatches();
+    } else if (!authLoading) {
+      setLoading(false);
+    }
+  }, [authLoading, access.hasAnyAccess, access.canScore, loadMatches]);
 
   const handleQuickScore = async (team: 'A' | 'B', delta: number) => {
     if (!selected || scoreBusy) return;
@@ -173,87 +223,131 @@ export default function StudioHubScreen() {
         </View>
       </View>
 
-      <View style={styles.switchRow}>
-        <Pressable
-          onPress={() => setTab('scorer')}
-          style={[styles.switchBtn, tab === 'scorer' && styles.switchActive]}
-        >
-          <Trophy size={14} color={tab === 'scorer' ? colors.white : colors.textBody} />
-          <Text style={[styles.switchText, tab === 'scorer' && styles.switchTextActive]}>
-            {tr('Live Scorer', 'लाइव स्कोरर')}
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => setTab('portals')}
-          style={[styles.switchBtn, tab === 'portals' && styles.switchActive]}
-        >
-          <Sliders size={14} color={tab === 'portals' ? colors.white : colors.textBody} />
-          <Text style={[styles.switchText, tab === 'portals' && styles.switchTextActive]}>
-            {tr('Portals', 'पोर्टल्स')}
-          </Text>
-        </Pressable>
-      </View>
-
-      <ScrollView
-        contentContainerStyle={styles.content}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void loadMatches();
-            }}
-            tintColor={colors.brand}
-          />
-        }
-      >
-        {tab === 'scorer' ? (
-          loading ? (
-            <View style={styles.center}>
-              <ActivityIndicator size="small" color={colors.brand} />
+      {authLoading ? (
+        <View style={styles.center}>
+          <ActivityIndicator size="small" color={colors.brand} />
+        </View>
+      ) : !access.hasAnyAccess ? (
+        <View style={styles.restrictedWrap}>
+          <View style={styles.restrictedCard}>
+            <View style={styles.restrictedIcon}>
+              <Lock size={24} color={colors.dangerText} />
             </View>
-          ) : matches.length === 0 ? (
-            <View style={styles.center}>
-              <Text style={styles.muted}>
-                {tr('No matches available for live scoring.', 'लाइव स्कोरिंग के लिए अभी कोई मैच नहीं है।')}
-              </Text>
-            </View>
-          ) : (
-            matches.map((m) => (
+            <Text style={styles.restrictedTitle}>
+              {tr('Access Restricted', 'पहुंच सीमित है')}
+            </Text>
+            <Text style={styles.muted}>
+              {tr(
+                'Broadcast, Live Scorer, OBS, and Organizer tools are available only to authorized roles. Backend APIs enforce this restriction independently.',
+                'ब्रॉडकास्ट, लाइव स्कोरर, OBS और ऑर्गनाइज़र टूल्स केवल अधिकृत भूमिकाओं के लिए उपलब्ध हैं।'
+              )}
+            </Text>
+            <Pressable onPress={() => router.back()} style={styles.restrictedBtn}>
+              <Text style={styles.restrictedBtnText}>{tr('Go Back', 'वापस जाएं')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : (
+        <>
+          <View style={styles.switchRow}>
+            {access.canScore ? (
               <Pressable
-                key={m.id}
-                onPress={() => setSelected(m)}
-                style={styles.card}
+                onPress={() => setTab('scorer')}
+                style={[styles.switchBtn, tab === 'scorer' && styles.switchActive]}
               >
-                <View style={{ flex: 1, gap: 3 }}>
-                  <Text style={styles.cardTitle} numberOfLines={1}>
-                    {m.teamAName} vs {m.teamBName}
-                  </Text>
-                  <Text style={styles.cardSub} numberOfLines={1}>
-                    {[m.gameName, m.status, m.tournamentName].filter(Boolean).join(' · ')}
-                  </Text>
-                </View>
-                <Text style={styles.scoreBadge}>
-                  {m.score?.teamAScore ?? 0} - {m.score?.teamBScore ?? 0}
+                <Trophy size={14} color={tab === 'scorer' ? colors.white : colors.textBody} />
+                <Text style={[styles.switchText, tab === 'scorer' && styles.switchTextActive]}>
+                  {tr('Live Scorer', 'लाइव स्कोरर')}
                 </Text>
               </Pressable>
-            ))
-          )
-        ) : (
-          STUDIO_PORTALS.map(({ key, title, subtitle, Icon }) => (
-            <View key={key} style={styles.portalCard}>
-              <View style={styles.portalIcon}>
-                <Icon size={20} color={colors.brand} />
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={styles.cardTitle}>{title}</Text>
-                <Text style={styles.cardSub}>{subtitle}</Text>
-              </View>
-              <ChevronRight size={18} color={colors.muted} />
-            </View>
-          ))
-        )}
-      </ScrollView>
+            ) : null}
+            <Pressable
+              onPress={() => setTab('portals')}
+              style={[styles.switchBtn, tab === 'portals' && styles.switchActive]}
+            >
+              <Sliders size={14} color={tab === 'portals' ? colors.white : colors.textBody} />
+              <Text style={[styles.switchText, tab === 'portals' && styles.switchTextActive]}>
+                {tr('Authorized Tools', 'अधिकृत टूल्स')}
+              </Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            contentContainerStyle={styles.content}
+            refreshControl={
+              access.canScore ? (
+                <RefreshControl
+                  refreshing={refreshing}
+                  onRefresh={() => {
+                    setRefreshing(true);
+                    void loadMatches();
+                  }}
+                  tintColor={colors.brand}
+                />
+              ) : undefined
+            }
+          >
+            {tab === 'scorer' && access.canScore ? (
+              loading ? (
+                <View style={styles.center}>
+                  <ActivityIndicator size="small" color={colors.brand} />
+                </View>
+              ) : matches.length === 0 ? (
+                <View style={styles.center}>
+                  <Text style={styles.muted}>
+                    {tr('No matches available for live scoring.', 'लाइव स्कोरिंग के लिए अभी कोई मैच नहीं है।')}
+                  </Text>
+                </View>
+              ) : (
+                matches.map((m) => (
+                  <Pressable
+                    key={m.id}
+                    onPress={() => setSelected(m)}
+                    style={styles.card}
+                  >
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {m.teamAName} vs {m.teamBName}
+                      </Text>
+                      <Text style={styles.cardSub} numberOfLines={1}>
+                        {[m.gameName, m.status, m.tournamentName].filter(Boolean).join(' · ')}
+                      </Text>
+                    </View>
+                    <Text style={styles.scoreBadge}>
+                      {m.score?.teamAScore ?? 0} - {m.score?.teamBScore ?? 0}
+                    </Text>
+                  </Pressable>
+                ))
+              )
+            ) : (
+              visiblePortals.map(({ key, title, titleHi, subtitle, subtitleHi, Icon }) => (
+                <Pressable
+                  key={key}
+                  disabled={key !== 'scorer'}
+                  onPress={() => {
+                    if (key === 'scorer' && access.canScore) {
+                      triggerLightHaptic();
+                      setTab('scorer');
+                    }
+                  }}
+                  style={styles.portalCard}
+                >
+                  <View style={styles.portalIcon}>
+                    <Icon size={20} color={colors.brand} />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <Text style={styles.cardTitle}>{tr(title, titleHi)}</Text>
+                    <Text style={styles.cardSub}>{tr(subtitle, subtitleHi)}</Text>
+                  </View>
+                  {key === 'scorer' && access.canScore ? (
+                    <ChevronRight size={18} color={colors.muted} />
+                  ) : null}
+                </Pressable>
+              ))
+            )}
+          </ScrollView>
+        </>
+      )}
 
       {/* Quick Mobile Scoring Sheet */}
       <Modal
@@ -472,4 +566,33 @@ const createStyles = (colors: ThemePalette) =>
       gap: 8,
     },
     undoText: { fontSize: 13.5, fontWeight: '700', color: colors.text },
+    restrictedWrap: { flex: 1, padding: 18, justifyContent: 'center' },
+    restrictedCard: {
+      backgroundColor: colors.surface,
+      borderRadius: 18,
+      borderWidth: 1,
+      borderColor: colors.border,
+      padding: 20,
+      alignItems: 'center',
+      gap: 10,
+    },
+    restrictedIcon: {
+      width: 52,
+      height: 52,
+      borderRadius: 16,
+      backgroundColor: colors.dangerBg,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    restrictedTitle: { fontSize: 17, fontWeight: '800', color: colors.text },
+    restrictedBtn: {
+      marginTop: 4,
+      paddingHorizontal: 20,
+      height: 42,
+      borderRadius: 12,
+      backgroundColor: colors.brand,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    restrictedBtnText: { fontSize: 13.5, fontWeight: '800', color: colors.white },
   });

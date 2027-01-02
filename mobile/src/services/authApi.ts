@@ -6,6 +6,18 @@ import {
   saveSessionTokens,
 } from '../api/client';
 
+export interface CustomerUserPermissions {
+  manageStreams?: boolean;
+  manageScores?: boolean;
+  manageTournaments?: boolean;
+  manageTeams?: boolean;
+  managePlayers?: boolean;
+  moderateChat?: boolean;
+  manageSponsors?: boolean;
+  manageVenues?: boolean;
+  declareResults?: boolean;
+}
+
 export interface CustomerUser {
   id: string;
   _id?: string;
@@ -14,9 +26,10 @@ export interface CustomerUser {
   email: string;
   phone?: string;
   role?: string;
-  permissions?: {
-    moderateChat?: boolean;
-  };
+  permissions?: CustomerUserPermissions;
+  granularPermissions?: string[];
+  assignedStreamIds?: string[];
+  assignedTournamentIds?: string[];
   avatarUrl?: string;
   coverPhotoUrl?: string;
   bio?: string;
@@ -26,11 +39,31 @@ export interface CustomerUser {
   chatPrivacy?: 'everyone' | 'followers' | 'mutuals';
   isVerifiedPlayer?: boolean;
   uniquePlayerId?: string;
+  totpEnabled?: boolean;
   twoFactorEnabled?: boolean;
+  followersCount?: number;
+  followingCount?: number;
   followedTeamIds?: string[];
   followedPlayerIds?: string[];
   followedTournamentIds?: string[];
   notificationPreferences?: Partial<Record<string, boolean>>;
+}
+
+export interface UserSessionItem {
+  id: string;
+  portal?: string;
+  userAgent?: string;
+  ipAddress?: string;
+  lastActiveAt?: string;
+  expiresAt?: string;
+  createdAt?: string;
+  isCurrent?: boolean;
+}
+
+export interface TwoFactorSetupResponse {
+  manualSecret: string;
+  otpAuthUri: string;
+  qrDataUrl?: string;
 }
 
 export interface LoginResponse {
@@ -90,6 +123,46 @@ export const authApi = {
     const { data } = await customerApi.patch<{ message: string }>(
       '/auth/change-password',
       payload
+    );
+    return data;
+  },
+
+  async listSessions(): Promise<UserSessionItem[]> {
+    const { data } = await customerApi.get<{ sessions: UserSessionItem[] }>('/auth/sessions');
+    return Array.isArray(data?.sessions) ? data.sessions : [];
+  },
+
+  async revokeSession(sessionId: string): Promise<{ ok: boolean; message?: string }> {
+    const { data } = await customerApi.delete<{ ok: boolean; message?: string }>(
+      `/auth/sessions/${encodeURIComponent(sessionId)}`
+    );
+    return data;
+  },
+
+  async logoutAllSessions(): Promise<{ ok: boolean; message?: string }> {
+    const { data } = await customerApi.post<{ ok: boolean; message?: string }>(
+      '/auth/logout-all'
+    );
+    return data;
+  },
+
+  async setup2FA(): Promise<TwoFactorSetupResponse> {
+    const { data } = await customerApi.post<TwoFactorSetupResponse>('/auth/2fa/setup');
+    return data;
+  },
+
+  async verifyEnable2FA(code: string): Promise<{ ok: boolean; user: CustomerUser }> {
+    const { data } = await customerApi.post<{ ok: boolean; user: CustomerUser }>(
+      '/auth/2fa/verify-enable',
+      { code: code.trim() }
+    );
+    return data;
+  },
+
+  async disable2FA(password: string): Promise<{ ok: boolean; user: CustomerUser }> {
+    const { data } = await customerApi.post<{ ok: boolean; user: CustomerUser }>(
+      '/auth/2fa/disable',
+      { password }
     );
     return data;
   },

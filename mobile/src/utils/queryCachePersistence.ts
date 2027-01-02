@@ -177,6 +177,47 @@ export async function clearUserScopedQueryCache(queryClient: QueryClient): Promi
   }
 }
 
+const OFFLINE_CACHE_PREFIX = 'maidanlive_cache_v1:';
+
+export async function getAppCacheSizeBytes(): Promise<number> {
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const cacheKeys = allKeys.filter(
+      (k) => k === STORAGE_KEY || k.startsWith(OFFLINE_CACHE_PREFIX)
+    );
+    if (cacheKeys.length === 0) return 0;
+    const pairs = await AsyncStorage.multiGet(cacheKeys);
+    let total = 0;
+    for (const [, val] of pairs) {
+      if (typeof val === 'string') total += val.length;
+    }
+    return total;
+  } catch {
+    return 0;
+  }
+}
+
+export async function clearAppOfflineCache(queryClient: QueryClient): Promise<number> {
+  const bytesBefore = await getAppCacheSizeBytes();
+  if (activePersistTimer) {
+    clearTimeout(activePersistTimer);
+    activePersistTimer = null;
+  }
+  try {
+    const allKeys = await AsyncStorage.getAllKeys();
+    const cacheKeys = allKeys.filter(
+      (k) => k === STORAGE_KEY || k.startsWith(OFFLINE_CACHE_PREFIX)
+    );
+    if (cacheKeys.length > 0) {
+      await AsyncStorage.multiRemove(cacheKeys);
+    }
+    queryClient.clear();
+  } catch {
+    // Best-effort clear
+  }
+  return bytesBefore;
+}
+
 export function subscribeQueryClientPersistence(queryClient: QueryClient): () => void {
   const schedulePersist = () => {
     if (activePersistTimer) clearTimeout(activePersistTimer);
