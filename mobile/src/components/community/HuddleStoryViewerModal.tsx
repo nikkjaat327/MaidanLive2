@@ -7,6 +7,7 @@ import {
   Easing,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Modal,
   PanResponder,
   Platform,
@@ -23,10 +24,15 @@ import { Audio, AVPlaybackStatus, ResizeMode, Video } from 'expo-av';
 import { router } from 'expo-router';
 import {
   AtSign,
+  ExternalLink,
   Eye,
   EyeOff,
+  Flag,
+  MoreHorizontal,
   RefreshCw,
   Send,
+  Settings,
+  Star,
   Trash2,
   Volume2,
   VolumeX,
@@ -37,9 +43,11 @@ import {
   communityApi,
   type HuddleGroup,
   type HuddleItem,
+  type HuddleReactionSummary,
 } from '../../services/communityApi';
-import { messagesApi } from '../../services/messagesApi';
 import { usePreferences } from '../../context/PreferencesContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { useStorySettings } from '../../context/StorySettingsContext';
 import { TeamAvatar } from '../home/TeamAvatar';
 import { formatRelativeTime } from './CommunityPostCard';
 import { triggerLightHaptic, triggerSuccessHaptic } from '../../utils/haptics';
@@ -52,10 +60,15 @@ const HUDDLE_BG_COLOR_MAP: Record<string, string> = {
   crimson: '#991B1B',
 };
 
-const QUICK_REACTIONS = ['🔥', '👏', '❤️', '🏏'] as const;
+const QUICK_REACTIONS = ['❤️', '🔥', '👏', '😂', '😮', '🏏'] as const;
 const DEFAULT_IMAGE_DURATION_MS = 6000;
 const MIN_VIDEO_DURATION_MS = 3000;
 const MAX_VIDEO_DURATION_MS = 60000;
+
+function isSafeHttpUrl(raw?: string | null): boolean {
+  if (!raw || typeof raw !== 'string') return false;
+  return /^https?:\/\/\S+$/i.test(raw.trim());
+}
 
 interface ReactionBurst {
   id: string;
@@ -99,26 +112,36 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
 }: HuddleStoryViewerModalProps) {
   const { width: screenW, height: screenH } = useWindowDimensions();
   const { dataSaver } = usePreferences();
+  const { tr } = useLanguage();
+  const { settings: storySettings, refresh: refreshStorySettings } = useStorySettings();
 
   // Internal playback indices so switching slides/users never re-renders the parent feed
   const [groupIdx, setGroupIdx] = useState<number>(0);
   const [itemIdx, setItemIdx] = useState<number>(0);
   const [mediaStatus, setMediaStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [mediaRetryKey, setMediaRetryKey] = useState(0);
-  const [muted, setMuted] = useState(false);
+  const [muted, setMuted] = useState(storySettings.defaultMuted);
   const [isHolding, setIsHolding] = useState(false);
   const [isTyping, setIsTyping] = useState(false);
   const [mentionsOpen, setMentionsOpen] = useState(false);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [appActive, setAppActive] = useState(true);
   const [stageWidth, setStageWidth] = useState(360);
   const [segWidth, setSegWidth] = useState(120);
 
-  // Interactive sticker & reply state
+  // Interactive sticker, reaction & reply state
   const [stickerReply, setStickerReply] = useState('');
   const [stickerReplyBusy, setStickerReplyBusy] = useState(false);
   const [voteBusyId, setVoteBusyId] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
   const [replyBusy, setReplyBusy] = useState(false);
+  const [reactBusyEmoji, setReactBusyEmoji] = useState<string | null>(null);
+  const [muteBusy, setMuteBusy] = useState(false);
+  const [reportBusy, setReportBusy] = useState(false);
+  const [mentionBusyKey, setMentionBusyKey] = useState<string | null>(null);
+  const [reactionOverride, setReactionOverride] = useState<Record<string, HuddleReactionSummary[]>>({});
+  const [huddlePatchMap, setHuddlePatchMap] = useState<Record<string, Partial<HuddleItem>>>({});
+  const [mutedAuthorMap, setMutedAuthorMap] = useState<Record<string, boolean>>({});
   const [bursts, setBursts] = useState<ReactionBurst[]>([]);
 
   // Monotonic session token prevents stale async callbacks from affecting a reopened story
@@ -156,13 +179,29 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
     return groups[groupIdx] || null;
   }, [visible, standaloneGroup, groups, groupIdx]);
 
-  const activeHuddle: HuddleItem | null =
+  const rawActiveHuddle: HuddleItem | null =
     activeGroup?.items?.[itemIdx] || activeGroup?.items?.[0] || null;
+
+  const activeHuddle: HuddleItem | null = useMemo(() => {
+    if (!rawActiveHuddle) return null;
+    const patch = huddlePatchMap[rawActiveHuddle.id];
+    const overrideReactions = reactionOverride[rawActiveHuddle.id];
+    if (!patch && !overrideReactions) return rawActiveHuddle;
+    return {
+      ...rawActiveHuddle,
+      ...(patch || {}),
+      reactions: overrideReactions ?? patch?.reactions ?? rawActiveHuddle.reactions,
+    };
+  }, [rawActiveHuddle, huddlePatchMap, reactionOverride]);
 
   const isOwnStory = Boolean(
     activeGroup?.isOwn ||
       (currentUserId && activeHuddle?.authorUserId === currentUserId)
   );
+
+  const isAuthorMuted = activeGroup?.author?.id
+    ? mutedAuthorMap[activeGroup.author.id] ?? Boolean(activeGroup.isMuted)
+    : false;
 
   const shouldPause =
     !visible ||
@@ -171,7 +210,10 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
     isHolding ||
     isTyping ||
     mentionsOpen ||
+    moreMenuOpen ||
     externalPaused;
+
+  const shouldPauseProgress = shouldPause || !storySettings.autoPlayNextSlide;
 
   // Refs holding latest values so PanResponder never hits stale closures
   const stateRef = useRef({
@@ -194,7 +236,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
     currentUserId,
     screenW,
     screenH,
-    isOverlayOpen: mentionsOpen || externalPaused || isTyping,
+    isOverlayOpen: mentionsOpen || moreMenuOpen || externalPaused || isTyping,
   };
 
   const clearHoldTimer = useCallback(() => {
@@ -231,6 +273,8 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
       setIsHolding(false);
       setIsTyping(false);
       setMentionsOpen(false);
+      setMoreMenuOpen(false);
+      setMuted(storySettings.defaultMuted);
       setStickerReply('');
       setReplyText('');
       setBursts([]);
@@ -269,9 +313,13 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
       setIsHolding(false);
       setIsTyping(false);
       setMentionsOpen(false);
+      setMoreMenuOpen(false);
       setBursts([]);
       return;
     }
+    setReactionOverride({});
+    setHuddlePatchMap({});
+    setMutedAuthorMap({});
     const startGroup = standaloneGroup ? 0 : Math.max(0, initialGroupIdx ?? 0);
     resetForOpen(startGroup, Math.max(0, initialItemIdx));
     // Ensure iOS plays audio cleanly on unmuted stories
@@ -301,6 +349,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
     setIsHolding(false);
     setIsTyping(false);
     setMentionsOpen(false);
+    setMoreMenuOpen(false);
 
     const dismissTargetY = Math.max(600, stateRef.current.screenH + 40);
     Animated.parallel([
@@ -495,7 +544,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
   useEffect(() => {
     if (!visible || !activeHuddle) return;
 
-    if (shouldPause) {
+    if (shouldPauseProgress) {
       if (segmentRunningRef.current) {
         progressAnim.stopAnimation((val) => {
           savedFractionRef.current = Math.min(0.999, Math.max(0, val));
@@ -538,7 +587,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
         segmentRunningRef.current = false;
       }
     };
-  }, [visible, activeHuddle?.id, shouldPause, mediaRetryKey, progressAnim]);
+  }, [visible, activeHuddle?.id, shouldPauseProgress, mediaRetryKey, progressAnim]);
 
   // Clean unmount safety
   useEffect(() => {
@@ -671,62 +720,172 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
     [groupSlideX, screenW]
   );
 
-  // Send quick emoji reaction or DM reply via existing direct messaging API
-  const sendStoryDm = useCallback(
-    async (text: string, isEmojiBurst = false) => {
-      if (!activeGroup || !activeHuddle) return;
+  // Trigger floating emoji burst animation
+  const spawnBurst = useCallback((emoji: string) => {
+    const burstId = `${Date.now()}-${Math.random()}`;
+    const anim = new Animated.Value(0);
+    const xOffset = (Math.random() - 0.5) * 90;
+    setBursts((prev) => [...prev.slice(-5), { id: burstId, emoji, xOffset, anim }]);
+    Animated.timing(anim, {
+      toValue: 1,
+      duration: 850,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start(() => {
+      setBursts((prev) => prev.filter((b) => b.id !== burstId));
+    });
+  }, []);
+
+  // Persisted emoji reaction handler
+  const handleReactToStory = useCallback(
+    async (emoji: string) => {
+      if (!activeHuddle) return;
       if (!currentUserId) {
-        onNotice('err', 'Please sign in to reply to stories.');
+        onNotice('err', tr('Please sign in to react to stories.', 'रिएक्ट करने के लिए साइन इन करें।'));
         return;
       }
-      const targetUserId = activeHuddle.authorUserId || activeGroup.author.id;
-      if (!targetUserId) return;
+      if (!storySettings.enableEmojiReactions) {
+        onNotice('err', tr('Emoji reactions are turned off in Story Settings.', 'स्टोरी सेटिंग्स में रिएक्शन बंद हैं।'));
+        return;
+      }
+      triggerLightHaptic();
+      setReactBusyEmoji(emoji);
+      try {
+        const res = await communityApi.reactToHuddle(activeHuddle.id, emoji);
+        setReactionOverride((prev) => ({
+          ...prev,
+          [activeHuddle.id]: res.reactions,
+        }));
+        if (res.reactedByMe) {
+          spawnBurst(emoji);
+        }
+        onRefetchHuddles();
+      } catch (err) {
+        onNotice('err', extractApiError(err, tr('Could not react to story.', 'रिएक्शन नहीं हो सका।')));
+      } finally {
+        setReactBusyEmoji(null);
+      }
+    },
+    [activeHuddle, currentUserId, storySettings.enableEmojiReactions, spawnBurst, onNotice, onRefetchHuddles, tr]
+  );
 
+  // Persisted story reply handler
+  const handleSendStoryReply = useCallback(
+    async (text: string) => {
+      if (!activeHuddle) return;
+      if (!currentUserId) {
+        onNotice('err', tr('Please sign in to reply to stories.', 'जवाब देने के लिए साइन इन करें।'));
+        return;
+      }
       const trimmed = text.trim();
       if (!trimmed) return;
-
-      if (isEmojiBurst) {
-        triggerLightHaptic();
-        const burstId = `${Date.now()}-${Math.random()}`;
-        const anim = new Animated.Value(0);
-        const xOffset = (Math.random() - 0.5) * 90;
-        setBursts((prev) => [...prev.slice(-5), { id: burstId, emoji: trimmed, xOffset, anim }]);
-        Animated.timing(anim, {
-          toValue: 1,
-          duration: 850,
-          easing: Easing.out(Easing.cubic),
-          useNativeDriver: true,
-        }).start(() => {
-          setBursts((prev) => prev.filter((b) => b.id !== burstId));
-        });
+      if (activeHuddle.canReply === false || !storySettings.enableReplies) {
+        onNotice('err', tr('Replies are turned off for this story.', 'इस स्टोरी पर जवाब बंद हैं।'));
+        return;
       }
-
       setReplyBusy(true);
       try {
-        const convo = await messagesApi.openDirectConversation(targetUserId);
-        const prefix = isEmojiBurst
-          ? `Reacted ${trimmed} to your Huddle`
-          : `Replied to your Huddle: ${trimmed}`;
-        await messagesApi.sendDirectMessage(convo.id, {
-          messageType: 'text',
-          text: prefix,
-          clientTempId: `huddle-reply-${Date.now()}`,
-        });
-        if (!isEmojiBurst) {
-          setReplyText('');
-          inputRef.current?.blur();
-          triggerSuccessHaptic();
-          onNotice('ok', 'Reply sent!');
-        } else {
-          onNotice('ok', `Sent ${trimmed} reaction`);
-        }
+        await communityApi.replyToHuddle(activeHuddle.id, trimmed);
+        setReplyText('');
+        inputRef.current?.blur();
+        triggerSuccessHaptic();
+        onNotice('ok', tr('Reply sent!', 'जवाब भेजा गया!'));
       } catch (err) {
-        onNotice('err', extractApiError(err, 'Could not send reply.'));
+        onNotice('err', extractApiError(err, tr('Could not send reply.', 'जवाब नहीं भेजा जा सका।')));
       } finally {
         setReplyBusy(false);
       }
     },
-    [activeGroup, activeHuddle, currentUserId, onNotice]
+    [activeHuddle, currentUserId, storySettings.enableReplies, onNotice, tr]
+  );
+
+  const handleToggleMuteAuthor = useCallback(async () => {
+    if (!activeGroup?.author?.id) return;
+    if (!currentUserId) {
+      onNotice('err', tr('Please sign in first.', 'पहले साइन इन करें।'));
+      return;
+    }
+    const authorId = activeGroup.author.id;
+    const nextMuted = !isAuthorMuted;
+    setMuteBusy(true);
+    try {
+      const res = await communityApi.toggleMuteStoryAuthor(authorId, nextMuted);
+      setMutedAuthorMap((prev) => ({ ...prev, [authorId]: res.muted }));
+      setMoreMenuOpen(false);
+      onNotice(
+        'ok',
+        res.muted
+          ? tr('Creator stories muted', 'क्रिएटर की स्टोरी म्यूट की गई')
+          : tr('Creator stories unmuted', 'क्रिएटर की स्टोरी अनम्यूट की गई')
+      );
+      void refreshStorySettings();
+      onRefetchHuddles();
+    } catch (err) {
+      onNotice('err', extractApiError(err, tr('Could not update mute setting.', 'म्यूट सेटिंग अपडेट नहीं हो सकी।')));
+    } finally {
+      setMuteBusy(false);
+    }
+  }, [activeGroup?.author?.id, currentUserId, isAuthorMuted, onNotice, refreshStorySettings, onRefetchHuddles, tr]);
+
+  const handleReportStory = useCallback(async () => {
+    if (!activeHuddle) return;
+    if (!currentUserId) {
+      onNotice('err', tr('Please sign in to report stories.', 'रिपोर्ट करने के लिए साइन इन करें।'));
+      return;
+    }
+    setReportBusy(true);
+    try {
+      await communityApi.submitContentReport({
+        targetType: 'huddle',
+        targetId: activeHuddle.id,
+        reason: 'inappropriate',
+        details: 'Reported from story viewer',
+      });
+      setMoreMenuOpen(false);
+      triggerSuccessHaptic();
+      onNotice('ok', tr('Report submitted. Thank you!', 'रिपोर्ट भेजी गई। धन्यवाद!'));
+    } catch (err) {
+      onNotice('err', extractApiError(err, tr('Could not submit report.', 'रिपोर्ट नहीं भेजी जा सकी।')));
+    } finally {
+      setReportBusy(false);
+    }
+  }, [activeHuddle, currentUserId, onNotice, tr]);
+
+  const handleToggleMentionVisibility = useCallback(
+    async (payload: {
+      action?: 'hide_all' | 'show_all';
+      targetKind?: 'user' | 'player' | 'entity';
+      targetId?: string;
+      entityType?: string;
+      isVisible?: boolean;
+      showMentionedPeople?: boolean;
+    }) => {
+      if (!activeHuddle || !isOwnStory) return;
+      const busyKey = payload.action || `${payload.targetKind}:${payload.targetId}`;
+      setMentionBusyKey(busyKey);
+      try {
+        const updated = await communityApi.updateHuddleMentionsVisibility(activeHuddle.id, payload);
+        setHuddlePatchMap((prev) => ({
+          ...prev,
+          [activeHuddle.id]: {
+            mentionedUsers: updated.mentionedUsers,
+            entityMentions: updated.entityMentions,
+            showMentionedPeople: updated.showMentionedPeople,
+          },
+        }));
+        triggerLightHaptic();
+        onNotice(
+          'ok',
+          tr('Mention visibility updated', 'मेंशन दृश्यता अपडेट हुई')
+        );
+        onRefetchHuddles();
+      } catch (err) {
+        onNotice('err', extractApiError(err, tr('Could not update mention visibility.', 'मेंशन दृश्यता अपडेट नहीं हो सकी।')));
+      } finally {
+        setMentionBusyKey(null);
+      }
+    },
+    [activeHuddle, isOwnStory, onNotice, onRefetchHuddles, tr]
   );
 
   const handleVideoLoad = useCallback(
@@ -746,11 +905,18 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
   const handleVideoStatusUpdate = useCallback(
     (status: AVPlaybackStatus) => {
       if (!status.isLoaded) return;
-      if (status.didJustFinish && !isHolding && !mentionsOpen && !externalPaused) {
+      if (
+        status.didJustFinish &&
+        !isHolding &&
+        !mentionsOpen &&
+        !moreMenuOpen &&
+        !externalPaused &&
+        storySettings.autoPlayNextSlide
+      ) {
         advanceSlideRef.current();
       }
     },
-    [isHolding, mentionsOpen, externalPaused]
+    [isHolding, mentionsOpen, moreMenuOpen, externalPaused, storySettings.autoPlayNextSlide]
   );
 
   const handleRetryMedia = useCallback(() => {
@@ -768,12 +934,28 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
 
   const canSeePeople = isOwnStory || activeHuddle.showMentionedPeople !== false;
   const peopleMentions = canSeePeople
-    ? (activeHuddle.mentionedUsers || []).filter((u) => u && u.id && (u.name || u.username))
+    ? (activeHuddle.mentionedUsers || []).filter(
+        (u) => u && u.id && (u.name || u.username) && (isOwnStory || u.isVisible !== false)
+      )
     : [];
   const entityMentions = (activeHuddle.entityMentions || []).filter(
-    (em) => em && em.entityId && em.name
+    (em) => em && em.entityId && em.name && (isOwnStory || em.isVisible !== false)
   );
   const totalMentions = peopleMentions.length + entityMentions.length;
+
+  const reactionSummaryMap = new Map<string, HuddleReactionSummary>();
+  for (const r of activeHuddle.reactions || []) {
+    if (r?.emoji) reactionSummaryMap.set(r.emoji, r);
+  }
+  const canReplyNow = activeHuddle.canReply !== false && storySettings.enableReplies;
+  const canShareNow = activeHuddle.canShare !== false && storySettings.enableSharing;
+  const isCloseFriendsStory = Boolean(
+    activeHuddle.isCloseFriends || activeHuddle.privacy === 'close_friends'
+  );
+  const validLinkSticker =
+    activeHuddle.linkSticker && isSafeHttpUrl(activeHuddle.linkSticker.url)
+      ? activeHuddle.linkSticker
+      : null;
 
   const mediaUri =
     activeHuddle.mediaType !== 'text'
@@ -823,75 +1005,91 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
             behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           >
             {/* Segmented 60fps native-driver progress bar */}
-            <View style={styles.progressRow}>
-              {activeGroup.items.map((it, idx) => {
-                const isActive = idx === itemIdx;
-                const isDone = idx < itemIdx;
-                return (
-                  <View
-                    key={it.id}
-                    onLayout={
-                      isActive
-                        ? (e) => {
-                            const w = e.nativeEvent.layout.width;
-                            if (w > 0) setSegWidth(w);
-                          }
-                        : undefined
-                    }
-                    style={styles.progressSeg}
-                  >
-                    {isDone ? (
-                      <View style={[styles.progressFillFull, { backgroundColor: COLORS.brand }]} />
-                    ) : isActive ? (
-                      <Animated.View
-                        style={[
-                          styles.progressFillFull,
-                          {
-                            backgroundColor: COLORS.brand,
-                            transform: [
-                              {
-                                translateX: progressAnim.interpolate({
-                                  inputRange: [0, 1],
-                                  outputRange: [-segWidth / 2, 0],
-                                }),
-                              },
-                              { scaleX: progressAnim },
-                            ],
-                          },
-                        ]}
-                      />
-                    ) : null}
-                  </View>
-                );
-              })}
-            </View>
+            {storySettings.showProgressBars ? (
+              <View style={styles.progressRow}>
+                {activeGroup.items.map((it, idx) => {
+                  const isActive = idx === itemIdx;
+                  const isDone = idx < itemIdx;
+                  return (
+                    <View
+                      key={it.id}
+                      onLayout={
+                        isActive
+                          ? (e) => {
+                              const w = e.nativeEvent.layout.width;
+                              if (w > 0) setSegWidth(w);
+                            }
+                          : undefined
+                      }
+                      style={styles.progressSeg}
+                    >
+                      {isDone ? (
+                        <View style={[styles.progressFillFull, { backgroundColor: isCloseFriendsStory ? '#22C55E' : COLORS.brand }]} />
+                      ) : isActive ? (
+                        <Animated.View
+                          style={[
+                            styles.progressFillFull,
+                            {
+                              backgroundColor: isCloseFriendsStory ? '#22C55E' : COLORS.brand,
+                              transform: [
+                                {
+                                  translateX: progressAnim.interpolate({
+                                    inputRange: [0, 1],
+                                    outputRange: [-segWidth / 2, 0],
+                                  }),
+                                },
+                                { scaleX: progressAnim },
+                              ],
+                            },
+                          ]}
+                        />
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            ) : null}
 
             {/* Top Author & Controls Header */}
             <View style={styles.topHeader}>
-              <Pressable
-                onPress={() => {
-                  const uid = activeGroup.author.id;
-                  if (!uid) return;
-                  performAnimatedClose();
-                  router.push(`/users/${encodeURIComponent(uid)}` as never);
-                }}
-                style={styles.authorWrap}
-              >
-                <TeamAvatar
-                  name={activeGroup.author.name}
-                  logoUrl={activeGroup.author.avatarUrl}
-                  size={36}
-                />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={styles.authorName} numberOfLines={1}>
-                    {activeGroup.author.name}
-                  </Text>
-                  <Text style={styles.authorMeta} numberOfLines={1}>
-                    {formatRelativeTime(activeHuddle.createdAt)}
-                    {activeHuddle.sportType ? ` · ${activeHuddle.sportType}` : ''}
-                  </Text>
-                </View>
-              </Pressable>
+              {storySettings.showProfileHeader ? (
+                <Pressable
+                  onPress={() => {
+                    const uid = activeGroup.author.id;
+                    if (!uid) return;
+                    performAnimatedClose();
+                    router.push(`/users/${encodeURIComponent(uid)}` as never);
+                  }}
+                  style={styles.authorWrap}
+                >
+                  <TeamAvatar
+                    name={activeGroup.author.name}
+                    logoUrl={activeGroup.author.avatarUrl}
+                    size={36}
+                  />
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                      <Text style={styles.authorName} numberOfLines={1}>
+                        {activeGroup.author.name}
+                      </Text>
+                      {isCloseFriendsStory ? (
+                        <View style={styles.closeFriendsBadge}>
+                          <Star size={10} color="#FFFFFF" fill="#FFFFFF" />
+                          <Text style={styles.closeFriendsBadgeText}>
+                            {tr('Close Friends', 'करीबी दोस्त')}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+                    <Text style={styles.authorMeta} numberOfLines={1}>
+                      {formatRelativeTime(activeHuddle.createdAt)}
+                      {activeHuddle.sportType ? ` · ${activeHuddle.sportType}` : ''}
+                    </Text>
+                  </View>
+                </Pressable>
+              ) : (
+                <View style={{ flex: 1 }} />
+              )}
 
               <View style={styles.headerActions}>
                 {activeHuddle.mediaType === 'video' ? (
@@ -901,7 +1099,11 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                       setMuted((m) => !m);
                     }}
                     hitSlop={8}
-                    accessibilityLabel={muted ? 'Unmute story video' : 'Mute story video'}
+                    accessibilityLabel={
+                      muted
+                        ? tr('Unmute story video', 'वीडियो अनम्यूट करें')
+                        : tr('Mute story video', 'वीडियो म्यूट करें')
+                    }
                     style={styles.headerIconBtn}
                   >
                     {muted ? (
@@ -912,6 +1114,20 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                   </Pressable>
                 ) : null}
 
+                {currentUserId ? (
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setMoreMenuOpen(true);
+                    }}
+                    hitSlop={8}
+                    accessibilityLabel={tr('More story options', 'और विकल्प')}
+                    style={styles.headerIconBtn}
+                  >
+                    <MoreHorizontal size={20} color="#FFFFFF" />
+                  </Pressable>
+                ) : null}
+
                 {isOwnStory ? (
                   <Pressable
                     onPress={() => {
@@ -919,7 +1135,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                       void onDeleteHuddle(activeHuddle.id);
                     }}
                     hitSlop={8}
-                    accessibilityLabel="Delete huddle"
+                    accessibilityLabel={tr('Delete huddle', 'हडल हटाएँ')}
                     style={styles.headerIconBtn}
                   >
                     <Trash2 size={19} color="#F87171" />
@@ -929,7 +1145,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                 <Pressable
                   onPress={performAnimatedClose}
                   hitSlop={8}
-                  accessibilityLabel="Close story"
+                  accessibilityLabel={tr('Close story', 'स्टोरी बंद करें')}
                   style={styles.headerIconBtn}
                 >
                   <X size={22} color="#FFFFFF" />
@@ -980,9 +1196,13 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                 </View>
               ) : null}
 
-              {isHolding || isTyping ? (
+              {isHolding || isTyping || !storySettings.autoPlayNextSlide ? (
                 <View style={styles.pausedTag}>
-                  <Text style={styles.pausedTagText}>PAUSED</Text>
+                  <Text style={styles.pausedTagText}>
+                    {isHolding || isTyping
+                      ? tr('PAUSED', 'रोका गया')
+                      : tr('MANUAL', 'मैन्युअल')}
+                  </Text>
                 </View>
               ) : null}
 
@@ -1196,6 +1416,28 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                 </View>
               ) : null}
 
+              {/* Validated external Link Sticker pill */}
+              {validLinkSticker ? (
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    const url = validLinkSticker.url.trim();
+                    if (!isSafeHttpUrl(url)) return;
+                    void Linking.openURL(url).catch(() => {
+                      onNotice('err', tr('Could not open link.', 'लिंक नहीं खुल सका।'));
+                    });
+                  }}
+                  accessibilityLabel={validLinkSticker.label || tr('Open link', 'लिंक खोलें')}
+                  style={styles.linkStickerPill}
+                >
+                  <ExternalLink size={14} color={COLORS.brand} />
+                  <Text style={styles.linkStickerText} numberOfLines={1}>
+                    {validLinkSticker.label?.trim() ||
+                      validLinkSticker.url.replace(/^https?:\/\//i, '').slice(0, 32)}
+                  </Text>
+                </Pressable>
+              ) : null}
+
               {/* Floating @ Mentions button */}
               {totalMentions > 0 ? (
                 <Pressable
@@ -1203,7 +1445,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                     triggerLightHaptic();
                     setMentionsOpen(true);
                   }}
-                  accessibilityLabel="View mentions"
+                  accessibilityLabel={tr('View mentions', 'मेंशन देखें')}
                   style={styles.mentionsFab}
                 >
                   <AtSign size={20} color="#FFFFFF" strokeWidth={2.5} />
@@ -1231,64 +1473,100 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                       triggerLightHaptic();
                       onOpenViewers(activeHuddle);
                     }}
-                    accessibilityLabel="View huddle viewers"
+                    accessibilityLabel={tr('View huddle viewers', 'दर्शक देखें')}
                     style={styles.viewsBtn}
                   >
                     <Eye size={15} color="#FFFFFF" />
                     <Text style={styles.viewsBtnText}>
-                      {activeHuddle.viewsCount} {activeHuddle.viewsCount === 1 ? 'view' : 'views'}
+                      {activeHuddle.viewsCount}{' '}
+                      {activeHuddle.viewsCount === 1
+                        ? tr('view', 'व्यू')
+                        : tr('views', 'व्यूज़')}
                     </Text>
                   </Pressable>
-                  <Pressable
-                    onPress={() => {
-                      triggerLightHaptic();
-                      onShareHuddle(activeGroup, activeHuddle);
-                    }}
-                    accessibilityLabel="Share huddle"
-                    style={styles.shareBtn}
-                  >
-                    <Send size={14} color="#FFFFFF" />
-                    <Text style={styles.shareBtnText}>Share</Text>
-                  </Pressable>
+                  {canShareNow ? (
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        onShareHuddle(activeGroup, activeHuddle);
+                      }}
+                      accessibilityLabel={tr('Share huddle', 'हडल शेयर करें')}
+                      style={styles.shareBtn}
+                    >
+                      <Send size={14} color="#FFFFFF" />
+                      <Text style={styles.shareBtnText}>{tr('Share', 'शेयर')}</Text>
+                    </Pressable>
+                  ) : null}
                 </View>
               ) : (
                 <View style={styles.replyContainer}>
-                  <View style={styles.quickReactionRow}>
-                    {QUICK_REACTIONS.map((emoji) => (
-                      <Pressable
-                        key={emoji}
-                        disabled={replyBusy}
-                        onPress={() => void sendStoryDm(emoji, true)}
-                        accessibilityLabel={`React with ${emoji}`}
-                        style={({ pressed }) => [
-                          styles.reactionChip,
-                          pressed && { transform: [{ scale: 1.15 }] },
-                        ]}
-                      >
-                        <Text style={styles.reactionEmoji}>{emoji}</Text>
-                      </Pressable>
-                    ))}
-                  </View>
+                  {storySettings.enableEmojiReactions ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.quickReactionRow}
+                    >
+                      {QUICK_REACTIONS.map((emoji) => {
+                        const summary = reactionSummaryMap.get(emoji);
+                        const active = Boolean(summary?.reactedByMe);
+                        const count = summary?.count || 0;
+                        return (
+                          <Pressable
+                            key={emoji}
+                            disabled={reactBusyEmoji !== null}
+                            onPress={() => void handleReactToStory(emoji)}
+                            accessibilityLabel={`${tr('React with', 'रिएक्ट करें')} ${emoji}`}
+                            style={({ pressed }) => [
+                              styles.reactionChip,
+                              count > 0 && { paddingHorizontal: 11, width: 'auto', gap: 4, flexDirection: 'row' },
+                              active && {
+                                backgroundColor: 'rgba(249,115,22,0.38)',
+                                borderWidth: 1,
+                                borderColor: COLORS.brand,
+                              },
+                              pressed && { transform: [{ scale: 1.12 }] },
+                            ]}
+                          >
+                            <Text style={styles.reactionEmoji}>{emoji}</Text>
+                            {count > 0 ? (
+                              <Text style={styles.reactionCount}>{count}</Text>
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
+                    </ScrollView>
+                  ) : null}
                   <View style={styles.replyInputRow}>
-                    <TextInput
-                      ref={inputRef}
-                      value={replyText}
-                      onChangeText={setReplyText}
-                      onFocus={() => setIsTyping(true)}
-                      onBlur={() => setIsTyping(false)}
-                      placeholder={`Reply to ${activeGroup.author.name.split(' ')[0]}...`}
-                      placeholderTextColor="rgba(255,255,255,0.62)"
-                      returnKeyType="send"
-                      onSubmitEditing={() => {
-                        if (replyText.trim()) void sendStoryDm(replyText, false);
-                      }}
-                      style={styles.replyInput}
-                    />
-                    {replyText.trim().length > 0 ? (
+                    {canReplyNow ? (
+                      <TextInput
+                        ref={inputRef}
+                        value={replyText}
+                        onChangeText={setReplyText}
+                        onFocus={() => setIsTyping(true)}
+                        onBlur={() => setIsTyping(false)}
+                        placeholder={tr(
+                          `Reply to ${activeGroup.author.name.split(' ')[0]}...`,
+                          `${activeGroup.author.name.split(' ')[0]} को जवाब दें...`
+                        )}
+                        placeholderTextColor="rgba(255,255,255,0.62)"
+                        returnKeyType="send"
+                        onSubmitEditing={() => {
+                          if (replyText.trim()) void handleSendStoryReply(replyText);
+                        }}
+                        style={styles.replyInput}
+                      />
+                    ) : (
+                      <View style={[styles.replyInput, { justifyContent: 'center' }]}>
+                        <Text style={{ color: 'rgba(255,255,255,0.58)', fontSize: 12.5, fontWeight: '600' }}>
+                          {tr('Replies are turned off for this story', 'इस स्टोरी पर जवाब बंद हैं')}
+                        </Text>
+                      </View>
+                    )}
+                    {canReplyNow && replyText.trim().length > 0 ? (
                       <Pressable
                         disabled={replyBusy}
-                        onPress={() => void sendStoryDm(replyText, false)}
-                        accessibilityLabel="Send story reply"
+                        onPress={() => void handleSendStoryReply(replyText)}
+                        accessibilityLabel={tr('Send story reply', 'जवाब भेजें')}
                         style={styles.replySendBtn}
                       >
                         {replyBusy ? (
@@ -1297,22 +1575,117 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                           <Send size={16} color="#FFFFFF" />
                         )}
                       </Pressable>
-                    ) : (
+                    ) : canShareNow ? (
                       <Pressable
                         onPress={() => {
                           triggerLightHaptic();
                           onShareHuddle(activeGroup, activeHuddle);
                         }}
-                        accessibilityLabel="Share story"
+                        accessibilityLabel={tr('Share story', 'स्टोरी शेयर करें')}
                         style={styles.replyShareBtn}
                       >
                         <Send size={16} color="#FFFFFF" />
                       </Pressable>
-                    )}
+                    ) : null}
                   </View>
                 </View>
               )}
             </View>
+
+            {/* More Options Bottom Sheet (Story Settings, Mute/Unmute, Report) */}
+            {moreMenuOpen ? (
+              <Pressable
+                onPress={() => setMoreMenuOpen(false)}
+                style={styles.mentionsOverlay}
+              >
+                <Pressable
+                  onPress={() => {}}
+                  style={[
+                    styles.mentionsSheet,
+                    {
+                      backgroundColor: isDark ? '#0F1623' : '#FFFFFF',
+                      borderTopColor: isDark ? 'rgba(255,255,255,0.12)' : '#E2E8F0',
+                    },
+                  ]}
+                >
+                  <View
+                    style={[
+                      styles.sheetHandle,
+                      { backgroundColor: isDark ? '#475569' : '#CBD5E1' },
+                    ]}
+                  />
+                  <View style={{ padding: 14, gap: 6 }}>
+                    <Pressable
+                      onPress={() => {
+                        setMoreMenuOpen(false);
+                        performAnimatedClose();
+                        router.push('/story-settings' as never);
+                      }}
+                      style={styles.mentionRow}
+                    >
+                      <Settings size={20} color={COLORS.brand} />
+                      <Text
+                        style={{
+                          fontSize: 15,
+                          fontWeight: '700',
+                          color: isDark ? '#FFFFFF' : '#0F172A',
+                        }}
+                      >
+                        {tr('Story Settings', 'स्टोरी सेटिंग्स')}
+                      </Text>
+                    </Pressable>
+
+                    {!isOwnStory ? (
+                      <>
+                        <Pressable
+                          disabled={muteBusy}
+                          onPress={() => void handleToggleMuteAuthor()}
+                          style={styles.mentionRow}
+                        >
+                          {isAuthorMuted ? (
+                            <Volume2 size={20} color={isDark ? '#E2E8F0' : '#334155'} />
+                          ) : (
+                            <VolumeX size={20} color={isDark ? '#E2E8F0' : '#334155'} />
+                          )}
+                          <Text
+                            style={{
+                              fontSize: 15,
+                              fontWeight: '700',
+                              color: isDark ? '#FFFFFF' : '#0F172A',
+                              flex: 1,
+                            }}
+                          >
+                            {isAuthorMuted
+                              ? tr('Unmute Creator Stories', 'क्रिएटर की स्टोरी अनम्यूट करें')
+                              : tr('Mute Creator Stories', 'क्रिएटर की स्टोरी म्यूट करें')}
+                          </Text>
+                          {muteBusy ? <ActivityIndicator size="small" color={COLORS.brand} /> : null}
+                        </Pressable>
+
+                        <Pressable
+                          disabled={reportBusy}
+                          onPress={() => void handleReportStory()}
+                          style={styles.mentionRow}
+                        >
+                          <Flag size={20} color="#EF4444" />
+                          <Text
+                            style={{
+                              fontSize: 15,
+                              fontWeight: '700',
+                              color: '#EF4444',
+                              flex: 1,
+                            }}
+                          >
+                            {tr('Report Story', 'स्टोरी की रिपोर्ट करें')}
+                          </Text>
+                          {reportBusy ? <ActivityIndicator size="small" color="#EF4444" /> : null}
+                        </Pressable>
+                      </>
+                    ) : null}
+                  </View>
+                </Pressable>
+              </Pressable>
+            ) : null}
 
             {/* Mentions Bottom Sheet (blocks background gestures cleanly) */}
             {mentionsOpen ? (
@@ -1350,7 +1723,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                           color: isDark ? '#FFFFFF' : '#0F172A',
                         }}
                       >
-                        {entityMentions.length > 0 ? 'Mentions' : 'Mentioned People'}
+                        {tr('Mentions', 'मेंशन')}
                       </Text>
                       {isOwnStory &&
                       (activeHuddle.mentionedUsers || []).length > 0 &&
@@ -1365,7 +1738,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                               flex: 1,
                             }}
                           >
-                            People hidden from other viewers
+                            {tr('People hidden from other viewers', 'अन्य दर्शकों से लोग छिपे हुए हैं')}
                           </Text>
                         </View>
                       ) : null}
@@ -1379,82 +1752,203 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                     </Pressable>
                   </View>
 
-                  <ScrollView contentContainerStyle={{ padding: 12, gap: 6 }}>
-                    {entityMentions.map((m, idx) => (
+                  {isOwnStory && totalMentions > 0 ? (
+                    <View style={styles.mentionBulkRow}>
                       <Pressable
-                        key={`em-${m.entityType}-${m.entityId}-${idx}`}
-                        onPress={() => {
-                          setMentionsOpen(false);
-                          performAnimatedClose();
-                          if (m.entityType === 'team') {
-                            router.push(`/teams/${encodeURIComponent(m.entityId)}` as never);
-                          } else if (m.entityType === 'academy') {
-                            router.push(`/academies/${encodeURIComponent(m.entityId)}` as never);
-                          } else if (m.entityType === 'tournament') {
-                            router.push(`/tournament/${encodeURIComponent(m.entityId)}` as never);
-                          }
-                        }}
-                        style={styles.mentionRow}
+                        disabled={mentionBusyKey !== null}
+                        onPress={() => void handleToggleMentionVisibility({ action: 'show_all' })}
+                        style={[
+                          styles.mentionBulkBtn,
+                          {
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                            borderColor: isDark ? 'rgba(255,255,255,0.12)' : '#E2E8F0',
+                          },
+                        ]}
                       >
-                        <TeamAvatar name={m.name} logoUrl={m.avatarUrl} size={38} />
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            style={{
-                              fontSize: 14,
-                              fontWeight: '700',
-                              color: isDark ? '#FFFFFF' : '#0F172A',
-                            }}
-                            numberOfLines={1}
-                          >
-                            {m.name}
-                          </Text>
-                          <Text
-                            style={{
-                              fontSize: 11.5,
-                              color: isDark ? '#94A3B8' : '#64748B',
-                              textTransform: 'capitalize',
-                            }}
-                          >
-                            {m.entityType}
-                          </Text>
-                        </View>
+                        <Eye size={13} color={isDark ? '#E2E8F0' : '#0F172A'} />
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: isDark ? '#E2E8F0' : '#0F172A',
+                          }}
+                        >
+                          {tr('Show All', 'सभी दिखाएँ')}
+                        </Text>
                       </Pressable>
-                    ))}
-                    {peopleMentions.map((u, idx) => (
                       <Pressable
-                        key={`mu-${u.id}-${idx}`}
-                        onPress={() => {
-                          setMentionsOpen(false);
-                          performAnimatedClose();
-                          router.push(`/users/${encodeURIComponent(u.id)}` as never);
-                        }}
-                        style={styles.mentionRow}
+                        disabled={mentionBusyKey !== null}
+                        onPress={() => void handleToggleMentionVisibility({ action: 'hide_all' })}
+                        style={[
+                          styles.mentionBulkBtn,
+                          {
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9',
+                            borderColor: isDark ? 'rgba(255,255,255,0.12)' : '#E2E8F0',
+                          },
+                        ]}
                       >
-                        <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={38} />
-                        <View style={{ flex: 1 }}>
-                          <Text
-                            style={{
-                              fontSize: 14,
-                              fontWeight: '700',
-                              color: isDark ? '#FFFFFF' : '#0F172A',
+                        <EyeOff size={13} color={COLORS.brand} />
+                        <Text
+                          style={{
+                            fontSize: 12,
+                            fontWeight: '700',
+                            color: COLORS.brand,
+                          }}
+                        >
+                          {tr('Hide All', 'सभी छिपाएँ')}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+
+                  <ScrollView contentContainerStyle={{ padding: 12, gap: 6 }}>
+                    {entityMentions.map((m, idx) => {
+                      const visibleFlag = m.isVisible !== false;
+                      const busyKey = `entity:${m.entityId}`;
+                      return (
+                        <View
+                          key={`em-${m.entityType}-${m.entityId}-${idx}`}
+                          style={styles.mentionRow}
+                        >
+                          <Pressable
+                            onPress={() => {
+                              setMentionsOpen(false);
+                              performAnimatedClose();
+                              if (m.entityType === 'team') {
+                                router.push(`/teams/${encodeURIComponent(m.entityId)}` as never);
+                              } else if (m.entityType === 'academy') {
+                                router.push(`/academies/${encodeURIComponent(m.entityId)}` as never);
+                              } else if (m.entityType === 'tournament') {
+                                router.push(`/tournament/${encodeURIComponent(m.entityId)}` as never);
+                              }
                             }}
-                            numberOfLines={1}
+                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
                           >
-                            {u.name}
-                          </Text>
-                          {u.username ? (
-                            <Text
-                              style={{
-                                fontSize: 11.5,
-                                color: isDark ? '#94A3B8' : '#64748B',
-                              }}
+                            <TeamAvatar name={m.name} logoUrl={m.avatarUrl} size={38} />
+                            <View style={{ flex: 1 }}>
+                              <Text
+                                style={{
+                                  fontSize: 14,
+                                  fontWeight: '700',
+                                  color: isDark ? '#FFFFFF' : '#0F172A',
+                                }}
+                                numberOfLines={1}
+                              >
+                                {m.name}
+                              </Text>
+                              <Text
+                                style={{
+                                  fontSize: 11.5,
+                                  color: isDark ? '#94A3B8' : '#64748B',
+                                  textTransform: 'capitalize',
+                                }}
+                              >
+                                {m.entityType}
+                                {isOwnStory && !visibleFlag ? ` · ${tr('Hidden', 'छिपा')}` : ''}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          {isOwnStory ? (
+                            <Pressable
+                              disabled={mentionBusyKey !== null}
+                              onPress={() =>
+                                void handleToggleMentionVisibility({
+                                  targetKind: 'entity',
+                                  targetId: m.entityId,
+                                  entityType: m.entityType,
+                                  isVisible: !visibleFlag,
+                                })
+                              }
+                              hitSlop={8}
+                              accessibilityLabel={
+                                visibleFlag
+                                  ? tr('Hide mention', 'मेंशन छिपाएँ')
+                                  : tr('Show mention', 'मेंशन दिखाएँ')
+                              }
+                              style={styles.mentionVisBtn}
                             >
-                              @{u.username}
-                            </Text>
+                              {mentionBusyKey === busyKey ? (
+                                <ActivityIndicator size="small" color={COLORS.brand} />
+                              ) : visibleFlag ? (
+                                <Eye size={17} color={isDark ? '#CBD5E1' : '#334155'} />
+                              ) : (
+                                <EyeOff size={17} color={COLORS.brand} />
+                              )}
+                            </Pressable>
                           ) : null}
                         </View>
-                      </Pressable>
-                    ))}
+                      );
+                    })}
+                    {peopleMentions.map((u, idx) => {
+                      const visibleFlag = u.isVisible !== false;
+                      const kind = u.kind === 'player' ? 'player' : 'user';
+                      const busyKey = `${kind}:${u.id}`;
+                      return (
+                        <View
+                          key={`mu-${u.id}-${idx}`}
+                          style={styles.mentionRow}
+                        >
+                          <Pressable
+                            onPress={() => {
+                              setMentionsOpen(false);
+                              performAnimatedClose();
+                              router.push(`/users/${encodeURIComponent(u.id)}` as never);
+                            }}
+                            style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 12 }}
+                          >
+                            <TeamAvatar name={u.name} logoUrl={u.avatarUrl} size={38} />
+                            <View style={{ flex: 1 }}>
+                              <Text
+                                style={{
+                                  fontSize: 14,
+                                  fontWeight: '700',
+                                  color: isDark ? '#FFFFFF' : '#0F172A',
+                                }}
+                                numberOfLines={1}
+                              >
+                                {u.name}
+                              </Text>
+                              <Text
+                                style={{
+                                  fontSize: 11.5,
+                                  color: isDark ? '#94A3B8' : '#64748B',
+                                }}
+                              >
+                                {u.username ? `@${u.username}` : kind}
+                                {isOwnStory && !visibleFlag ? ` · ${tr('Hidden', 'छिपा')}` : ''}
+                              </Text>
+                            </View>
+                          </Pressable>
+                          {isOwnStory ? (
+                            <Pressable
+                              disabled={mentionBusyKey !== null}
+                              onPress={() =>
+                                void handleToggleMentionVisibility({
+                                  targetKind: kind,
+                                  targetId: u.id,
+                                  isVisible: !visibleFlag,
+                                })
+                              }
+                              hitSlop={8}
+                              accessibilityLabel={
+                                visibleFlag
+                                  ? tr('Hide mention', 'मेंशन छिपाएँ')
+                                  : tr('Show mention', 'मेंशन दिखाएँ')
+                              }
+                              style={styles.mentionVisBtn}
+                            >
+                              {mentionBusyKey === busyKey ? (
+                                <ActivityIndicator size="small" color={COLORS.brand} />
+                              ) : visibleFlag ? (
+                                <Eye size={17} color={isDark ? '#CBD5E1' : '#334155'} />
+                              ) : (
+                                <EyeOff size={17} color={COLORS.brand} />
+                              )}
+                            </Pressable>
+                          ) : null}
+                        </View>
+                      );
+                    })}
                   </ScrollView>
                 </Pressable>
               </Pressable>
@@ -1591,7 +2085,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   loadingOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     alignItems: 'center',
     justifyContent: 'center',
     zIndex: 12,
@@ -1841,7 +2339,11 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   mentionsOverlay: {
-    ...StyleSheet.absoluteFillObject,
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    bottom: 0,
+    left: 0,
     backgroundColor: 'rgba(2,6,23,0.62)',
     justifyContent: 'flex-end',
     zIndex: 40,
@@ -1873,6 +2375,72 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 5,
     marginTop: 3,
+  },
+  mentionBulkRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingTop: 10,
+  },
+  mentionBulkBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  mentionVisBtn: {
+    minWidth: 40,
+    minHeight: 40,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 20,
+  },
+  closeFriendsBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 99,
+    backgroundColor: '#16A34A',
+  },
+  closeFriendsBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+  },
+  linkStickerPill: {
+    position: 'absolute',
+    bottom: 20,
+    left: 16,
+    maxWidth: '72%',
+    zIndex: 14,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 14,
+    backgroundColor: 'rgba(255,255,255,0.94)',
+    shadowColor: '#000',
+    shadowOpacity: 0.25,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  linkStickerText: {
+    color: '#0F172A',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  reactionCount: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
   },
   mentionRow: {
     flexDirection: 'row',

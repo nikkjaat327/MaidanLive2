@@ -3,7 +3,7 @@ import type { Document } from 'mongoose';
 import { createDualModel } from '../db/dualModel.ts';
 
 export type HuddleMediaType = 'image' | 'video' | 'text';
-export type HuddlePrivacy = 'public' | 'followers' | 'team_only';
+export type HuddlePrivacy = 'public' | 'followers' | 'team_only' | 'close_friends' | 'custom';
 export type HuddleCleanupStatus = 'active' | 'cleanup_pending' | 'deleted';
 
 export interface IHuddleMentionedUser {
@@ -89,6 +89,16 @@ export interface IHuddle extends Document {
   sportType: string;
   privacy: HuddlePrivacy;
   teamId?: mongoose.Types.ObjectId | null;
+  hiddenFromUserIds?: mongoose.Types.ObjectId[];
+  allowedUserIds?: mongoose.Types.ObjectId[];
+  allowReshare?: boolean;
+  linkSticker?: {
+    url: string;
+    label?: string;
+    x?: number;
+    y?: number;
+  } | null;
+  isArchived?: boolean;
   linkedTournamentId?: mongoose.Types.ObjectId | null;
   linkedAcademyId?: mongoose.Types.ObjectId | null;
   mentionedUsers: IHuddleMentionedUser[];
@@ -179,11 +189,27 @@ const huddleSchema = new Schema<IHuddle>(
     sportType: { type: String, trim: true, default: '', maxlength: 50 },
     privacy: {
       type: String,
-      enum: ['public', 'followers', 'team_only'],
+      enum: ['public', 'followers', 'team_only', 'close_friends', 'custom'],
       default: 'public',
       index: true,
     },
     teamId: { type: Schema.Types.ObjectId, ref: 'Team', default: null },
+    hiddenFromUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    allowedUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    allowReshare: { type: Boolean, default: true },
+    linkSticker: {
+      type: new Schema(
+        {
+          url: { type: String, trim: true, default: '', maxlength: 500 },
+          label: { type: String, trim: true, default: '', maxlength: 60 },
+          x: { type: Number, default: 50 },
+          y: { type: Number, default: 78 },
+        },
+        { _id: false }
+      ),
+      default: null,
+    },
+    isArchived: { type: Boolean, default: false, index: true },
     linkedTournamentId: { type: Schema.Types.ObjectId, ref: 'Tournament', default: null },
     linkedAcademyId: { type: Schema.Types.ObjectId, ref: 'Academy', default: null },
     mentionedUsers: {

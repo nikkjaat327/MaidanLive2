@@ -7,6 +7,7 @@ import {
   type AuthenticatedRequest,
 } from '../middleware/auth.ts';
 import { Huddle, HuddleView, type HuddlePrivacy, type IHuddleMentionedUser } from '../models/Huddle.ts';
+import { HuddleReaction } from '../models/HuddleEcosystem.ts';
 import { Reel } from '../models/Reel.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { User } from '../models/User.ts';
@@ -79,7 +80,28 @@ function sanitizeReshareTransform(raw: any): { scale: number; panX: number; panY
   };
 }
 
-function serializeHuddleItem(h: any, viewedByMe: boolean, viewerId = '') {
+function sanitizeHttpUrl(raw: unknown): string {
+  const s = typeof raw === 'string' ? raw.trim() : '';
+  if (!s) return '';
+  try {
+    const parsed = new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return '';
+    return parsed.toString().slice(0, 500);
+  } catch {
+    return '';
+  }
+}
+
+function serializeHuddleItem(
+  h: any,
+  viewedByMe: boolean,
+  viewerId = '',
+  extras?: {
+    reactions?: Array<{ emoji: string; count: number; reactedByMe: boolean }>;
+    canReply?: boolean;
+    canShare?: boolean;
+  }
+) {
   const isOwner = Boolean(viewerId && String(h.authorUserId) === viewerId);
   const showMentionedPeople = h.showMentionedPeople !== false;
   const rawMentions: any[] = Array.isArray(h.mentionedUsers) ? h.mentionedUsers : [];
@@ -205,6 +227,20 @@ function serializeHuddleItem(h: any, viewedByMe: boolean, viewerId = '') {
             panY: Number(h.reshareTransform.panY || 0),
           }
         : null,
+    isCloseFriends: h.privacy === 'close_friends',
+    allowReshare: h.allowReshare !== false,
+    linkSticker:
+      h.linkSticker && h.linkSticker.url
+        ? {
+            url: sanitizeHttpUrl(h.linkSticker.url),
+            label: sanitizeText(h.linkSticker.label || '', 60),
+            x: typeof h.linkSticker.x === 'number' ? h.linkSticker.x : 50,
+            y: typeof h.linkSticker.y === 'number' ? h.linkSticker.y : 78,
+          }
+        : null,
+    reactions: extras?.reactions ?? [],
+    canReply: extras?.canReply ?? true,
+    canShare: extras?.canShare ?? h.allowReshare !== false,
     viewsCount: Number(h.viewsCount || 0),
     viewedByMe,
     createdAt: h.createdAt,
@@ -236,8 +272,14 @@ async function resolveVerifiedHuddleMentions(
     const y = Number(item.y);
     const scale = Number(item.scale);
     const rotation = Number(item.rotation);
+    const isVisFlag =
+      typeof item.isVisible === 'boolean'
+        ? item.isVisible
+        : typeof item.visible === 'boolean'
+          ? item.visible
+          : true;
     return {
-      isVisible: item.isVisible !== false,
+      isVisible: isVisFlag,
       ...(Number.isFinite(x) ? { x: Math.max(5, Math.min(95, Number(x.toFixed(3)))) } : {}),
       ...(Number.isFinite(y) ? { y: Math.max(8, Math.min(92, Number(y.toFixed(3)))) } : {}),
       ...(Number.isFinite(scale) && scale > 0 ? { scale: Math.max(0.5, Math.min(2.5, Number(scale.toFixed(3)))) } : {}),
@@ -305,9 +347,20 @@ async function resolveVerifiedHuddleMentions(
       _id: { $in: Array.from(userIds) },
       isActive: true,
     })
-      .select('name username avatarUrl blockedUserIds suspendedUntil')
+      .select('name username avatarUrl blockedUserIds suspendedUntil storySettings')
       .lean();
     const userMap = new Map<string, any>(users.map((u) => [String(u._id), u]));
+
+    const authorFollowingDocs: any[] = await UserFollow.find({
+      followerUserId: authorId,
+      followingUserId: { $in: Array.from(userIds) },
+      status: 'ACCEPTED',
+    })
+      .select('followingUserId')
+      .lean();
+    const authorFollowingSet = new Set<string>(
+      authorFollowingDocs.map((f) => String(f.followingUserId))
+    );
 
     for (const uid of userIds) {
       if (uid === authorId || seenUserIds.has(uid)) continue;
@@ -316,6 +369,9 @@ async function resolveVerifiedHuddleMentions(
       if (!u) continue;
       if (u.suspendedUntil && new Date(u.suspendedUntil).getTime() > Date.now()) continue;
       if ((u.blockedUserIds || []).some((bid: any) => String(bid) === authorId)) continue;
+      const mentionPref = u.storySettings?.whoCanMention || 'everyone';
+      if (mentionPref === 'nobody') continue;
+      if (mentionPref === 'following' && !authorFollowingSet.has(uid)) continue;
       seenUserIds.add(uid);
       const uMeta = metaByKey.get(`user:${uid}`);
       resolved.push({
@@ -613,6 +669,7 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
 
     let followingSet = new Set<string>();
     let blockedSet = new Set<string>();
+    let mutedAuthorSet = new Set<string>();
     let viewerTeamIds = new Set<string>();
 
     if (viewerId) {
@@ -620,13 +677,18 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
         UserFollow.find({ followerUserId: viewerId, status: 'ACCEPTED' })
           .select('followingUserId')
           .lean(),
-        User.findById(viewerId).select('blockedUserIds mutedUserIds followedTeamIds').lean(),
+        User.findById(viewerId)
+          .select('blockedUserIds mutedUserIds followedTeamIds storySettings.mutedStoryAuthorIds')
+          .lean(),
         User.find({ blockedUserIds: viewerId }).select('_id').lean(),
         Team.find({ createdBy: viewerId }).select('_id').lean(),
       ]);
       followingSet = new Set(follows.map((f: any) => String(f.followingUserId)));
       for (const b of viewerDoc?.blockedUserIds || []) blockedSet.add(String(b));
       for (const m of viewerDoc?.mutedUserIds || []) blockedSet.add(String(m));
+      for (const ma of (viewerDoc as any)?.storySettings?.mutedStoryAuthorIds || []) {
+        mutedAuthorSet.add(String(ma));
+      }
       for (const rb of reverseBlocks) blockedSet.add(String((rb as any)._id));
       for (const ct of createdTeams) viewerTeamIds.add(String((ct as any)._id));
       const mems: any[] = await TeamMembership.find({
@@ -643,7 +705,7 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
 
     const authorIds = Array.from(new Set(activeDocs.map((h: any) => String(h.authorUserId))));
     const authors = await User.find({ _id: { $in: authorIds }, isActive: true })
-      .select('name username avatarUrl isPrivateProfile suspendedUntil')
+      .select('name username avatarUrl isPrivateProfile suspendedUntil storySettings')
       .lean();
     const authorMap = new Map<string, any>(authors.map((a: any) => [String(a._id), a]));
 
@@ -658,6 +720,42 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
       }
 
       if (aid === viewerId) return true;
+
+      if (viewerId) {
+        const hiddenFrom = Array.isArray(h.hiddenFromUserIds) ? h.hiddenFromUserIds : [];
+        const authorHideList = Array.isArray(author.storySettings?.hideStoryFromUserIds)
+          ? author.storySettings.hideStoryFromUserIds
+          : [];
+        if (
+          hiddenFrom.some((id: any) => String(id) === viewerId) ||
+          authorHideList.some((id: any) => String(id) === viewerId)
+        ) {
+          return false;
+        }
+      }
+
+      if (h.privacy === 'close_friends') {
+        if (!viewerId) return false;
+        const allowed = Array.isArray(h.allowedUserIds) ? h.allowedUserIds : [];
+        const closeFriends = Array.isArray(author.storySettings?.closeFriendsIds)
+          ? author.storySettings.closeFriendsIds
+          : [];
+        return (
+          allowed.some((id: any) => String(id) === viewerId) ||
+          closeFriends.some((id: any) => String(id) === viewerId)
+        );
+      }
+      if (h.privacy === 'custom') {
+        if (!viewerId) return false;
+        const allowed = Array.isArray(h.allowedUserIds) ? h.allowedUserIds : [];
+        const customList = Array.isArray(author.storySettings?.customAllowedUserIds)
+          ? author.storySettings.customAllowedUserIds
+          : [];
+        return (
+          allowed.some((id: any) => String(id) === viewerId) ||
+          customList.some((id: any) => String(id) === viewerId)
+        );
+      }
       if (h.privacy === 'followers') {
         return Boolean(viewerId && followingSet.has(aid));
       }
@@ -671,13 +769,33 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
     });
 
     const visibleIds = visibleDocs.map((h: any) => String(h._id));
-    const myViews =
+    const [myViews, reactionDocs] = await Promise.all([
       viewerId && visibleIds.length
-        ? await HuddleView.find({ huddleId: { $in: visibleIds }, viewerUserId: viewerId })
+        ? HuddleView.find({ huddleId: { $in: visibleIds }, viewerUserId: viewerId })
             .select('huddleId')
             .lean()
-        : [];
+        : Promise.resolve([]),
+      visibleIds.length
+        ? HuddleReaction.find({ huddleId: { $in: visibleIds } })
+            .select('huddleId userId emoji')
+            .lean()
+        : Promise.resolve([]),
+    ]);
     const viewedSet = new Set(myViews.map((v: any) => String(v.huddleId)));
+
+    const reactionsByHuddle = new Map<string, Map<string, { count: number; reactedByMe: boolean }>>();
+    for (const r of reactionDocs as any[]) {
+      const hid = String(r.huddleId);
+      let emojiMap = reactionsByHuddle.get(hid);
+      if (!emojiMap) {
+        emojiMap = new Map();
+        reactionsByHuddle.set(hid, emojiMap);
+      }
+      const entry = emojiMap.get(r.emoji) || { count: 0, reactedByMe: false };
+      entry.count += 1;
+      if (viewerId && String(r.userId) === viewerId) entry.reactedByMe = true;
+      emojiMap.set(r.emoji, entry);
+    }
 
     const groupMap = new Map<
       string,
@@ -685,6 +803,8 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
         author: { id: string; name: string; username: string; avatarUrl: string };
         isOwn: boolean;
         isFollowedByMe: boolean;
+        isMuted: boolean;
+        hasCloseFriends: boolean;
         hasUnseen: boolean;
         latestAt: string;
         items: any[];
@@ -709,6 +829,8 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
           },
           isOwn: aid === viewerId,
           isFollowedByMe: aid !== viewerId && followingSet.has(aid),
+          isMuted: aid !== viewerId && mutedAuthorSet.has(aid),
+          hasCloseFriends: false,
           hasUnseen: false,
           latestAt: new Date(h.createdAt).toISOString(),
           items: [],
@@ -716,15 +838,36 @@ router.get('/community/huddles', optionalAuthenticate, async (req: Authenticated
         groupMap.set(aid, group);
       }
 
+      if (h.privacy === 'close_friends') group.hasCloseFriends = true;
       if (!viewedByMe) group.hasUnseen = true;
       const itemIso = new Date(h.createdAt).toISOString();
       if (itemIso > group.latestAt) group.latestAt = itemIso;
 
-      group.items.push(serializeHuddleItem(h, viewedByMe, viewerId));
+      const emojiMap = reactionsByHuddle.get(hid);
+      const reactions = emojiMap
+        ? Array.from(emojiMap.entries()).map(([emoji, v]) => ({
+            emoji,
+            count: v.count,
+            reactedByMe: v.reactedByMe,
+          }))
+        : [];
+      const ss = author.storySettings || {};
+      const whoCanReply = ss.whoCanReply || 'everyone';
+      const canReply =
+        aid !== viewerId &&
+        ss.enableReplies !== false &&
+        whoCanReply !== 'off' &&
+        (whoCanReply === 'everyone' || followingSet.has(aid));
+      const canShare =
+        aid === viewerId ||
+        (h.allowReshare !== false && ss.allowResharing !== false && ss.enableSharing !== false);
+
+      group.items.push(serializeHuddleItem(h, viewedByMe, viewerId, { reactions, canReply, canShare }));
     }
 
     const groups = Array.from(groupMap.values()).sort((a, b) => {
       if (a.isOwn !== b.isOwn) return a.isOwn ? -1 : 1;
+      if (a.isMuted !== b.isMuted) return a.isMuted ? 1 : -1;
       if (a.isFollowedByMe !== b.isFollowedByMe) return a.isFollowedByMe ? -1 : 1;
       if (a.hasUnseen !== b.hasUnseen) return a.hasUnseen ? -1 : 1;
       return b.latestAt.localeCompare(a.latestAt);
@@ -762,7 +905,7 @@ router.get('/community/huddles/:id', optionalAuthenticate, async (req: Authentic
     const viewerId = req.user ? String(req.user._id) : '';
     const aid = String(h.authorUserId);
     const author: any = await User.findById(aid)
-      .select('name username avatarUrl isActive isPrivateProfile blockedUserIds mutedUserIds suspendedUntil')
+      .select('name username avatarUrl isActive isPrivateProfile blockedUserIds mutedUserIds suspendedUntil storySettings')
       .lean();
     if (
       !author ||
@@ -773,12 +916,29 @@ router.get('/community/huddles/:id', optionalAuthenticate, async (req: Authentic
       return;
     }
 
+    let isMutedByMe = false;
     if (viewerId && viewerId !== aid) {
-      const viewerDoc: any = await User.findById(viewerId).select('blockedUserIds').lean();
+      const viewerDoc: any = await User.findById(viewerId)
+        .select('blockedUserIds storySettings.mutedStoryAuthorIds')
+        .lean();
       const blocked =
         (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
         (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === aid);
       if (blocked) {
+        res.status(403).json({ message: 'You cannot view this Huddle.', restricted: true });
+        return;
+      }
+      isMutedByMe = ((viewerDoc as any)?.storySettings?.mutedStoryAuthorIds || []).some(
+        (id: any) => String(id) === aid
+      );
+      const hiddenFrom = Array.isArray(h.hiddenFromUserIds) ? h.hiddenFromUserIds : [];
+      const authorHideList = Array.isArray(author.storySettings?.hideStoryFromUserIds)
+        ? author.storySettings.hideStoryFromUserIds
+        : [];
+      if (
+        hiddenFrom.some((id: any) => String(id) === viewerId) ||
+        authorHideList.some((id: any) => String(id) === viewerId)
+      ) {
         res.status(403).json({ message: 'You cannot view this Huddle.', restricted: true });
         return;
       }
@@ -795,7 +955,39 @@ router.get('/community/huddles/:id', optionalAuthenticate, async (req: Authentic
     }
 
     if (viewerId !== aid) {
-      if (h.privacy === 'followers' || author.isPrivateProfile) {
+      if (h.privacy === 'close_friends') {
+        const allowed = Array.isArray(h.allowedUserIds) ? h.allowedUserIds : [];
+        const closeFriends = Array.isArray(author.storySettings?.closeFriendsIds)
+          ? author.storySettings.closeFriendsIds
+          : [];
+        const ok =
+          Boolean(viewerId) &&
+          (allowed.some((id: any) => String(id) === viewerId) ||
+            closeFriends.some((id: any) => String(id) === viewerId));
+        if (!ok) {
+          res.status(403).json({
+            message: 'This Huddle is shared with Close Friends only.',
+            restricted: true,
+          });
+          return;
+        }
+      } else if (h.privacy === 'custom') {
+        const allowed = Array.isArray(h.allowedUserIds) ? h.allowedUserIds : [];
+        const customList = Array.isArray(author.storySettings?.customAllowedUserIds)
+          ? author.storySettings.customAllowedUserIds
+          : [];
+        const ok =
+          Boolean(viewerId) &&
+          (allowed.some((id: any) => String(id) === viewerId) ||
+            customList.some((id: any) => String(id) === viewerId));
+        if (!ok) {
+          res.status(403).json({
+            message: 'You do not have permission to view this Huddle.',
+            restricted: true,
+          });
+          return;
+        }
+      } else if (h.privacy === 'followers' || author.isPrivateProfile) {
         if (!isFollowedByMe) {
           res.status(403).json({
             message: 'Follow this account to view their private Huddle.',
@@ -828,11 +1020,37 @@ router.get('/community/huddles/:id', optionalAuthenticate, async (req: Authentic
       }
     }
 
-    const myView = viewerId
-      ? await HuddleView.findOne({ huddleId, viewerUserId: viewerId }).select('_id').lean()
-      : null;
+    const [myView, reactionDocs] = await Promise.all([
+      viewerId
+        ? HuddleView.findOne({ huddleId, viewerUserId: viewerId }).select('_id').lean()
+        : Promise.resolve(null),
+      HuddleReaction.find({ huddleId }).select('userId emoji').lean(),
+    ]);
+    const emojiCounts = new Map<string, { count: number; reactedByMe: boolean }>();
+    for (const r of reactionDocs as any[]) {
+      const entry = emojiCounts.get(r.emoji) || { count: 0, reactedByMe: false };
+      entry.count += 1;
+      if (viewerId && String(r.userId) === viewerId) entry.reactedByMe = true;
+      emojiCounts.set(r.emoji, entry);
+    }
+    const reactions = Array.from(emojiCounts.entries()).map(([emoji, v]) => ({
+      emoji,
+      count: v.count,
+      reactedByMe: v.reactedByMe,
+    }));
+    const ss = author.storySettings || {};
+    const whoCanReply = ss.whoCanReply || 'everyone';
+    const canReply =
+      aid !== viewerId &&
+      ss.enableReplies !== false &&
+      whoCanReply !== 'off' &&
+      (whoCanReply === 'everyone' || isFollowedByMe);
+    const canShare =
+      aid === viewerId ||
+      (h.allowReshare !== false && ss.allowResharing !== false && ss.enableSharing !== false);
+
     const viewedByMe = aid === viewerId ? true : Boolean(myView);
-    const serialized = serializeHuddleItem(h, viewedByMe, viewerId);
+    const serialized = serializeHuddleItem(h, viewedByMe, viewerId, { reactions, canReply, canShare });
 
     res.json({
       huddle: serialized,
@@ -845,6 +1063,8 @@ router.get('/community/huddles/:id', optionalAuthenticate, async (req: Authentic
         },
         isOwn: aid === viewerId,
         isFollowedByMe,
+        isMuted: isMutedByMe,
+        hasCloseFriends: h.privacy === 'close_friends',
         hasUnseen: !viewedByMe,
         latestAt: new Date(h.createdAt).toISOString(),
         items: [serialized],
@@ -884,7 +1104,7 @@ router.get('/community/huddles/:id/reshare-info', authenticate, async (req: Auth
     const viewerId = String(req.user!._id);
     const aid = String(h.authorUserId);
     const author: any = await User.findById(aid)
-      .select('name username avatarUrl isActive isPrivateProfile blockedUserIds suspendedUntil')
+      .select('name username avatarUrl isActive isPrivateProfile blockedUserIds mutedUserIds suspendedUntil storySettings')
       .lean();
     if (
       !author ||
@@ -896,11 +1116,29 @@ router.get('/community/huddles/:id/reshare-info', authenticate, async (req: Auth
     }
 
     if (viewerId !== aid) {
+      if (h.allowReshare === false || author.storySettings?.allowResharing === false) {
+        res.status(403).json({
+          message: 'The creator has turned off resharing for this Huddle.',
+          restricted: true,
+        });
+        return;
+      }
       const viewerDoc: any = await User.findById(viewerId).select('blockedUserIds').lean();
       const blocked =
         (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
         (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === aid);
       if (blocked) {
+        res.status(403).json({ message: 'You cannot reshare this Huddle.', restricted: true });
+        return;
+      }
+      const hiddenFrom = Array.isArray(h.hiddenFromUserIds) ? h.hiddenFromUserIds : [];
+      const authorHideList = Array.isArray(author.storySettings?.hideStoryFromUserIds)
+        ? author.storySettings.hideStoryFromUserIds
+        : [];
+      if (
+        hiddenFrom.some((id: any) => String(id) === viewerId) ||
+        authorHideList.some((id: any) => String(id) === viewerId)
+      ) {
         res.status(403).json({ message: 'You cannot reshare this Huddle.', restricted: true });
         return;
       }
@@ -910,7 +1148,37 @@ router.get('/community/huddles/:id/reshare-info', authenticate, async (req: Auth
         : false;
 
       if (!isMentioned) {
-        if (h.privacy === 'followers' || author.isPrivateProfile) {
+        if (h.privacy === 'close_friends') {
+          const allowed = Array.isArray(h.allowedUserIds) ? h.allowedUserIds : [];
+          const cf = Array.isArray(author.storySettings?.closeFriendsIds)
+            ? author.storySettings.closeFriendsIds
+            : [];
+          if (
+            !allowed.some((id: any) => String(id) === viewerId) &&
+            !cf.some((id: any) => String(id) === viewerId)
+          ) {
+            res.status(403).json({
+              message: 'You do not have permission to reshare this Close Friends Huddle.',
+              restricted: true,
+            });
+            return;
+          }
+        } else if (h.privacy === 'custom') {
+          const allowed = Array.isArray(h.allowedUserIds) ? h.allowedUserIds : [];
+          const custom = Array.isArray(author.storySettings?.customAllowedUserIds)
+            ? author.storySettings.customAllowedUserIds
+            : [];
+          if (
+            !allowed.some((id: any) => String(id) === viewerId) &&
+            !custom.some((id: any) => String(id) === viewerId)
+          ) {
+            res.status(403).json({
+              message: 'You do not have permission to reshare this private Huddle.',
+              restricted: true,
+            });
+            return;
+          }
+        } else if (h.privacy === 'followers' || author.isPrivateProfile) {
           const follow = await UserFollow.findOne({
             followerUserId: viewerId,
             followingUserId: aid,
@@ -999,13 +1267,52 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       : 'image';
     const caption = sanitizeText(req.body.caption, 400);
     const sportType = sanitizeText(req.body.sportType, 50);
-    const privacy: HuddlePrivacy = ['public', 'followers', 'team_only'].includes(req.body.privacy)
+    const privacy: HuddlePrivacy = [
+      'public',
+      'followers',
+      'team_only',
+      'close_friends',
+      'custom',
+    ].includes(req.body.privacy)
       ? (req.body.privacy as HuddlePrivacy)
       : 'public';
     const teamId =
       req.body.teamId && mongoose.Types.ObjectId.isValid(String(req.body.teamId))
         ? String(req.body.teamId)
         : null;
+    const authorSettings = (user as any).storySettings || {};
+    const allowReshare =
+      typeof req.body.allowReshare === 'boolean'
+        ? req.body.allowReshare
+        : authorSettings.allowResharing !== false;
+    const rawLink = req.body.linkSticker;
+    const cleanLinkUrl = rawLink && typeof rawLink === 'object' ? sanitizeHttpUrl(rawLink.url) : '';
+    const linkSticker = cleanLinkUrl
+      ? {
+          url: cleanLinkUrl,
+          label: sanitizeText(rawLink.label || 'Open Link', 60),
+          x: typeof rawLink.x === 'number' && Number.isFinite(rawLink.x) ? Math.max(10, Math.min(90, rawLink.x)) : 50,
+          y: typeof rawLink.y === 'number' && Number.isFinite(rawLink.y) ? Math.max(15, Math.min(85, rawLink.y)) : 78,
+        }
+      : null;
+    const hiddenFromUserIds = Array.isArray(authorSettings.hideStoryFromUserIds)
+      ? authorSettings.hideStoryFromUserIds
+          .map(String)
+          .filter((id: string) => mongoose.Types.ObjectId.isValid(id))
+          .map((id: string) => new mongoose.Types.ObjectId(id))
+      : [];
+    const allowedUserIds =
+      privacy === 'close_friends' && Array.isArray(authorSettings.closeFriendsIds)
+        ? authorSettings.closeFriendsIds
+            .map(String)
+            .filter((id: string) => mongoose.Types.ObjectId.isValid(id))
+            .map((id: string) => new mongoose.Types.ObjectId(id))
+        : privacy === 'custom' && Array.isArray(authorSettings.customAllowedUserIds)
+          ? authorSettings.customAllowedUserIds
+              .map(String)
+              .filter((id: string) => mongoose.Types.ObjectId.isValid(id))
+              .map((id: string) => new mongoose.Types.ObjectId(id))
+          : [];
 
     if (privacy === 'team_only') {
       if (!teamId) {
@@ -1322,6 +1629,11 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       sportType,
       privacy,
       teamId: privacy === 'team_only' ? teamId : null,
+      hiddenFromUserIds,
+      allowedUserIds,
+      allowReshare,
+      linkSticker,
+      isArchived: authorSettings.archiveEnabled !== false,
       linkedTournamentId:
         req.body.linkedTournamentId &&
         mongoose.Types.ObjectId.isValid(String(req.body.linkedTournamentId))

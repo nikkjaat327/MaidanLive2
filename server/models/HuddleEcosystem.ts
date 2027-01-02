@@ -275,3 +275,27 @@ export const ChallengeResponse = createDualModel<IChallengeResponse>(
   'challengeresponses',
   mongoose.model<IChallengeResponse>('ChallengeResponse', challengeResponseSchema)
 );
+
+export interface IHuddleReaction extends Document {
+  huddleId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  emoji: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const huddleReactionSchema = new Schema<IHuddleReaction>(
+  {
+    huddleId: { type: Schema.Types.ObjectId, ref: 'Huddle', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    emoji: { type: String, required: true, trim: true, maxlength: 16 },
+  },
+  { timestamps: true }
+);
+huddleReactionSchema.index({ huddleId: 1, userId: 1, emoji: 1 }, { unique: true });
+
+export const HuddleReaction = createDualModel<IHuddleReaction>(
+  'huddlereactions',
+  mongoose.model<IHuddleReaction>('HuddleReaction', huddleReactionSchema)
+);
+

@@ -77,6 +77,29 @@ export interface UserPermissions {
 
 export type ChatPrivacySetting = 'everyone' | 'followers' | 'mutuals';
 
+export type StoryAudienceSetting = 'public' | 'followers' | 'team_only' | 'close_friends' | 'custom';
+export type StoryReplyPrivacySetting = 'everyone' | 'followers' | 'off';
+export type StoryMentionPrivacySetting = 'everyone' | 'following' | 'nobody';
+
+export interface IStorySettings {
+  defaultAudience: StoryAudienceSetting;
+  whoCanReply: StoryReplyPrivacySetting;
+  whoCanMention: StoryMentionPrivacySetting;
+  allowResharing: boolean;
+  archiveEnabled: boolean;
+  autoPlayNextSlide: boolean;
+  defaultMuted: boolean;
+  showProgressBars: boolean;
+  showProfileHeader: boolean;
+  enableEmojiReactions: boolean;
+  enableReplies: boolean;
+  enableSharing: boolean;
+  closeFriendsIds: mongoose.Types.ObjectId[];
+  hideStoryFromUserIds: mongoose.Types.ObjectId[];
+  customAllowedUserIds: mongoose.Types.ObjectId[];
+  mutedStoryAuthorIds: mongoose.Types.ObjectId[];
+}
+
 export interface INotificationPreferences {
   matchStart: boolean;
   matchLive: boolean;
@@ -118,6 +141,7 @@ export interface IUser extends Document {
   city?: string;
   isPrivateProfile?: boolean;
   chatPrivacy?: ChatPrivacySetting;
+  storySettings?: IStorySettings;
   blockedUserIds?: mongoose.Types.ObjectId[];
   mutedUserIds?: mongoose.Types.ObjectId[];
   followersCount?: number;
@@ -238,6 +262,36 @@ const userSchema = new Schema<IUser>(
       type: String,
       enum: ['everyone', 'followers', 'mutuals'],
       default: 'everyone',
+    },
+    storySettings: {
+      defaultAudience: {
+        type: String,
+        enum: ['public', 'followers', 'team_only', 'close_friends', 'custom'],
+        default: 'public',
+      },
+      whoCanReply: {
+        type: String,
+        enum: ['everyone', 'followers', 'off'],
+        default: 'everyone',
+      },
+      whoCanMention: {
+        type: String,
+        enum: ['everyone', 'following', 'nobody'],
+        default: 'everyone',
+      },
+      allowResharing: { type: Boolean, default: true },
+      archiveEnabled: { type: Boolean, default: true },
+      autoPlayNextSlide: { type: Boolean, default: true },
+      defaultMuted: { type: Boolean, default: false },
+      showProgressBars: { type: Boolean, default: true },
+      showProfileHeader: { type: Boolean, default: true },
+      enableEmojiReactions: { type: Boolean, default: true },
+      enableReplies: { type: Boolean, default: true },
+      enableSharing: { type: Boolean, default: true },
+      closeFriendsIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+      hideStoryFromUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+      customAllowedUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+      mutedStoryAuthorIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     },
     blockedUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     mutedUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],

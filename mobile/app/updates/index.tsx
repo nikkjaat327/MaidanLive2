@@ -34,7 +34,9 @@ import {
   Play,
   Plus,
   Send,
+  Settings,
   SlidersHorizontal,
+  Star,
   Trash2,
   Trophy,
   Video,
@@ -437,6 +439,8 @@ export function UpdatesScreenContent() {
     socket.on('community:huddle:new', onHuddleChanged);
     socket.on('community:huddle:deleted', onHuddleChanged);
     socket.on('community:huddle:viewed', onHuddleChanged);
+    socket.on('community:huddle:reaction', onHuddleChanged);
+    socket.on('community:huddle:updated', onHuddleChanged);
     socket.on('community:follow-changed', onFollowChanged);
 
     return () => {
@@ -449,6 +453,8 @@ export function UpdatesScreenContent() {
       socket.off('community:huddle:new', onHuddleChanged);
       socket.off('community:huddle:deleted', onHuddleChanged);
       socket.off('community:huddle:viewed', onHuddleChanged);
+      socket.off('community:huddle:reaction', onHuddleChanged);
+      socket.off('community:huddle:updated', onHuddleChanged);
       socket.off('community:follow-changed', onFollowChanged);
     };
   }, [queryClient, huddlesKey, sportFilter, tab, updatePostsCache, user?.id]);
@@ -1277,35 +1283,74 @@ export function UpdatesScreenContent() {
                         g.author.name?.trim().split(/\s+/)[0] ||
                         g.author.username ||
                         'Player';
+                      const isMutedGroup = Boolean(g.isMuted);
+                      const isCloseFriendsGroup = Boolean(g.hasCloseFriends);
+                      const ringColor = isMutedGroup
+                        ? isDark
+                          ? 'rgba(255,255,255,0.16)'
+                          : '#CBD5E1'
+                        : isCloseFriendsGroup && g.hasUnseen
+                          ? '#22C55E'
+                          : g.hasUnseen
+                            ? colors.brand
+                            : isDark
+                              ? 'rgba(255,255,255,0.22)'
+                              : '#CBD5E1';
                       return (
                         <Pressable
                           key={g.author.id || originalIndex}
                           onPress={() => openHuddleViewer(originalIndex, 0, null)}
-                          style={styles.huddleTile}
+                          accessibilityLabel={
+                            isMutedGroup
+                              ? `${shortName} (${tr('Muted', 'म्यूट')})`
+                              : isCloseFriendsGroup
+                                ? `${shortName} (${tr('Close Friends', 'करीबी दोस्त')})`
+                                : shortName
+                          }
+                          style={[styles.huddleTile, isMutedGroup && { opacity: 0.55 }]}
                         >
-                          <View
-                            style={[
-                              styles.huddleRing,
-                              g.hasUnseen
-                                ? { borderColor: colors.brand, borderWidth: 2.5 }
-                                : {
-                                    borderColor: isDark ? 'rgba(255,255,255,0.22)' : '#CBD5E1',
-                                    borderWidth: 1.5,
-                                  },
-                            ]}
-                          >
-                            <TeamAvatar
-                              name={g.author.name}
-                              logoUrl={g.author.avatarUrl}
-                              size={54}
-                            />
+                          <View style={{ position: 'relative' }}>
+                            <View
+                              style={[
+                                styles.huddleRing,
+                                {
+                                  borderColor: ringColor,
+                                  borderWidth: g.hasUnseen && !isMutedGroup ? 2.5 : 1.5,
+                                },
+                              ]}
+                            >
+                              <TeamAvatar
+                                name={g.author.name}
+                                logoUrl={g.author.avatarUrl}
+                                size={54}
+                              />
+                            </View>
+                            {isCloseFriendsGroup && !isMutedGroup ? (
+                              <View
+                                style={{
+                                  position: 'absolute',
+                                  right: -1,
+                                  bottom: -1,
+                                  width: 20,
+                                  height: 20,
+                                  borderRadius: 10,
+                                  backgroundColor: '#22C55E',
+                                  borderWidth: 2,
+                                  borderColor: colors.surface,
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                }}
+                              >
+                                <Star size={10} color="#FFFFFF" fill="#FFFFFF" />
+                              </View>
+                            ) : null}
                           </View>
                           <Text
                             style={[
                               styles.huddleLabel,
                               {
-                                color: g.hasUnseen ? colors.text : colors.muted,
-                                fontWeight: g.hasUnseen ? '700' : '500',
+                                color: g.hasUnseen && !isMutedGroup ? colors.text : colors.muted,
+                                fontWeight: g.hasUnseen && !isMutedGroup ? '700' : '500',
                               },
                             ]}
                             numberOfLines={1}
@@ -1316,6 +1361,36 @@ export function UpdatesScreenContent() {
                       );
                     })
                   )}
+
+                  {user?.id ? (
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        router.push('/story-settings' as never);
+                      }}
+                      accessibilityLabel={tr('Story Settings', 'स्टोरी सेटिंग्स')}
+                      style={styles.huddleTile}
+                    >
+                      <View
+                        style={[
+                          styles.huddleRing,
+                          {
+                            borderColor: colors.border,
+                            borderWidth: 1.5,
+                            backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
+                          },
+                        ]}
+                      >
+                        <Settings size={22} color={colors.muted} />
+                      </View>
+                      <Text
+                        style={[styles.huddleLabel, { color: colors.muted, fontWeight: '600' }]}
+                        numberOfLines={1}
+                      >
+                        {tr('Settings', 'सेटिंग्स')}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </>
               );
             })()}

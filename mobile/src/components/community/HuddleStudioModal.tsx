@@ -29,6 +29,7 @@ import {
   EyeOff,
   Globe,
   ImagePlus,
+  Link2,
   Lock,
   Minus,
   Music,
@@ -42,6 +43,7 @@ import {
   SlidersHorizontal,
   Smile,
   Sparkles,
+  Star,
   Trash2,
   Type,
   Undo2,
@@ -60,6 +62,7 @@ import {
   type HuddleItem,
   type HuddleMentionEntity,
   type HuddleStickerItem,
+  type StoryAudienceSetting,
 } from "../../services/communityApi";
 import { teamsApi, type MyTeamItem } from "../../services/teamsApi";
 import {
@@ -83,6 +86,8 @@ import {
   type SavedHuddleDraftTextLayer,
 } from "../../utils/huddleDrafts";
 import { extractApiError } from "../../api/client";
+import { useLanguage } from "../../context/LanguageContext";
+import { useStorySettings } from "../../context/StorySettingsContext";
 import { scrollTabIntoSmartView } from "../../utils/smartTabScroll";
 import { triggerLightHaptic } from "../../utils/haptics";
 
@@ -586,6 +591,8 @@ export function HuddleStudioModal({
   onCreated: (huddle: HuddleItem) => void;
 }) {
   const insets = useSafeAreaInsets();
+  const { tr } = useLanguage();
+  const { settings: storySettings } = useStorySettings();
   useSingleActiveForm("huddle-studio", open, onClose);
 
   const [phase, setPhase] = useState<StudioPhase>("pick");
@@ -680,13 +687,16 @@ export function HuddleStudioModal({
 
   const [caption, setCaption] = useState("");
   const [sport, setSport] = useState("Cricket");
-  const [privacy, setPrivacy] = useState<"public" | "followers" | "team_only">(
-    "public",
+  const [privacy, setPrivacy] = useState<StoryAudienceSetting>(
+    storySettings.defaultAudience || "public",
   );
+  const [linkUrl, setLinkUrl] = useState("");
+  const [linkLabel, setLinkLabel] = useState("");
   const [myTeams, setMyTeams] = useState<MyTeamItem[]>([]);
   const [selectedTeamId, setSelectedTeamId] = useState<string>("");
 
   const [submitting, setSubmitting] = useState(false);
+  const submitLockRef = useRef(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -745,11 +755,13 @@ export function HuddleStudioModal({
     setDraftsViewOpen(false);
     setCaption("");
     setSport("Cricket");
-    setPrivacy("public");
+    setPrivacy(storySettings.defaultAudience || "public");
+    setLinkUrl("");
+    setLinkLabel("");
     setSelectedTeamId("");
     setError(null);
     setToast(null);
-  }, []);
+  }, [storySettings.defaultAudience]);
 
   useEffect(() => {
     if (open) {
@@ -1030,6 +1042,8 @@ export function HuddleStudioModal({
         overlayText: textLayers.map((l) => l.text).join(" · "),
         sport,
         privacy,
+        linkUrl: linkUrl.trim() || undefined,
+        linkLabel: linkLabel.trim() || undefined,
         shape: mediaShape,
         filterKey,
         effectKey,
@@ -1063,6 +1077,8 @@ export function HuddleStudioModal({
     setCaption(draft.caption || "");
     setSport(draft.sport || "Cricket");
     setPrivacy(draft.privacy || "public");
+    setLinkUrl(draft.linkUrl || "");
+    setLinkLabel(draft.linkLabel || "");
     setMediaShape(draft.shape || "rounded");
     setFilterKey(draft.filterKey || "normal");
     setEffectKey(draft.effectKey || "none");
@@ -1206,25 +1222,63 @@ export function HuddleStudioModal({
   );
 
   const handlePublish = async () => {
+    if (submitLockRef.current) return;
     setError(null);
     if (mode === "text" && !textCardBody.trim()) {
-      setError("Please write something for your text huddle.");
+      setError(
+        tr(
+          "Please write something for your text huddle.",
+          "कृपया अपने टेक्स्ट हडल के लिए कुछ लिखें।",
+        ),
+      );
       return;
     }
     if (mode === "media" && !picked) {
-      setError("Please select a photo or video first.");
+      setError(
+        tr(
+          "Please select a photo or video first.",
+          "कृपया पहले एक फ़ोटो या वीडियो चुनें।",
+        ),
+      );
       return;
     }
     if (privacy === "team_only" && !selectedTeamId) {
       setSettingsOpen(true);
       setError(
         myTeams.length > 0
-          ? "Please select a team for a team-only Huddle."
-          : "You are not in any team yet. Switch privacy to Public or Followers.",
+          ? tr(
+              "Please select a team for a team-only Huddle.",
+              "टीम-ओनली हडल के लिए एक टीम चुनें।",
+            )
+          : tr(
+              "You are not in any team yet. Switch privacy to Public or Followers.",
+              "आप अभी किसी टीम में नहीं हैं। प्राइवेसी को पब्लिक या फ़ॉलोअर्स पर बदलें।",
+            ),
       );
       return;
     }
 
+    const trimmedLinkUrl = linkUrl.trim();
+    if (trimmedLinkUrl && !/^https?:\/\/\S+$/i.test(trimmedLinkUrl)) {
+      setSettingsOpen(true);
+      setError(
+        tr(
+          "Link URL must start with https:// or http://",
+          "लिंक URL https:// या http:// से शुरू होना चाहिए।",
+        ),
+      );
+      return;
+    }
+    const linkStickerPayload = trimmedLinkUrl
+      ? {
+          url: trimmedLinkUrl,
+          label: linkLabel.trim().slice(0, 48) || undefined,
+          x: 50,
+          y: 78,
+        }
+      : undefined;
+
+    submitLockRef.current = true;
     triggerLightHaptic();
     setSubmitting(true);
     let trimCleanup: (() => void) | undefined;
@@ -1244,13 +1298,24 @@ export function HuddleStudioModal({
           kind: (m.entityType === "player" ? "player" : "user") as
             | "user"
             | "player",
+          isVisible: m.isVisible !== false,
+          x: m.x,
+          y: m.y,
+          scale: m.scale,
+          rotation: m.rotation,
+          styleVariant: m.styleVariant,
         }));
-      const entityMentionsPayload = entityMentions.filter(
-        (m) =>
-          m.entityType === "team" ||
-          m.entityType === "academy" ||
-          m.entityType === "tournament",
-      );
+      const entityMentionsPayload = entityMentions
+        .filter(
+          (m) =>
+            m.entityType === "team" ||
+            m.entityType === "academy" ||
+            m.entityType === "tournament",
+        )
+        .map((m) => ({
+          ...m,
+          isVisible: m.isVisible !== false,
+        }));
 
       if (mode === "text") {
         const created = await communityApi.createHuddle({
@@ -1260,6 +1325,7 @@ export function HuddleStudioModal({
           sportType: sport,
           privacy,
           teamId: privacy === "team_only" ? selectedTeamId : undefined,
+          linkSticker: linkStickerPayload,
           mentionedUsers: mentionedUsersPayload.length
             ? mentionedUsersPayload
             : undefined,
@@ -1332,6 +1398,7 @@ export function HuddleStudioModal({
         sportType: sport,
         privacy,
         teamId: privacy === "team_only" ? selectedTeamId : undefined,
+        linkSticker: linkStickerPayload,
         mentionedUsers: mentionedUsersPayload.length
           ? mentionedUsersPayload
           : undefined,
@@ -1347,10 +1414,17 @@ export function HuddleStudioModal({
       onClose();
     } catch (err) {
       setError(
-        extractApiError(err, "Could not publish huddle. Please try again."),
+        extractApiError(
+          err,
+          tr(
+            "Could not publish huddle. Please try again.",
+            "हडल प्रकाशित नहीं हो सका। कृपया पुनः प्रयास करें।",
+          ),
+        ),
       );
     } finally {
       if (trimCleanup) trimCleanup();
+      submitLockRef.current = false;
       setSubmitting(false);
     }
   };
@@ -1465,10 +1539,14 @@ export function HuddleStudioModal({
 
   const audienceMeta =
     privacy === "public"
-      ? { label: "Public", Icon: Globe }
+      ? { label: tr("Public", "पब्लिक"), Icon: Globe }
       : privacy === "followers"
-      ? { label: "Followers", Icon: Users }
-      : { label: "Team", Icon: Lock };
+        ? { label: tr("Followers", "फ़ॉलोअर्स"), Icon: Users }
+        : privacy === "close_friends"
+          ? { label: tr("Close Friends", "करीबी दोस्त"), Icon: Star }
+          : privacy === "custom"
+            ? { label: tr("Custom", "कस्टम"), Icon: SlidersHorizontal }
+            : { label: tr("Team", "टीम"), Icon: Lock };
 
   const adjustFillPct =
     ((currentAdjustVal - activeAdjustMeta.min) /
@@ -2506,16 +2584,19 @@ export function HuddleStudioModal({
                       style={styles.popoverInput}
                     />
 
-                    <Text style={styles.popoverLabel}>Privacy</Text>
+                    <Text style={styles.popoverLabel}>{tr("Privacy", "प्राइवेसी")}</Text>
                     <View style={styles.privacyRow}>
                       {(
                         [
-                          { key: "public", label: "Public", Icon: Globe },
-                          { key: "followers", label: "Followers", Icon: Users },
-                          { key: "team_only", label: "Team", Icon: Lock },
+                          { key: "public", label: tr("Public", "पब्लिक"), Icon: Globe },
+                          { key: "followers", label: tr("Followers", "फ़ॉलोअर्स"), Icon: Users },
+                          { key: "close_friends", label: tr("Close Friends", "करीबी दोस्त"), Icon: Star },
+                          { key: "team_only", label: tr("Team", "टीम"), Icon: Lock },
+                          { key: "custom", label: tr("Custom", "कस्टम"), Icon: SlidersHorizontal },
                         ] as const
                       ).map(({ key, label, Icon }) => {
                         const active = privacy === key;
+                        const isCf = key === "close_friends";
                         return (
                           <Pressable
                             key={key}
@@ -2525,17 +2606,31 @@ export function HuddleStudioModal({
                             }}
                             style={[
                               styles.privacyChip,
-                              active && styles.privacyChipActive,
+                              active &&
+                                (isCf
+                                  ? {
+                                      backgroundColor: "rgba(34,197,94,0.22)",
+                                      borderColor: "#22C55E",
+                                    }
+                                  : styles.privacyChipActive),
                             ]}
                           >
                             <Icon
                               size={12}
-                              color={active ? STUDIO.brandLight : "#CBD5E1"}
+                              color={
+                                active
+                                  ? isCf
+                                    ? "#4ADE80"
+                                    : STUDIO.brandLight
+                                  : "#CBD5E1"
+                              }
                             />
                             <Text
                               style={[
                                 styles.privacyChipText,
-                                active && { color: STUDIO.brandLight },
+                                active && {
+                                  color: isCf ? "#4ADE80" : STUDIO.brandLight,
+                                },
                               ]}
                             >
                               {label}
@@ -2544,6 +2639,27 @@ export function HuddleStudioModal({
                         );
                       })}
                     </View>
+
+                    {privacy === "close_friends" || privacy === "custom" ? (
+                      <Text
+                        style={{
+                          color: privacy === "close_friends" ? "#86EFAC" : "#94A3B8",
+                          fontSize: 11,
+                          lineHeight: 15,
+                          marginTop: 2,
+                        }}
+                      >
+                        {privacy === "close_friends"
+                          ? tr(
+                              "Only people in your Close Friends list (Story Settings) can view this huddle.",
+                              "केवल आपकी करीबी दोस्त सूची (स्टोरी सेटिंग्स) के लोग यह हडल देख सकते हैं।",
+                            )
+                          : tr(
+                              "Only people in your Custom Allowed list (Story Settings) can view this huddle.",
+                              "केवल आपकी कस्टम सूची (स्टोरी सेटिंग्स) के लोग यह हडल देख सकते हैं।",
+                            )}
+                      </Text>
+                    ) : null}
 
                     {privacy === "team_only" ? (
                       <>
@@ -2627,6 +2743,33 @@ export function HuddleStudioModal({
                         );
                       })}
                     </ScrollView>
+
+                    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginTop: 4 }}>
+                      <Link2 size={12} color="#94A3B8" />
+                      <Text style={styles.popoverLabel}>
+                        {tr("Link Sticker (Optional)", "लिंक स्टिकर (वैकल्पिक)")}
+                      </Text>
+                    </View>
+                    <TextInput
+                      value={linkUrl}
+                      onChangeText={setLinkUrl}
+                      placeholder="https://example.com"
+                      placeholderTextColor="rgba(255,255,255,0.42)"
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="url"
+                      style={[styles.popoverInput, { minHeight: 38 }]}
+                    />
+                    {linkUrl.trim().length > 0 ? (
+                      <TextInput
+                        value={linkLabel}
+                        onChangeText={setLinkLabel}
+                        placeholder={tr("Button label (e.g. Watch Highlights)", "बटन का नाम (जैसे हाइलाइट्स देखें)")}
+                        placeholderTextColor="rgba(255,255,255,0.42)"
+                        maxLength={48}
+                        style={[styles.popoverInput, { minHeight: 38 }]}
+                      />
+                    ) : null}
                   </View>
                 </KeyboardAvoidingView>
               ) : null}
@@ -2675,50 +2818,119 @@ export function HuddleStudioModal({
                       />
                     </Pressable>
 
-                    <ScrollView style={{ maxHeight: 160 }}>
-                      {entityMentions.map((m) => (
-                        <View
-                          key={`${m.entityType}:${m.entityId}`}
-                          style={styles.mentionListRow}
+                    {entityMentions.length > 0 ? (
+                      <View style={{ flexDirection: "row", gap: 8, marginBottom: 4 }}>
+                        <Pressable
+                          onPress={() => {
+                            triggerLightHaptic();
+                            setEntityMentions((prev) =>
+                              prev.map((item) => ({ ...item, isVisible: true })),
+                            );
+                          }}
+                          style={[
+                            styles.privacyChip,
+                            { paddingVertical: 6, paddingHorizontal: 10 },
+                          ]}
                         >
-                          <TeamAvatar
-                            name={m.name || "U"}
-                            logoUrl={m.avatarUrl}
-                            size={28}
-                          />
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <Text
-                              style={styles.mentionListName}
-                              numberOfLines={1}
-                            >
-                              {m.name}
-                            </Text>
-                            <Text
-                              style={styles.mentionListSub}
-                              numberOfLines={1}
-                            >
-                              @{m.username || m.entityType}
-                            </Text>
-                          </View>
-                          <Pressable
-                            hitSlop={10}
-                            onPress={() => {
-                              triggerLightHaptic();
-                              setEntityMentions((prev) =>
-                                prev.filter(
-                                  (item) =>
-                                    !(
-                                      item.entityType === m.entityType &&
-                                      item.entityId === m.entityId
-                                    ),
-                                ),
-                              );
-                            }}
+                          <Eye size={12} color="#CBD5E1" />
+                          <Text style={styles.privacyChipText}>
+                            {tr("Show All", "सभी दिखाएँ")}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => {
+                            triggerLightHaptic();
+                            setEntityMentions((prev) =>
+                              prev.map((item) => ({ ...item, isVisible: false })),
+                            );
+                          }}
+                          style={[
+                            styles.privacyChip,
+                            { paddingVertical: 6, paddingHorizontal: 10 },
+                          ]}
+                        >
+                          <EyeOff size={12} color={STUDIO.brandLight} />
+                          <Text style={[styles.privacyChipText, { color: STUDIO.brandLight }]}>
+                            {tr("Hide All", "सभी छिपाएँ")}
+                          </Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+
+                    <ScrollView style={{ maxHeight: 160 }}>
+                      {entityMentions.map((m) => {
+                        const visibleFlag = m.isVisible !== false;
+                        return (
+                          <View
+                            key={`${m.entityType}:${m.entityId}`}
+                            style={styles.mentionListRow}
                           >
-                            <Trash2 size={14} color="#F87171" />
-                          </Pressable>
-                        </View>
-                      ))}
+                            <TeamAvatar
+                              name={m.name || "U"}
+                              logoUrl={m.avatarUrl}
+                              size={28}
+                            />
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <Text
+                                style={styles.mentionListName}
+                                numberOfLines={1}
+                              >
+                                {m.name}
+                              </Text>
+                              <Text
+                                style={styles.mentionListSub}
+                                numberOfLines={1}
+                              >
+                                @{m.username || m.entityType}
+                                {!visibleFlag ? ` · ${tr("Hidden", "छिपा")}` : ""}
+                              </Text>
+                            </View>
+                            <Pressable
+                              hitSlop={8}
+                              accessibilityLabel={
+                                visibleFlag
+                                  ? tr("Hide mention from viewers", "मेंशन छिपाएँ")
+                                  : tr("Show mention to viewers", "मेंशन दिखाएँ")
+                              }
+                              onPress={() => {
+                                triggerLightHaptic();
+                                setEntityMentions((prev) =>
+                                  prev.map((item) =>
+                                    item.entityType === m.entityType &&
+                                    item.entityId === m.entityId
+                                      ? { ...item, isVisible: !visibleFlag }
+                                      : item,
+                                  ),
+                                );
+                              }}
+                              style={{ padding: 4, marginRight: 4 }}
+                            >
+                              {visibleFlag ? (
+                                <Eye size={14} color="#CBD5E1" />
+                              ) : (
+                                <EyeOff size={14} color={STUDIO.brandLight} />
+                              )}
+                            </Pressable>
+                            <Pressable
+                              hitSlop={10}
+                              onPress={() => {
+                                triggerLightHaptic();
+                                setEntityMentions((prev) =>
+                                  prev.filter(
+                                    (item) =>
+                                      !(
+                                        item.entityType === m.entityType &&
+                                        item.entityId === m.entityId
+                                      ),
+                                  ),
+                                );
+                              }}
+                            >
+                              <Trash2 size={14} color="#F87171" />
+                            </Pressable>
+                          </View>
+                        );
+                      })}
                     </ScrollView>
 
                     <Pressable
@@ -3909,15 +4121,16 @@ const styles = StyleSheet.create({
   },
   privacyRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
   },
   privacyChip: {
-    flex: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 5,
-    paddingVertical: 9,
+    paddingVertical: 8,
+    paddingHorizontal: 11,
     borderRadius: 12,
     backgroundColor: "rgba(255,255,255,0.08)",
     borderWidth: 1,

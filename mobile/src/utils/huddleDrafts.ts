@@ -28,7 +28,9 @@ export interface SavedHuddleDraft {
   caption?: string;
   overlayText?: string;
   sport?: string;
-  privacy?: 'public' | 'followers' | 'team_only';
+  privacy?: 'public' | 'followers' | 'team_only' | 'close_friends' | 'custom';
+  linkUrl?: string;
+  linkLabel?: string;
   shape?: 'rect' | 'rounded' | 'circle' | 'pill';
   filterKey?: string;
   effectKey?: string;

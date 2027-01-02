@@ -15,6 +15,7 @@ import {
   MatchMemory,
   SportsChallenge,
   ChallengeResponse,
+  HuddleReaction,
 } from '../models/HuddleEcosystem.ts';
 import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
@@ -326,7 +327,7 @@ async function checkHuddleAccess(
   if (!huddle || huddle.isDeleted || huddle.isHidden) return 'not_found';
   const aid = String(huddle.authorUserId);
   const author: any = await User.findById(aid)
-    .select('isActive isPrivateProfile blockedUserIds suspendedUntil')
+    .select('isActive isPrivateProfile blockedUserIds suspendedUntil storySettings')
     .lean();
   if (!author || !author.isActive) return 'not_found';
   if (
@@ -343,8 +344,38 @@ async function checkHuddleAccess(
       (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
       (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === aid);
     if (blocked) return 'forbidden';
+    const hiddenFrom = Array.isArray(huddle.hiddenFromUserIds) ? huddle.hiddenFromUserIds : [];
+    const authorHideList = Array.isArray(author.storySettings?.hideStoryFromUserIds)
+      ? author.storySettings.hideStoryFromUserIds
+      : [];
+    if (
+      hiddenFrom.some((id: any) => String(id) === viewerId) ||
+      authorHideList.some((id: any) => String(id) === viewerId)
+    ) {
+      return 'forbidden';
+    }
   }
-  if (huddle.privacy === 'followers' || author.isPrivateProfile) {
+  if (huddle.privacy === 'close_friends') {
+    if (!viewerId) return 'forbidden';
+    const allowed = Array.isArray(huddle.allowedUserIds) ? huddle.allowedUserIds : [];
+    const closeFriends = Array.isArray(author.storySettings?.closeFriendsIds)
+      ? author.storySettings.closeFriendsIds
+      : [];
+    const ok =
+      allowed.some((id: any) => String(id) === viewerId) ||
+      closeFriends.some((id: any) => String(id) === viewerId);
+    if (!ok) return 'forbidden';
+  } else if (huddle.privacy === 'custom') {
+    if (!viewerId) return 'forbidden';
+    const allowed = Array.isArray(huddle.allowedUserIds) ? huddle.allowedUserIds : [];
+    const customList = Array.isArray(author.storySettings?.customAllowedUserIds)
+      ? author.storySettings.customAllowedUserIds
+      : [];
+    const ok =
+      allowed.some((id: any) => String(id) === viewerId) ||
+      customList.some((id: any) => String(id) === viewerId);
+    if (!ok) return 'forbidden';
+  } else if (huddle.privacy === 'followers' || author.isPrivateProfile) {
     const follows = viewerId
       ? await UserFollow.findOne({
           followerUserId: viewerId,
@@ -417,7 +448,8 @@ router.post('/community/huddles/:id/stickers/:stickerId/vote', authenticate, asy
   try {
     const huddleId = String(req.params.id || '').trim();
     const stickerId = String(req.params.stickerId || '').trim().slice(0, 80);
-    const choice = req.body.choice === 'A' ? 'A' : req.body.choice === 'B' ? 'B' : '';
+    const rawChoice = String(req.body.choice || req.body.optionId || '').trim().toUpperCase();
+    const choice = rawChoice === 'A' ? 'A' : rawChoice === 'B' ? 'B' : '';
     if (!mongoose.Types.ObjectId.isValid(huddleId) || !stickerId || !choice) {
       res.status(400).json({ message: 'Invalid vote request.' });
       return;
@@ -1332,4 +1364,382 @@ router.get('/community/huddles/challenges/:id', optionalAuthenticate, async (req
   }
 });
 
+// 9. STORY SETTINGS, CLOSE FRIENDS, ARCHIVE, MUTE, REACTIONS & DIRECT REPLIES
+const ALLOWED_STORY_REACTIONS = new Set(['❤️', '🔥', '👏', '😂', '😮', '💯', '🏏', '⚽']);
+const ALLOWED_AUDIENCES = new Set(['public', 'followers', 'team_only', 'close_friends', 'custom']);
+const ALLOWED_REPLY_PRIVACY = new Set(['everyone', 'followers', 'off']);
+const ALLOWED_MENTION_PRIVACY = new Set(['everyone', 'following', 'nobody']);
+
+function serializeStorySettings(raw: any) {
+  const s = raw || {};
+  return {
+    defaultAudience: ALLOWED_AUDIENCES.has(s.defaultAudience) ? s.defaultAudience : 'public',
+    whoCanReply: ALLOWED_REPLY_PRIVACY.has(s.whoCanReply) ? s.whoCanReply : 'everyone',
+    whoCanMention: ALLOWED_MENTION_PRIVACY.has(s.whoCanMention) ? s.whoCanMention : 'everyone',
+    allowResharing: s.allowResharing !== false,
+    archiveEnabled: s.archiveEnabled !== false,
+    autoPlayNextSlide: s.autoPlayNextSlide !== false,
+    defaultMuted: Boolean(s.defaultMuted),
+    showProgressBars: s.showProgressBars !== false,
+    showProfileHeader: s.showProfileHeader !== false,
+    enableEmojiReactions: s.enableEmojiReactions !== false,
+    enableReplies: s.enableReplies !== false,
+    enableSharing: s.enableSharing !== false,
+    closeFriendsIds: Array.isArray(s.closeFriendsIds) ? s.closeFriendsIds.map(String) : [],
+    hideStoryFromUserIds: Array.isArray(s.hideStoryFromUserIds) ? s.hideStoryFromUserIds.map(String) : [],
+    customAllowedUserIds: Array.isArray(s.customAllowedUserIds) ? s.customAllowedUserIds.map(String) : [],
+    mutedStoryAuthorIds: Array.isArray(s.mutedStoryAuthorIds) ? s.mutedStoryAuthorIds.map(String) : [],
+  };
+}
+
+async function sanitizeUserIdList(raw: unknown, selfId: string): Promise<mongoose.Types.ObjectId[]> {
+  if (!Array.isArray(raw)) return [];
+  const uniqueIds = Array.from(
+    new Set(
+      raw
+        .map((id) => String(id || '').trim())
+        .filter((id) => id && id !== selfId && mongoose.Types.ObjectId.isValid(id))
+    )
+  ).slice(0, 200);
+  if (uniqueIds.length === 0) return [];
+  const activeUsers: any[] = await User.find({ _id: { $in: uniqueIds }, isActive: true })
+    .select('_id')
+    .lean();
+  return activeUsers.map((u) => new mongoose.Types.ObjectId(String(u._id)));
+}
+
+router.get('/community/huddles/settings', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const me: any = await User.findById(req.user!._id).select('storySettings').lean();
+    const settings = serializeStorySettings(me?.storySettings);
+    const listIds = Array.from(
+      new Set([
+        ...settings.closeFriendsIds,
+        ...settings.hideStoryFromUserIds,
+        ...settings.customAllowedUserIds,
+        ...settings.mutedStoryAuthorIds,
+      ])
+    ).filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const userDocs: any[] = listIds.length
+      ? await User.find({ _id: { $in: listIds }, isActive: true })
+          .select('name username avatarUrl')
+          .lean()
+      : [];
+    const userMap = new Map<string, any>(
+      userDocs.map((u) => [
+        String(u._id),
+        { id: String(u._id), name: u.name || 'Athlete', username: u.username || '', avatarUrl: u.avatarUrl || '' },
+      ])
+    );
+    res.json({
+      settings,
+      users: {
+        closeFriends: settings.closeFriendsIds.map((id: string) => userMap.get(id)).filter(Boolean),
+        hideStoryFrom: settings.hideStoryFromUserIds.map((id: string) => userMap.get(id)).filter(Boolean),
+        customAllowed: settings.customAllowedUserIds.map((id: string) => userMap.get(id)).filter(Boolean),
+        mutedAuthors: settings.mutedStoryAuthorIds.map((id: string) => userMap.get(id)).filter(Boolean),
+      },
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] settings GET error:', err);
+    res.status(500).json({ message: 'Failed to load story settings.' });
+  }
+});
+
+router.put('/community/huddles/settings', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const selfId = String(req.user!._id);
+    const body = req.body && typeof req.body === 'object' ? req.body : {};
+    const me: any = await User.findById(selfId).select('storySettings');
+    if (!me) {
+      res.status(404).json({ message: 'User not found.' });
+      return;
+    }
+    const current = serializeStorySettings(me.storySettings);
+    const next: Record<string, any> = { ...current };
+
+    if (typeof body.defaultAudience === 'string' && ALLOWED_AUDIENCES.has(body.defaultAudience)) {
+      next.defaultAudience = body.defaultAudience;
+    }
+    if (typeof body.whoCanReply === 'string' && ALLOWED_REPLY_PRIVACY.has(body.whoCanReply)) {
+      next.whoCanReply = body.whoCanReply;
+    }
+    if (typeof body.whoCanMention === 'string' && ALLOWED_MENTION_PRIVACY.has(body.whoCanMention)) {
+      next.whoCanMention = body.whoCanMention;
+    }
+    for (const key of [
+      'allowResharing',
+      'archiveEnabled',
+      'autoPlayNextSlide',
+      'defaultMuted',
+      'showProgressBars',
+      'showProfileHeader',
+      'enableEmojiReactions',
+      'enableReplies',
+      'enableSharing',
+    ] as const) {
+      if (typeof body[key] === 'boolean') next[key] = body[key];
+    }
+
+    if (Array.isArray(body.closeFriendsIds)) {
+      next.closeFriendsIds = await sanitizeUserIdList(body.closeFriendsIds, selfId);
+    }
+    if (Array.isArray(body.hideStoryFromUserIds)) {
+      next.hideStoryFromUserIds = await sanitizeUserIdList(body.hideStoryFromUserIds, selfId);
+    }
+    if (Array.isArray(body.customAllowedUserIds)) {
+      next.customAllowedUserIds = await sanitizeUserIdList(body.customAllowedUserIds, selfId);
+    }
+    if (Array.isArray(body.mutedStoryAuthorIds)) {
+      next.mutedStoryAuthorIds = await sanitizeUserIdList(body.mutedStoryAuthorIds, selfId);
+    }
+
+    me.storySettings = next;
+    me.markModified?.('storySettings');
+    await me.save();
+
+    res.json({ ok: true, settings: serializeStorySettings(me.storySettings) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] settings PUT error:', err);
+    res.status(500).json({ message: 'Failed to save story settings.' });
+  }
+});
+
+router.post('/community/huddles/authors/:authorId/mute', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const selfId = String(req.user!._id);
+    const authorId = String(req.params.authorId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(authorId) || authorId === selfId) {
+      res.status(400).json({ message: 'Invalid creator ID.' });
+      return;
+    }
+    const targetExists = await User.findOne({ _id: authorId, isActive: true }).select('_id').lean();
+    if (!targetExists) {
+      res.status(404).json({ message: 'Creator not found.' });
+      return;
+    }
+    const me: any = await User.findById(selfId).select('storySettings');
+    if (!me) {
+      res.status(404).json({ message: 'User not found.' });
+      return;
+    }
+    const current = serializeStorySettings(me.storySettings);
+    const existing = new Set<string>(current.mutedStoryAuthorIds);
+    let muted: boolean;
+    if (typeof req.body?.muted === 'boolean') {
+      muted = req.body.muted;
+      if (muted) existing.add(authorId);
+      else existing.delete(authorId);
+    } else {
+      if (existing.has(authorId)) {
+        existing.delete(authorId);
+        muted = false;
+      } else {
+        existing.add(authorId);
+        muted = true;
+      }
+    }
+    me.storySettings = {
+      ...current,
+      mutedStoryAuthorIds: Array.from(existing)
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id)),
+    };
+    me.markModified?.('storySettings');
+    await me.save();
+
+    res.json({ ok: true, muted, authorId });
+  } catch (err) {
+    console.error('[HuddleEcosystem] mute author error:', err);
+    res.status(500).json({ message: 'Failed to update mute preference.' });
+  }
+});
+
+router.get('/community/huddles/archive', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const selfId = String(req.user!._id);
+    const docs: any[] = await Huddle.find({
+      authorUserId: selfId,
+      isDeleted: { $ne: true },
+    })
+      .sort({ createdAt: -1 })
+      .limit(100)
+      .lean();
+    res.json({
+      items: docs.map((h) => ({
+        id: String(h._id),
+        mediaType: h.mediaType,
+        mediaUrl: h.mediaUrl || '',
+        thumbnailUrl:
+          h.thumbnailUrl || (h.mediaType === 'video' ? deriveServerVideoThumbnailUrl(h.mediaUrl) : ''),
+        caption: h.caption || '',
+        textCard: h.textCard || null,
+        sportType: h.sportType || '',
+        privacy: h.privacy || 'public',
+        viewsCount: Number(h.viewsCount || 0),
+        createdAt: h.createdAt,
+        expiresAt: h.expiresAt,
+        isExpired: new Date(h.expiresAt).getTime() <= Date.now(),
+      })),
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] archive GET error:', err);
+    res.status(500).json({ message: 'Failed to load story archive.' });
+  }
+});
+
+router.post('/community/huddles/:id/react', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const huddleId = String(req.params.id || '').trim();
+    const emoji = typeof req.body?.emoji === 'string' ? req.body.emoji.trim() : '';
+    if (!mongoose.Types.ObjectId.isValid(huddleId) || !ALLOWED_STORY_REACTIONS.has(emoji)) {
+      res.status(400).json({ message: 'Invalid reaction.' });
+      return;
+    }
+    const huddle: any = await Huddle.findById(huddleId).lean();
+    if (!huddle || huddle.isDeleted || new Date(huddle.expiresAt).getTime() <= Date.now()) {
+      res.status(404).json({ message: 'Story not found or expired.' });
+      return;
+    }
+    const viewerId = String(req.user!._id);
+    const access = await checkHuddleAccess(huddle, viewerId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Story not found or expired.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'You cannot react to this story.' });
+      return;
+    }
+    const author: any = await User.findById(huddle.authorUserId).select('storySettings').lean();
+    if (author?.storySettings?.enableEmojiReactions === false && viewerId !== String(huddle.authorUserId)) {
+      res.status(403).json({ message: 'Reactions are turned off for this story.' });
+      return;
+    }
+
+    const hOid = new mongoose.Types.ObjectId(huddleId);
+    const uOid = new mongoose.Types.ObjectId(viewerId);
+    const existing = await HuddleReaction.findOne({ huddleId: hOid, userId: uOid, emoji }).lean();
+    const forceAdd = Boolean(req.body?.keepIfExists);
+    let reactedByMe = true;
+    if (existing && !forceAdd) {
+      await HuddleReaction.deleteOne({ _id: (existing as any)._id });
+      reactedByMe = false;
+    } else if (!existing) {
+      await HuddleReaction.create({ huddleId: hOid, userId: uOid, emoji });
+      if (viewerId !== String(huddle.authorUserId)) {
+        void notifyUser(String(huddle.authorUserId), {
+          type: 'SOCIAL_LIKE',
+          title: `${req.user!.name} reacted ${emoji} to your Huddle`,
+          body: huddle.caption || 'Tap to view your Huddle.',
+          dedupeKey: `huddle-react:${huddleId}:${viewerId}:${emoji}`,
+        });
+      }
+    }
+
+    const allReactions: any[] = await HuddleReaction.find({ huddleId: hOid }).lean();
+    const counts = new Map<string, { count: number; reactedByMe: boolean }>();
+    for (const r of allReactions) {
+      const entry = counts.get(r.emoji) || { count: 0, reactedByMe: false };
+      entry.count += 1;
+      if (String(r.userId) === viewerId) entry.reactedByMe = true;
+      counts.set(r.emoji, entry);
+    }
+    const reactions = Array.from(counts.entries()).map(([e, v]) => ({
+      emoji: e,
+      count: v.count,
+      reactedByMe: v.reactedByMe,
+    }));
+
+    emitCommunityEvent('community:huddle:reaction', {
+      huddleId,
+      emoji,
+      count: counts.get(emoji)?.count || 0,
+      userId: viewerId,
+    });
+    res.json({ ok: true, reactedByMe, reactions });
+  } catch (err) {
+    console.error('[HuddleEcosystem] react error:', err);
+    res.status(500).json({ message: 'Failed to react to story.' });
+  }
+});
+
+router.post('/community/huddles/:id/reply', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const huddleId = String(req.params.id || '').trim();
+    const text = sanitizeText(req.body?.text, 300);
+    if (!mongoose.Types.ObjectId.isValid(huddleId) || !text) {
+      res.status(400).json({ message: 'Please write a reply.' });
+      return;
+    }
+    const huddle: any = await Huddle.findById(huddleId).lean();
+    if (!huddle || huddle.isDeleted || new Date(huddle.expiresAt).getTime() <= Date.now()) {
+      res.status(404).json({ message: 'Story not found or expired.' });
+      return;
+    }
+    const viewerId = String(req.user!._id);
+    const authorId = String(huddle.authorUserId);
+    if (viewerId === authorId) {
+      res.status(400).json({ message: 'You cannot reply to your own story.' });
+      return;
+    }
+    const access = await checkHuddleAccess(huddle, viewerId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Story not found or expired.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'You cannot reply to this story.' });
+      return;
+    }
+    const author: any = await User.findById(authorId).select('storySettings').lean();
+    const enableReplies = author?.storySettings?.enableReplies !== false;
+    const whoCanReply = author?.storySettings?.whoCanReply || 'everyone';
+    if (!enableReplies || whoCanReply === 'off') {
+      res.status(403).json({ message: 'Replies are turned off for this story.' });
+      return;
+    }
+    if (whoCanReply === 'followers') {
+      const follows = await UserFollow.findOne({
+        followerUserId: viewerId,
+        followingUserId: authorId,
+        status: 'ACCEPTED',
+      })
+        .select('_id')
+        .lean();
+      if (!follows) {
+        res.status(403).json({ message: 'Only followers can reply to this story.' });
+        return;
+      }
+    }
+
+    const reply = await HuddleQuestionReply.create({
+      huddleId: new mongoose.Types.ObjectId(huddleId),
+      stickerId: 'direct_reply',
+      authorUserId: new mongoose.Types.ObjectId(authorId),
+      senderUserId: new mongoose.Types.ObjectId(viewerId),
+      text,
+    });
+
+    void notifyUser(authorId, {
+      type: 'SOCIAL_COMMENT',
+      title: `${req.user!.name} replied to your Huddle`,
+      body: text,
+      dedupeKey: `huddle-reply:${String(reply._id)}`,
+    });
+
+    res.status(201).json({ ok: true, replyId: String(reply._id) });
+  } catch (err) {
+    console.error('[HuddleEcosystem] reply error:', err);
+    res.status(500).json({ message: 'Failed to send reply.' });
+  }
+});
+
 export default router;
+

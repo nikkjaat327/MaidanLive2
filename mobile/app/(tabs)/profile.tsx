@@ -696,7 +696,7 @@ export default function ProfileTabScreen() {
                             style={[styles.declineBtn, busy ? { opacity: 0.65 } : null]}
                           >
                             {busy === "REJECT" ? (
-                              <ActivityIndicator size="small" color={COLORS.navy} />
+                              <ActivityIndicator size="small" color={colors.text} />
                             ) : null}
                             <Text style={styles.declineBtnText}>
                               {tr("Reject", "अस्वीकार")}

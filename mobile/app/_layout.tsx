@@ -12,6 +12,7 @@ import { LocationProvider } from '../src/context/LocationContext';
 import { ToastProvider, useToast } from '../src/context/ToastContext';
 import { PreferencesProvider } from '../src/context/PreferencesContext';
 import { MiniPlayerProvider } from '../src/context/MiniPlayerContext';
+import { StorySettingsProvider } from '../src/context/StorySettingsContext';
 import {
   isPrimaryPathname,
   PrimaryPagerProvider,
@@ -328,6 +329,10 @@ function ThemedAppShell() {
             name="studio"
             options={{ ...headerOpts, headerShown: false, title: tr('Studio', 'स्टूडियो') }}
           />
+          <Stack.Screen
+            name="story-settings"
+            options={{ ...headerOpts, title: tr('Story Settings', 'स्टोरी सेटिंग्स') }}
+          />
         </Stack>
       </View>
 
@@ -379,9 +384,11 @@ export default function RootLayout() {
                 <PreferencesProvider>
                   <MiniPlayerProvider>
                     <AuthProvider>
-                      <PrimaryPagerProvider>
-                        <ThemedAppShell />
-                      </PrimaryPagerProvider>
+                      <StorySettingsProvider>
+                        <PrimaryPagerProvider>
+                          <ThemedAppShell />
+                        </PrimaryPagerProvider>
+                      </StorySettingsProvider>
                     </AuthProvider>
                   </MiniPlayerProvider>
                 </PreferencesProvider>
