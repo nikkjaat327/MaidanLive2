@@ -26,9 +26,14 @@
           "action": "VIEW",
           "autoVerify": true,
           "data": [
-            { "scheme": "maidanlive" }
+            {
+              "scheme": "maidanlive"
+            }
           ],
-          "category": ["BROWSABLE", "DEFAULT"]
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
         }
       ]
     },
@@ -71,7 +76,8 @@
         {
           "initialOrientation": "PORTRAIT_UP"
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true

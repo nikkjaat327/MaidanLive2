@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Modal,
+  Platform,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,7 +13,24 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Stack, router } from 'expo-router';
-import { ArrowLeft, Bell, Calendar, Check, MapPin, MessageCircle, Plus, Shield, Users, X } from 'lucide-react-native';
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from '@react-native-community/datetimepicker';
+import {
+  AlertCircle,
+  ArrowLeft,
+  Bell,
+  Calendar,
+  Check,
+  ChevronRight,
+  Clock,
+  MapPin,
+  MessageCircle,
+  Plus,
+  Shield,
+  Users,
+  X,
+} from 'lucide-react-native';
 import { useTheme } from '../src/context/ThemeContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { useAuth } from '../src/context/AuthContext';
@@ -27,8 +45,44 @@ import {
 
 const SPORTS = ['All', 'Cricket', 'Football', 'Kabaddi', 'Volleyball', 'Badminton'];
 
+/* ───────────────────── helpers ───────────────────── */
+
+function formatDate(iso?: string | null): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleDateString(undefined, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+function formatDateForApi(d: Date): string {
+  const yyyy = d.getFullYear();
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function formatTimeForDisplay(d: Date): string {
+  const h = d.getHours();
+  const m = d.getMinutes();
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  const hh = h % 12 === 0 ? 12 : h % 12;
+  return `${hh}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
+function todayAt(hour: number, minute: number): Date {
+  const d = new Date();
+  d.setHours(hour, minute, 0, 0);
+  return d;
+}
+
+/* ───────────────────── screen ───────────────────── */
+
 export default function OpenGroundsScreen() {
-  const { colors } = useTheme();
+  const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
   const { user } = useAuth();
   const { showToast } = useToast();
@@ -42,18 +96,142 @@ export default function OpenGroundsScreen() {
   const [busyId, setBusyId] = useState('');
   const [remindedIds, setRemindedIds] = useState<Record<string, boolean>>({});
 
-  // Post modal
+  // Post modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [postType, setPostType] = useState<ChallengePostType>('OPPONENT_WANTED');
   const [sport, setSport] = useState('Cricket');
   const [city, setCity] = useState(user?.city || '');
   const [groundName, setGroundName] = useState('');
-  const [matchDate, setMatchDate] = useState('');
-  const [timeWindow, setTimeWindow] = useState('6:30 AM – 9:30 AM');
+  const [matchDate, setMatchDate] = useState<Date>(todayAt(18, 30));
+  const [startTime, setStartTime] = useState<Date>(todayAt(18, 30));
+  const [endTime, setEndTime] = useState<Date>(todayAt(21, 30));
   const [teamName, setTeamName] = useState('');
   const [spotsNeeded, setSpotsNeeded] = useState('2');
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [errors, setErrors] = useState<{
+    city?: string;
+    groundName?: string;
+    spotsNeeded?: string;
+  }>({});
+
+  // Date/time picker visibility
+  const [showDatePicker, setShowDatePicker] = useState(false);
+  const [showStartTimePicker, setShowStartTimePicker] = useState(false);
+  const [showEndTimePicker, setShowEndTimePicker] = useState(false);
+
+  /* ────────── Auto-scroll sport chips state ────────── */
+
+  // Filter row (on screen)
+  const filterScrollRef = useRef<ScrollView>(null);
+  const filterViewportW = useRef(0);
+  const filterContentW = useRef(0);
+  const filterChipLayouts = useRef<Record<string, { x: number; width: number }>>(
+    {}
+  );
+
+  // Create modal sport picker
+  const modalSportScrollRef = useRef<ScrollView>(null);
+  const modalSportViewportW = useRef(0);
+  const modalSportContentW = useRef(0);
+  const modalSportChipLayouts = useRef<
+    Record<string, { x: number; width: number }>
+  >({});
+
+  const emerald = (colors as any).emerald || '#059669';
+  const emeraldSoft =
+    (colors as any).emeraldSoft ||
+    (isDark ? 'rgba(5,150,105,0.14)' : '#ECFDF5');
+  const danger = (colors as any).danger || (isDark ? '#FCA5A5' : '#DC2626');
+  const dangerSoft =
+    (colors as any).dangerSoft ||
+    (isDark ? 'rgba(220,38,38,0.14)' : '#FEF2F2');
+
+  /* ────────── Auto-scroll sport chips ──────────
+   * Shows the selected chip PLUS its immediate previous and next neighbors.
+   * If near the ends of the list, we clamp so we still get the neighbor.
+   */
+
+  const scrollChipIntoView = useCallback(
+    (
+      key: string,
+      allKeys: string[],
+      scrollRef: React.RefObject<ScrollView>,
+      viewportW: number,
+      contentW: number,
+      layouts: Record<string, { x: number; width: number }>
+    ) => {
+      const idx = allKeys.indexOf(key);
+      if (idx < 0) return;
+
+      const selected = layouts[key];
+      if (!selected) return;
+
+      // Include prev + next neighbors
+      const neighborStart = idx > 0 ? layouts[allKeys[idx - 1]] : null;
+      const neighborEnd =
+        idx < allKeys.length - 1 ? layouts[allKeys[idx + 1]] : null;
+
+      const targetLeft = neighborStart ? neighborStart.x : selected.x;
+      const targetRight = neighborEnd
+        ? neighborEnd.x + neighborEnd.width
+        : selected.x + selected.width;
+
+      const targetWidth = targetRight - targetLeft;
+
+      // Compute scrollX so the neighbor group is centered in the viewport
+      const centerOffset = (viewportW - targetWidth) / 2;
+      let scrollX = targetLeft - centerOffset;
+
+      // Clamp to content bounds
+      const maxScroll = Math.max(0, contentW - viewportW);
+      scrollX = Math.max(0, Math.min(maxScroll, scrollX));
+
+      // If the whole neighbor group is wider than viewport, center the selected chip
+      if (targetWidth > viewportW) {
+        scrollX = selected.x + selected.width / 2 - viewportW / 2;
+        scrollX = Math.max(0, Math.min(maxScroll, scrollX));
+      }
+
+      scrollRef.current?.scrollTo({ x: scrollX, animated: true });
+    },
+    []
+  );
+
+  const handleFilterSportChange = useCallback(
+    (nextSport: string) => {
+      triggerLightHaptic();
+      setSportFilter(nextSport);
+      scrollChipIntoView(
+        nextSport,
+        SPORTS,
+        filterScrollRef,
+        filterViewportW.current,
+        filterContentW.current,
+        filterChipLayouts.current
+      );
+    },
+    [scrollChipIntoView]
+  );
+
+  const handleModalSportChange = useCallback(
+    (nextSport: string) => {
+      triggerLightHaptic();
+      setSport(nextSport);
+      const list = SPORTS.filter((s) => s !== 'All');
+      scrollChipIntoView(
+        nextSport,
+        list,
+        modalSportScrollRef,
+        modalSportViewportW.current,
+        modalSportContentW.current,
+        modalSportChipLayouts.current
+      );
+    },
+    [scrollChipIntoView]
+  );
+
+  /* ────────── data ────────── */
 
   const loadList = useCallback(
     async (quiet = false) => {
@@ -66,7 +244,10 @@ export default function OpenGroundsScreen() {
         });
         setItems(res);
       } catch {
-        showToast(tr('Could not load open grounds.', 'ओपन ग्राउंड्स लोड नहीं हो सके।'), 'err');
+        showToast(
+          tr('Could not load open grounds.', 'ओपन ग्राउंड्स लोड नहीं हो सके।'),
+          'err'
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -79,43 +260,82 @@ export default function OpenGroundsScreen() {
     void loadList();
   }, [loadList]);
 
+  /* ────────── create ────────── */
+
   const handleCreate = async () => {
     if (!user) {
-      showToast(tr('Sign in to post an opening.', 'पोस्ट करने के लिए साइन इन करें।'), 'info');
+      showToast(
+        tr('Sign in to post an opening.', 'पोस्ट करने के लिए साइन इन करें।'),
+        'info'
+      );
       return;
     }
-    if (!city.trim() || !groundName.trim() || !matchDate.trim() || !timeWindow.trim()) {
-      showToast(tr('Fill city, ground, date (YYYY-MM-DD) & time.', 'शहर, मैदान, तारीख और समय भरें।'), 'err');
+
+    const next: typeof errors = {};
+    if (!city.trim()) next.city = tr('Enter the city', 'शहर दर्ज करें');
+    if (!groundName.trim())
+      next.groundName = tr('Enter the ground or turf name', 'मैदान का नाम दर्ज करें');
+    if (postType === 'NEED_PLAYERS') {
+      const n = Number(spotsNeeded);
+      if (!Number.isFinite(n) || n < 1 || n > 99) {
+        next.spotsNeeded = tr('Enter 1–99 players', '1–99 खिलाड़ी दर्ज करें');
+      }
+    }
+    setErrors(next);
+    if (Object.keys(next).length > 0) {
+      triggerLightHaptic();
       return;
     }
+
+    triggerLightHaptic();
     setSubmitting(true);
     try {
+      const dateStr = formatDateForApi(matchDate);
+      const timeWindow = `${formatTimeForDisplay(startTime)} – ${formatTimeForDisplay(endTime)}`;
+      const spots =
+        postType === 'OPPONENT_WANTED'
+          ? 1
+          : Math.max(1, Math.min(99, Math.floor(Number(spotsNeeded) || 1)));
+
       const created = await groundsApi.createChallenge({
         postType,
         sport,
         city: city.trim(),
         groundName: groundName.trim(),
-        matchDate: matchDate.trim(),
-        timeWindow: timeWindow.trim(),
+        matchDate: dateStr,
+        timeWindow,
         teamName: teamName.trim(),
-        spotsNeeded: postType === 'OPPONENT_WANTED' ? 1 : Math.max(1, Number(spotsNeeded) || 2),
+        spotsNeeded: spots,
         notes: notes.trim(),
       });
       setItems((prev) => [created, ...prev]);
       setCreateOpen(false);
       setGroundName('');
       setNotes('');
+      setSpotsNeeded('2');
+      setMatchDate(todayAt(18, 30));
+      setStartTime(todayAt(18, 30));
+      setEndTime(todayAt(21, 30));
+      setErrors({});
       showToast(tr('Opening published!', 'पोस्ट प्रकाशित हुई!'), 'ok');
     } catch (err: any) {
-      showToast(err?.response?.data?.error || tr('Could not publish.', 'पोस्ट नहीं हुई।'), 'err');
+      showToast(
+        err?.response?.data?.error || tr('Could not publish.', 'पोस्ट नहीं हुई।'),
+        'err'
+      );
     } finally {
       setSubmitting(false);
     }
   };
 
+  /* ────────── actions ────────── */
+
   const handleRequest = async (item: GroundChallengeItem) => {
     if (!user) {
-      showToast(tr('Sign in to respond.', 'जवाब देने के लिए साइन इन करें।'), 'info');
+      showToast(
+        tr('Sign in to respond.', 'जवाब देने के लिए साइन इन करें।'),
+        'info'
+      );
       return;
     }
     triggerLightHaptic();
@@ -125,7 +345,10 @@ export default function OpenGroundsScreen() {
       setItems((prev) => prev.map((x) => (x.id === item.id ? updated : x)));
       showToast(tr('Request sent!', 'रिक्वेस्ट भेजी गई!'), 'ok');
     } catch (err: any) {
-      showToast(err?.response?.data?.error || tr('Could not send request.', 'रिक्वेस्ट नहीं गई।'), 'err');
+      showToast(
+        err?.response?.data?.error || tr('Could not send request.', 'रिक्वेस्ट नहीं गई।'),
+        'err'
+      );
     } finally {
       setBusyId('');
     }
@@ -142,7 +365,10 @@ export default function OpenGroundsScreen() {
       const updated = await groundsApi.respondRequest(challengeId, reqUserId, action);
       setItems((prev) => prev.map((x) => (x.id === challengeId ? updated : x)));
     } catch (err: any) {
-      showToast(err?.response?.data?.error || tr('Could not process request.', 'कार्रवाई नहीं हो सकी।'), 'err');
+      showToast(
+        err?.response?.data?.error || tr('Could not process request.', 'कार्रवाई नहीं हो सकी।'),
+        'err'
+      );
     } finally {
       setBusyId('');
     }
@@ -150,7 +376,10 @@ export default function OpenGroundsScreen() {
 
   const handleMessageUser = (targetUserId: string) => {
     if (!user) {
-      showToast(tr('Sign in to message.', 'संदेश भेजने के लिए साइन इन करें।'), 'info');
+      showToast(
+        tr('Sign in to message.', 'संदेश भेजने के लिए साइन इन करें।'),
+        'info'
+      );
       router.push('/login' as never);
       return;
     }
@@ -180,35 +409,93 @@ export default function OpenGroundsScreen() {
     }
   };
 
+  /* ────────── date/time handlers ────────── */
+
+  const onDateChange = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') setShowDatePicker(false);
+    if (event.type === 'set' && selected) {
+      setMatchDate(selected);
+    }
+  };
+
+  const onStartTimeChange = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') setShowStartTimePicker(false);
+    if (event.type === 'set' && selected) {
+      setStartTime(selected);
+      if (selected.getTime() >= endTime.getTime()) {
+        setEndTime(new Date(selected.getTime() + 3 * 60 * 60 * 1000));
+      }
+    }
+  };
+
+  const onEndTimeChange = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === 'android') setShowEndTimePicker(false);
+    if (event.type === 'set' && selected) {
+      setEndTime(selected);
+    }
+  };
+
+  /* ────────── render ────────── */
+
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.bg }]} edges={['top']}>
+    <SafeAreaView
+      style={[styles.safe, { backgroundColor: colors.bg }]}
+      edges={['top']}
+    >
       <Stack.Screen options={{ headerShown: false }} />
-      <View style={[styles.header, { borderBottomColor: colors.border, backgroundColor: colors.surface }]}>
-        <Pressable onPress={() => router.back()} style={styles.iconBtn} hitSlop={8}>
-          <ArrowLeft size={20} color={colors.text} />
+
+      {/* Header */}
+      <View
+        style={[
+          styles.header,
+          { borderBottomColor: colors.border, backgroundColor: colors.surface },
+        ]}
+      >
+        <Pressable
+          onPress={() => router.back()}
+          style={[styles.iconBtn, { backgroundColor: colors.surfaceMuted }]}
+          hitSlop={10}
+          accessibilityLabel="Back"
+        >
+          <ArrowLeft size={19} color={colors.text} />
         </Pressable>
-        <View style={{ flex: 1 }}>
-          <Text style={[styles.headerTitle, { color: colors.text }]}>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text
+            style={[styles.headerTitle, { color: colors.text }]}
+            numberOfLines={1}
+          >
             {tr('Open Grounds', 'ओपन ग्राउंड्स')}
           </Text>
-          <Text style={[styles.headerSub, { color: colors.muted }]}>
+          <Text
+            style={[styles.headerSub, { color: colors.muted }]}
+            numberOfLines={1}
+          >
             {tr('Challenges · Fill-in players', 'चैलेंज · फ़िल-इन खिलाड़ी')}
           </Text>
         </View>
         <Pressable
           onPress={() => {
             triggerLightHaptic();
+            setErrors({});
             setCreateOpen(true);
           }}
-          style={[styles.postBtn, { backgroundColor: colors.brand }]}
+          style={({ pressed }) => [
+            styles.postBtn,
+            {
+              backgroundColor: colors.brand,
+              opacity: pressed ? 0.9 : 1,
+            },
+          ]}
+          accessibilityLabel="Post new opening"
         >
-          <Plus size={16} color="#FFFFFF" />
+          <Plus size={16} color="#FFFFFF" strokeWidth={2.6} />
           <Text style={styles.postBtnText}>{tr('Post', 'पोस्ट')}</Text>
         </Pressable>
       </View>
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -220,13 +507,20 @@ export default function OpenGroundsScreen() {
           />
         }
       >
-        {/* Type Filters */}
-        <View style={[styles.segWrap, { backgroundColor: colors.surfaceMuted }]}>
-          {([
-            { id: 'ALL' as const, label: tr('All', 'सभी') },
-            { id: 'OPPONENT_WANTED' as const, label: tr('Opponents', 'टीम चाहिए') },
-            { id: 'NEED_PLAYERS' as const, label: tr('Fill-Ins', 'खिलाड़ी') },
-          ]).map((t) => {
+        {/* Type filter */}
+        <View
+          style={[styles.segWrap, { backgroundColor: colors.surfaceMuted }]}
+        >
+          {(
+            [
+              { id: 'ALL' as const, label: tr('All', 'सभी') },
+              {
+                id: 'OPPONENT_WANTED' as const,
+                label: tr('Opponents', 'टीम चाहिए'),
+              },
+              { id: 'NEED_PLAYERS' as const, label: tr('Fill-Ins', 'खिलाड़ी') },
+            ]
+          ).map((t) => {
             const active = typeFilter === t.id;
             return (
               <Pressable
@@ -235,9 +529,18 @@ export default function OpenGroundsScreen() {
                   triggerLightHaptic();
                   setTypeFilter(t.id);
                 }}
-                style={[styles.segBtn, active && { backgroundColor: colors.surface }]}
+                style={[
+                  styles.segBtn,
+                  active && { backgroundColor: colors.surface },
+                ]}
               >
-                <Text style={[styles.segText, { color: active ? colors.text : colors.muted }]}>
+                <Text
+                  style={[
+                    styles.segText,
+                    { color: active ? colors.text : colors.muted },
+                  ]}
+                  numberOfLines={1}
+                >
                   {t.label}
                 </Text>
               </Pressable>
@@ -245,26 +548,48 @@ export default function OpenGroundsScreen() {
           })}
         </View>
 
-        <View style={{ flexDirection: 'row', gap: 8 }}>
+        {/* City filter */}
+        <View
+          style={[
+            styles.searchWrap,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <MapPin size={15} color={colors.muted} />
           <TextInput
             value={cityFilter}
             onChangeText={setCityFilter}
-            placeholder={tr('Filter city...', 'शहर लिखें...')}
+            placeholder={tr('Filter by city…', 'शहर से फ़िल्टर करें…')}
             placeholderTextColor={colors.muted}
-            style={[
-              styles.searchInput,
-              { backgroundColor: colors.surface, borderColor: colors.border, color: colors.text },
-            ]}
+            style={[styles.searchInput, { color: colors.text }]}
+            returnKeyType="search"
+            accessibilityLabel="Filter by city"
           />
         </View>
 
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+        {/* ═══════════ SPORT CHIPS (auto-scroll to selected + neighbors) ═══════════ */}
+        <ScrollView
+          ref={filterScrollRef}
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.sportChipsRow}
+          onLayout={(e) => {
+            filterViewportW.current = e.nativeEvent.layout.width;
+          }}
+          onContentSizeChange={(w) => {
+            filterContentW.current = w;
+          }}
+        >
           {SPORTS.map((s) => {
             const active = sportFilter === s;
             return (
               <Pressable
                 key={s}
-                onPress={() => setSportFilter(s)}
+                onLayout={(e) => {
+                  const { x, width } = e.nativeEvent.layout;
+                  filterChipLayouts.current[s] = { x, width };
+                }}
+                onPress={() => handleFilterSportChange(s)}
                 style={[
                   styles.sportChip,
                   {
@@ -272,8 +597,15 @@ export default function OpenGroundsScreen() {
                     backgroundColor: active ? colors.brand : colors.surface,
                   },
                 ]}
+                accessibilityLabel={s}
               >
-                <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#FFFFFF' : colors.text }}>
+                <Text
+                  style={[
+                    styles.sportChipText,
+                    { color: active ? '#FFFFFF' : colors.text },
+                  ]}
+                  numberOfLines={1}
+                >
                   {s}
                 </Text>
               </Pressable>
@@ -281,117 +613,268 @@ export default function OpenGroundsScreen() {
           })}
         </ScrollView>
 
+        {/* List */}
         {loading ? (
-          <ActivityIndicator size="small" color={colors.brand} style={{ marginTop: 28 }} />
+          <View style={styles.centerBox}>
+            <ActivityIndicator size="small" color={colors.brand} />
+            <Text style={[styles.centerText, { color: colors.muted }]}>
+              {tr('Loading open grounds…', 'ओपन ग्राउंड्स लोड हो रहे हैं…')}
+            </Text>
+          </View>
         ) : items.length === 0 ? (
-          <View style={[styles.emptyCard, { backgroundColor: colors.surface, borderColor: colors.border }]}>
+          <View
+            style={[
+              styles.emptyCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}
+          >
+            <View
+              style={[styles.emptyIcon, { backgroundColor: colors.brandSoft }]}
+            >
+              <Shield size={26} color={colors.brand} strokeWidth={2.2} />
+            </View>
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
               {tr('No open postings yet', 'अभी कोई ओपन पोस्ट नहीं है')}
             </Text>
             <Text style={[styles.emptySub, { color: colors.muted }]}>
-              {tr('Tap Post to find an opponent or fill-in players near you.', 'अपने पास टीम या खिलाड़ी खोजने के लिए पोस्ट करें।')}
+              {tr(
+                'Tap Post to find an opponent or fill-in players near you.',
+                'अपने पास टीम या खिलाड़ी खोजने के लिए पोस्ट करें।'
+              )}
             </Text>
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                setErrors({});
+                setCreateOpen(true);
+              }}
+              style={({ pressed }) => [
+                styles.emptyCta,
+                {
+                  backgroundColor: colors.brand,
+                  opacity: pressed ? 0.9 : 1,
+                },
+              ]}
+            >
+              <Plus size={15} color="#FFFFFF" strokeWidth={2.6} />
+              <Text style={styles.emptyCtaText}>
+                {tr('Post an Opening', 'पोस्ट बनाएं')}
+              </Text>
+            </Pressable>
           </View>
         ) : (
           items.map((item) => {
-            const d = new Date(item.matchDate);
-            const dateStr = Number.isNaN(d.getTime())
-              ? ''
-              : d.toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
+            const dateStr = formatDate(item.matchDate);
             const isFull = item.status === 'FULL' || item.spotsLeft === 0;
+            const isClosed = item.status === 'CLOSED';
+            const isOwner = item.isOwner;
+
             return (
               <View
                 key={item.id}
-                style={[styles.card, { backgroundColor: colors.surface, borderColor: colors.border }]}
+                style={[
+                  styles.card,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}
               >
                 <View style={styles.rowBetween}>
-                  <Text style={[styles.kicker, { color: colors.muted }]}>
-                    {item.postType === 'OPPONENT_WANTED' ? 'Opponent Wanted' : 'Need Players'} · {item.sport}
-                  </Text>
-                  <Text style={[styles.spotText, { color: isFull ? colors.muted : colors.emerald }]}>
-                    {item.status === 'CLOSED'
-                      ? tr('Closed', 'बंद')
-                      : isFull
-                        ? tr('Full', 'फुल')
-                        : `${item.spotsLeft} open`}
-                  </Text>
+                  <View style={styles.kickerRow}>
+                    {item.postType === 'OPPONENT_WANTED' ? (
+                      <Shield size={13} color={colors.brand} strokeWidth={2.2} />
+                    ) : (
+                      <Users size={13} color={colors.brand} strokeWidth={2.2} />
+                    )}
+                    <Text
+                      style={[styles.kicker, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {item.postType === 'OPPONENT_WANTED'
+                        ? tr('Opponent Wanted', 'टीम चाहिए')
+                        : tr('Need Players', 'खिलाड़ी चाहिए')}{' '}
+                      · {item.sport}
+                    </Text>
+                  </View>
+                  <View
+                    style={[
+                      styles.spotBadge,
+                      {
+                        backgroundColor: isClosed
+                          ? colors.surfaceMuted
+                          : isFull
+                            ? colors.surfaceMuted
+                            : emeraldSoft,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.spotText,
+                        {
+                          color: isClosed
+                            ? colors.muted
+                            : isFull
+                              ? colors.muted
+                              : emerald,
+                        },
+                      ]}
+                      numberOfLines={1}
+                    >
+                      {isClosed
+                        ? tr('Closed', 'बंद')
+                        : isFull
+                          ? tr('Full', 'फुल')
+                          : `${item.spotsLeft} ${tr('open', 'खुली')}`}
+                    </Text>
+                  </View>
                 </View>
 
-                <Text style={[styles.cardTitle, { color: colors.text }]}>{item.groundName}</Text>
+                <Text
+                  style={[styles.cardTitle, { color: colors.text }]}
+                  numberOfLines={2}
+                >
+                  {item.groundName}
+                </Text>
 
-                <View style={{ gap: 4 }}>
+                <View style={{ gap: 5 }}>
                   <View style={styles.metaLine}>
                     <MapPin size={13} color={colors.brand} />
-                    <Text style={[styles.metaText, { color: colors.muted }]}>{item.city}</Text>
-                  </View>
-                  <View style={styles.metaLine}>
-                    <Calendar size={13} color={colors.muted} />
-                    <Text style={[styles.metaText, { color: colors.muted }]}>
-                      {dateStr} · {item.timeWindow}
+                    <Text
+                      style={[styles.metaText, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {item.city}
                     </Text>
                   </View>
                   <View style={styles.metaLine}>
-                    {item.postType === 'OPPONENT_WANTED' ? (
-                      <Shield size={13} color={colors.muted} />
-                    ) : (
-                      <Users size={13} color={colors.muted} />
-                    )}
-                    <Text style={[styles.metaText, { color: colors.muted }]}>
+                    <Calendar size={13} color={colors.muted} />
+                    <Text
+                      style={[styles.metaText, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {dateStr}
+                    </Text>
+                  </View>
+                  <View style={styles.metaLine}>
+                    <Clock size={13} color={colors.muted} />
+                    <Text
+                      style={[styles.metaText, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {item.timeWindow}
+                    </Text>
+                  </View>
+                  <View style={styles.metaLine}>
+                    <Users size={13} color={colors.muted} />
+                    <Text
+                      style={[styles.metaText, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
                       {item.teamName || item.creatorName}
                     </Text>
                   </View>
                 </View>
 
                 {item.notes ? (
-                  <Text style={[styles.noteText, { color: colors.text }]}>{item.notes}</Text>
+                  <Text
+                    style={[styles.noteText, { color: colors.text }]}
+                    numberOfLines={3}
+                  >
+                    {item.notes}
+                  </Text>
                 ) : null}
 
-                {item.isOwner ? (
-                  <View style={[styles.ownerWrap, { borderTopColor: colors.border }]}>
+                {isOwner ? (
+                  <View
+                    style={[styles.ownerWrap, { borderTopColor: colors.border }]}
+                  >
                     {item.requests && item.requests.length > 0 ? (
                       item.requests.map((req) => (
-                        <View key={req.userId} style={styles.rowBetween}>
-                          <Text style={[styles.reqName, { color: colors.text }]} numberOfLines={1}>
-                            {req.userName}
-                          </Text>
+                        <View key={req.userId} style={styles.reqRow}>
+                          <View style={{ flex: 1, minWidth: 0 }}>
+                            <Text
+                              style={[styles.reqName, { color: colors.text }]}
+                              numberOfLines={1}
+                            >
+                              {req.userName}
+                            </Text>
+                            <Text
+                              style={[styles.reqSub, { color: colors.muted }]}
+                              numberOfLines={1}
+                            >
+                              {req.status === 'PENDING'
+                                ? tr('Pending response', 'जवाब बाकी')
+                                : req.status === 'ACCEPTED'
+                                  ? tr('Accepted', 'स्वीकार किया')
+                                  : tr('Declined', 'अस्वीकार किया')}
+                            </Text>
+                          </View>
+
                           {req.status === 'PENDING' ? (
-                            <View style={{ flexDirection: 'row', gap: 6 }}>
+                            <View style={styles.reqActions}>
                               <Pressable
                                 onPress={() => handleMessageUser(req.userId)}
-                                style={[styles.miniBtn, { backgroundColor: colors.surfaceMuted }]}
+                                style={[
+                                  styles.miniBtn,
+                                  { backgroundColor: colors.surfaceMuted },
+                                ]}
+                                accessibilityLabel="Message requester"
                               >
-                                <MessageCircle size={13} color={colors.text} />
+                                <MessageCircle size={14} color={colors.text} />
                               </Pressable>
                               <Pressable
                                 disabled={busyId === `${item.id}:${req.userId}`}
-                                onPress={() => void handleRespond(item.id, req.userId, 'ACCEPT')}
-                                style={[styles.miniBtn, { backgroundColor: colors.emerald }]}
+                                onPress={() =>
+                                  void handleRespond(item.id, req.userId, 'ACCEPT')
+                                }
+                                style={[
+                                  styles.miniBtn,
+                                  { backgroundColor: emerald },
+                                ]}
+                                accessibilityLabel="Accept request"
                               >
-                                <Check size={13} color={colors.white} />
+                                {busyId === `${item.id}:${req.userId}` ? (
+                                  <ActivityIndicator
+                                    size="small"
+                                    color="#FFFFFF"
+                                  />
+                                ) : (
+                                  <Check
+                                    size={14}
+                                    color="#FFFFFF"
+                                    strokeWidth={2.8}
+                                  />
+                                )}
                               </Pressable>
                               <Pressable
                                 disabled={busyId === `${item.id}:${req.userId}`}
-                                onPress={() => void handleRespond(item.id, req.userId, 'DECLINE')}
-                                style={[styles.miniBtn, { backgroundColor: colors.surfaceMuted }]}
+                                onPress={() =>
+                                  void handleRespond(
+                                    item.id,
+                                    req.userId,
+                                    'DECLINE'
+                                  )
+                                }
+                                style={[
+                                  styles.miniBtn,
+                                  { backgroundColor: dangerSoft },
+                                ]}
+                                accessibilityLabel="Decline request"
                               >
-                                <X size={13} color={colors.text} />
+                                <X size={14} color={danger} strokeWidth={2.4} />
                               </Pressable>
                             </View>
-                          ) : (
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                              {req.status === 'ACCEPTED' ? (
-                                <Pressable
-                                  onPress={() => handleMessageUser(req.userId)}
-                                  style={[styles.miniBtn, { backgroundColor: colors.surfaceMuted }]}
-                                >
-                                  <MessageCircle size={13} color={colors.text} />
-                                </Pressable>
-                              ) : null}
-                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: req.status === 'ACCEPTED' ? colors.emerald : colors.muted }}>
-                                {req.status}
-                              </Text>
-                            </View>
-                          )}
+                          ) : req.status === 'ACCEPTED' ? (
+                            <Pressable
+                              onPress={() => handleMessageUser(req.userId)}
+                              style={[
+                                styles.miniBtn,
+                                { backgroundColor: colors.surfaceMuted },
+                              ]}
+                              accessibilityLabel="Message accepted player"
+                            >
+                              <MessageCircle size={14} color={colors.text} />
+                            </Pressable>
+                          ) : null}
                         </View>
                       ))
                     ) : (
@@ -399,25 +882,37 @@ export default function OpenGroundsScreen() {
                         {tr('No responses yet.', 'अभी कोई जवाब नहीं आया।')}
                       </Text>
                     )}
+
                     <Pressable
                       onPress={() => void handleRemind(item)}
-                      style={[
+                      style={({ pressed }) => [
                         styles.secondaryBtn,
                         {
-                          borderColor: remindedIds[item.id] ? colors.emerald : colors.border,
+                          borderColor: remindedIds[item.id]
+                            ? emerald
+                            : colors.border,
                           backgroundColor: remindedIds[item.id]
-                            ? colors.emeraldSoft
+                            ? emeraldSoft
                             : colors.surfaceMuted,
+                          opacity: pressed ? 0.85 : 1,
                         },
                       ]}
                     >
-                      <Bell size={13} color={remindedIds[item.id] ? colors.emerald : colors.text} />
+                      <Bell
+                        size={14}
+                        color={remindedIds[item.id] ? emerald : colors.text}
+                        strokeWidth={2.2}
+                      />
                       <Text
-                        style={{
-                          fontSize: 12,
-                          fontWeight: '700',
-                          color: remindedIds[item.id] ? colors.emerald : colors.text,
-                        }}
+                        style={[
+                          styles.secondaryBtnText,
+                          {
+                            color: remindedIds[item.id]
+                              ? emerald
+                              : colors.text,
+                          },
+                        ]}
+                        numberOfLines={1}
                       >
                         {remindedIds[item.id]
                           ? tr('Reminder Set', 'रिमाइंडर सेट')
@@ -430,36 +925,62 @@ export default function OpenGroundsScreen() {
                     <View style={{ flexDirection: 'row', gap: 8 }}>
                       <Pressable
                         onPress={() => handleMessageUser(item.createdBy)}
-                        style={[
+                        style={({ pressed }) => [
                           styles.secondaryBtn,
-                          { flex: 1, borderColor: colors.border, backgroundColor: colors.surfaceMuted },
+                          {
+                            flex: 1,
+                            borderColor: colors.border,
+                            backgroundColor: colors.surfaceMuted,
+                            opacity: pressed ? 0.85 : 1,
+                          },
                         ]}
                       >
-                        <MessageCircle size={14} color={colors.text} />
-                        <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.text }}>
+                        <MessageCircle
+                          size={14}
+                          color={colors.text}
+                          strokeWidth={2.2}
+                        />
+                        <Text
+                          style={[
+                            styles.secondaryBtnText,
+                            { color: colors.text },
+                          ]}
+                          numberOfLines={1}
+                        >
                           {tr('Message Host', 'मेज़बान से चैट')}
                         </Text>
                       </Pressable>
                       <Pressable
                         onPress={() => void handleRemind(item)}
-                        style={[
+                        style={({ pressed }) => [
                           styles.secondaryBtn,
                           {
-                            borderColor: remindedIds[item.id] ? colors.emerald : colors.border,
+                            borderColor: remindedIds[item.id]
+                              ? emerald
+                              : colors.border,
                             backgroundColor: remindedIds[item.id]
-                              ? colors.emeraldSoft
+                              ? emeraldSoft
                               : colors.surfaceMuted,
                             paddingHorizontal: 14,
+                            opacity: pressed ? 0.85 : 1,
                           },
                         ]}
                       >
-                        <Bell size={14} color={remindedIds[item.id] ? colors.emerald : colors.text} />
+                        <Bell
+                          size={14}
+                          color={remindedIds[item.id] ? emerald : colors.text}
+                          strokeWidth={2.2}
+                        />
                         <Text
-                          style={{
-                            fontSize: 12.5,
-                            fontWeight: '700',
-                            color: remindedIds[item.id] ? colors.emerald : colors.text,
-                          }}
+                          style={[
+                            styles.secondaryBtnText,
+                            {
+                              color: remindedIds[item.id]
+                                ? emerald
+                                : colors.text,
+                            },
+                          ]}
+                          numberOfLines={1}
                         >
                           {remindedIds[item.id]
                             ? tr('Set', 'सेट')
@@ -468,42 +989,54 @@ export default function OpenGroundsScreen() {
                       </Pressable>
                     </View>
                     <Pressable
-                      disabled={busyId === item.id || Boolean(item.myRequestStatus) || item.status !== 'OPEN'}
+                      disabled={
+                        busyId === item.id ||
+                        Boolean(item.myRequestStatus) ||
+                        item.status !== 'OPEN'
+                      }
                       onPress={() => void handleRequest(item)}
-                      style={[
+                      style={({ pressed }) => [
                         styles.actionBtn,
                         {
                           backgroundColor:
                             item.myRequestStatus === 'ACCEPTED'
-                              ? colors.emeraldSoft
+                              ? emeraldSoft
                               : item.myRequestStatus || item.status !== 'OPEN'
                                 ? colors.surfaceMuted
                                 : colors.brand,
+                          opacity: pressed ? 0.9 : 1,
                         },
                       ]}
                     >
-                      <Text
-                        style={{
-                          fontSize: 13,
-                          fontWeight: '800',
-                          color:
-                            item.myRequestStatus === 'ACCEPTED'
-                              ? colors.emerald
-                              : item.myRequestStatus || item.status !== 'OPEN'
-                                ? colors.muted
-                                : colors.white,
-                        }}
-                      >
-                        {item.myRequestStatus === 'ACCEPTED'
-                          ? tr('Confirmed', 'कन्फर्म')
-                          : item.myRequestStatus === 'PENDING'
-                            ? tr('Request Sent', 'रिक्वेस्ट भेजी गई')
-                            : item.status !== 'OPEN'
-                              ? tr('Closed', 'बंद')
-                              : item.postType === 'OPPONENT_WANTED'
-                                ? tr('Send Challenge', 'चैलेंज भेजें')
-                                : tr('Join Spot', 'सीट लें')}
-                      </Text>
+                      {busyId === item.id ? (
+                        <ActivityIndicator size="small" color="#FFFFFF" />
+                      ) : (
+                        <Text
+                          style={[
+                            styles.actionBtnText,
+                            {
+                              color:
+                                item.myRequestStatus === 'ACCEPTED'
+                                  ? emerald
+                                  : item.myRequestStatus ||
+                                      item.status !== 'OPEN'
+                                    ? colors.muted
+                                    : colors.white,
+                            },
+                          ]}
+                          numberOfLines={1}
+                        >
+                          {item.myRequestStatus === 'ACCEPTED'
+                            ? tr('Confirmed', 'कन्फर्म')
+                            : item.myRequestStatus === 'PENDING'
+                              ? tr('Request Sent', 'रिक्वेस्ट भेजी गई')
+                              : item.status !== 'OPEN'
+                                ? tr('Closed', 'बंद')
+                                : item.postType === 'OPPONENT_WANTED'
+                                  ? tr('Send Challenge', 'चैलेंज भेजें')
+                                  : tr('Join Spot', 'सीट लें')}
+                        </Text>
+                      )}
                     </Pressable>
                   </View>
                 )}
@@ -513,62 +1046,494 @@ export default function OpenGroundsScreen() {
         )}
       </ScrollView>
 
-      {/* Post Opening Modal */}
-      <Modal visible={createOpen} transparent animationType="slide" onRequestClose={() => setCreateOpen(false)}>
-        <Pressable style={styles.backdrop} onPress={() => setCreateOpen(false)}>
+      {/* ═══════════ CREATE MODAL ═══════════ */}
+      <Modal
+        visible={createOpen}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setCreateOpen(false)}
+        statusBarTranslucent
+      >
+        <Pressable
+          style={[
+            styles.backdrop,
+            { backgroundColor: colors.overlay || 'rgba(2,6,23,0.65)' },
+          ]}
+          onPress={() => setCreateOpen(false)}
+        >
           <Pressable
-            style={[styles.sheet, { backgroundColor: colors.surface, borderColor: colors.border }]}
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.borderStrong || colors.border,
+              },
+            ]}
             onPress={() => {}}
           >
-            <View style={styles.rowBetween}>
-              <Text style={[styles.sheetTitle, { color: colors.text }]}>
-                {tr('Post Opening', 'नई पोस्ट')}
-              </Text>
-              <Pressable onPress={() => setCreateOpen(false)} hitSlop={8}>
-                <X size={19} color={colors.muted} />
-              </Pressable>
+            <View style={styles.handleWrap}>
+              <View
+                style={[
+                  styles.handle,
+                  { backgroundColor: colors.borderStrong || colors.border },
+                ]}
+              />
             </View>
-            <View style={[styles.segWrap, { backgroundColor: colors.surfaceMuted }]}>
-              <Pressable
-                onPress={() => setPostType('OPPONENT_WANTED')}
-                style={[styles.segBtn, postType === 'OPPONENT_WANTED' && { backgroundColor: colors.brand }]}
+
+            <View style={[styles.sheetHeader, { borderBottomColor: colors.border }]}>
+              <View
+                style={[styles.sheetIcon, { backgroundColor: colors.brandSoft }]}
               >
-                <Text style={[styles.segText, { color: postType === 'OPPONENT_WANTED' ? '#FFFFFF' : colors.text }]}>
-                  {tr('Opponent', 'टीम चाहिए')}
+                <Shield size={18} color={colors.brand} strokeWidth={2.2} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={[styles.sheetTitle, { color: colors.text }]}
+                  numberOfLines={1}
+                >
+                  {tr('Post Opening', 'नई पोस्ट')}
                 </Text>
-              </Pressable>
+                <Text
+                  style={[styles.sheetSub, { color: colors.muted }]}
+                  numberOfLines={1}
+                >
+                  {tr('Find an opponent or fill-in players', 'टीम या खिलाड़ी खोजें')}
+                </Text>
+              </View>
               <Pressable
-                onPress={() => setPostType('NEED_PLAYERS')}
-                style={[styles.segBtn, postType === 'NEED_PLAYERS' && { backgroundColor: colors.brand }]}
+                onPress={() => setCreateOpen(false)}
+                style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}
+                hitSlop={10}
+                accessibilityLabel="Close"
               >
-                <Text style={[styles.segText, { color: postType === 'NEED_PLAYERS' ? '#FFFFFF' : colors.text }]}>
-                  {tr('Fill-In Players', 'खिलाड़ी चाहिए')}
-                </Text>
+                <X size={18} color={colors.muted} />
               </Pressable>
             </View>
-            <TextInput value={sport} onChangeText={setSport} placeholder="Sport" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
-            <TextInput value={city} onChangeText={setCity} placeholder="City" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
-            <TextInput value={groundName} onChangeText={setGroundName} placeholder="Ground / Turf Name" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <TextInput value={matchDate} onChangeText={setMatchDate} placeholder="YYYY-MM-DD" placeholderTextColor={colors.muted} style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.border }]} />
-              <TextInput value={timeWindow} onChangeText={setTimeWindow} placeholder="Time" placeholderTextColor={colors.muted} style={[styles.input, { flex: 1, color: colors.text, borderColor: colors.border }]} />
-            </View>
-            <TextInput value={teamName} onChangeText={setTeamName} placeholder="Team name (optional)" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
-            {postType === 'NEED_PLAYERS' ? (
-              <TextInput value={spotsNeeded} onChangeText={setSpotsNeeded} keyboardType="numeric" placeholder="Players needed" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
-            ) : null}
-            <TextInput value={notes} onChangeText={setNotes} placeholder="Format / fee split notes" placeholderTextColor={colors.muted} style={[styles.input, { color: colors.text, borderColor: colors.border }]} />
-            <Pressable
-              disabled={submitting}
-              onPress={() => void handleCreate()}
-              style={[styles.actionBtn, { backgroundColor: colors.brand }]}
+
+            <ScrollView
+              contentContainerStyle={styles.sheetBody}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
             >
-              <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '800' }}>
-                {submitting ? tr('Publishing...', 'पोस्ट हो रहा है...') : tr('Publish Opening', 'प्रकाशित करें')}
+              <View
+                style={[styles.segWrap, { backgroundColor: colors.surfaceMuted }]}
+              >
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setPostType('OPPONENT_WANTED');
+                  }}
+                  style={[
+                    styles.segBtn,
+                    postType === 'OPPONENT_WANTED' && {
+                      backgroundColor: colors.brand,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segText,
+                      {
+                        color:
+                          postType === 'OPPONENT_WANTED'
+                            ? '#FFFFFF'
+                            : colors.text,
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {tr('Opponent', 'टीम चाहिए')}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setPostType('NEED_PLAYERS');
+                  }}
+                  style={[
+                    styles.segBtn,
+                    postType === 'NEED_PLAYERS' && {
+                      backgroundColor: colors.brand,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.segText,
+                      {
+                        color:
+                          postType === 'NEED_PLAYERS'
+                            ? '#FFFFFF'
+                            : colors.text,
+                      },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {tr('Fill-In Players', 'खिलाड़ी चाहिए')}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                {tr('Sport', 'खेल')}
               </Text>
-            </Pressable>
+
+              {/* ═══════════ MODAL SPORT CHIPS (auto-scroll to selected + neighbors) ═══════════ */}
+              <ScrollView
+                ref={modalSportScrollRef}
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.sportChipsRow}
+                onLayout={(e) => {
+                  modalSportViewportW.current = e.nativeEvent.layout.width;
+                }}
+                onContentSizeChange={(w) => {
+                  modalSportContentW.current = w;
+                }}
+              >
+                {SPORTS.filter((s) => s !== 'All').map((s) => {
+                  const active = sport === s;
+                  return (
+                    <Pressable
+                      key={s}
+                      onLayout={(e) => {
+                        const { x, width } = e.nativeEvent.layout;
+                        modalSportChipLayouts.current[s] = { x, width };
+                      }}
+                      onPress={() => handleModalSportChange(s)}
+                      style={[
+                        styles.sportChip,
+                        {
+                          borderColor: active ? colors.brand : colors.border,
+                          backgroundColor: active ? colors.brand : colors.surface,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.sportChipText,
+                          { color: active ? '#FFFFFF' : colors.text },
+                        ]}
+                        numberOfLines={1}
+                      >
+                        {s}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+
+              <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                {tr('City', 'शहर')} <Text style={{ color: danger }}>*</Text>
+              </Text>
+              <TextInput
+                value={city}
+                onChangeText={(v) => {
+                  setCity(v);
+                  if (errors.city) setErrors((p) => ({ ...p, city: undefined }));
+                }}
+                placeholder={tr('e.g. Noida', 'जैसे नोएडा')}
+                placeholderTextColor={colors.muted}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.inputBg || colors.bg,
+                    borderColor: errors.city ? danger : colors.border,
+                  },
+                ]}
+              />
+              {errors.city ? (
+                <View style={styles.errorRow}>
+                  <AlertCircle size={12} color={danger} />
+                  <Text style={[styles.errorText, { color: danger }]}>
+                    {errors.city}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                {tr('Ground / Turf Name', 'मैदान / टर्फ का नाम')}{' '}
+                <Text style={{ color: danger }}>*</Text>
+              </Text>
+              <TextInput
+                value={groundName}
+                onChangeText={(v) => {
+                  setGroundName(v);
+                  if (errors.groundName)
+                    setErrors((p) => ({ ...p, groundName: undefined }));
+                }}
+                placeholder={tr('e.g. Sector 62 Ground', 'जैसे सेक्टर 62 ग्राउंड')}
+                placeholderTextColor={colors.muted}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.inputBg || colors.bg,
+                    borderColor: errors.groundName ? danger : colors.border,
+                  },
+                ]}
+              />
+              {errors.groundName ? (
+                <View style={styles.errorRow}>
+                  <AlertCircle size={12} color={danger} />
+                  <Text style={[styles.errorText, { color: danger }]}>
+                    {errors.groundName}
+                  </Text>
+                </View>
+              ) : null}
+
+              <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                {tr('Match Date', 'मैच की तारीख')}
+              </Text>
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  setShowDatePicker(true);
+                }}
+                style={({ pressed }) => [
+                  styles.pickerBtn,
+                  {
+                    backgroundColor: colors.inputBg || colors.bg,
+                    borderColor: colors.border,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Calendar size={16} color={colors.brand} />
+                <Text
+                  style={[styles.pickerBtnText, { color: colors.text }]}
+                  numberOfLines={1}
+                >
+                  {formatDateForApi(matchDate)} · {formatDate(formatDateForApi(matchDate))}
+                </Text>
+                <ChevronRight size={16} color={colors.muted} />
+              </Pressable>
+
+              <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                {tr('Time Window', 'समय')}
+              </Text>
+              <View style={{ flexDirection: 'row', gap: 8 }}>
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setShowStartTimePicker(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.pickerBtn,
+                    styles.pickerBtnHalf,
+                    {
+                      backgroundColor: colors.inputBg || colors.bg,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Clock size={14} color={colors.brand} />
+                  <Text
+                    style={[styles.pickerBtnText, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {formatTimeForDisplay(startTime)}
+                  </Text>
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setShowEndTimePicker(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.pickerBtn,
+                    styles.pickerBtnHalf,
+                    {
+                      backgroundColor: colors.inputBg || colors.bg,
+                      borderColor: colors.border,
+                      opacity: pressed ? 0.8 : 1,
+                    },
+                  ]}
+                >
+                  <Clock size={14} color={colors.brand} />
+                  <Text
+                    style={[styles.pickerBtnText, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {formatTimeForDisplay(endTime)}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                {tr('Team Name', 'टीम का नाम')}{' '}
+                <Text style={{ color: colors.muted }}>(optional)</Text>
+              </Text>
+              <TextInput
+                value={teamName}
+                onChangeText={setTeamName}
+                placeholder={tr('Your team name', 'आपकी टीम का नाम')}
+                placeholderTextColor={colors.muted}
+                style={[
+                  styles.input,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.inputBg || colors.bg,
+                    borderColor: colors.border,
+                  },
+                ]}
+              />
+
+              {postType === 'NEED_PLAYERS' ? (
+                <>
+                  <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                    {tr('Players Needed', 'कितने खिलाड़ी')}{' '}
+                    <Text style={{ color: danger }}>*</Text>
+                  </Text>
+                  <TextInput
+                    value={spotsNeeded}
+                    onChangeText={(v) => {
+                      const digits = v.replace(/[^0-9]/g, '');
+                      setSpotsNeeded(digits);
+                      if (errors.spotsNeeded)
+                        setErrors((p) => ({ ...p, spotsNeeded: undefined }));
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={2}
+                    placeholder={tr('e.g. 2, 5, 11', 'जैसे 2, 5, 11')}
+                    placeholderTextColor={colors.muted}
+                    style={[
+                      styles.input,
+                      {
+                        color: colors.text,
+                        backgroundColor: colors.inputBg || colors.bg,
+                        borderColor: errors.spotsNeeded ? danger : colors.border,
+                      },
+                    ]}
+                  />
+                  {errors.spotsNeeded ? (
+                    <View style={styles.errorRow}>
+                      <AlertCircle size={12} color={danger} />
+                      <Text style={[styles.errorText, { color: danger }]}>
+                        {errors.spotsNeeded}
+                      </Text>
+                    </View>
+                  ) : (
+                    <Text style={[styles.helperText, { color: colors.muted }]}>
+                      {tr(
+                        'Type any number from 1 to 99.',
+                        '1 से 99 तक कोई भी संख्या टाइप करें।'
+                      )}
+                    </Text>
+                  )}
+                </>
+              ) : null}
+
+              <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                {tr('Notes', 'नोट्स')}{' '}
+                <Text style={{ color: colors.muted }}>(optional)</Text>
+              </Text>
+              <TextInput
+                value={notes}
+                onChangeText={setNotes}
+                placeholder={tr(
+                  'Format / fee split / any message for the organizer…',
+                  'फ़ॉर्मेट / शुल्क / संदेश…'
+                )}
+                placeholderTextColor={colors.muted}
+                multiline
+                maxLength={300}
+                style={[
+                  styles.input,
+                  styles.textarea,
+                  {
+                    color: colors.text,
+                    backgroundColor: colors.inputBg || colors.bg,
+                    borderColor: colors.border,
+                  },
+                ]}
+              />
+
+              <View style={{ height: 8 }} />
+            </ScrollView>
+
+            <View
+              style={[
+                styles.sheetFooter,
+                {
+                  borderTopColor: colors.border,
+                  backgroundColor: colors.surface,
+                },
+              ]}
+            >
+              <Pressable
+                onPress={() => setCreateOpen(false)}
+                disabled={submitting}
+                style={({ pressed }) => [
+                  styles.cancelBtn,
+                  {
+                    backgroundColor: colors.surfaceMuted,
+                    borderColor: colors.border,
+                    opacity: submitting ? 0.5 : pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Text style={[styles.cancelBtnText, { color: colors.text }]}>
+                  {tr('Cancel', 'रद्द करें')}
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={submitting}
+                onPress={() => void handleCreate()}
+                style={({ pressed }) => [
+                  styles.submitBtn,
+                  {
+                    backgroundColor: colors.brand,
+                    opacity: submitting ? 0.7 : pressed ? 0.9 : 1,
+                  },
+                ]}
+              >
+                {submitting ? (
+                  <ActivityIndicator size="small" color="#FFFFFF" />
+                ) : (
+                  <Check size={16} color="#FFFFFF" strokeWidth={2.6} />
+                )}
+                <Text style={styles.submitBtnText}>
+                  {submitting
+                    ? tr('Publishing…', 'पोस्ट हो रहा है…')
+                    : tr('Publish Opening', 'प्रकाशित करें')}
+                </Text>
+              </Pressable>
+            </View>
           </Pressable>
         </Pressable>
+
+        {showDatePicker ? (
+          <DateTimePicker
+            value={matchDate}
+            mode="date"
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            minimumDate={new Date()}
+            onChange={onDateChange}
+          />
+        ) : null}
+
+        {showStartTimePicker ? (
+          <DateTimePicker
+            value={startTime}
+            mode="time"
+            is24Hour={false}
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            onChange={onStartTimeChange}
+          />
+        ) : null}
+
+        {showEndTimePicker ? (
+          <DateTimePicker
+            value={endTime}
+            mode="time"
+            is24Hour={false}
+            display={Platform.OS === 'ios' ? 'spinner' : 'default'}
+            onChange={onEndTimeChange}
+          />
+        ) : null}
       </Modal>
     </SafeAreaView>
   );
@@ -576,6 +1541,7 @@ export default function OpenGroundsScreen() {
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
+
   header: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -584,70 +1550,263 @@ const styles = StyleSheet.create({
     paddingVertical: 11,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
-  iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  headerTitle: { fontSize: 17, fontWeight: '800' },
-  headerSub: { fontSize: 11.5 },
+  iconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerTitle: { fontSize: 17, fontWeight: '800', letterSpacing: 0.1 },
+  headerSub: { fontSize: 11.5, marginTop: 1 },
   postBtn: {
     minHeight: 38,
-    paddingHorizontal: 12,
-    borderRadius: 10,
+    paddingHorizontal: 13,
+    borderRadius: 11,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
+    gap: 6,
+    shadowColor: '#000',
+    shadowOpacity: 0.15,
+    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 3,
   },
   postBtnText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '800' },
-  scrollContent: { padding: 14, gap: 12, paddingBottom: 36 },
-  segWrap: { flexDirection: 'row', padding: 3, borderRadius: 11, gap: 4 },
-  segBtn: { flex: 1, minHeight: 38, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  segText: { fontSize: 12.5, fontWeight: '700' },
-  searchInput: {
+
+  scrollContent: { padding: 14, gap: 12, paddingBottom: 40 },
+
+  segWrap: { flexDirection: 'row', padding: 3, borderRadius: 12, gap: 4 },
+  segBtn: {
     flex: 1,
-    minHeight: 42,
-    borderWidth: 1,
-    borderRadius: 11,
-    paddingHorizontal: 12,
-    fontSize: 13,
+    minHeight: 38,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
   },
-  sportChip: {
-    minHeight: 34,
+  segText: { fontSize: 12.5, fontWeight: '700' },
+
+  searchWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 12,
     paddingHorizontal: 12,
-    borderRadius: 17,
+  },
+  searchInput: { flex: 1, fontSize: 14, paddingVertical: 0 },
+
+  sportChipsRow: { gap: 8, paddingVertical: 2 },
+  sportChip: {
+    minHeight: 36,
+    paddingHorizontal: 14,
+    borderRadius: 18,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  emptyCard: { borderWidth: 1, borderRadius: 16, padding: 20, gap: 6, alignItems: 'center' },
-  emptyTitle: { fontSize: 15, fontWeight: '800' },
-  emptySub: { fontSize: 12.5, textAlign: 'center' },
+  sportChipText: { fontSize: 12.5, fontWeight: '700' },
+
+  centerBox: { paddingVertical: 40, alignItems: 'center', gap: 10 },
+  centerText: { fontSize: 12.5, fontWeight: '600' },
+
+  emptyCard: {
+    borderWidth: 1,
+    borderRadius: 18,
+    padding: 28,
+    gap: 10,
+    alignItems: 'center',
+  },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 20,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  emptyTitle: { fontSize: 15.5, fontWeight: '800', textAlign: 'center' },
+  emptySub: {
+    fontSize: 12.5,
+    textAlign: 'center',
+    lineHeight: 18,
+    paddingHorizontal: 8,
+  },
+  emptyCta: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 18,
+    paddingVertical: 11,
+    borderRadius: 12,
+  },
+  emptyCtaText: { color: '#FFFFFF', fontSize: 13, fontWeight: '800' },
+
   card: { borderWidth: 1, borderRadius: 16, padding: 14, gap: 10 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  kicker: { fontSize: 11.5, fontWeight: '600' },
-  spotText: { fontSize: 11.5, fontWeight: '800', fontVariant: ['tabular-nums'] },
-  cardTitle: { fontSize: 16, fontWeight: '800' },
-  metaLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  metaText: { fontSize: 12.5, fontVariant: ['tabular-nums'] },
+  rowBetween: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  kickerRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, minWidth: 0 },
+  kicker: { fontSize: 11.5, fontWeight: '700', flexShrink: 1 },
+  spotBadge: { paddingHorizontal: 9, paddingVertical: 4, borderRadius: 8 },
+  spotText: { fontSize: 11, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  cardTitle: { fontSize: 16, fontWeight: '800', letterSpacing: -0.1 },
+  metaLine: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+  metaText: { fontSize: 12.5, fontVariant: ['tabular-nums'], flexShrink: 1 },
   noteText: { fontSize: 12.5, lineHeight: 18 },
-  ownerWrap: { borderTopWidth: StyleSheet.hairlineWidth, paddingTop: 10, gap: 8 },
-  reqName: { fontSize: 13, fontWeight: '700', flex: 1 },
-  miniBtn: { width: 34, height: 34, borderRadius: 9, alignItems: 'center', justifyContent: 'center' },
-  secondaryBtn: {
-    minHeight: 38,
+
+  ownerWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 10,
+    gap: 8,
+  },
+  reqRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  reqName: { fontSize: 13, fontWeight: '700' },
+  reqSub: { fontSize: 11, marginTop: 1 },
+  reqActions: { flexDirection: 'row', gap: 6 },
+  miniBtn: {
+    width: 34,
+    height: 34,
     borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  secondaryBtn: {
+    minHeight: 40,
+    borderRadius: 11,
     borderWidth: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 6,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
   },
+  secondaryBtnText: { fontSize: 12.5, fontWeight: '700' },
+
   actionBtn: {
-    minHeight: 44,
+    minHeight: 46,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    flexDirection: 'row',
+    gap: 7,
   },
-  backdrop: { flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'flex-end' },
-  sheet: { borderTopLeftRadius: 22, borderTopRightRadius: 22, borderWidth: 1, padding: 18, gap: 10 },
-  sheetTitle: { fontSize: 16, fontWeight: '800' },
-  input: { minHeight: 42, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, fontSize: 13 },
+  actionBtnText: { fontSize: 13.5, fontWeight: '800', letterSpacing: 0.1 },
+
+  backdrop: { flex: 1, justifyContent: 'flex-end' },
+  sheet: {
+    maxHeight: '90%',
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    borderTopWidth: 1,
+    overflow: 'hidden',
+  },
+  handleWrap: { alignItems: 'center', paddingTop: 10, paddingBottom: 4 },
+  handle: { width: 46, height: 5, borderRadius: 3 },
+
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 11,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  sheetIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  sheetTitle: { fontSize: 16.5, fontWeight: '800', letterSpacing: 0.1 },
+  sheetSub: { fontSize: 11.5, marginTop: 2 },
+  closeBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+
+  sheetBody: { padding: 16, gap: 10 },
+
+  fieldLabel: { fontSize: 12.5, fontWeight: '700', marginTop: 2 },
+  helperText: { fontSize: 11.5, marginTop: -2 },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: -2 },
+  errorText: { fontSize: 11.5, fontWeight: '600', flex: 1 },
+
+  input: {
+    minHeight: 44,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    fontSize: 14,
+  },
+  textarea: {
+    minHeight: 84,
+    textAlignVertical: 'top',
+    paddingTop: 11,
+    lineHeight: 19,
+  },
+
+  pickerBtn: {
+    minHeight: 46,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 13,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+  },
+  pickerBtnHalf: { flex: 1, paddingHorizontal: 10 },
+  pickerBtnText: { fontSize: 13.5, fontWeight: '700', flex: 1 },
+
+  sheetFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+    paddingTop: 12,
+    paddingBottom: 16,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  cancelBtn: {
+    height: 46,
+    paddingHorizontal: 18,
+    borderRadius: 12,
+    borderWidth: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cancelBtnText: { fontSize: 13.5, fontWeight: '700' },
+  submitBtn: {
+    flex: 1,
+    height: 46,
+    borderRadius: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 7,
+    shadowColor: '#000',
+    shadowOpacity: 0.16,
+    shadowRadius: 6,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 4,
+  },
+  submitBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
+    letterSpacing: 0.1,
+  },
 });
