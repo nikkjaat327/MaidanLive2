@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Dimensions,
   Image,
-  Linking,
   Modal,
   Pressable,
   RefreshControl,
@@ -13,103 +13,115 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import Svg, { Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
 import {
+  ArrowLeft,
   BadgeCheck,
   Ban,
-  Check,
+  Clapperboard,
   Clock,
-  Eye,
-  Film,
   Flag,
-  Heart,
-  Layers,
+  Grid3X3,
+  Link2,
   Lock,
   MapPin,
-  MessageCircle,
-  MoreHorizontal,
-  Pencil,
+  MoreVertical,
   Play,
   Share2,
-  Trash2,
   UserCheck,
   UserMinus,
   UserPlus,
-  Users,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { useTheme } from '../../src/context/ThemeContext';
 import { useLanguage } from '../../src/context/LanguageContext';
+import { useToast } from '../../src/context/ToastContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { getSocketClient, retainCommunityRoom } from '../../src/socket/client';
 import {
   communityApi,
   REPORT_REASONS,
-  type FollowRequestItem,
-  type FollowUserItem,
+  type HuddleGroup,
+  type HuddleItem,
   type PublicUserProfile,
   type SocialPostData,
 } from '../../src/services/communityApi';
 import { reelsApi } from '../../src/services/reelsApi';
 import { type ReelItem } from '../../src/types/models';
-import { CommunityPostCard } from '../../src/components/community/CommunityPostCard';
 import { StoryHighlightsRow } from '../../src/components/community/StoryHighlightsRow';
-import { EditProfileModal } from '../../src/components/profile/EditProfileModal';
+import { MediaLightboxModal } from '../../src/components/community/MediaLightboxModal';
+import { HuddleStoryViewerModal } from '../../src/components/community/HuddleStoryViewerModal';
+import { AvatarActionSheet } from '../../src/components/profile/AvatarActionSheet';
+import { FollowListModal } from '../../src/components/profile/FollowListModal';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
-import { COLORS } from '../../src/theme/colors';
-import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themedPalette';
+import {
+  useThemedColors,
+  type LegacyThemedColors,
+} from '../../src/theme/themedPalette';
 import { openLocationInMaps } from '../../src/utils/mapLink';
+import { triggerLightHaptic } from '../../src/utils/haptics';
 
-const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '').trim().replace(/\/+$/, '');
+const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || '')
+  .trim()
+  .replace(/\/+$/, '');
 
-function isSafeHttpUrl(raw?: string | null): boolean {
-  if (!raw) return false;
-  return /^https?:\/\//i.test(raw.trim());
+const SCREEN_WIDTH = Dimensions.get('window').width;
+const GRID_GAP = 2;
+const GRID_TILE_SIZE = Math.floor((SCREEN_WIDTH - GRID_GAP * 2) / 3);
+const COVER_HEIGHT = 148;
+const AVATAR_RING_SIZE = 90;
+
+function formatCompactCount(value: number | undefined): string {
+  const n = Math.max(0, Number(value || 0));
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
+  if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
+  return String(n);
 }
 
 export default function UserProfileScreen() {
   const { COLORS } = useThemedColors();
+  const { isDark, colors } = useTheme();
   const { tr } = useLanguage();
+  const { showToast } = useToast();
   const styles = useScreenStyles();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const identifier = typeof id === 'string' ? id.trim() : '';
-  const { user: currentUser, setUser, refreshProfile } = useAuth();
+  const { user: currentUser, refreshProfile } = useAuth();
 
   const [profile, setProfile] = useState<PublicUserProfile | null>(null);
   const [posts, setPosts] = useState<SocialPostData[]>([]);
   const [skills, setSkills] = useState<ReelItem[]>([]);
+  const [activeHuddleGroup, setActiveHuddleGroup] = useState<HuddleGroup | null>(
+    null
+  );
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [redirectingSelf, setRedirectingSelf] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [toast, setToast] = useState<string | null>(null);
+  const [highlightsRefreshKey, setHighlightsRefreshKey] = useState(0);
 
   const [tab, setTab] = useState<'posts' | 'skills'>('posts');
   const [followBusy, setFollowBusy] = useState(false);
   const [unfollowOpen, setUnfollowOpen] = useState(false);
   const [cancelRequestOpen, setCancelRequestOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [editOpen, setEditOpen] = useState(false);
+  const [listMode, setListMode] = useState<'followers' | 'following' | null>(
+    null
+  );
 
-  // Follow list modal
-  const [listMode, setListMode] = useState<'followers' | 'following' | null>(null);
-  const [listUsers, setListUsers] = useState<FollowUserItem[]>([]);
-  const [listLoading, setListLoading] = useState(false);
-  const [listBusyId, setListBusyId] = useState<string | null>(null);
-  const [listRemoveId, setListRemoveId] = useState<string | null>(null);
-
-  // Follow requests modal (self)
-  const [requestsOpen, setRequestsOpen] = useState(false);
-  const [requests, setRequests] = useState<FollowRequestItem[]>([]);
-  const [requestsLoading, setRequestsLoading] = useState(false);
-  const [requestBusyId, setRequestBusyId] = useState<string | null>(null);
-
-  // Delete confirmation
-  const [deletePostTarget, setDeletePostTarget] = useState<SocialPostData | null>(null);
-  const [deleteReelTarget, setDeleteReelTarget] = useState<ReelItem | null>(null);
-  const [deleting, setDeleting] = useState(false);
+  // Fullscreen photo / Huddle viewer state
+  const [avatarSheetOpen, setAvatarSheetOpen] = useState(false);
+  const [huddleViewerOpen, setHuddleViewerOpen] = useState(false);
+  const [lightboxState, setLightboxState] = useState<{
+    images: string[];
+    caption?: string;
+  } | null>(null);
 
   // Report modal
   const [reportTarget, setReportTarget] = useState<{
@@ -121,69 +133,109 @@ export default function UserProfileScreen() {
   const [reportDetails, setReportDetails] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
 
-  const showToast = useCallback((msg: string) => {
-    setToast(msg);
-    setTimeout(() => {
-      setToast((prev) => (prev === msg ? null : prev));
-    }, 2400);
+  const notify = useCallback(
+    (msg: string, type: 'ok' | 'err' = 'ok') => {
+      showToast(msg, type, 2600);
+    },
+    [showToast]
+  );
+
+  const loadHuddleForUser = useCallback(async (targetUserId: string) => {
+    try {
+      const res = await communityApi.listHuddles();
+      const match =
+        (res.groups || []).find(
+          (g) =>
+            g.author?.id === targetUserId &&
+            Array.isArray(g.items) &&
+            g.items.length > 0
+        ) || null;
+      setActiveHuddleGroup(match);
+    } catch {
+      setActiveHuddleGroup(null);
+    }
   }, []);
 
   const loadData = useCallback(
     async (isRefresh = false) => {
       if (!identifier) {
         setLoading(false);
-        setError('Profile could not be found.');
+        setError(tr('Profile could not be found.', 'प्रोफ़ाइल नहीं मिली।'));
         return;
       }
-      if (isRefresh) setRefreshing(true);
-      else setLoading(true);
+      if (isRefresh) {
+        setRefreshing(true);
+        setHighlightsRefreshKey((k) => k + 1);
+      } else {
+        setLoading(true);
+      }
       setError(null);
 
       try {
         const fetched = await communityApi.getPublicProfile(identifier);
+
+        // Unified Community Profile: own profile ALWAYS opens the main unified Profile screen
+        if (fetched.isSelf) {
+          setRedirectingSelf(true);
+          router.replace('/(tabs)/profile' as never);
+          return;
+        }
+
         setProfile(fetched);
 
-        if (fetched.canViewContent && fetched.id) {
-          const [postsRes, reelsRes] = await Promise.all([
-            communityApi.listPosts({ authorId: fetched.id, limit: 36 }).catch(() => ({
-              posts: [] as SocialPostData[],
-              total: 0,
-              page: 1,
-              hasMore: false,
-            })),
-            reelsApi.listReels({ authorId: fetched.id, limit: 36 }).catch(() => ({
-              reels: [] as ReelItem[],
-              page: 1,
-              limit: 36,
-              nextCursor: null,
-              hasMore: false,
-            })),
+        if (
+          fetched.canViewContent &&
+          !fetched.hasBlockedMe &&
+          !fetched.isBlockedByMe &&
+          fetched.id
+        ) {
+          const [postsRes, reelsRes, huddlesRes] = await Promise.allSettled([
+            communityApi.listPosts({ authorId: fetched.id, limit: 36 }),
+            reelsApi.listReels({ authorId: fetched.id, limit: 36 }),
+            communityApi.listHuddles(),
           ]);
-          setPosts(postsRes.posts);
-          setSkills(reelsRes.reels);
+
+          setPosts(
+            postsRes.status === 'fulfilled' ? postsRes.value.posts || [] : []
+          );
+          setSkills(
+            reelsRes.status === 'fulfilled' ? reelsRes.value.reels || [] : []
+          );
+          if (huddlesRes.status === 'fulfilled') {
+            const match =
+              (huddlesRes.value.groups || []).find(
+                (g) =>
+                  g.author?.id === fetched.id &&
+                  Array.isArray(g.items) &&
+                  g.items.length > 0
+              ) || null;
+            setActiveHuddleGroup(match);
+          } else {
+            setActiveHuddleGroup(null);
+          }
         } else {
           setPosts([]);
           setSkills([]);
-        }
-
-        if (fetched.isSelf) {
-          communityApi
-            .listFollowRequests()
-            .then((reqs) => setRequests(reqs))
-            .catch(() => {});
+          setActiveHuddleGroup(null);
         }
       } catch (err) {
-        setError(extractApiError(err, 'Profile could not be found.'));
+        setError(
+          extractApiError(
+            err,
+            tr('Profile could not be found.', 'प्रोफ़ाइल नहीं मिली।')
+          )
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
       }
     },
-    [identifier]
+    [identifier, tr]
   );
 
   useEffect(() => {
     setTab('posts');
+    setRedirectingSelf(false);
     void loadData(false);
   }, [loadData]);
 
@@ -293,140 +345,44 @@ export default function UserProfileScreen() {
             }
           : prev
       );
-      setPosts((prev) =>
-        prev.map((p) =>
-          p.author ? { ...p, author: { ...p.author, isFollowedByMe: isFollowingNow } } : p
-        )
-      );
       void refreshProfile();
       if (isFollowingNow && !profile.canViewContent) {
         void loadData(true);
       }
       if (res.followStatus === 'NONE') {
         void Haptics.selectionAsync();
-        showToast(
+        notify(
           mode === 'cancel'
-            ? 'Follow request cancelled.'
-            : `Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`
+            ? tr('Follow request cancelled.', 'फ़ॉलो अनुरोध रद्द किया गया।')
+            : tr(
+                `Unfollowed ${profile.username ? `@${profile.username}` : profile.name}.`,
+                `${profile.username ? `@${profile.username}` : profile.name} को अनफ़ॉलो किया।`
+              )
         );
       } else if (res.followStatus === 'PENDING') {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        showToast('Follow request sent.');
+        void Haptics.notificationAsync(
+          Haptics.NotificationFeedbackType.Success
+        );
+        notify(tr('Follow request sent.', 'फ़ॉलो अनुरोध भेजा गया।'));
       } else {
-        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-        showToast(`Following ${profile.username ? `@${profile.username}` : profile.name}.`);
+        void Haptics.notificationAsync(
+          Haptics.NotificationFeedbackType.Success
+        );
+        notify(
+          tr(
+            `Following ${profile.username ? `@${profile.username}` : profile.name}.`,
+            `${profile.username ? `@${profile.username}` : profile.name} को फ़ॉलो किया।`
+          )
+        );
       }
     } catch (err) {
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-      showToast(extractApiError(err, 'Unable to update follow status.'));
+      notify(
+        extractApiError(err, 'Unable to update follow status.'),
+        'err'
+      );
     } finally {
       setFollowBusy(false);
-    }
-  };
-
-  const openFollowList = async (mode: 'followers' | 'following') => {
-    if (!profile || !profile.canViewContent) return;
-    setListMode(mode);
-    setListLoading(true);
-    setListUsers([]);
-    try {
-      const users =
-        mode === 'followers'
-          ? await communityApi.listFollowers(profile.id)
-          : await communityApi.listFollowing(profile.id);
-      setListUsers(users);
-    } catch {
-      setListUsers([]);
-      showToast(`Unable to load ${mode}.`);
-    } finally {
-      setListLoading(false);
-    }
-  };
-
-  const handleToggleListFollow = async (target: FollowUserItem) => {
-    if (!currentUser) {
-      setListMode(null);
-      router.push('/login');
-      return;
-    }
-    const wasAccepted = target.followStatus === 'ACCEPTED' || Boolean(target.isFollowedByMe);
-    setListBusyId(target.id);
-    try {
-      const res = await communityApi.toggleFollowUser(target.id);
-      const isNowFollowing = res.followStatus === 'ACCEPTED';
-      setListUsers((prev) =>
-        prev.map((u) =>
-          u.id === target.id
-            ? {
-                ...u,
-                followStatus: res.followStatus,
-                isFollowedByMe: isNowFollowing,
-                followsMe: res.followsMe ?? u.followsMe,
-                isMutual: isNowFollowing && Boolean(res.followsMe ?? u.followsMe),
-              }
-            : u
-        )
-      );
-      if (profile?.isSelf && listMode === 'following' && wasAccepted !== isNowFollowing) {
-        setProfile((prev) =>
-          prev
-            ? {
-                ...prev,
-                followingCount: Math.max(0, prev.followingCount + (isNowFollowing ? 1 : -1)),
-              }
-            : prev
-        );
-      }
-    } catch (err) {
-      showToast(extractApiError(err, 'Unable to update follow status.'));
-    } finally {
-      setListBusyId(null);
-    }
-  };
-
-  const handleRemoveFollower = async (target: FollowUserItem) => {
-    if (!profile?.isSelf) return;
-    setListRemoveId(target.id);
-    try {
-      const res = await communityApi.removeFollower(target.id);
-      setListUsers((prev) => prev.filter((u) => u.id !== target.id));
-      setProfile((prev) => (prev ? { ...prev, followersCount: res.followersCount } : prev));
-      showToast(`Removed ${target.username ? `@${target.username}` : target.name}.`);
-    } catch (err) {
-      showToast(extractApiError(err, 'Unable to remove follower.'));
-    } finally {
-      setListRemoveId(null);
-    }
-  };
-
-  const openRequestsModal = async () => {
-    setRequestsOpen(true);
-    setRequestsLoading(true);
-    try {
-      const list = await communityApi.listFollowRequests();
-      setRequests(list);
-    } catch {
-      showToast('Unable to load follow requests.');
-    } finally {
-      setRequestsLoading(false);
-    }
-  };
-
-  const handleRespondRequest = async (req: FollowRequestItem, action: 'ACCEPT' | 'REJECT') => {
-    setRequestBusyId(req.userId);
-    try {
-      await communityApi.respondFollowRequest(req.userId, action);
-      setRequests((prev) => prev.filter((item) => item.userId !== req.userId));
-      if (action === 'ACCEPT') {
-        setProfile((prev) => (prev ? { ...prev, followersCount: prev.followersCount + 1 } : prev));
-        showToast(`Accepted ${req.name}.`);
-      } else {
-        showToast('Follow request declined.');
-      }
-    } catch (err) {
-      showToast(extractApiError(err, 'Could not respond to follow request.'));
-    } finally {
-      setRequestBusyId(null);
     }
   };
 
@@ -436,9 +392,13 @@ export default function UserProfileScreen() {
     try {
       const res = await communityApi.toggleMuteUser(profile.id);
       setProfile((prev) => (prev ? { ...prev, isMutedByMe: res.muted } : prev));
-      showToast(res.muted ? 'Updates muted.' : 'Updates unmuted.');
+      notify(
+        res.muted
+          ? tr('Updates muted.', 'अपडेट म्यूट किए गए।')
+          : tr('Updates unmuted.', 'अपडेट अनम्यूट किए गए।')
+      );
     } catch (err) {
-      showToast(extractApiError(err, 'Failed to update mute setting.'));
+      notify(extractApiError(err, 'Failed to update mute setting.'), 'err');
     }
   };
 
@@ -447,15 +407,20 @@ export default function UserProfileScreen() {
     setMenuOpen(false);
     try {
       const res = await communityApi.toggleBlockUser(profile.id);
-      showToast(res.blocked ? 'User blocked.' : 'User unblocked.');
+      notify(
+        res.blocked
+          ? tr('User blocked.', 'यूज़र ब्लॉक किया गया।')
+          : tr('User unblocked.', 'यूज़र अनब्लॉक किया गया।')
+      );
       void loadData(true);
     } catch (err) {
-      showToast(extractApiError(err, 'Failed to update block setting.'));
+      notify(extractApiError(err, 'Failed to update block setting.'), 'err');
     }
   };
 
   const handleShareProfile = async () => {
     if (!profile) return;
+    triggerLightHaptic();
     const handle = profile.username || profile.id;
     const url = ORIGIN_BASE ? `${ORIGIN_BASE}/u/${handle}` : '';
     try {
@@ -465,109 +430,19 @@ export default function UserProfileScreen() {
           ? `Follow ${profile.name} on MaidanLive\n${url}`
           : `Follow ${profile.name} on MaidanLive`,
       });
-    } catch {
-      // Dismissed
-    }
+    } catch {}
   };
 
-  const handleToggleLike = async (postId: string) => {
-    if (!currentUser) {
-      showToast('Sign in to like updates.');
-      return;
-    }
-    try {
-      const res = await communityApi.toggleLike(postId);
-      setPosts((prev) =>
-        prev.map((p) =>
-          p.id === postId ? { ...p, likedByMe: res.liked, likesCount: res.likesCount } : p
-        )
-      );
-    } catch (err) {
-      showToast(extractApiError(err, 'Could not update like.'));
-    }
-  };
-
-  const handleToggleBookmark = async (postId: string) => {
-    if (!currentUser) {
-      showToast('Sign in to save updates.');
-      return;
-    }
-    try {
-      const res = await communityApi.toggleBookmark(postId);
-      setPosts((prev) =>
-        prev.map((p) =>
-          p.id === postId
-            ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount }
-            : p
-        )
-      );
-      showToast(res.bookmarked ? 'Saved to bookmarks.' : 'Removed from bookmarks.');
-    } catch (err) {
-      showToast(extractApiError(err, 'Could not update bookmark.'));
-    }
-  };
-
-  const handleSharePost = async (post: SocialPostData) => {
-    const url = ORIGIN_BASE ? `${ORIGIN_BASE}/updates/${post.id}` : '';
+  const handleShareHuddle = async (_group: HuddleGroup, huddle: HuddleItem) => {
+    const url = ORIGIN_BASE ? `${ORIGIN_BASE}/updates` : '';
     try {
       await Share.share({
-        title: post.author?.name || 'MaidanLive Update',
-        message: url
-          ? `${post.caption ? `${post.caption}\n` : ''}${url}`
-          : post.caption || 'Check out this update on MaidanLive',
+        title: `${profile?.name || 'MaidanLive'} Huddle`,
+        message:
+          [huddle.caption, url].filter(Boolean).join('\n') ||
+          'MaidanLive Huddle',
       });
-      const res = await communityApi.recordShare(post.id).catch(() => null);
-      if (res) {
-        setPosts((prev) =>
-          prev.map((p) => (p.id === post.id ? { ...p, sharesCount: res.sharesCount } : p))
-        );
-      }
-    } catch {
-      // Dismissed
-    }
-  };
-
-  const handleConfirmDeletePost = async () => {
-    if (!deletePostTarget) return;
-    setDeleting(true);
-    try {
-      await communityApi.deletePost(deletePostTarget.id);
-      const removedId = deletePostTarget.id;
-      setPosts((prev) => prev.filter((p) => p.id !== removedId));
-      setProfile((prev) =>
-        prev ? { ...prev, postsCount: Math.max(0, prev.postsCount - 1) } : prev
-      );
-      setDeletePostTarget(null);
-      showToast('Post deleted.');
-    } catch (err) {
-      showToast(extractApiError(err, 'Unable to delete post.'));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
-  const handleConfirmDeleteReel = async () => {
-    if (!deleteReelTarget) return;
-    setDeleting(true);
-    try {
-      await reelsApi.deleteReel(deleteReelTarget.id);
-      const removedId = deleteReelTarget.id;
-      setSkills((prev) => prev.filter((r) => r.id !== removedId));
-      setProfile((prev) =>
-        prev
-          ? {
-              ...prev,
-              skillsCount: Math.max(0, (prev.skillsCount ?? skills.length) - 1),
-            }
-          : prev
-      );
-      setDeleteReelTarget(null);
-      showToast('Skill video deleted.');
-    } catch (err) {
-      showToast(extractApiError(err, 'Unable to delete skill video.'));
-    } finally {
-      setDeleting(false);
-    }
+    } catch {}
   };
 
   const handleSubmitReport = async () => {
@@ -587,15 +462,21 @@ export default function UserProfileScreen() {
       });
       setReportTarget(null);
       setReportDetails('');
-      showToast('Report submitted. Thank you for helping keep MaidanLive safe.');
+      notify(
+        tr(
+          'Report submitted. Thank you for helping keep MaidanLive safe.',
+          'रिपोर्ट सबमिट की गई। धन्यवाद।'
+        )
+      );
     } catch (err) {
-      showToast(extractApiError(err, 'Could not submit report.'));
+      notify(extractApiError(err, 'Could not submit report.'), 'err');
     } finally {
       setReportBusy(false);
     }
   };
 
   const openSkillVideo = (reel: ReelItem) => {
+    triggerLightHaptic();
     const rid = String(reel?.id || '').trim();
     const creatorId = String(profile?.id || reel?.authorUserId || '').trim();
     if (rid) {
@@ -608,29 +489,52 @@ export default function UserProfileScreen() {
     }
   };
 
-  if (loading) {
+  if (loading || redirectingSelf) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator size="small" color={COLORS.brand} />
-      </View>
+      <SafeAreaView
+        style={[styles.center, { backgroundColor: colors.bg }]}
+        edges={['top']}
+      >
+        <Stack.Screen options={{ headerShown: false }} />
+        <ActivityIndicator size="small" color={colors.brand} />
+      </SafeAreaView>
     );
   }
 
   if (error || !profile) {
     return (
-      <View style={styles.center}>
-        <View style={styles.errorCard}>
-          <Text style={styles.errorTitle}>{error || 'Member Not Found'}</Text>
-          <Pressable onPress={() => void loadData(false)} style={styles.primaryBtn}>
-            <Text style={styles.primaryBtnText}>{tr('Retry', 'पुनः प्रयास')}</Text>
+      <SafeAreaView
+        style={[styles.center, { backgroundColor: colors.bg }]}
+        edges={['top']}
+      >
+        <Stack.Screen options={{ headerShown: false }} />
+        <View
+          style={[
+            styles.errorCard,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.errorTitle, { color: colors.text }]}>
+            {error || tr('Member Not Found', 'सदस्य नहीं मिला')}
+          </Text>
+          <Pressable
+            onPress={() => void loadData(false)}
+            style={[styles.retryBtn, { backgroundColor: colors.brand }]}
+          >
+            <Text style={styles.retryBtnText}>{tr('Retry', 'पुनः प्रयास')}</Text>
           </Pressable>
         </View>
-      </View>
+      </SafeAreaView>
     );
   }
 
+  const isBlocked = Boolean(profile.hasBlockedMe || profile.isBlockedByMe);
+  const canInspectMedia = Boolean(profile.canViewContent && !isBlocked);
   const coverUri = profile.coverPhotoUrl
     ? resolveApiMediaUrl(profile.coverPhotoUrl) || profile.coverPhotoUrl
+    : '';
+  const avatarUri = profile.avatarUrl
+    ? resolveApiMediaUrl(profile.avatarUrl) || profile.avatarUrl
     : '';
   const displaySport =
     profile.favoriteSport ||
@@ -638,438 +542,832 @@ export default function UserProfileScreen() {
     profile.teams?.[0]?.sportType ||
     '';
   const postsCount = Math.max(profile.postsCount || 0, posts.length);
-  const skillsCount = profile.skillsCount ?? skills.length;
+  const isVerified = Boolean(profile.linkedPlayerProfile?.uniquePlayerId);
+
+  const handleTapCover = () => {
+    if (!coverUri) return;
+    triggerLightHaptic();
+    if (!canInspectMedia) {
+      notify(
+        profile.isPrivateProfile
+          ? tr('This account is private.', 'यह अकाउंट प्राइवेट है।')
+          : tr('Profile unavailable.', 'प्रोफ़ाइल उपलब्ध नहीं है।'),
+        'err'
+      );
+      return;
+    }
+    setLightboxState({
+      images: [coverUri],
+      caption: `${profile.name} · ${tr('Cover Photo', 'कवर फ़ोटो')}`,
+    });
+  };
+
+  const handleTapAvatar = () => {
+    triggerLightHaptic();
+    if (!canInspectMedia) {
+      notify(
+        profile.isPrivateProfile
+          ? tr('This account is private.', 'यह अकाउंट प्राइवेट है।')
+          : tr('Profile unavailable.', 'प्रोफ़ाइल उपलब्ध नहीं है।'),
+        'err'
+      );
+      return;
+    }
+    if (activeHuddleGroup) {
+      setAvatarSheetOpen(true);
+      return;
+    }
+    if (avatarUri) {
+      setLightboxState({
+        images: [avatarUri],
+        caption: profile.name,
+      });
+    } else {
+      notify(
+        tr(
+          'No profile picture uploaded yet.',
+          'अभी कोई प्रोफ़ाइल फ़ोटो नहीं लगी है।'
+        )
+      );
+    }
+  };
 
   return (
-    <View style={styles.container}>
-      <Stack.Screen
-        options={{
-          title: profile.username ? `@${profile.username}` : profile.name,
-        }}
-      />
+    <SafeAreaView
+      style={[styles.container, { backgroundColor: colors.bg }]}
+      edges={['top']}
+    >
+      <Stack.Screen options={{ headerShown: false }} />
+
+      {/* UNIFIED TOP BAR */}
+      <View
+        style={[
+          styles.topBar,
+          {
+            backgroundColor: colors.bg,
+            borderBottomColor: isDark
+              ? 'rgba(255,255,255,0.06)'
+              : colors.border,
+          },
+        ]}
+      >
+        <View style={styles.topBarLeft}>
+          <Pressable
+            onPress={() => {
+              triggerLightHaptic();
+              if (router.canGoBack()) {
+                router.back();
+              } else {
+                router.push('/updates' as never);
+              }
+            }}
+            style={styles.topIconBtn}
+            hitSlop={8}
+            accessibilityLabel={tr('Back', 'वापस')}
+          >
+            <ArrowLeft size={22} color={colors.text} strokeWidth={2.2} />
+          </Pressable>
+          <View style={styles.topUsernameRow}>
+            <Text
+              style={[styles.topUsername, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {profile.username || profile.name}
+            </Text>
+            {isVerified ? <BadgeCheck size={17} color="#0095F6" /> : null}
+            {profile.isPrivateProfile ? (
+              <Lock size={14} color={colors.muted} />
+            ) : null}
+          </View>
+        </View>
+
+        <View style={styles.topBarRight}>
+          {currentUser && !profile.hasBlockedMe ? (
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                setMenuOpen(true);
+              }}
+              style={styles.topIconBtn}
+              hitSlop={8}
+              accessibilityLabel={tr('More options', 'और विकल्प')}
+            >
+              <MoreVertical size={22} color={colors.text} strokeWidth={2.2} />
+            </Pressable>
+          ) : null}
+        </View>
+      </View>
 
       <ScrollView
+        showsVerticalScrollIndicator={false}
         contentContainerStyle={styles.scrollContent}
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
             onRefresh={() => void loadData(true)}
-            tintColor={COLORS.brand}
-            colors={[COLORS.brand]}
-            progressBackgroundColor={COLORS.surface}
+            tintColor={colors.brand}
+            colors={[colors.brand]}
+            progressBackgroundColor={colors.surface}
           />
         }
       >
-        {toast ? (
-          <View style={styles.toast}>
-            <Text style={styles.toastText}>{toast}</Text>
-          </View>
-        ) : null}
+        {/* COVER PHOTO BANNER */}
+        <Pressable
+          onPress={handleTapCover}
+          disabled={!coverUri}
+          style={[
+            styles.coverBanner,
+            { backgroundColor: isDark ? '#0F172A' : '#E2E8F0' },
+          ]}
+          accessibilityLabel={tr('Cover photo', 'कवर फ़ोटो')}
+        >
+          {coverUri && canInspectMedia ? (
+            <Image
+              source={{ uri: coverUri }}
+              style={styles.coverImage}
+              resizeMode="cover"
+            />
+          ) : (
+            <View
+              style={[
+                styles.coverFallback,
+                { backgroundColor: isDark ? '#111827' : '#CBD5E1' },
+              ]}
+            >
+              <Svg
+                width={SCREEN_WIDTH}
+                height={COVER_HEIGHT}
+                style={StyleSheet.absoluteFill}
+              >
+                <Defs>
+                  <LinearGradient
+                    id="userCoverGrad"
+                    x1="0%"
+                    y1="0%"
+                    x2="100%"
+                    y2="100%"
+                  >
+                    <Stop
+                      offset="0%"
+                      stopColor={isDark ? '#1E293B' : '#CBD5E1'}
+                    />
+                    <Stop
+                      offset="60%"
+                      stopColor={isDark ? '#0F172A' : '#E2E8F0'}
+                    />
+                    <Stop
+                      offset="100%"
+                      stopColor={isDark ? '#431407' : '#FED7AA'}
+                    />
+                  </LinearGradient>
+                </Defs>
+                <Circle
+                  cx={SCREEN_WIDTH * 0.85}
+                  cy={COVER_HEIGHT * 0.25}
+                  r={120}
+                  fill="url(#userCoverGrad)"
+                  opacity={0.45}
+                />
+              </Svg>
+            </View>
+          )}
+          <View style={styles.coverScrim} />
+        </Pressable>
 
-        {/* Hero Profile Card */}
-        <View style={styles.heroCard}>
-          {/* Cover Banner */}
-          <View style={styles.coverBox}>
-            {coverUri ? (
-              <Image
-                source={{ uri: coverUri }}
-                style={styles.coverImg}
-                resizeMode="cover"
-              />
-            ) : (
-              <View style={styles.coverFallback} />
-            )}
-            <View style={styles.coverScrim} />
-          </View>
-
-          {/* Avatar + Status + Name */}
-          <View style={styles.heroBody}>
-            <View style={styles.avatarRow}>
-              <View style={styles.avatarFrame}>
+        {/* AVATAR (with active Huddle ring) + 3 STATS */}
+        <View style={styles.profileTopSection}>
+          <View style={styles.avatarAndStatsRow}>
+            <Pressable
+              onPress={handleTapAvatar}
+              style={[
+                styles.avatarRingWrap,
+                styles.avatarOverlap,
+                { backgroundColor: colors.bg },
+              ]}
+              accessibilityLabel={tr('Profile picture', 'प्रोफ़ाइल फ़ोटो')}
+            >
+              {activeHuddleGroup && canInspectMedia ? (
+                <Svg
+                  width={AVATAR_RING_SIZE}
+                  height={AVATAR_RING_SIZE}
+                  style={StyleSheet.absoluteFill}
+                >
+                  <Defs>
+                    <LinearGradient
+                      id="userRingGrad"
+                      x1="0%"
+                      y1="100%"
+                      x2="100%"
+                      y2="0%"
+                    >
+                      <Stop offset="0%" stopColor="#FF9E00" />
+                      <Stop offset="45%" stopColor="#FF3D00" />
+                      <Stop offset="78%" stopColor="#EC4899" />
+                      <Stop offset="100%" stopColor="#8B5CF6" />
+                    </LinearGradient>
+                  </Defs>
+                  <Circle
+                    cx={AVATAR_RING_SIZE / 2}
+                    cy={AVATAR_RING_SIZE / 2}
+                    r={AVATAR_RING_SIZE / 2 - 2.5}
+                    stroke="url(#userRingGrad)"
+                    strokeWidth={3}
+                    fill="none"
+                  />
+                </Svg>
+              ) : (
+                <View
+                  style={[
+                    styles.subtleAvatarRing,
+                    {
+                      borderColor: isDark
+                        ? 'rgba(255,255,255,0.18)'
+                        : colors.borderStrong,
+                    },
+                  ]}
+                />
+              )}
+              <View
+                style={[
+                  styles.avatarInnerBorder,
+                  { backgroundColor: colors.bg },
+                ]}
+              >
                 <TeamAvatar
                   name={profile.name}
                   logoUrl={profile.avatarUrl}
-                  size={74}
+                  size={76}
                 />
               </View>
+            </Pressable>
 
-              <View style={styles.heroActions}>
-                {profile.isSelf ? (
-                  <>
-                    <Pressable
-                      onPress={() => setEditOpen(true)}
-                      style={styles.outlineBtn}
-                    >
-                      <Pencil size={14} color={COLORS.brand} />
-                      <Text style={styles.outlineBtnText}>Edit</Text>
-                    </Pressable>
-                    {requests.length > 0 ? (
-                      <Pressable
-                        onPress={() => void openRequestsModal()}
-                        style={styles.requestsBtn}
-                      >
-                        <UserPlus size={14} color={COLORS.white} />
-                        <Text style={styles.requestsBtnText}>{requests.length}</Text>
-                      </Pressable>
-                    ) : null}
-                    <Pressable
-                      onPress={() => void handleShareProfile()}
-                      style={styles.iconSquareBtn}
-                    >
-                      <Share2 size={16} color={COLORS.textPrimary} />
-                    </Pressable>
-                  </>
-                ) : profile.isBlockedByMe ? (
-                  <Pressable
-                    onPress={() => void handleBlockToggle()}
-                    style={styles.outlineBtn}
-                  >
-                    <Text style={styles.outlineBtnText}>Unblock</Text>
-                  </Pressable>
-                ) : !profile.hasBlockedMe ? (
-                  <>
-                    <Pressable
-                      disabled={followBusy}
-                      onPress={() => void handleFollowToggle(false)}
-                      style={[
-                        styles.followBtn,
-                        profile.followStatus === 'ACCEPTED' && styles.followingBtn,
-                        profile.followStatus === 'PENDING' && styles.pendingBtn,
-                        followBusy && { opacity: 0.6 },
-                      ]}
-                    >
-                      {profile.followStatus === 'ACCEPTED' ? (
-                        <>
-                          <UserCheck size={14} color={COLORS.emerald} />
-                          <Text style={styles.followingBtnText}>Following</Text>
-                        </>
-                      ) : profile.followStatus === 'PENDING' ? (
-                        <>
-                          <Clock size={14} color={COLORS.amber} />
-                          <Text style={styles.pendingBtnText}>Requested</Text>
-                        </>
-                      ) : (
-                        <>
-                          <UserPlus size={14} color={COLORS.white} />
-                          <Text style={styles.followBtnText}>
-                            {profile.followsMe ? 'Follow Back' : 'Follow'}
-                          </Text>
-                        </>
-                      )}
-                    </Pressable>
-
-                    {currentUser ? (
-                      <Pressable
-                        onPress={() =>
-                          router.push(`/messages?userId=${encodeURIComponent(profile.id)}`)
-                        }
-                        style={styles.iconSquareBtn}
-                      >
-                        <MessageCircle size={16} color={COLORS.brand} />
-                      </Pressable>
-                    ) : null}
-
-                    <Pressable
-                      onPress={() => void handleShareProfile()}
-                      style={styles.iconSquareBtn}
-                    >
-                      <Share2 size={16} color={COLORS.textPrimary} />
-                    </Pressable>
-
-                    {currentUser ? (
-                      <Pressable
-                        onPress={() => setMenuOpen(true)}
-                        style={styles.iconSquareBtn}
-                      >
-                        <MoreHorizontal size={16} color={COLORS.textSecondary} />
-                      </Pressable>
-                    ) : null}
-                  </>
-                ) : null}
-              </View>
+            <View style={styles.statsRow}>
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  setTab('posts');
+                }}
+                style={styles.statCol}
+              >
+                <Text style={[styles.statNum, { color: colors.text }]}>
+                  {formatCompactCount(postsCount)}
+                </Text>
+                <Text style={[styles.statLabel, { color: colors.textBody }]}>
+                  {tr('Posts', 'पोस्ट')}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  if (!canInspectMedia) return;
+                  triggerLightHaptic();
+                  setListMode('followers');
+                }}
+                style={styles.statCol}
+              >
+                <Text style={[styles.statNum, { color: colors.text }]}>
+                  {formatCompactCount(profile.followersCount)}
+                </Text>
+                <Text style={[styles.statLabel, { color: colors.textBody }]}>
+                  {tr('Followers', 'फ़ॉलोअर्स')}
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  if (!canInspectMedia) return;
+                  triggerLightHaptic();
+                  setListMode('following');
+                }}
+                style={styles.statCol}
+              >
+                <Text style={[styles.statNum, { color: colors.text }]}>
+                  {formatCompactCount(profile.followingCount)}
+                </Text>
+                <Text style={[styles.statLabel, { color: colors.textBody }]}>
+                  {tr('Following', 'फ़ॉलोइंग')}
+                </Text>
+              </Pressable>
             </View>
+          </View>
 
-            <View style={styles.nameBlock}>
-              <View style={styles.nameLine}>
-                <Text style={styles.displayName}>{profile.name}</Text>
-                {profile.isPrivateProfile ? (
-                  <Lock size={14} color={COLORS.textMuted} />
-                ) : null}
-                {profile.linkedPlayerProfile?.uniquePlayerId ? (
-                  <BadgeCheck size={16} color={COLORS.emerald} />
-                ) : null}
-              </View>
-              {profile.username ? (
-                <Text style={styles.handle}>@{profile.username}</Text>
+          {/* IDENTITY / BIO BLOCK */}
+          <View style={styles.bioBlock}>
+            <View style={styles.nameInlineRow}>
+              <Text style={[styles.fullName, { color: colors.text }]}>
+                {profile.name}
+              </Text>
+              {profile.isMutual ? (
+                <View
+                  style={[
+                    styles.relationChip,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(16,185,129,0.16)'
+                        : 'rgba(16,185,129,0.12)',
+                    },
+                  ]}
+                >
+                  <Text style={styles.relationChipEmerald}>
+                    {tr('Mutual', 'म्यूचुअल')}
+                  </Text>
+                </View>
+              ) : profile.followsMe ? (
+                <View
+                  style={[
+                    styles.relationChip,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(255,255,255,0.08)'
+                        : colors.surfaceMuted,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.relationChipMuted,
+                      { color: colors.textBody },
+                    ]}
+                  >
+                    {tr('Follows you', 'आपको फ़ॉलो करते हैं')}
+                  </Text>
+                </View>
               ) : null}
-
-              <View style={styles.chipRow}>
-                {profile.isSelf ? (
-                  <View style={styles.statusChipBrand}>
-                    <Text style={styles.statusChipBrandText}>My Profile</Text>
-                  </View>
-                ) : profile.isMutual ? (
-                  <View style={styles.statusChipEmerald}>
-                    <Text style={styles.statusChipEmeraldText}>Mutual</Text>
-                  </View>
-                ) : profile.followsMe ? (
-                  <View style={styles.statusChipMuted}>
-                    <Text style={styles.statusChipMutedText}>Follows you</Text>
-                  </View>
-                ) : null}
-
+            </View>
+            {profile.bio ? (
+              <Text style={[styles.bioText, { color: colors.textBody }]}>
+                {profile.bio}
+              </Text>
+            ) : null}
+            {displaySport || profile.city ? (
+              <View style={styles.metaInlineRow}>
                 {displaySport ? (
-                  <View style={styles.statusChipMuted}>
-                    <Text style={styles.statusChipMutedText}>{displaySport}</Text>
-                  </View>
+                  <Text style={[styles.metaAccent, { color: colors.brand }]}>
+                    {displaySport}
+                  </Text>
                 ) : null}
-
+                {displaySport && profile.city ? (
+                  <Text style={[styles.metaDot, { color: colors.muted }]}>
+                    ·
+                  </Text>
+                ) : null}
                 {profile.city ? (
                   <Pressable
                     onPress={() => void openLocationInMaps(profile.city)}
-                    style={styles.cityChip}
-                    hitSlop={6}
+                    style={styles.cityRow}
                   >
-                    <MapPin size={11} color={COLORS.textMuted} />
-                    <Text style={[styles.statusChipMutedText, { textDecorationLine: 'underline' }]}>
+                    <MapPin size={12} color={colors.muted} />
+                    <Text style={[styles.metaMuted, { color: colors.muted }]}>
                       {profile.city}
                     </Text>
                   </Pressable>
                 ) : null}
               </View>
-
-              {profile.bio ? <Text style={styles.bio}>{profile.bio}</Text> : null}
-            </View>
-
-            {/* Stats Row */}
-            <View style={styles.statsRow}>
-              <View style={styles.statCell}>
-                <Text style={styles.statVal}>{postsCount}</Text>
-                <Text style={styles.statLbl}>{tr('Updates', 'अपडेट्स')}</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <View style={styles.statCell}>
-                <Text style={styles.statVal}>{skillsCount}</Text>
-                <Text style={styles.statLbl}>{tr('Skills', 'स्किल्स')}</Text>
-              </View>
-              <View style={styles.statDivider} />
-              <Pressable
-                disabled={!profile.canViewContent}
-                onPress={() => void openFollowList('followers')}
-                style={styles.statCell}
-              >
-                <Text style={styles.statVal}>{profile.followersCount}</Text>
-                <Text style={styles.statLbl}>{tr('Followers', 'फ़ॉलोअर्स')}</Text>
-              </Pressable>
-              <View style={styles.statDivider} />
-              <Pressable
-                disabled={!profile.canViewContent}
-                onPress={() => void openFollowList('following')}
-                style={styles.statCell}
-              >
-                <Text style={styles.statVal}>{profile.followingCount}</Text>
-                <Text style={styles.statLbl}>{tr('Following', 'फ़ॉलोइंग')}</Text>
-              </Pressable>
-            </View>
-
-            {/* Linked Verified Player ID */}
+            ) : null}
             {profile.linkedPlayerProfile?.uniquePlayerId ? (
               <Pressable
-                onPress={() =>
-                  router.push(
-                    `/verified-player/${encodeURIComponent(
-                      profile.linkedPlayerProfile!.uniquePlayerId!
-                    )}`
-                  )
-                }
-                style={styles.playerIdCard}
+                onPress={() => {
+                  triggerLightHaptic();
+                  if (profile.linkedPlayerProfile?.id) {
+                    router.push(
+                      `/verified-player/${encodeURIComponent(profile.linkedPlayerProfile.id)}` as never
+                    );
+                  }
+                }}
+                style={styles.linkRow}
               >
-                <BadgeCheck size={18} color={COLORS.emerald} />
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.playerIdEyebrow}>VERIFIED PLAYER ID</Text>
-                  <Text style={styles.playerIdValue}>
-                    {profile.linkedPlayerProfile.uniquePlayerId}
-                  </Text>
-                </View>
-                <Text style={styles.playerIdLink}>View Card</Text>
+                <Link2 size={13} color="#38BDF8" />
+                <Text style={styles.linkText}>
+                  {profile.linkedPlayerProfile.uniquePlayerId}
+                </Text>
               </Pressable>
             ) : null}
+          </View>
 
-            {/* Teams Strip */}
-            {profile.teams && profile.teams.length > 0 ? (
-              <View style={styles.teamsSection}>
-                <Text style={styles.teamsLabel}>{tr('Teams', 'टीमें')}</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.teamsRow}
+          {/* ACTION BUTTONS ROW: Follow | Message | Share icon-only */}
+          {!profile.hasBlockedMe ? (
+            <View style={styles.actionsRow}>
+              {profile.isBlockedByMe ? (
+                <Pressable
+                  onPress={() => void handleBlockToggle()}
+                  style={({ pressed }) => [
+                    styles.secondaryActionBtn,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(255,255,255,0.10)'
+                        : colors.surfaceMuted,
+                      borderColor: isDark
+                        ? 'rgba(255,255,255,0.12)'
+                        : colors.border,
+                    },
+                    pressed && { opacity: 0.85 },
+                  ]}
                 >
-                  {profile.teams.map((tm) => (
+                  <Text
+                    style={[
+                      styles.secondaryActionText,
+                      { color: colors.text },
+                    ]}
+                  >
+                    {tr('Unblock', 'अनब्लॉक')}
+                  </Text>
+                </Pressable>
+              ) : (
+                <>
+                  <Pressable
+                    disabled={followBusy}
+                    onPress={() => void handleFollowToggle(false)}
+                    style={({ pressed }) => [
+                      profile.followStatus === 'ACCEPTED'
+                        ? [
+                            styles.secondaryActionBtn,
+                            {
+                              backgroundColor: isDark
+                                ? 'rgba(255,255,255,0.10)'
+                                : colors.surfaceMuted,
+                              borderColor: isDark
+                                ? 'rgba(255,255,255,0.12)'
+                                : colors.border,
+                            },
+                          ]
+                        : profile.followStatus === 'PENDING'
+                          ? [
+                              styles.secondaryActionBtn,
+                              {
+                                backgroundColor: isDark
+                                  ? 'rgba(245,158,11,0.16)'
+                                  : 'rgba(245,158,11,0.12)',
+                                borderColor: 'rgba(245,158,11,0.35)',
+                              },
+                            ]
+                          : [
+                              styles.primaryActionBtn,
+                              { backgroundColor: '#0095F6' },
+                            ],
+                      followBusy && { opacity: 0.6 },
+                      pressed && { opacity: 0.85 },
+                    ]}
+                  >
+                    {profile.followStatus === 'ACCEPTED' ? (
+                      <View style={styles.btnInnerRow}>
+                        <UserCheck size={14} color="#10B981" />
+                        <Text
+                          style={[
+                            styles.secondaryActionText,
+                            { color: colors.text },
+                          ]}
+                        >
+                          {tr('Following', 'फ़ॉलोइंग')}
+                        </Text>
+                      </View>
+                    ) : profile.followStatus === 'PENDING' ? (
+                      <View style={styles.btnInnerRow}>
+                        <Clock size={14} color="#F59E0B" />
+                        <Text
+                          style={[
+                            styles.secondaryActionText,
+                            { color: '#F59E0B' },
+                          ]}
+                        >
+                          {tr('Requested', 'अनुरोधित')}
+                        </Text>
+                      </View>
+                    ) : (
+                      <View style={styles.btnInnerRow}>
+                        <UserPlus size={14} color="#FFFFFF" />
+                        <Text style={styles.primaryActionText}>
+                          {profile.followsMe
+                            ? tr('Follow Back', 'फ़ॉलो बैक')
+                            : tr('Follow', 'फ़ॉलो')}
+                        </Text>
+                      </View>
+                    )}
+                  </Pressable>
+
+                  {currentUser ? (
                     <Pressable
-                      key={tm.id}
-                      onPress={() => router.push(`/teams/${encodeURIComponent(tm.id)}`)}
-                      style={styles.teamChip}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        router.push(
+                          `/messages?userId=${encodeURIComponent(profile.id)}` as never
+                        );
+                      }}
+                      style={({ pressed }) => [
+                        styles.secondaryActionBtn,
+                        {
+                          backgroundColor: isDark
+                            ? 'rgba(255,255,255,0.10)'
+                            : colors.surfaceMuted,
+                          borderColor: isDark
+                            ? 'rgba(255,255,255,0.12)'
+                            : colors.border,
+                        },
+                        pressed && { opacity: 0.85 },
+                      ]}
                     >
-                      <TeamAvatar name={tm.name} logoUrl={tm.logoUrl} size={24} />
-                      <Text style={styles.teamChipText} numberOfLines={1}>
-                        {tm.name}
+                      <Text
+                        style={[
+                          styles.secondaryActionText,
+                          { color: colors.text },
+                        ]}
+                      >
+                        {tr('Message', 'मैसेज')}
                       </Text>
                     </Pressable>
-                  ))}
-                </ScrollView>
-              </View>
-            ) : null}
+                  ) : null}
 
-            {profile.canViewContent && !profile.hasBlockedMe && !profile.isBlockedByMe ? (
-              <StoryHighlightsRow
-                userId={profile.id}
-                isOwner={Boolean(profile.isSelf)}
-                onAddNew={profile.isSelf ? () => router.push('/story-settings' as never) : undefined}
-              />
-            ) : null}
-          </View>
+                  <Pressable
+                    onPress={() => void handleShareProfile()}
+                    style={({ pressed }) => [
+                      styles.iconSquareBtn,
+                      {
+                        backgroundColor: isDark
+                          ? 'rgba(255,255,255,0.10)'
+                          : colors.surfaceMuted,
+                        borderColor: isDark
+                          ? 'rgba(255,255,255,0.12)'
+                          : colors.border,
+                      },
+                      pressed && { opacity: 0.85 },
+                    ]}
+                    accessibilityLabel={tr(
+                      'Share Profile',
+                      'प्रोफ़ाइल शेयर करें'
+                    )}
+                  >
+                    <Share2 size={18} color={colors.text} strokeWidth={2} />
+                  </Pressable>
+                </>
+              )}
+            </View>
+          ) : null}
+
+          {/* TEAMS CHIPS (real data if any) */}
+          {canInspectMedia && profile.teams && profile.teams.length > 0 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.teamsRow}
+            >
+              {profile.teams.map((tm) => (
+                <Pressable
+                  key={tm.id}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    router.push(`/teams/${encodeURIComponent(tm.id)}` as never);
+                  }}
+                  style={[
+                    styles.teamChip,
+                    {
+                      backgroundColor: isDark
+                        ? 'rgba(255,255,255,0.06)'
+                        : colors.surfaceMuted,
+                      borderColor: isDark
+                        ? 'rgba(255,255,255,0.10)'
+                        : colors.border,
+                    },
+                  ]}
+                >
+                  <TeamAvatar name={tm.name} logoUrl={tm.logoUrl} size={22} />
+                  <Text
+                    style={[styles.teamChipText, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {tm.name}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
         </View>
 
-        {/* Blocked / Private Gates */}
+        {/* STORY HIGHLIGHTS (real backend highlights) */}
+        {canInspectMedia ? (
+          <View style={styles.highlightsWrap}>
+            <StoryHighlightsRow
+              userId={profile.id}
+              isOwner={false}
+              refreshKey={highlightsRefreshKey}
+            />
+          </View>
+        ) : (
+          <View style={{ height: 12 }} />
+        )}
+
+        {/* BLOCKED / PRIVATE GATES */}
         {profile.hasBlockedMe ? (
-          <View style={styles.gateCard}>
-            <Ban size={24} color={COLORS.textMuted} />
-            <Text style={styles.gateTitle}>Profile unavailable</Text>
-            <Text style={styles.gateDesc}>
-              You cannot view this profile or its content.
+          <View
+            style={[
+              styles.gateCard,
+              {
+                borderTopColor: isDark
+                  ? 'rgba(255,255,255,0.08)'
+                  : colors.border,
+              },
+            ]}
+          >
+            <Ban size={30} color={colors.muted} />
+            <Text style={[styles.gateTitle, { color: colors.text }]}>
+              {tr('Profile unavailable', 'प्रोफ़ाइल उपलब्ध नहीं है')}
+            </Text>
+            <Text style={[styles.gateDesc, { color: colors.muted }]}>
+              {tr(
+                'You cannot view this profile or its content.',
+                'आप यह प्रोफ़ाइल या इसका कंटेंट नहीं देख सकते।'
+              )}
             </Text>
           </View>
         ) : profile.isBlockedByMe ? (
-          <View style={styles.gateCard}>
-            <Ban size={24} color={COLORS.live} />
-            <Text style={styles.gateTitle}>You blocked this user</Text>
-            <Text style={styles.gateDesc}>
-              Unblock {profile.name} to view their updates, skills, and teams.
+          <View
+            style={[
+              styles.gateCard,
+              {
+                borderTopColor: isDark
+                  ? 'rgba(255,255,255,0.08)'
+                  : colors.border,
+              },
+            ]}
+          >
+            <Ban size={30} color="#EF4444" />
+            <Text style={[styles.gateTitle, { color: colors.text }]}>
+              {tr('You blocked this user', 'आपने इस यूज़र को ब्लॉक किया है')}
             </Text>
-            <Pressable
-              onPress={() => void handleBlockToggle()}
-              style={styles.outlineBtn}
-            >
-              <Text style={styles.outlineBtnText}>Unblock User</Text>
-            </Pressable>
+            <Text style={[styles.gateDesc, { color: colors.muted }]}>
+              {tr(
+                `Unblock ${profile.name} to view their posts, skills, and teams.`,
+                `${profile.name} की पोस्ट और स्किल्स देखने के लिए अनब्लॉक करें।`
+              )}
+            </Text>
           </View>
         ) : !profile.canViewContent ? (
-          <View style={styles.gateCard}>
-            <Lock size={26} color={COLORS.brand} />
-            <Text style={styles.gateTitle}>This account is private</Text>
-            <Text style={styles.gateDesc}>
-              Follow {profile.username ? `@${profile.username}` : profile.name} to see
-              their updates and skill videos.
+          <View
+            style={[
+              styles.gateCard,
+              {
+                borderTopColor: isDark
+                  ? 'rgba(255,255,255,0.08)'
+                  : colors.border,
+              },
+            ]}
+          >
+            <Lock size={30} color={colors.brand} />
+            <Text style={[styles.gateTitle, { color: colors.text }]}>
+              {tr('This account is private', 'यह अकाउंट प्राइवेट है')}
             </Text>
-            <Pressable
-              disabled={followBusy}
-              onPress={() => void handleFollowToggle(false)}
-              style={[styles.primaryBtn, { marginTop: 4 }]}
-            >
-              <Text style={styles.primaryBtnText}>
-                {profile.followStatus === 'PENDING' ? 'Requested' : 'Follow'}
-              </Text>
-            </Pressable>
+            <Text style={[styles.gateDesc, { color: colors.muted }]}>
+              {tr(
+                `Follow ${profile.username ? `@${profile.username}` : profile.name} to see their posts, skills, and profile photo.`,
+                `${profile.username ? `@${profile.username}` : profile.name} की पोस्ट, स्किल्स और फ़ोटो देखने के लिए फ़ॉलो करें।`
+              )}
+            </Text>
           </View>
         ) : (
           <>
-            {/* Content Tabs */}
-            <View style={styles.tabBar}>
+            {/* 2-TAB CONTENT SWITCHER: Posts | Skills */}
+            <View
+              style={[
+                styles.gridTabBar,
+                {
+                  borderTopColor: isDark
+                    ? 'rgba(255,255,255,0.08)'
+                    : colors.border,
+                  borderBottomColor: isDark
+                    ? 'rgba(255,255,255,0.08)'
+                    : colors.border,
+                },
+              ]}
+            >
               <Pressable
-                onPress={() => setTab('posts')}
-                style={[styles.tabBtn, tab === 'posts' && styles.tabBtnActive]}
+                onPress={() => {
+                  triggerLightHaptic();
+                  setTab('posts');
+                }}
+                style={[
+                  styles.gridTabBtn,
+                  tab === 'posts' && {
+                    borderBottomColor: colors.text,
+                    borderBottomWidth: 2,
+                  },
+                ]}
+                accessibilityLabel={tr('Posts', 'पोस्ट')}
               >
-                <Layers
-                  size={15}
-                  color={tab === 'posts' ? COLORS.brand : COLORS.textSecondary}
+                <Grid3X3
+                  size={21}
+                  color={tab === 'posts' ? colors.text : colors.muted}
+                  strokeWidth={tab === 'posts' ? 2.2 : 1.7}
                 />
-                <Text
-                  style={[styles.tabText, tab === 'posts' && styles.tabTextActive]}
-                >
-                  Updates ({posts.length})
-                </Text>
               </Pressable>
               <Pressable
-                onPress={() => setTab('skills')}
-                style={[styles.tabBtn, tab === 'skills' && styles.tabBtnActive]}
+                onPress={() => {
+                  triggerLightHaptic();
+                  setTab('skills');
+                }}
+                style={[
+                  styles.gridTabBtn,
+                  tab === 'skills' && {
+                    borderBottomColor: colors.text,
+                    borderBottomWidth: 2,
+                  },
+                ]}
+                accessibilityLabel={tr('Skills', 'स्किल्स')}
               >
-                <Film
-                  size={15}
-                  color={tab === 'skills' ? COLORS.brand : COLORS.textSecondary}
+                <Clapperboard
+                  size={21}
+                  color={tab === 'skills' ? colors.text : colors.muted}
+                  strokeWidth={tab === 'skills' ? 2.2 : 1.7}
                 />
-                <Text
-                  style={[styles.tabText, tab === 'skills' && styles.tabTextActive]}
-                >
-                  Skills ({skills.length})
-                </Text>
               </Pressable>
             </View>
 
+            {/* 3-COLUMN REAL DATA GRID */}
             {tab === 'posts' ? (
               posts.length === 0 ? (
-                <View style={styles.emptyCard}>
-                  <Layers size={22} color={COLORS.textMuted} />
-                  <Text style={styles.emptyTitle}>No updates yet</Text>
-                  <Text style={styles.emptyDesc}>
-                    {profile.isSelf
-                      ? 'Share your first update from the Community Updates feed.'
-                      : `${profile.name} hasn't posted any updates yet.`}
+                <View style={styles.gridEmpty}>
+                  <Grid3X3 size={34} color={colors.muted} />
+                  <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                    {tr('No posts yet', 'अभी कोई पोस्ट नहीं है')}
+                  </Text>
+                  <Text style={[styles.emptySub, { color: colors.muted }]}>
+                    {tr(
+                      `${profile.name} hasn't posted any updates yet.`,
+                      `${profile.name} ने अभी कोई पोस्ट नहीं डाली है।`
+                    )}
                   </Text>
                 </View>
               ) : (
-                <View style={styles.postsList}>
-                  {posts.map((post) => (
-                    <CommunityPostCard
-                      key={post.id}
-                      post={post}
-                      currentUserId={currentUser?.id}
-                      onOpenDetail={(p) =>
-                        router.push(`/updates/${encodeURIComponent(p.id)}`)
-                      }
-                      onOpenAuthor={(uid) => {
-                        if (uid !== profile.id) {
-                          router.push(`/users/${encodeURIComponent(uid)}`);
-                        }
-                      }}
-                      onToggleLike={(pid) => void handleToggleLike(pid)}
-                      onToggleBookmark={(pid) => void handleToggleBookmark(pid)}
-                      onOpenComments={(p) =>
-                        router.push(`/updates/${encodeURIComponent(p.id)}`)
-                      }
-                      onShare={(p) => void handleSharePost(p)}
-                      onDelete={
-                        profile.isSelf ? (p) => setDeletePostTarget(p) : undefined
-                      }
-                      onReport={
-                        !profile.isSelf
-                          ? (p) => {
-                              setReportReason(REPORT_REASONS[0]);
-                              setReportDetails('');
-                              setReportTarget({
-                                type: 'post',
-                                id: p.id,
-                                label: 'Report update',
-                              });
-                            }
-                          : undefined
-                      }
-                      onOpenEntity={(route) => router.push(route as never)}
-                    />
-                  ))}
+                <View style={styles.mediaGrid}>
+                  {posts.map((post) => {
+                    const media = Array.isArray(post.mediaItems)
+                      ? post.mediaItems[0]
+                      : undefined;
+                    const rawThumb =
+                      media?.thumbnailUrl ||
+                      (media?.type === 'image' ? media?.url : '') ||
+                      '';
+                    const thumb = rawThumb
+                      ? resolveApiMediaUrl(rawThumb) || rawThumb
+                      : '';
+                    const isVideo = media?.type === 'video';
+                    return (
+                      <Pressable
+                        key={post.id}
+                        onPress={() => {
+                          triggerLightHaptic();
+                          router.push(
+                            `/updates/${encodeURIComponent(post.id)}` as never
+                          );
+                        }}
+                        style={[
+                          styles.gridTile,
+                          {
+                            backgroundColor: isDark
+                              ? '#1E293B'
+                              : colors.surfaceMuted,
+                          },
+                        ]}
+                      >
+                        {thumb ? (
+                          <Image
+                            source={{ uri: thumb }}
+                            style={styles.gridImage}
+                            resizeMode="cover"
+                          />
+                        ) : (
+                          <View style={styles.textTileFill}>
+                            <Text
+                              style={[
+                                styles.textTileCaption,
+                                { color: colors.textBody },
+                              ]}
+                              numberOfLines={4}
+                            >
+                              {post.caption || tr('Post', 'पोस्ट')}
+                            </Text>
+                          </View>
+                        )}
+                        {isVideo ? (
+                          <View style={styles.videoCornerBadge}>
+                            <Clapperboard size={14} color="#FFFFFF" />
+                          </View>
+                        ) : null}
+                      </Pressable>
+                    );
+                  })}
                 </View>
               )
             ) : skills.length === 0 ? (
-              <View style={styles.emptyCard}>
-                <Film size={22} color={COLORS.textMuted} />
-                <Text style={styles.emptyTitle}>No skill videos yet</Text>
-                <Text style={styles.emptyDesc}>
-                  {profile.isSelf
-                    ? 'Your uploaded skill clips will appear here.'
-                    : `${profile.name} hasn't uploaded any skill clips yet.`}
+              <View style={styles.gridEmpty}>
+                <Clapperboard size={34} color={colors.muted} />
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                  {tr('No skills yet', 'अभी कोई स्किल वीडियो नहीं है')}
+                </Text>
+                <Text style={[styles.emptySub, { color: colors.muted }]}>
+                  {tr(
+                    `${profile.name} hasn't uploaded any skill videos yet.`,
+                    `${profile.name} ने अभी कोई स्किल वीडियो अपलोड नहीं किया है।`
+                  )}
                 </Text>
               </View>
             ) : (
-              <View style={styles.skillsGrid}>
+              <View style={styles.mediaGrid}>
                 {skills.map((reel) => {
                   const thumb = reel.thumbnailUrl
                     ? resolveApiMediaUrl(reel.thumbnailUrl) || reel.thumbnailUrl
@@ -1078,50 +1376,28 @@ export default function UserProfileScreen() {
                     <Pressable
                       key={reel.id}
                       onPress={() => openSkillVideo(reel)}
-                      style={styles.skillCard}
+                      style={[
+                        styles.gridTile,
+                        {
+                          backgroundColor: isDark
+                            ? '#1E293B'
+                            : colors.surfaceMuted,
+                        },
+                      ]}
                     >
-                      <View style={styles.skillThumbWrap}>
-                        {thumb ? (
-                          <Image
-                            source={{ uri: thumb }}
-                            style={styles.skillThumb}
-                            resizeMode="cover"
-                          />
-                        ) : (
-                          <View style={[styles.skillThumb, styles.skillPlaceholder]}>
-                            <Film size={24} color={COLORS.textMuted} />
-                          </View>
-                        )}
-                        <View style={styles.skillPlayBadge}>
-                          <Play size={14} color={COLORS.white} />
+                      {thumb ? (
+                        <Image
+                          source={{ uri: thumb }}
+                          style={styles.gridImage}
+                          resizeMode="cover"
+                        />
+                      ) : (
+                        <View style={styles.textTileFill}>
+                          <Play size={22} color={colors.muted} />
                         </View>
-                        {profile.isSelf ? (
-                          <Pressable
-                            onPress={(e) => {
-                              e.stopPropagation();
-                              setDeleteReelTarget(reel);
-                            }}
-                            style={styles.skillDeleteBtn}
-                            hitSlop={6}
-                          >
-                            <Trash2 size={13} color={COLORS.white} />
-                          </Pressable>
-                        ) : null}
-                      </View>
-                      <View style={styles.skillMeta}>
-                        <Text style={styles.skillCaption} numberOfLines={2}>
-                          {reel.caption || reel.skillTag || reel.sportType || 'Skill clip'}
-                        </Text>
-                        <View style={styles.skillStats}>
-                          <View style={styles.skillStatItem}>
-                            <Eye size={11} color={COLORS.textMuted} />
-                            <Text style={styles.skillStatText}>{reel.viewsCount || 0}</Text>
-                          </View>
-                          <View style={styles.skillStatItem}>
-                            <Heart size={11} color={COLORS.textMuted} />
-                            <Text style={styles.skillStatText}>{reel.likesCount || 0}</Text>
-                          </View>
-                        </View>
+                      )}
+                      <View style={styles.videoCornerBadge}>
+                        <Clapperboard size={14} color="#FFFFFF" />
                       </View>
                     </Pressable>
                   );
@@ -1132,174 +1408,59 @@ export default function UserProfileScreen() {
         )}
       </ScrollView>
 
-      {/* Followers / Following Modal */}
-      <Modal
-        visible={Boolean(listMode)}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setListMode(null)}
-      >
-        <Pressable style={styles.backdrop} onPress={() => setListMode(null)}>
-          <Pressable style={styles.modalCard} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {listMode === 'followers' ? 'Followers' : 'Following'}
-              </Text>
-              <Pressable onPress={() => setListMode(null)} hitSlop={8}>
-                <X size={19} color={COLORS.textSecondary} />
-              </Pressable>
-            </View>
-            {listLoading ? (
-              <View style={styles.modalCenter}>
-                <ActivityIndicator size="small" color={COLORS.brand} />
-              </View>
-            ) : listUsers.length === 0 ? (
-              <View style={styles.modalCenter}>
-                <Users size={22} color={COLORS.textMuted} />
-                <Text style={styles.emptyDesc}>
-                  {listMode === 'followers' ? 'No followers yet.' : 'Not following anyone yet.'}
-                </Text>
-              </View>
-            ) : (
-              <ScrollView style={{ maxHeight: 380 }}>
-                {listUsers.map((item) => {
-                  const isSelfItem = currentUser?.id === item.id;
-                  const isFollowingItem =
-                    item.followStatus === 'ACCEPTED' || Boolean(item.isFollowedByMe);
-                  const isPendingItem = item.followStatus === 'PENDING';
-                  return (
-                    <View key={item.id} style={styles.userRow}>
-                      <Pressable
-                        onPress={() => {
-                          setListMode(null);
-                          router.push(`/users/${encodeURIComponent(item.username || item.id)}`);
-                        }}
-                        style={styles.userRowLeft}
-                      >
-                        <TeamAvatar name={item.name} logoUrl={item.avatarUrl} size={40} />
-                        <View style={{ flex: 1 }}>
-                          <Text style={styles.userRowName} numberOfLines={1}>
-                            {item.name}
-                          </Text>
-                          <Text style={styles.userRowSub} numberOfLines={1}>
-                            {item.username ? `@${item.username}` : item.city || item.favoriteSport || ''}
-                          </Text>
-                        </View>
-                      </Pressable>
+      {/* AVATAR ACTION SHEET (View Profile Picture / View Huddle) */}
+      <AvatarActionSheet
+        visible={avatarSheetOpen}
+        displayName={profile.name}
+        hasProfilePhoto={Boolean(avatarUri)}
+        onClose={() => setAvatarSheetOpen(false)}
+        onViewPhoto={() => {
+          if (avatarUri) {
+            setLightboxState({
+              images: [avatarUri],
+              caption: profile.name,
+            });
+          }
+        }}
+        onViewHuddle={() => {
+          if (activeHuddleGroup) {
+            setHuddleViewerOpen(true);
+          }
+        }}
+      />
 
-                      <View style={styles.userRowActions}>
-                        {profile.isSelf && listMode === 'followers' ? (
-                          <Pressable
-                            disabled={listRemoveId === item.id}
-                            onPress={() => void handleRemoveFollower(item)}
-                            style={styles.smallDangerBtn}
-                          >
-                            <UserMinus size={13} color={COLORS.live} />
-                          </Pressable>
-                        ) : null}
+      {/* FULLSCREEN LIGHTBOX (Cover Photo & Profile Picture) */}
+      <MediaLightboxModal
+        visible={Boolean(lightboxState)}
+        images={lightboxState?.images || []}
+        caption={lightboxState?.caption}
+        onClose={() => setLightboxState(null)}
+      />
 
-                        {!isSelfItem ? (
-                          <Pressable
-                            disabled={listBusyId === item.id}
-                            onPress={() => void handleToggleListFollow(item)}
-                            style={[
-                              styles.smallFollowBtn,
-                              isFollowingItem && styles.smallFollowingBtn,
-                              isPendingItem && styles.smallPendingBtn,
-                            ]}
-                          >
-                            <Text
-                              style={[
-                                styles.smallFollowText,
-                                isFollowingItem && { color: COLORS.textPrimary },
-                                isPendingItem && { color: COLORS.amber },
-                              ]}
-                            >
-                              {isFollowingItem
-                                ? 'Following'
-                                : isPendingItem
-                                  ? 'Requested'
-                                  : 'Follow'}
-                            </Text>
-                          </Pressable>
-                        ) : null}
-                      </View>
-                    </View>
-                  );
-                })}
-              </ScrollView>
-            )}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {/* ACTIVE HUDDLE VIEWER */}
+      <HuddleStoryViewerModal
+        visible={huddleViewerOpen}
+        groups={activeHuddleGroup ? [activeHuddleGroup] : []}
+        standaloneGroup={activeHuddleGroup}
+        initialGroupIdx={null}
+        currentUserId={currentUser?.id}
+        isDark={isDark}
+        onClose={() => setHuddleViewerOpen(false)}
+        onDeleteHuddle={() => {}}
+        onOpenViewers={() => {}}
+        onShareHuddle={(g, h) => void handleShareHuddle(g, h)}
+        onRefetchHuddles={() => void loadHuddleForUser(profile.id)}
+        onNotice={(type, msg) => notify(msg, type)}
+      />
 
-      {/* Follow Requests Modal */}
-      <Modal
-        visible={requestsOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setRequestsOpen(false)}
-      >
-        <Pressable style={styles.backdrop} onPress={() => setRequestsOpen(false)}>
-          <Pressable style={styles.modalCard} onPress={() => {}}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Follow Requests</Text>
-              <Pressable onPress={() => setRequestsOpen(false)} hitSlop={8}>
-                <X size={19} color={COLORS.textSecondary} />
-              </Pressable>
-            </View>
-            {requestsLoading ? (
-              <View style={styles.modalCenter}>
-                <ActivityIndicator size="small" color={COLORS.brand} />
-              </View>
-            ) : requests.length === 0 ? (
-              <View style={styles.modalCenter}>
-                <Text style={styles.emptyDesc}>No pending follow requests.</Text>
-              </View>
-            ) : (
-              <ScrollView style={{ maxHeight: 360 }}>
-                {requests.map((req) => (
-                  <View key={req.userId} style={styles.userRow}>
-                    <Pressable
-                      onPress={() => {
-                        setRequestsOpen(false);
-                        router.push(`/users/${encodeURIComponent(req.username || req.userId)}`);
-                      }}
-                      style={styles.userRowLeft}
-                    >
-                      <TeamAvatar name={req.name} logoUrl={req.avatarUrl} size={40} />
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.userRowName} numberOfLines={1}>
-                          {req.name}
-                        </Text>
-                        <Text style={styles.userRowSub} numberOfLines={1}>
-                          {req.username ? `@${req.username}` : req.city || req.favoriteSport || ''}
-                        </Text>
-                      </View>
-                    </Pressable>
-                    <View style={styles.userRowActions}>
-                      <Pressable
-                        disabled={requestBusyId === req.userId}
-                        onPress={() => void handleRespondRequest(req, 'ACCEPT')}
-                        style={styles.acceptBtn}
-                      >
-                        <Check size={14} color={COLORS.white} />
-                      </Pressable>
-                      <Pressable
-                        disabled={requestBusyId === req.userId}
-                        onPress={() => void handleRespondRequest(req, 'REJECT')}
-                        style={styles.smallDangerBtn}
-                      >
-                        <X size={14} color={COLORS.live} />
-                      </Pressable>
-                    </View>
-                  </View>
-                ))}
-              </ScrollView>
-            )}
-          </Pressable>
-        </Pressable>
-      </Modal>
+      {/* FOLLOWERS / FOLLOWING MODAL */}
+      <FollowListModal
+        mode={listMode}
+        userId={profile.id}
+        currentUserId={currentUser?.id}
+        isSelf={false}
+        onClose={() => setListMode(null)}
+      />
 
       {/* Unfollow confirmation */}
       <Modal
@@ -1308,23 +1469,42 @@ export default function UserProfileScreen() {
         animationType="fade"
         onRequestClose={() => setUnfollowOpen(false)}
       >
-        <Pressable style={styles.backdrop} onPress={() => setUnfollowOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <Text style={styles.sheetHeading}>
-              Unfollow {profile.username ? `@${profile.username}` : profile.name}?
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => setUnfollowOpen(false)}
+        >
+          <Pressable
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: isDark ? '#111827' : colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={() => {}}
+          >
+            <Text style={[styles.sheetHeading, { color: colors.muted }]}>
+              {tr(
+                `Unfollow ${profile.username ? `@${profile.username}` : profile.name}?`,
+                `${profile.username ? `@${profile.username}` : profile.name} को अनफ़ॉलो करें?`
+              )}
             </Text>
             <Pressable
               onPress={() => void handleFollowToggle(true)}
-              style={styles.sheetRow}
+              style={[styles.sheetRow, { borderBottomColor: colors.border }]}
             >
-              <UserMinus size={18} color={COLORS.live} />
-              <Text style={[styles.sheetRowText, { color: COLORS.live }]}>Unfollow</Text>
+              <UserMinus size={18} color="#EF4444" />
+              <Text style={[styles.sheetRowText, { color: '#EF4444' }]}>
+                {tr('Unfollow', 'अनफ़ॉलो')}
+              </Text>
             </Pressable>
             <Pressable
               onPress={() => setUnfollowOpen(false)}
               style={[styles.sheetRow, { borderBottomWidth: 0 }]}
             >
-              <Text style={styles.sheetRowText}>Cancel</Text>
+              <Text style={[styles.sheetRowText, { color: colors.text }]}>
+                {tr('Cancel', 'रद्द करें')}
+              </Text>
             </Pressable>
           </Pressable>
         </Pressable>
@@ -1337,23 +1517,42 @@ export default function UserProfileScreen() {
         animationType="fade"
         onRequestClose={() => setCancelRequestOpen(false)}
       >
-        <Pressable style={styles.backdrop} onPress={() => setCancelRequestOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <Text style={styles.sheetHeading}>
-              Cancel request to {profile.username ? `@${profile.username}` : profile.name}?
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => setCancelRequestOpen(false)}
+        >
+          <Pressable
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: isDark ? '#111827' : colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={() => {}}
+          >
+            <Text style={[styles.sheetHeading, { color: colors.muted }]}>
+              {tr(
+                `Cancel request to ${profile.username ? `@${profile.username}` : profile.name}?`,
+                `${profile.username ? `@${profile.username}` : profile.name} को भेजा अनुरोध रद्द करें?`
+              )}
             </Text>
             <Pressable
               onPress={() => void handleFollowToggle(true)}
-              style={[styles.sheetRow, { minHeight: 48 }]}
+              style={[styles.sheetRow, { borderBottomColor: colors.border }]}
             >
-              <UserMinus size={18} color={COLORS.live} />
-              <Text style={[styles.sheetRowText, { color: COLORS.live }]}>Cancel Request</Text>
+              <UserMinus size={18} color="#EF4444" />
+              <Text style={[styles.sheetRowText, { color: '#EF4444' }]}>
+                {tr('Cancel Request', 'अनुरोध रद्द करें')}
+              </Text>
             </Pressable>
             <Pressable
               onPress={() => setCancelRequestOpen(false)}
-              style={[styles.sheetRow, { borderBottomWidth: 0, minHeight: 48 }]}
+              style={[styles.sheetRow, { borderBottomWidth: 0 }]}
             >
-              <Text style={styles.sheetRowText}>Keep Request</Text>
+              <Text style={[styles.sheetRowText, { color: colors.text }]}>
+                {tr('Keep Request', 'अनुरोध रखें')}
+              </Text>
             </Pressable>
           </Pressable>
         </Pressable>
@@ -1367,15 +1566,29 @@ export default function UserProfileScreen() {
         onRequestClose={() => setMenuOpen(false)}
       >
         <Pressable style={styles.backdrop} onPress={() => setMenuOpen(false)}>
-          <Pressable style={styles.sheet} onPress={() => {}}>
-            <Pressable onPress={() => void handleMuteToggle()} style={styles.sheetRow}>
+          <Pressable
+            style={[
+              styles.sheet,
+              {
+                backgroundColor: isDark ? '#111827' : colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={() => {}}
+          >
+            <Pressable
+              onPress={() => void handleMuteToggle()}
+              style={[styles.sheetRow, { borderBottomColor: colors.border }]}
+            >
               {profile.isMutedByMe ? (
-                <Volume2 size={18} color={COLORS.emerald} />
+                <Volume2 size={18} color="#10B981" />
               ) : (
-                <VolumeX size={18} color={COLORS.textSecondary} />
+                <VolumeX size={18} color={colors.muted} />
               )}
-              <Text style={styles.sheetRowText}>
-                {profile.isMutedByMe ? 'Unmute Updates' : 'Mute Updates'}
+              <Text style={[styles.sheetRowText, { color: colors.text }]}>
+                {profile.isMutedByMe
+                  ? tr('Unmute Updates', 'अपडेट अनम्यूट करें')
+                  : tr('Mute Updates', 'अपडेट म्यूट करें')}
               </Text>
             </Pressable>
             <Pressable
@@ -1386,73 +1599,30 @@ export default function UserProfileScreen() {
                 setReportTarget({
                   type: 'user',
                   id: profile.id,
-                  label: `Report ${profile.name}`,
+                  label: tr(
+                    `Report ${profile.name}`,
+                    `${profile.name} को रिपोर्ट करें`
+                  ),
                 });
               }}
-              style={styles.sheetRow}
+              style={[styles.sheetRow, { borderBottomColor: colors.border }]}
             >
-              <Flag size={18} color={COLORS.amber} />
-              <Text style={styles.sheetRowText}>Report User</Text>
+              <Flag size={18} color="#F59E0B" />
+              <Text style={[styles.sheetRowText, { color: colors.text }]}>
+                {tr('Report User', 'यूज़र रिपोर्ट करें')}
+              </Text>
             </Pressable>
             <Pressable
               onPress={() => void handleBlockToggle()}
               style={[styles.sheetRow, { borderBottomWidth: 0 }]}
             >
-              <Ban size={18} color={COLORS.live} />
-              <Text style={[styles.sheetRowText, { color: COLORS.live }]}>
-                {profile.isBlockedByMe ? 'Unblock User' : 'Block User'}
+              <Ban size={18} color="#EF4444" />
+              <Text style={[styles.sheetRowText, { color: '#EF4444' }]}>
+                {profile.isBlockedByMe
+                  ? tr('Unblock User', 'यूज़र अनब्लॉक करें')
+                  : tr('Block User', 'यूज़र ब्लॉक करें')}
               </Text>
             </Pressable>
-          </Pressable>
-        </Pressable>
-      </Modal>
-
-      {/* Delete Confirm Modal */}
-      <Modal
-        visible={Boolean(deletePostTarget || deleteReelTarget)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => {
-          setDeletePostTarget(null);
-          setDeleteReelTarget(null);
-        }}
-      >
-        <Pressable
-          style={styles.backdrop}
-          onPress={() => {
-            setDeletePostTarget(null);
-            setDeleteReelTarget(null);
-          }}
-        >
-          <Pressable style={styles.modalCard} onPress={() => {}}>
-            <Text style={styles.modalTitle}>
-              {deletePostTarget ? 'Delete this update?' : 'Delete this skill video?'}
-            </Text>
-            <Text style={styles.emptyDesc}>This action cannot be undone.</Text>
-            <View style={styles.modalBtnRow}>
-              <Pressable
-                onPress={() => {
-                  setDeletePostTarget(null);
-                  setDeleteReelTarget(null);
-                }}
-                style={[styles.outlineBtn, { flex: 1 }]}
-              >
-                <Text style={styles.outlineBtnText}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                disabled={deleting}
-                onPress={() =>
-                  deletePostTarget
-                    ? void handleConfirmDeletePost()
-                    : void handleConfirmDeleteReel()
-                }
-                style={[styles.dangerBtn, { flex: 1 }]}
-              >
-                <Text style={styles.primaryBtnText}>
-                  {deleting ? 'Deleting...' : 'Delete'}
-                </Text>
-              </Pressable>
-            </View>
           </Pressable>
         </Pressable>
       </Modal>
@@ -1464,14 +1634,26 @@ export default function UserProfileScreen() {
         animationType="slide"
         onRequestClose={() => setReportTarget(null)}
       >
-        <Pressable style={styles.backdrop} onPress={() => setReportTarget(null)}>
-          <Pressable style={styles.modalCard} onPress={() => {}}>
+        <Pressable
+          style={styles.backdrop}
+          onPress={() => setReportTarget(null)}
+        >
+          <Pressable
+            style={[
+              styles.modalCard,
+              {
+                backgroundColor: isDark ? '#111827' : colors.surface,
+                borderColor: colors.border,
+              },
+            ]}
+            onPress={() => {}}
+          >
             <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>
-                {reportTarget?.label || 'Submit Report'}
+              <Text style={[styles.modalTitle, { color: colors.text }]}>
+                {reportTarget?.label || tr('Submit Report', 'रिपोर्ट सबमिट करें')}
               </Text>
               <Pressable onPress={() => setReportTarget(null)} hitSlop={8}>
-                <X size={19} color={COLORS.textSecondary} />
+                <X size={19} color={colors.muted} />
               </Pressable>
             </View>
             <View style={styles.reasonList}>
@@ -1481,13 +1663,25 @@ export default function UserProfileScreen() {
                   onPress={() => setReportReason(r)}
                   style={[
                     styles.reasonChip,
-                    reportReason === r && styles.reasonChipActive,
+                    {
+                      borderColor:
+                        reportReason === r ? colors.brand : colors.border,
+                      backgroundColor:
+                        reportReason === r
+                          ? isDark
+                            ? 'rgba(249,115,22,0.16)'
+                            : 'rgba(249,115,22,0.10)'
+                          : 'transparent',
+                    },
                   ]}
                 >
                   <Text
                     style={[
                       styles.reasonText,
-                      reportReason === r && { color: COLORS.brand },
+                      {
+                        color:
+                          reportReason === r ? colors.brand : colors.textBody,
+                      },
                     ]}
                   >
                     {r}
@@ -1498,50 +1692,39 @@ export default function UserProfileScreen() {
             <TextInput
               value={reportDetails}
               onChangeText={setReportDetails}
-              placeholder="Optional details..."
-              placeholderTextColor={COLORS.textMuted}
+              placeholder={tr('Optional details...', 'अतिरिक्त जानकारी...')}
+              placeholderTextColor={colors.muted}
               multiline
-              style={styles.reportInput}
+              style={[
+                styles.reportInput,
+                {
+                  color: colors.text,
+                  borderColor: colors.border,
+                  backgroundColor: isDark
+                    ? 'rgba(255,255,255,0.04)'
+                    : colors.surfaceMuted,
+                },
+              ]}
             />
             <Pressable
               disabled={reportBusy}
               onPress={() => void handleSubmitReport()}
-              style={[styles.primaryBtn, reportBusy && { opacity: 0.6 }]}
+              style={[
+                styles.retryBtn,
+                { backgroundColor: COLORS.brand },
+                reportBusy && { opacity: 0.6 },
+              ]}
             >
-              <Text style={styles.primaryBtnText}>
-                {reportBusy ? 'Submitting...' : 'Submit Report'}
+              <Text style={styles.retryBtnText}>
+                {reportBusy
+                  ? tr('Submitting...', 'सबमिट हो रहा है...')
+                  : tr('Submit Report', 'रिपोर्ट सबमिट करें')}
               </Text>
             </Pressable>
           </Pressable>
         </Pressable>
       </Modal>
-
-      {/* Reuse EditProfileModal on own profile */}
-      {profile.isSelf && currentUser ? (
-        <EditProfileModal
-          visible={editOpen}
-          user={currentUser}
-          onClose={() => setEditOpen(false)}
-          onSaved={(updated) => {
-            setUser(updated);
-            setProfile((prev) =>
-              prev
-                ? {
-                    ...prev,
-                    name: updated.name,
-                    username: updated.username || prev.username,
-                    bio: updated.bio || '',
-                    city: updated.city || '',
-                    favoriteSport: updated.favoriteSport || '',
-                    isPrivateProfile: Boolean(updated.isPrivateProfile),
-                  }
-                : prev
-            );
-            showToast('Profile updated.');
-          }}
-        />
-      ) : null}
-    </View>
+    </SafeAreaView>
   );
 }
 
@@ -1550,670 +1733,373 @@ function useScreenStyles() {
   return useMemo(() => createStyles(COLORS), [COLORS]);
 }
 
-const createStyles = (COLORS: LegacyThemedColors) => StyleSheet.create({
-  center: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-  scrollContent: {
-    padding: 14,
-    paddingBottom: 40,
-    gap: 12,
-  },
-  errorCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 16,
-    padding: 20,
-    alignItems: 'center',
-    gap: 12,
-    width: '100%',
-  },
-  errorTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-    textAlign: 'center',
-  },
-  toast: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.brand,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-  },
-  toastText: {
-    color: COLORS.textPrimary,
-    fontSize: 12.5,
-    fontWeight: '700',
-    textAlign: 'center',
-  },
-  heroCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 20,
-    overflow: 'hidden',
-  },
-  coverBox: {
-    height: 118,
-    width: '100%',
-    position: 'relative',
-    backgroundColor: '#0A1633',
-  },
-  coverImg: {
-    width: '100%',
-    height: '100%',
-  },
-  coverFallback: {
-    flex: 1,
-    backgroundColor: '#102046',
-  },
-  coverScrim: {
-    position: 'absolute',
-    top: 0,
-    right: 0,
-    bottom: 0,
-    left: 0,
-    backgroundColor: 'rgba(6,14,34,0.38)',
-  },
-  heroBody: {
-    paddingHorizontal: 14,
-    paddingBottom: 14,
-    gap: 12,
-  },
-  avatarRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    justifyContent: 'space-between',
-    marginTop: -36,
-    gap: 8,
-  },
-  avatarFrame: {
-    borderRadius: 42,
-    borderWidth: 3,
-    borderColor: COLORS.surface,
-    backgroundColor: COLORS.surface,
-  },
-  heroActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    flexWrap: 'wrap',
-    justifyContent: 'flex-end',
-    paddingBottom: 2,
-  },
-  followBtn: {
-    height: 36,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: COLORS.brand,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  followingBtn: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  pendingBtn: {
-    backgroundColor: 'rgba(245,158,11,0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(245,158,11,0.45)',
-  },
-  followBtnText: {
-    color: COLORS.white,
-    fontSize: 12.5,
-    fontWeight: '800',
-  },
-  followingBtnText: {
-    color: COLORS.textPrimary,
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  pendingBtnText: {
-    color: COLORS.amber,
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  outlineBtn: {
-    height: 36,
-    paddingHorizontal: 13,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  outlineBtnText: {
-    color: COLORS.textPrimary,
-    fontSize: 12.5,
-    fontWeight: '700',
-  },
-  requestsBtn: {
-    height: 36,
-    paddingHorizontal: 11,
-    borderRadius: 10,
-    backgroundColor: COLORS.brand,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  requestsBtnText: {
-    color: COLORS.white,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  iconSquareBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  nameBlock: {
-    gap: 4,
-  },
-  nameLine: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  displayName: {
-    color: COLORS.textPrimary,
-    fontSize: 19,
-    fontWeight: '800',
-    flexShrink: 1,
-  },
-  handle: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  chipRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 4,
-  },
-  statusChipBrand: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: COLORS.brandSoft,
-  },
-  statusChipBrandText: {
-    color: COLORS.brand,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  statusChipEmerald: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: COLORS.emeraldSoft,
-  },
-  statusChipEmeraldText: {
-    color: COLORS.emerald,
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  statusChipMuted: {
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  statusChipMutedText: {
-    color: COLORS.textSecondary,
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  cityChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 9,
-    paddingVertical: 3,
-    borderRadius: 8,
-    backgroundColor: COLORS.surfaceElevated,
-  },
-  bio: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    lineHeight: 19,
-    marginTop: 4,
-  },
-  statsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surfaceMuted,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 13,
-    paddingVertical: 10,
-  },
-  statCell: {
-    flex: 1,
-    alignItems: 'center',
-    gap: 2,
-  },
-  statVal: {
-    color: COLORS.textPrimary,
-    fontSize: 15,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  statLbl: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '600',
-  },
-  statDivider: {
-    width: StyleSheet.hairlineWidth,
-    height: 24,
-    backgroundColor: COLORS.borderStrong,
-  },
-  playerIdCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    backgroundColor: COLORS.emeraldSoft,
-    borderWidth: 1,
-    borderColor: 'rgba(16,185,129,0.4)',
-    borderRadius: 12,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-  },
-  playerIdEyebrow: {
-    color: COLORS.emerald,
-    fontSize: 9.5,
-    fontWeight: '800',
-    letterSpacing: 0.6,
-  },
-  playerIdValue: {
-    color: COLORS.textPrimary,
-    fontSize: 13.5,
-    fontWeight: '800',
-    fontVariant: ['tabular-nums'],
-  },
-  playerIdLink: {
-    color: COLORS.emerald,
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  teamsSection: {
-    gap: 6,
-  },
-  teamsLabel: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontWeight: '800',
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-  },
-  teamsRow: {
-    gap: 8,
-  },
-  teamChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 7,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  teamChipText: {
-    color: COLORS.textPrimary,
-    fontSize: 12.5,
-    fontWeight: '700',
-    maxWidth: 150,
-  },
-  gateCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 16,
-    padding: 26,
-    alignItems: 'center',
-    gap: 8,
-  },
-  gateTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 15.5,
-    fontWeight: '800',
-  },
-  gateDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 12.5,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  tabBar: {
-    flexDirection: 'row',
-    gap: 8,
-  },
-  tabBtn: {
-    flex: 1,
-    height: 42,
-    borderRadius: 12,
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 6,
-  },
-  tabBtnActive: {
-    backgroundColor: COLORS.brandSoft,
-    borderColor: 'rgba(255,107,0,0.55)',
-  },
-  tabText: {
-    color: COLORS.textSecondary,
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  tabTextActive: {
-    color: COLORS.brand,
-  },
-  postsList: {
-    gap: 12,
-  },
-  emptyCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 16,
-    padding: 26,
-    alignItems: 'center',
-    gap: 7,
-  },
-  emptyTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 15,
-    fontWeight: '800',
-  },
-  emptyDesc: {
-    color: COLORS.textSecondary,
-    fontSize: 12.5,
-    textAlign: 'center',
-    lineHeight: 18,
-  },
-  skillsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  skillCard: {
-    width: '48.4%',
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 14,
-    overflow: 'hidden',
-  },
-  skillThumbWrap: {
-    position: 'relative',
-    aspectRatio: 3 / 4,
-    backgroundColor: COLORS.surfaceMuted,
-  },
-  skillThumb: {
-    width: '100%',
-    height: '100%',
-  },
-  skillPlaceholder: {
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  skillPlayBadge: {
-    position: 'absolute',
-    bottom: 8,
-    right: 8,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  skillDeleteBtn: {
-    position: 'absolute',
-    top: 8,
-    right: 8,
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: 'rgba(239,68,68,0.85)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  skillMeta: {
-    padding: 9,
-    gap: 5,
-  },
-  skillCaption: {
-    color: COLORS.textPrimary,
-    fontSize: 12,
-    fontWeight: '700',
-    lineHeight: 16,
-  },
-  skillStats: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  skillStatItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-  },
-  skillStatText: {
-    color: COLORS.textMuted,
-    fontSize: 11,
-    fontVariant: ['tabular-nums'],
-  },
-  primaryBtn: {
-    height: 42,
-    paddingHorizontal: 20,
-    borderRadius: 11,
-    backgroundColor: COLORS.brand,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  dangerBtn: {
-    height: 42,
-    paddingHorizontal: 20,
-    borderRadius: 11,
-    backgroundColor: COLORS.live,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtnText: {
-    color: COLORS.white,
-    fontSize: 13.5,
-    fontWeight: '800',
-  },
-  backdrop: {
-    flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.6)',
-    justifyContent: 'flex-end',
-    padding: 16,
-  },
-  modalCard: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 18,
-    padding: 16,
-    gap: 12,
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-  },
-  modalTitle: {
-    color: COLORS.textPrimary,
-    fontSize: 16,
-    fontWeight: '800',
-  },
-  modalCenter: {
-    paddingVertical: 28,
-    alignItems: 'center',
-    gap: 8,
-  },
-  modalBtnRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 4,
-  },
-  userRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: 10,
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-  },
-  userRowLeft: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  userRowName: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '800',
-  },
-  userRowSub: {
-    color: COLORS.textMuted,
-    fontSize: 11.5,
-  },
-  userRowActions: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  smallFollowBtn: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
-    borderRadius: 8,
-    backgroundColor: COLORS.brand,
-  },
-  smallFollowingBtn: {
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-  },
-  smallPendingBtn: {
-    backgroundColor: 'rgba(245,158,11,0.16)',
-    borderWidth: 1,
-    borderColor: 'rgba(245,158,11,0.45)',
-  },
-  smallFollowText: {
-    color: COLORS.white,
-    fontSize: 11.5,
-    fontWeight: '700',
-  },
-  smallDangerBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: COLORS.liveSoft,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  acceptBtn: {
-    width: 30,
-    height: 30,
-    borderRadius: 8,
-    backgroundColor: COLORS.emerald,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sheet: {
-    backgroundColor: COLORS.surface,
-    borderWidth: 1,
-    borderColor: COLORS.borderStrong,
-    borderRadius: 18,
-    overflow: 'hidden',
-  },
-  sheetHeading: {
-    color: COLORS.textPrimary,
-    fontSize: 14.5,
-    fontWeight: '800',
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-  },
-  sheetRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: COLORS.border,
-  },
-  sheetRowText: {
-    color: COLORS.textPrimary,
-    fontSize: 14,
-    fontWeight: '700',
-  },
-  reasonList: {
-    gap: 7,
-  },
-  reasonChip: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 10,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-  },
-  reasonChipActive: {
-    backgroundColor: COLORS.brandSoft,
-    borderColor: COLORS.brand,
-  },
-  reasonText: {
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    fontWeight: '600',
-  },
-  reportInput: {
-    minHeight: 72,
-    backgroundColor: COLORS.surfaceElevated,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 11,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: COLORS.textPrimary,
-    fontSize: 13,
-    textAlignVertical: 'top',
-  },
-});
+const createStyles = (_COLORS: LegacyThemedColors) =>
+  StyleSheet.create({
+    center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+    container: { flex: 1 },
+    scrollContent: { paddingBottom: 48 },
+
+    topBar: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 10,
+      paddingVertical: 10,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    topBarLeft: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      flex: 1,
+      minWidth: 0,
+    },
+    topUsernameRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      flex: 1,
+      minWidth: 0,
+    },
+    topUsername: {
+      fontSize: 19,
+      fontWeight: '800',
+      letterSpacing: -0.3,
+      flexShrink: 1,
+    },
+    topBarRight: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 2,
+    },
+    topIconBtn: {
+      width: 38,
+      height: 38,
+      borderRadius: 19,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    coverBanner: {
+      width: '100%',
+      height: COVER_HEIGHT,
+      overflow: 'hidden',
+    },
+    coverImage: {
+      width: '100%',
+      height: '100%',
+    },
+    coverFallback: { flex: 1 },
+    coverScrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: 'rgba(0,0,0,0.12)',
+    },
+
+    profileTopSection: {
+      paddingHorizontal: 16,
+      paddingTop: 4,
+      gap: 12,
+    },
+    avatarAndStatsRow: {
+      flexDirection: 'row',
+      alignItems: 'flex-end',
+      gap: 16,
+    },
+    avatarRingWrap: {
+      width: AVATAR_RING_SIZE,
+      height: AVATAR_RING_SIZE,
+      borderRadius: AVATAR_RING_SIZE / 2,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    avatarOverlap: {
+      marginTop: -38,
+    },
+    subtleAvatarRing: {
+      ...StyleSheet.absoluteFillObject,
+      borderRadius: AVATAR_RING_SIZE / 2,
+      borderWidth: 2,
+    },
+    avatarInnerBorder: {
+      width: 82,
+      height: 82,
+      borderRadius: 41,
+      alignItems: 'center',
+      justifyContent: 'center',
+      overflow: 'hidden',
+    },
+    statsRow: {
+      flex: 1,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-around',
+      paddingBottom: 6,
+    },
+    statCol: { alignItems: 'center', gap: 2 },
+    statNum: {
+      fontSize: 18,
+      fontWeight: '800',
+      fontVariant: ['tabular-nums'],
+    },
+    statLabel: { fontSize: 12.5, fontWeight: '500' },
+
+    bioBlock: { gap: 3 },
+    nameInlineRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      flexWrap: 'wrap',
+    },
+    fullName: { fontSize: 14.5, fontWeight: '800' },
+    relationChip: {
+      paddingHorizontal: 7,
+      paddingVertical: 2,
+      borderRadius: 6,
+    },
+    relationChipEmerald: {
+      color: '#10B981',
+      fontSize: 10.5,
+      fontWeight: '700',
+    },
+    relationChipMuted: { fontSize: 10.5, fontWeight: '600' },
+    bioText: { fontSize: 13.5, lineHeight: 19 },
+    metaInlineRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginTop: 2,
+      flexWrap: 'wrap',
+    },
+    metaAccent: { fontSize: 12.5, fontWeight: '700' },
+    metaDot: { fontSize: 12.5, fontWeight: '700' },
+    cityRow: { flexDirection: 'row', alignItems: 'center', gap: 3 },
+    metaMuted: { fontSize: 12.5 },
+    linkRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+      marginTop: 3,
+      alignSelf: 'flex-start',
+    },
+    linkText: { color: '#38BDF8', fontSize: 13, fontWeight: '600' },
+
+    actionsRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 7,
+      marginTop: 2,
+    },
+    btnInnerRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 5,
+    },
+    primaryActionBtn: {
+      flex: 1,
+      height: 36,
+      borderRadius: 9,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    primaryActionText: {
+      color: '#FFFFFF',
+      fontSize: 13.5,
+      fontWeight: '700',
+    },
+    secondaryActionBtn: {
+      flex: 1,
+      height: 36,
+      borderRadius: 9,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    secondaryActionText: { fontSize: 13.5, fontWeight: '700' },
+    iconSquareBtn: {
+      width: 38,
+      height: 36,
+      borderRadius: 9,
+      borderWidth: 1,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    teamsRow: {
+      gap: 8,
+      paddingTop: 2,
+    },
+    teamChip: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      paddingHorizontal: 9,
+      paddingVertical: 5,
+      borderRadius: 10,
+      borderWidth: StyleSheet.hairlineWidth,
+      maxWidth: 170,
+    },
+    teamChipText: {
+      fontSize: 12,
+      fontWeight: '700',
+      flexShrink: 1,
+    },
+
+    highlightsWrap: {
+      paddingHorizontal: 14,
+      paddingTop: 12,
+      paddingBottom: 10,
+    },
+
+    gridTabBar: {
+      flexDirection: 'row',
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    gridTabBtn: {
+      flex: 1,
+      height: 46,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderBottomWidth: 2,
+      borderBottomColor: 'transparent',
+    },
+
+    mediaGrid: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: GRID_GAP,
+      marginTop: GRID_GAP,
+    },
+    gridTile: {
+      width: GRID_TILE_SIZE,
+      height: GRID_TILE_SIZE,
+      overflow: 'hidden',
+    },
+    gridImage: { width: '100%', height: '100%' },
+    textTileFill: {
+      flex: 1,
+      padding: 8,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    textTileCaption: {
+      fontSize: 11.5,
+      lineHeight: 15,
+      textAlign: 'center',
+      fontWeight: '600',
+    },
+    videoCornerBadge: {
+      position: 'absolute',
+      top: 7,
+      right: 7,
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      backgroundColor: 'rgba(0,0,0,0.45)',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+
+    gridEmpty: {
+      paddingVertical: 48,
+      paddingHorizontal: 28,
+      alignItems: 'center',
+      gap: 8,
+    },
+    emptyTitle: { fontSize: 15.5, fontWeight: '800', marginTop: 4 },
+    emptySub: { fontSize: 13, textAlign: 'center', lineHeight: 18 },
+
+    gateCard: {
+      paddingVertical: 48,
+      paddingHorizontal: 28,
+      alignItems: 'center',
+      gap: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
+    },
+    gateTitle: { fontSize: 16, fontWeight: '800', marginTop: 4 },
+    gateDesc: { fontSize: 13, textAlign: 'center', lineHeight: 19 },
+
+    errorCard: {
+      marginHorizontal: 24,
+      padding: 20,
+      borderRadius: 16,
+      borderWidth: 1,
+      alignItems: 'center',
+      gap: 12,
+    },
+    errorTitle: { fontSize: 16, fontWeight: '800', textAlign: 'center' },
+    retryBtn: {
+      paddingHorizontal: 20,
+      height: 40,
+      borderRadius: 10,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    retryBtnText: { color: '#FFFFFF', fontSize: 13.5, fontWeight: '700' },
+
+    backdrop: {
+      flex: 1,
+      backgroundColor: 'rgba(0,0,0,0.58)',
+      justifyContent: 'flex-end',
+    },
+    sheet: {
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      borderWidth: 1,
+      borderBottomWidth: 0,
+      paddingHorizontal: 18,
+      paddingTop: 14,
+      paddingBottom: 28,
+    },
+    sheetHeading: {
+      fontSize: 13,
+      fontWeight: '700',
+      marginBottom: 8,
+      textAlign: 'center',
+    },
+    sheetRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 12,
+      paddingVertical: 14,
+      borderBottomWidth: StyleSheet.hairlineWidth,
+    },
+    sheetRowText: { fontSize: 15, fontWeight: '700' },
+
+    modalCard: {
+      borderTopLeftRadius: 20,
+      borderTopRightRadius: 20,
+      borderWidth: 1,
+      borderBottomWidth: 0,
+      padding: 18,
+      paddingBottom: 28,
+      gap: 12,
+    },
+    modalHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+    },
+    modalTitle: { fontSize: 16, fontWeight: '800' },
+    reasonList: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      gap: 8,
+    },
+    reasonChip: {
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 10,
+      borderWidth: 1,
+    },
+    reasonText: { fontSize: 12.5, fontWeight: '700' },
+    reportInput: {
+      minHeight: 74,
+      borderRadius: 12,
+      borderWidth: 1,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      fontSize: 13.5,
+      textAlignVertical: 'top',
+    },
+  });

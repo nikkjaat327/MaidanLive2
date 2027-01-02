@@ -845,6 +845,8 @@ router.get('/community/posts', optionalAuthenticate, async (req: AuthenticatedRe
     const entityType = sanitizeText(req.query.entityType, 30);
     const entityId = sanitizeText(req.query.entityId, 40);
     const followingOnly = req.query.followingOnly === 'true';
+    const prioritizeFollowing = req.query.prioritizeFollowing === 'true';
+    const includeDiscovery = req.query.includeDiscovery === 'true';
     const savedOnly = req.query.savedOnly === 'true';
     const sortMode = req.query.sort === 'popular' ? 'popular' : 'recent';
     const page = Math.max(1, Number(req.query.page) || 1);
@@ -909,9 +911,9 @@ router.get('/community/posts', optionalAuthenticate, async (req: AuthenticatedRe
       filter._id = { $in: savedPostIds };
     }
 
-    if (followingOnly) {
+    if (followingOnly && !includeDiscovery) {
       if (!viewerId) {
-        res.json({ posts: [], total: 0, page, hasMore: false });
+        res.json({ posts: [], total: 0, page, hasMore: false, followedPostsCount: 0 });
         return;
       }
       const targetAuthors = Array.from(new Set([...acceptedFollowingIds, viewerId]));
@@ -958,16 +960,50 @@ router.get('/community/posts', optionalAuthenticate, async (req: AuthenticatedRe
       return true;
     });
 
-    const total = visiblePosts.length;
+    const shouldPrioritizeFollowing = Boolean(
+      viewerId &&
+        !authorId &&
+        !savedOnly &&
+        (prioritizeFollowing || (followingOnly && includeDiscovery))
+    );
+
+    let orderedPosts = visiblePosts;
+    let followedPostsCount = visiblePosts.length;
+    if (shouldPrioritizeFollowing) {
+      const followedBucket: any[] = [];
+      const discoveryBucket: any[] = [];
+      for (const p of visiblePosts) {
+        const aid = String(p.authorUserId);
+        if (aid === viewerId || acceptedFollowingIds.has(aid)) {
+          followedBucket.push(p);
+        } else {
+          discoveryBucket.push(p);
+        }
+      }
+      followedPostsCount = followedBucket.length;
+      orderedPosts = [...followedBucket, ...discoveryBucket];
+    }
+
+    const total = orderedPosts.length;
     const startIdx = (page - 1) * limit;
-    const slice = visiblePosts.slice(startIdx, startIdx + limit);
+    const slice = orderedPosts.slice(startIdx, startIdx + limit);
     const hydrated = await hydratePosts(slice, viewerId);
+    const responsePosts = shouldPrioritizeFollowing
+      ? hydrated.map((p: any) => {
+          const aid = String(p.authorUserId || p.author?.id || '');
+          const isSuggested = Boolean(
+            aid && aid !== viewerId && !acceptedFollowingIds.has(aid)
+          );
+          return { ...p, isSuggested };
+        })
+      : hydrated;
 
     res.json({
-      posts: hydrated,
+      posts: responsePosts,
       total,
       page,
       hasMore: startIdx + slice.length < total,
+      ...(shouldPrioritizeFollowing ? { followedPostsCount } : {}),
     });
   } catch (err) {
     console.error('[Community] List posts error:', err);

@@ -39,11 +39,8 @@ import {
   MoreVertical,
   Newspaper,
   Play,
-  QrCode,
-  Radio,
+  Share2,
   Shield,
-  Trophy,
-  User,
   UserCheck,
   UserPlus,
   Users,
@@ -55,6 +52,8 @@ import { useToast } from "../../src/context/ToastContext";
 import {
   communityApi,
   type FollowRequestItem,
+  type HuddleGroup,
+  type HuddleItem,
   type SocialPostData,
 } from "../../src/services/communityApi";
 import { reelsApi } from "../../src/services/reelsApi";
@@ -71,6 +70,12 @@ import {
   type LegacyThemedColors,
 } from "../../src/theme/themedPalette";
 import { TeamAvatar } from "../../src/components/home/TeamAvatar";
+import { StoryHighlightsRow } from "../../src/components/community/StoryHighlightsRow";
+import { MediaLightboxModal } from "../../src/components/community/MediaLightboxModal";
+import { HuddleStoryViewerModal } from "../../src/components/community/HuddleStoryViewerModal";
+import { HuddleViewersModal } from "../../src/components/community/HuddleViewersModal";
+import { AvatarActionSheet } from "../../src/components/profile/AvatarActionSheet";
+import { FollowListModal } from "../../src/components/profile/FollowListModal";
 import { EditProfileModal } from "../../src/components/profile/EditProfileModal";
 import { SavedItemsModal } from "../../src/components/profile/SavedItemsModal";
 import { ActiveSessionsModal } from "../../src/components/profile/ActiveSessionsModal";
@@ -90,8 +95,9 @@ const ORIGIN_BASE = (process.env.EXPO_PUBLIC_SOCKET_URL || "")
 const SCREEN_WIDTH = Dimensions.get("window").width;
 const GRID_GAP = 2;
 const GRID_TILE_SIZE = Math.floor((SCREEN_WIDTH - GRID_GAP * 2) / 3);
+const COVER_HEIGHT = 148;
 
-type ContentTab = "posts" | "reels" | "saved";
+type ContentTab = "posts" | "skills" | "saved";
 
 function formatCompactCount(value: number | undefined): string {
   const n = Math.max(0, Number(value || 0));
@@ -99,64 +105,6 @@ function formatCompactCount(value: number | undefined): string {
   if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
   return String(n);
 }
-
-const HIGHLIGHT_SHORTCUTS: Array<{
-  key: string;
-  label: string;
-  labelHi: string;
-  color: string;
-  route: string;
-  Icon: typeof Radio;
-}> = [
-  {
-    key: "live",
-    label: "Live",
-    labelHi: "लाइव",
-    color: "#EF4444",
-    route: "/(tabs)/live",
-    Icon: Radio,
-  },
-  {
-    key: "tournaments",
-    label: "Tournaments",
-    labelHi: "टूर्नामेंट",
-    color: "#F59E0B",
-    route: "/(tabs)/tournaments",
-    Icon: Trophy,
-  },
-  {
-    key: "highlights",
-    label: "Highlights",
-    labelHi: "हाइलाइट्स",
-    color: "#F97316",
-    route: "/replays",
-    Icon: Clapperboard,
-  },
-  {
-    key: "players",
-    label: "Players",
-    labelHi: "खिलाड़ी",
-    color: "#FB923C",
-    route: "/players",
-    Icon: Users,
-  },
-  {
-    key: "teams",
-    label: "Teams",
-    labelHi: "टीमें",
-    color: "#F97316",
-    route: "/teams",
-    Icon: Shield,
-  },
-  {
-    key: "academies",
-    label: "Academies",
-    labelHi: "एकेडमी",
-    color: "#F59E0B",
-    route: "/academies",
-    Icon: GraduationCap,
-  },
-];
 
 export default function ProfileTabScreen() {
   const { COLORS } = useThemedColors();
@@ -168,6 +116,7 @@ export default function ProfileTabScreen() {
 
   const [refreshing, setRefreshing] = useState(false);
   const [contentTab, setContentTab] = useState<ContentTab>("posts");
+  const [highlightsRefreshKey, setHighlightsRefreshKey] = useState(0);
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
@@ -176,6 +125,22 @@ export default function ProfileTabScreen() {
   const [sessionsOpen, setSessionsOpen] = useState(false);
   const [twoFactorOpen, setTwoFactorOpen] = useState(false);
   const [infoDoc, setInfoDoc] = useState<ProfileInfoDocKey>(null);
+  const [followListMode, setFollowListMode] = useState<
+    "followers" | "following" | null
+  >(null);
+
+  // Cover photo / avatar / huddle viewers
+  const [coverPhotoUrl, setCoverPhotoUrl] = useState("");
+  const [avatarSheetOpen, setAvatarSheetOpen] = useState(false);
+  const [lightboxState, setLightboxState] = useState<{
+    images: string[];
+    caption?: string;
+  } | null>(null);
+  const [ownHuddleGroup, setOwnHuddleGroup] = useState<HuddleGroup | null>(
+    null,
+  );
+  const [huddleViewerOpen, setHuddleViewerOpen] = useState(false);
+  const [viewersTarget, setViewersTarget] = useState<HuddleItem | null>(null);
 
   const [savedCount, setSavedCount] = useState(0);
   const [myTeamsCount, setMyTeamsCount] = useState(0);
@@ -210,7 +175,7 @@ export default function ProfileTabScreen() {
 
   const [posts, setPosts] = useState<SocialPostData[]>([]);
   const [postsTotal, setPostsTotal] = useState(0);
-  const [reels, setReels] = useState<ReelItem[]>([]);
+  const [skills, setSkills] = useState<ReelItem[]>([]);
   const [savedPosts, setSavedPosts] = useState<SocialPostData[]>([]);
   const [mediaLoading, setMediaLoading] = useState(false);
   const [profileCounts, setProfileCounts] = useState<{
@@ -218,6 +183,23 @@ export default function ProfileTabScreen() {
     followers: number;
     following: number;
   }>({ posts: 0, followers: 0, following: 0 });
+
+  const loadHuddles = useCallback(async () => {
+    if (!user) return;
+    try {
+      const res = await communityApi.listHuddles();
+      const match =
+        (res.groups || []).find(
+          (g) =>
+            (g.isOwn || g.author?.id === user.id) &&
+            Array.isArray(g.items) &&
+            g.items.length > 0,
+        ) || null;
+      setOwnHuddleGroup(match);
+    } catch {
+      setOwnHuddleGroup(null);
+    }
+  }, [user]);
 
   const loadSummaries = useCallback(async () => {
     if (!user) return;
@@ -227,7 +209,7 @@ export default function ProfileTabScreen() {
       const [
         publicRes,
         myPostsRes,
-        myReelsRes,
+        mySkillsRes,
         savedPostsRes,
         savedAcadRes,
         teamsRes,
@@ -236,6 +218,7 @@ export default function ProfileTabScreen() {
         acadRes,
         reqsRes,
         blockedRes,
+        huddlesRes,
       ] = await Promise.allSettled([
         communityApi.getPublicProfile(handle),
         communityApi.listPosts({ authorId: user.id, limit: 36 }),
@@ -248,6 +231,7 @@ export default function ProfileTabScreen() {
         academiesApi.getMySummary(),
         communityApi.listFollowRequests(),
         communityApi.listBlockedUsers(),
+        communityApi.listHuddles(),
       ]);
 
       const fetchedPosts =
@@ -259,8 +243,8 @@ export default function ProfileTabScreen() {
       setPosts(fetchedPosts);
       setPostsTotal(fetchedPostsTotal);
 
-      if (myReelsRes.status === "fulfilled") {
-        setReels(myReelsRes.value.reels || []);
+      if (mySkillsRes.status === "fulfilled") {
+        setSkills(mySkillsRes.value.reels || []);
       }
 
       const fetchedSaved =
@@ -281,6 +265,9 @@ export default function ProfileTabScreen() {
       setSavedCount(postSavedTotal + acadSaved + teamSaved);
 
       if (publicRes.status === "fulfilled" && publicRes.value) {
+        setCoverPhotoUrl(
+          publicRes.value.coverPhotoUrl || user.coverPhotoUrl || "",
+        );
         setProfileCounts({
           posts: Number(publicRes.value.postsCount ?? fetchedPostsTotal),
           followers: Number(
@@ -291,6 +278,7 @@ export default function ProfileTabScreen() {
           ),
         });
       } else {
+        setCoverPhotoUrl(user.coverPhotoUrl || "");
         setProfileCounts({
           posts: fetchedPostsTotal,
           followers: Number(user.followersCount || 0),
@@ -310,6 +298,19 @@ export default function ProfileTabScreen() {
       }
       if (reqsRes.status === "fulfilled") setFollowRequests(reqsRes.value);
       if (blockedRes.status === "fulfilled") setBlockedUsers(blockedRes.value);
+
+      if (huddlesRes.status === "fulfilled") {
+        const match =
+          (huddlesRes.value.groups || []).find(
+            (g) =>
+              (g.isOwn || g.author?.id === user.id) &&
+              Array.isArray(g.items) &&
+              g.items.length > 0,
+          ) || null;
+        setOwnHuddleGroup(match);
+      } else {
+        setOwnHuddleGroup(null);
+      }
     } finally {
       setMediaLoading(false);
     }
@@ -317,6 +318,7 @@ export default function ProfileTabScreen() {
 
   useEffect(() => {
     if (user) {
+      setCoverPhotoUrl(user.coverPhotoUrl || "");
       void loadSummaries();
     }
   }, [user?.id, loadSummaries]);
@@ -325,6 +327,7 @@ export default function ProfileTabScreen() {
     triggerLightHaptic();
     setRefreshing(true);
     try {
+      setHighlightsRefreshKey((k) => k + 1);
       await Promise.all([refreshProfile(), loadSummaries()]);
     } finally {
       setRefreshing(false);
@@ -342,6 +345,31 @@ export default function ProfileTabScreen() {
         message: url
           ? `Follow ${user.name} on MaidanLive\n${url}`
           : `Follow ${user.name} on MaidanLive`,
+      });
+    } catch {}
+  };
+
+  const handleDeleteHuddle = async (huddleId: string) => {
+    try {
+      await communityApi.deleteHuddle(huddleId);
+      setHuddleViewerOpen(false);
+      showToast(tr("Huddle deleted.", "हडल हटा दिया गया।"), "ok", 2500);
+      await loadHuddles();
+    } catch (err) {
+      showToast(
+        extractApiError(err, "Could not delete huddle."),
+        "err",
+        3000,
+      );
+    }
+  };
+
+  const handleShareHuddle = async (_group: HuddleGroup, huddle: HuddleItem) => {
+    const url = ORIGIN_BASE ? `${ORIGIN_BASE}/updates` : "";
+    try {
+      await Share.share({
+        title: `${user?.name || "MaidanLive"} Huddle`,
+        message: [huddle.caption, url].filter(Boolean).join("\n") || "MaidanLive Huddle",
       });
     } catch {}
   };
@@ -413,6 +441,43 @@ export default function ProfileTabScreen() {
     }
   };
 
+  const resolvedCoverUrl = coverPhotoUrl
+    ? resolveApiMediaUrl(coverPhotoUrl) || coverPhotoUrl
+    : "";
+  const resolvedAvatarUrl = user?.avatarUrl
+    ? resolveApiMediaUrl(user.avatarUrl) || user.avatarUrl
+    : "";
+
+  const handleTapCover = () => {
+    if (!resolvedCoverUrl) return;
+    triggerLightHaptic();
+    setLightboxState({
+      images: [resolvedCoverUrl],
+      caption: user ? `${user.name} · ${tr("Cover Photo", "कवर फ़ोटो")}` : undefined,
+    });
+  };
+
+  const handleTapAvatar = () => {
+    if (!user) return;
+    triggerLightHaptic();
+    if (ownHuddleGroup) {
+      setAvatarSheetOpen(true);
+      return;
+    }
+    if (resolvedAvatarUrl) {
+      setLightboxState({
+        images: [resolvedAvatarUrl],
+        caption: user.name,
+      });
+    } else {
+      showToast(
+        tr("No profile picture uploaded yet.", "अभी कोई प्रोफ़ाइल फ़ोटो नहीं लगी है।"),
+        "ok",
+        2200,
+      );
+    }
+  };
+
   const isVerified = Boolean(
     playerSummary?.hasVerificationBadge || user?.isVerifiedPlayer,
   );
@@ -438,7 +503,7 @@ export default function ProfileTabScreen() {
     >
       {user ? (
         <>
-          {/* TOP BAR (matches attached Instagram-style header) */}
+          {/* TOP BAR */}
           <View
             style={[
               styles.topBar,
@@ -519,46 +584,126 @@ export default function ProfileTabScreen() {
               />
             }
           >
-            {/* AVATAR WITH GRADIENT RING + 3 STATS */}
-            <View style={styles.profileTopSection}>
-              <View style={styles.avatarAndStatsRow}>
-                <Pressable
-                  onPress={() => {
-                    triggerLightHaptic();
-                    router.push(
-                      `/users/${encodeURIComponent(user.username || user.id)}`,
-                    );
-                  }}
-                  style={styles.avatarRingWrap}
+            {/* COVER PHOTO BANNER */}
+            <Pressable
+              onPress={handleTapCover}
+              disabled={!resolvedCoverUrl}
+              style={[
+                styles.coverBanner,
+                {
+                  backgroundColor: isDark ? "#0F172A" : "#E2E8F0",
+                },
+              ]}
+              accessibilityLabel={tr("Cover photo", "कवर फ़ोटो")}
+            >
+              {resolvedCoverUrl ? (
+                <Image
+                  source={{ uri: resolvedCoverUrl }}
+                  style={styles.coverImage}
+                  resizeMode="cover"
+                />
+              ) : (
+                <View
+                  style={[
+                    styles.coverFallback,
+                    {
+                      backgroundColor: isDark ? "#111827" : "#CBD5E1",
+                    },
+                  ]}
                 >
                   <Svg
-                    width={avatarRingSize}
-                    height={avatarRingSize}
+                    width={SCREEN_WIDTH}
+                    height={COVER_HEIGHT}
                     style={StyleSheet.absoluteFill}
                   >
                     <Defs>
                       <LinearGradient
-                        id="profileRingGrad"
+                        id="ownCoverGrad"
                         x1="0%"
-                        y1="100%"
+                        y1="0%"
                         x2="100%"
-                        y2="0%"
+                        y2="100%"
                       >
-                        <Stop offset="0%" stopColor="#FF9E00" />
-                        <Stop offset="45%" stopColor="#FF3D00" />
-                        <Stop offset="78%" stopColor="#EC4899" />
-                        <Stop offset="100%" stopColor="#8B5CF6" />
+                        <Stop
+                          offset="0%"
+                          stopColor={isDark ? "#1E293B" : "#CBD5E1"}
+                        />
+                        <Stop
+                          offset="60%"
+                          stopColor={isDark ? "#0F172A" : "#E2E8F0"}
+                        />
+                        <Stop
+                          offset="100%"
+                          stopColor={isDark ? "#431407" : "#FED7AA"}
+                        />
                       </LinearGradient>
                     </Defs>
                     <Circle
-                      cx={avatarRingSize / 2}
-                      cy={avatarRingSize / 2}
-                      r={avatarRingSize / 2 - 2.5}
-                      stroke="url(#profileRingGrad)"
-                      strokeWidth={3}
-                      fill="none"
+                      cx={SCREEN_WIDTH * 0.85}
+                      cy={COVER_HEIGHT * 0.25}
+                      r={120}
+                      fill="url(#ownCoverGrad)"
+                      opacity={0.45}
                     />
                   </Svg>
+                </View>
+              )}
+              <View style={styles.coverScrim} />
+            </Pressable>
+
+            {/* AVATAR (with active Huddle ring) + 3 STATS */}
+            <View style={styles.profileTopSection}>
+              <View style={styles.avatarAndStatsRow}>
+                <Pressable
+                  onPress={handleTapAvatar}
+                  style={[
+                    styles.avatarRingWrap,
+                    styles.avatarOverlap,
+                    { backgroundColor: colors.bg },
+                  ]}
+                  accessibilityLabel={tr("Profile picture", "प्रोफ़ाइल फ़ोटो")}
+                >
+                  {ownHuddleGroup ? (
+                    <Svg
+                      width={avatarRingSize}
+                      height={avatarRingSize}
+                      style={StyleSheet.absoluteFill}
+                    >
+                      <Defs>
+                        <LinearGradient
+                          id="profileRingGrad"
+                          x1="0%"
+                          y1="100%"
+                          x2="100%"
+                          y2="0%"
+                        >
+                          <Stop offset="0%" stopColor="#FF9E00" />
+                          <Stop offset="45%" stopColor="#FF3D00" />
+                          <Stop offset="78%" stopColor="#EC4899" />
+                          <Stop offset="100%" stopColor="#8B5CF6" />
+                        </LinearGradient>
+                      </Defs>
+                      <Circle
+                        cx={avatarRingSize / 2}
+                        cy={avatarRingSize / 2}
+                        r={avatarRingSize / 2 - 2.5}
+                        stroke="url(#profileRingGrad)"
+                        strokeWidth={3}
+                        fill="none"
+                      />
+                    </Svg>
+                  ) : (
+                    <View
+                      style={[
+                        styles.subtleAvatarRing,
+                        {
+                          borderColor: isDark
+                            ? "rgba(255,255,255,0.18)"
+                            : colors.borderStrong,
+                        },
+                      ]}
+                    />
+                  )}
                   <View
                     style={[
                       styles.avatarInnerBorder,
@@ -591,9 +736,7 @@ export default function ProfileTabScreen() {
                   <Pressable
                     onPress={() => {
                       triggerLightHaptic();
-                      router.push(
-                        `/users/${encodeURIComponent(user.username || user.id)}`,
-                      );
+                      setFollowListMode("followers");
                     }}
                     style={styles.statCol}
                   >
@@ -607,7 +750,7 @@ export default function ProfileTabScreen() {
                   <Pressable
                     onPress={() => {
                       triggerLightHaptic();
-                      router.push("/following" as never);
+                      setFollowListMode("following");
                     }}
                     style={styles.statCol}
                   >
@@ -673,7 +816,7 @@ export default function ProfileTabScreen() {
                 ) : null}
               </View>
 
-              {/* ACTION BUTTONS ROW: Edit Profile | Share | Icon */}
+              {/* ACTION BUTTONS ROW: Edit Profile | My ID | Share icon */}
               <View style={styles.actionsRow}>
                 <Pressable
                   onPress={() => {
@@ -691,7 +834,14 @@ export default function ProfileTabScreen() {
                   </Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => void handleShareProfile()}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    if (playerSummary?.isApproved) {
+                      router.push("/my-player-id" as never);
+                    } else {
+                      router.push("/players/register" as never);
+                    }
+                  }}
                   style={({ pressed }) => [
                     styles.secondaryActionBtn,
                     {
@@ -711,20 +861,11 @@ export default function ProfileTabScreen() {
                       { color: colors.text },
                     ]}
                   >
-                    {tr("Share", "शेयर")}
+                    {tr("My ID", "मेरी आईडी")}
                   </Text>
                 </Pressable>
                 <Pressable
-                  onPress={() => {
-                    triggerLightHaptic();
-                    if (playerSummary?.isApproved) {
-                      router.push("/my-player-id" as never);
-                    } else {
-                      router.push(
-                        `/users/${encodeURIComponent(user.username || user.id)}`,
-                      );
-                    }
-                  }}
+                  onPress={() => void handleShareProfile()}
                   style={({ pressed }) => [
                     styles.iconSquareBtn,
                     {
@@ -737,73 +878,24 @@ export default function ProfileTabScreen() {
                     },
                     pressed && { opacity: 0.85 },
                   ]}
-                  accessibilityLabel={
-                    playerSummary?.isApproved
-                      ? tr("My Player ID", "मेरी प्लेयर आईडी")
-                      : tr("View Public Profile", "पब्लिक प्रोफ़ाइल देखें")
-                  }
+                  accessibilityLabel={tr("Share Profile", "प्रोफ़ाइल शेयर करें")}
                 >
-                  {playerSummary?.isApproved ? (
-                    <QrCode size={18} color={colors.text} strokeWidth={2} />
-                  ) : (
-                    <User size={18} color={colors.text} strokeWidth={2} />
-                  )}
+                  <Share2 size={18} color={colors.text} strokeWidth={2} />
                 </Pressable>
               </View>
             </View>
 
-            {/* CIRCULAR HIGHLIGHTS / SHORTCUTS ROW */}
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.highlightsRow}
-            >
-              {HIGHLIGHT_SHORTCUTS.map(({ key, label, labelHi, color, route, Icon }) => (
-                <Pressable
-                  key={key}
-                  onPress={() => {
-                    triggerLightHaptic();
-                    router.push(route as never);
-                  }}
-                  style={({ pressed }) => [
-                    styles.highlightItem,
-                    pressed && { opacity: 0.78 },
-                  ]}
-                >
-                  <View
-                    style={[
-                      styles.highlightOuterRing,
-                      {
-                        borderColor: isDark
-                          ? "rgba(255,255,255,0.22)"
-                          : colors.borderStrong,
-                      },
-                    ]}
-                  >
-                    <View
-                      style={[
-                        styles.highlightInnerCircle,
-                        {
-                          backgroundColor: isDark
-                            ? "#111827"
-                            : colors.surface,
-                        },
-                      ]}
-                    >
-                      <Icon size={22} color={color} strokeWidth={2.2} />
-                    </View>
-                  </View>
-                  <Text
-                    style={[styles.highlightLabel, { color: colors.text }]}
-                    numberOfLines={1}
-                  >
-                    {tr(label, labelHi)}
-                  </Text>
-                </Pressable>
-              ))}
-            </ScrollView>
+            {/* STORY HIGHLIGHTS (real backend highlights — no shortcuts or mock items) */}
+            <View style={styles.highlightsWrap}>
+              <StoryHighlightsRow
+                userId={user.id}
+                isOwner
+                refreshKey={highlightsRefreshKey}
+                onAddNew={() => router.push("/story-settings" as never)}
+              />
+            </View>
 
-            {/* 3-TAB CONTENT SWITCHER */}
+            {/* 3-TAB CONTENT SWITCHER: Posts | Skills | Saved */}
             <View
               style={[
                 styles.gridTabBar,
@@ -840,21 +932,21 @@ export default function ProfileTabScreen() {
               <Pressable
                 onPress={() => {
                   triggerLightHaptic();
-                  setContentTab("reels");
+                  setContentTab("skills");
                 }}
                 style={[
                   styles.gridTabBtn,
-                  contentTab === "reels" && {
+                  contentTab === "skills" && {
                     borderBottomColor: colors.text,
                     borderBottomWidth: 2,
                   },
                 ]}
-                accessibilityLabel={tr("Highlights & Reels", "रील्स")}
+                accessibilityLabel={tr("Skills", "स्किल्स")}
               >
                 <Clapperboard
                   size={21}
-                  color={contentTab === "reels" ? colors.text : colors.muted}
-                  strokeWidth={contentTab === "reels" ? 2.2 : 1.7}
+                  color={contentTab === "skills" ? colors.text : colors.muted}
+                  strokeWidth={contentTab === "skills" ? 2.2 : 1.7}
                 />
               </Pressable>
               <Pressable
@@ -879,28 +971,31 @@ export default function ProfileTabScreen() {
               </Pressable>
             </View>
 
-            {/* 3-COLUMN MEDIA GRID */}
-            {mediaLoading && posts.length === 0 && reels.length === 0 ? (
+            {/* 3-COLUMN REAL DATA MEDIA GRID */}
+            {mediaLoading &&
+            posts.length === 0 &&
+            skills.length === 0 &&
+            savedPosts.length === 0 ? (
               <View style={styles.gridEmpty}>
                 <ActivityIndicator size="small" color={colors.brand} />
               </View>
-            ) : contentTab === "reels" ? (
-              reels.length === 0 ? (
+            ) : contentTab === "skills" ? (
+              skills.length === 0 ? (
                 <View style={styles.gridEmpty}>
                   <Clapperboard size={34} color={colors.muted} />
                   <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                    {tr("No Reels yet", "अभी कोई रील नहीं है")}
+                    {tr("No skills yet", "अभी कोई स्किल वीडियो नहीं है")}
                   </Text>
                   <Text style={[styles.emptySub, { color: colors.muted }]}>
                     {tr(
-                      "Share your best ground moments as skill reels.",
-                      "मैदान के बेहतरीन पल स्किल रील के रूप में शेयर करें।",
+                      "Share your best ground moments as skill videos.",
+                      "मैदान के बेहतरीन पल स्किल वीडियो के रूप में शेयर करें।",
                     )}
                   </Text>
                 </View>
               ) : (
                 <View style={styles.mediaGrid}>
-                  {reels.map((reel) => {
+                  {skills.map((reel) => {
                     const thumb = reel.thumbnailUrl
                       ? resolveApiMediaUrl(reel.thumbnailUrl) || reel.thumbnailUrl
                       : "";
@@ -1042,6 +1137,74 @@ export default function ProfileTabScreen() {
             )}
           </ScrollView>
 
+          {/* AVATAR ACTION SHEET (View Profile Picture / View Huddle) */}
+          <AvatarActionSheet
+            visible={avatarSheetOpen}
+            displayName={user.name}
+            hasProfilePhoto={Boolean(resolvedAvatarUrl)}
+            onClose={() => setAvatarSheetOpen(false)}
+            onViewPhoto={() => {
+              if (resolvedAvatarUrl) {
+                setLightboxState({
+                  images: [resolvedAvatarUrl],
+                  caption: user.name,
+                });
+              }
+            }}
+            onViewHuddle={() => {
+              if (ownHuddleGroup) {
+                setHuddleViewerOpen(true);
+              }
+            }}
+          />
+
+          {/* FULLSCREEN LIGHTBOX (Cover Photo & Profile Picture) */}
+          <MediaLightboxModal
+            visible={Boolean(lightboxState)}
+            images={lightboxState?.images || []}
+            caption={lightboxState?.caption}
+            onClose={() => setLightboxState(null)}
+          />
+
+          {/* ACTIVE HUDDLE VIEWER */}
+          <HuddleStoryViewerModal
+            visible={huddleViewerOpen}
+            groups={ownHuddleGroup ? [ownHuddleGroup] : []}
+            standaloneGroup={ownHuddleGroup}
+            initialGroupIdx={null}
+            currentUserId={user.id}
+            isDark={isDark}
+            externalPaused={Boolean(viewersTarget)}
+            onClose={() => setHuddleViewerOpen(false)}
+            onDeleteHuddle={handleDeleteHuddle}
+            onOpenViewers={(h) => setViewersTarget(h)}
+            onShareHuddle={(g, h) => void handleShareHuddle(g, h)}
+            onRefetchHuddles={() => void loadHuddles()}
+            onNotice={(type, msg) => showToast(msg, type, 2800)}
+          />
+
+          <HuddleViewersModal
+            visible={Boolean(viewersTarget)}
+            huddleId={viewersTarget?.id || null}
+            viewsCount={Number(viewersTarget?.viewsCount || 0)}
+            onClose={() => setViewersTarget(null)}
+          />
+
+          {/* FOLLOWERS / FOLLOWING MODAL */}
+          <FollowListModal
+            mode={followListMode}
+            userId={user.id}
+            currentUserId={user.id}
+            isSelf
+            onClose={() => setFollowListMode(null)}
+            onCountDelta={(field, delta) => {
+              setProfileCounts((prev) => ({
+                ...prev,
+                [field]: Math.max(0, prev[field] + delta),
+              }));
+            }}
+          />
+
           {/* THREE-DOT SETTINGS & MENU SHEET (holds all organized sections) */}
           <ProfileMenuDrawerModal
             visible={menuOpen}
@@ -1073,6 +1236,9 @@ export default function ProfileTabScreen() {
             onClose={() => setEditOpen(false)}
             onSaved={(updated) => {
               setUser(updated);
+              if (typeof updated.coverPhotoUrl === "string") {
+                setCoverPhotoUrl(updated.coverPhotoUrl);
+              }
               showToast(
                 tr(
                   "Profile updated successfully.",
@@ -1322,21 +1488,47 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       backgroundColor: "#EF4444",
     },
 
+    coverBanner: {
+      width: "100%",
+      height: COVER_HEIGHT,
+      overflow: "hidden",
+    },
+    coverImage: {
+      width: "100%",
+      height: "100%",
+    },
+    coverFallback: {
+      flex: 1,
+    },
+    coverScrim: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "rgba(0,0,0,0.12)",
+    },
+
     profileTopSection: {
       paddingHorizontal: 16,
-      paddingTop: 14,
+      paddingTop: 4,
       gap: 12,
     },
     avatarAndStatsRow: {
       flexDirection: "row",
-      alignItems: "center",
-      gap: 18,
+      alignItems: "flex-end",
+      gap: 16,
     },
     avatarRingWrap: {
       width: 90,
       height: 90,
+      borderRadius: 45,
       alignItems: "center",
       justifyContent: "center",
+    },
+    avatarOverlap: {
+      marginTop: -38,
+    },
+    subtleAvatarRing: {
+      ...StyleSheet.absoluteFillObject,
+      borderRadius: 45,
+      borderWidth: 2,
     },
     avatarInnerBorder: {
       width: 82,
@@ -1351,6 +1543,7 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-around",
+      paddingBottom: 6,
     },
     statCol: {
       alignItems: "center",
@@ -1443,37 +1636,10 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       justifyContent: "center",
     },
 
-    highlightsRow: {
+    highlightsWrap: {
       paddingHorizontal: 14,
-      paddingTop: 18,
-      paddingBottom: 14,
-      gap: 14,
-    },
-    highlightItem: {
-      alignItems: "center",
-      gap: 6,
-      width: 64,
-    },
-    highlightOuterRing: {
-      width: 62,
-      height: 62,
-      borderRadius: 31,
-      borderWidth: 1.5,
-      alignItems: "center",
-      justifyContent: "center",
-      padding: 2,
-    },
-    highlightInnerCircle: {
-      width: "100%",
-      height: "100%",
-      borderRadius: 29,
-      alignItems: "center",
-      justifyContent: "center",
-    },
-    highlightLabel: {
-      fontSize: 11,
-      fontWeight: "600",
-      textAlign: "center",
+      paddingTop: 12,
+      paddingBottom: 10,
     },
 
     gridTabBar: {

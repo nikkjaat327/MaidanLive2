@@ -158,6 +158,7 @@ export interface SocialPostData {
   bookmarkedByMe: boolean;
   approvalStatus?: 'PENDING' | 'APPROVED' | 'REJECTED';
   rejectionReason?: string;
+  isSuggested?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -371,6 +372,7 @@ export interface PostsListResponse {
   total: number;
   page: number;
   hasMore: boolean;
+  followedPostsCount?: number;
 }
 
 export interface GroupInviteLinkPreview {
@@ -509,6 +511,8 @@ export const communityApi = {
     category?: string;
     sportType?: string;
     followingOnly?: boolean;
+    prioritizeFollowing?: boolean;
+    includeDiscovery?: boolean;
     savedOnly?: boolean;
     authorId?: string;
     includePending?: boolean;
@@ -525,6 +529,10 @@ export const communityApi = {
       total: Number(data?.total || 0),
       page: Number(data?.page || 1),
       hasMore: Boolean(data?.hasMore),
+      followedPostsCount:
+        typeof data?.followedPostsCount === 'number'
+          ? data.followedPostsCount
+          : undefined,
     };
   },
 

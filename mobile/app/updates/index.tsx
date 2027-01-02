@@ -274,6 +274,8 @@ export function UpdatesScreenContent() {
         category,
         sportType: sportFilter || undefined,
         followingOnly: tab === 'following',
+        prioritizeFollowing: tab === 'all',
+        includeDiscovery: tab === 'following',
         savedOnly: tab === 'saved',
         sort,
         page: pageParam,
@@ -1660,13 +1662,75 @@ export function UpdatesScreenContent() {
               </View>
             )
           }
-          renderItem={({ item: post }) => (
-            <CommunityPostCard
-              post={post}
-              currentUserId={user?.id}
-              onOpenDetail={(p) => router.push(`/updates/${p.id}` as never)}
-              onOpenAuthor={(uid) => router.push(`/users/${uid}` as never)}
-              onFollowAuthor={(uid) => void handleFollowAuthor(uid)}
+          renderItem={({ item: post, index }) => {
+            const prevPost = index > 0 ? filteredPosts[index - 1] : null;
+            const showSuggestedDivider = Boolean(
+              tab !== 'saved' &&
+                post.isSuggested &&
+                (!prevPost || !prevPost.isSuggested)
+            );
+            const hasFollowedAbove = index > 0;
+            return (
+              <View>
+                {showSuggestedDivider ? (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 10,
+                      paddingHorizontal: 14,
+                      paddingTop: hasFollowedAbove ? 14 : 10,
+                      paddingBottom: 10,
+                      borderTopWidth: hasFollowedAbove ? StyleSheet.hairlineWidth : 0,
+                      borderBottomWidth: StyleSheet.hairlineWidth,
+                      borderColor: colors.border,
+                      backgroundColor: isDark
+                        ? 'rgba(255,255,255,0.03)'
+                        : colors.surfaceMuted,
+                    }}
+                  >
+                    <View
+                      style={{
+                        flex: 1,
+                        height: StyleSheet.hairlineWidth,
+                        backgroundColor: colors.border,
+                      }}
+                    />
+                    <Text
+                      style={{
+                        color: colors.muted,
+                        fontSize: 11.5,
+                        fontWeight: '700',
+                        letterSpacing: 0.2,
+                      }}
+                    >
+                      {hasFollowedAbove
+                        ? tr(
+                            'Suggested from Community',
+                            'कम्युनिटी से सुझाव'
+                          )
+                        : tab === 'following'
+                          ? tr(
+                              'More posts to explore',
+                              'एक्सप्लोर करने के लिए और पोस्ट'
+                            )
+                          : tr('Suggested for you', 'आपके लिए सुझाव')}
+                    </Text>
+                    <View
+                      style={{
+                        flex: 1,
+                        height: StyleSheet.hairlineWidth,
+                        backgroundColor: colors.border,
+                      }}
+                    />
+                  </View>
+                ) : null}
+                <CommunityPostCard
+                  post={post}
+                  currentUserId={user?.id}
+                  onOpenDetail={(p) => router.push(`/updates/${p.id}` as never)}
+                  onOpenAuthor={(uid) => router.push(`/users/${uid}` as never)}
+                  onFollowAuthor={(uid) => void handleFollowAuthor(uid)}
               onToggleLike={(id) => void handleToggleLike(id)}
               onToggleBookmark={(id) => void handleToggleBookmark(id)}
               onOpenComments={(p) => void openComments(p)}
@@ -1720,8 +1784,10 @@ export function UpdatesScreenContent() {
               }}
               onOpenEntity={handleOpenEntity}
               onZoomChange={setIsZoomingPost}
-            />
-          )}
+                />
+              </View>
+            );
+          }}
           ListFooterComponent={
             postsQuery.hasNextPage ? (
               <Pressable
