@@ -18,6 +18,7 @@ import {
   ImagePlus,
   Loader2,
   Lock,
+  Mic,
   Music,
   Pencil,
   Plus,
@@ -30,10 +31,13 @@ import {
   SlidersHorizontal,
   Smile,
   Sparkles,
+  Square,
   Trash2,
   Type,
   Undo2,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -374,6 +378,16 @@ export function CreateHuddleModal({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [storySettingsOpen, setStorySettingsOpen] = useState(false);
 
+  // Video audio mute/unmute + user custom audio/voiceover
+  const [muteOriginalAudio, setMuteOriginalAudio] = useState(false);
+  const [customAudioFile, setCustomAudioFile] = useState<File | null>(null);
+  const [customAudioDuration, setCustomAudioDuration] = useState<number>(0);
+  const [isRecordingAudio, setIsRecordingAudio] = useState(false);
+  const audioRecorderRef = useRef<MediaRecorder | null>(null);
+  const audioChunksRef = useRef<BlobPart[]>([]);
+  const audioRecordStartRef = useRef<number>(0);
+  const customAudioInputRef = useRef<HTMLInputElement | null>(null);
+
   // Story metadata
   const [caption, setCaption] = useState('');
   const [cardText, setCardText] = useState('');
@@ -655,6 +669,18 @@ export function CreateHuddleModal({
     setPrivacy('public');
     setTeamId('');
     setPendingTrimFile(null);
+    setMuteOriginalAudio(false);
+    setCustomAudioFile(null);
+    setCustomAudioDuration(0);
+    setIsRecordingAudio(false);
+    if (audioRecorderRef.current && audioRecorderRef.current.state !== 'inactive') {
+      try {
+        audioRecorderRef.current.stop();
+      } catch {
+        // ignore
+      }
+    }
+    audioRecorderRef.current = null;
     setUploadProgress(null);
     setError(null);
     socialLoadedRef.current = false;
@@ -894,9 +920,61 @@ export function CreateHuddleModal({
   }
 
   function triggerMusicComingSoon() {
+    if (mode === 'video') {
+      setMuteOriginalAudio((prev) => !prev);
+      return;
+    }
     setMusicToast(true);
     if (musicTimerRef.current) window.clearTimeout(musicTimerRef.current);
     musicTimerRef.current = window.setTimeout(() => setMusicToast(false), 2200);
+  }
+
+  async function toggleCustomAudioRecording() {
+    if (isRecordingAudio && audioRecorderRef.current) {
+      try {
+        audioRecorderRef.current.stop();
+      } catch {
+        setIsRecordingAudio(false);
+      }
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const preferredMime =
+        typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported('audio/webm')
+          ? 'audio/webm'
+          : '';
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      audioRecordStartRef.current = Date.now();
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) audioChunksRef.current.push(ev.data);
+      };
+      recorder.onstop = () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const mime = recorder.mimeType || 'audio/webm';
+        const ext = mime.includes('mp4') ? 'm4a' : 'webm';
+        const blob = new Blob(audioChunksRef.current, { type: mime });
+        if (blob.size > 0) {
+          const sec = Math.max(1, Math.min(60, (Date.now() - audioRecordStartRef.current) / 1000));
+          const file = new File([blob], `huddle-voice-${Date.now()}.${ext}`, { type: mime });
+          setCustomAudioFile(file);
+          setCustomAudioDuration(Number(sec.toFixed(1)));
+          setMuteOriginalAudio(true);
+        }
+        setIsRecordingAudio(false);
+        audioRecorderRef.current = null;
+      };
+      audioRecorderRef.current = recorder;
+      setMuteOriginalAudio(true);
+      setIsRecordingAudio(true);
+      recorder.start();
+    } catch {
+      setError('Microphone permission is required to record custom audio.');
+      setIsRecordingAudio(false);
+    }
   }
 
   function showMentionNotice(name: string) {
@@ -2328,6 +2406,18 @@ export function CreateHuddleModal({
             ? reshareSource.aspectRatio || deriveAspectRatio(uploadedWidth, uploadedHeight)
             : '9:16';
 
+      let uploadedAudioUrl: string | undefined;
+      let uploadedAudioPublicId: string | undefined;
+      if (customAudioFile) {
+        const audioRes = await communityService.uploadMedia(
+          customAudioFile,
+          'chat_audio',
+          customAudioDuration || undefined
+        );
+        uploadedAudioUrl = audioRes.url;
+        uploadedAudioPublicId = audioRes.publicId;
+      }
+
       const created = await communityService.createHuddle({
         mediaType: effectiveMediaType,
         mediaUrl: uploadedUrl,
@@ -2337,6 +2427,9 @@ export function CreateHuddleModal({
         mediaWidth: uploadedWidth,
         mediaHeight: uploadedHeight,
         aspectRatio,
+        muteOriginalAudio: effectiveMediaType === 'video' ? muteOriginalAudio : false,
+        audioUrl: uploadedAudioUrl,
+        audioPublicId: uploadedAudioPublicId,
         caption: caption.trim(),
         textCard: effectiveMediaType === 'text' ? { text: cardText.trim() || 'Huddle', bgStyle } : undefined,
         sportType,
@@ -2733,7 +2826,7 @@ export function CreateHuddleModal({
                             src={pendingPreviewUrl}
                             autoPlay
                             loop
-                            muted
+                            muted={muteOriginalAudio}
                             playsInline
                             style={{ filter: combinedCssFilter }}
                             className="w-full h-full object-cover"
@@ -2806,7 +2899,7 @@ export function CreateHuddleModal({
                       src={pendingPreviewUrl}
                       autoPlay
                       loop
-                      muted
+                      muted={muteOriginalAudio}
                       playsInline
                       style={{ filter: combinedCssFilter }}
                       className="w-full h-full object-cover rounded-[24px] shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
@@ -2821,6 +2914,82 @@ export function CreateHuddleModal({
                     className="w-full h-full object-cover rounded-[24px] shadow-[0_20px_54px_rgba(0,0,0,0.52)]"
                   />
                 ) : null}
+              </div>
+            )}
+
+            {/* Video audio controls: Mute/Unmute original + Record/Upload custom audio */}
+            {mode === 'video' && (
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="absolute bottom-4 left-3 z-[40] flex items-center gap-1.5 flex-wrap max-w-[78%]"
+              >
+                <input
+                  ref={customAudioInputRef}
+                  type="file"
+                  accept="audio/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      setCustomAudioFile(f);
+                      setCustomAudioDuration(0);
+                      setMuteOriginalAudio(true);
+                    }
+                    e.target.value = '';
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setMuteOriginalAudio((prev) => !prev)}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-bold text-white border border-white/25 backdrop-blur-md cursor-pointer transition ${
+                    muteOriginalAudio ? 'bg-red-500/85' : 'bg-black/65 hover:bg-black/80'
+                  }`}
+                >
+                  {muteOriginalAudio ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                  <span>{muteOriginalAudio ? 'Muted' : 'Sound On'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void toggleCustomAudioRecording()}
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-[11px] font-bold text-white border border-white/25 backdrop-blur-md cursor-pointer transition ${
+                    isRecordingAudio
+                      ? 'bg-red-600 animate-pulse'
+                      : customAudioFile
+                        ? 'bg-[#FF6B00]/90'
+                        : 'bg-black/65 hover:bg-black/80'
+                  }`}
+                >
+                  {isRecordingAudio ? <Square className="w-3 h-3 fill-white" /> : <Mic className="w-3.5 h-3.5" />}
+                  <span>
+                    {isRecordingAudio
+                      ? 'Stop'
+                      : customAudioFile
+                        ? customAudioDuration > 0
+                          ? `${Math.round(customAudioDuration)}s Audio`
+                          : 'Audio Added'
+                        : 'Record Audio'}
+                  </span>
+                </button>
+                {!customAudioFile && !isRecordingAudio && (
+                  <button
+                    type="button"
+                    onClick={() => customAudioInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11px] font-bold text-white bg-black/65 hover:bg-black/80 border border-white/25 backdrop-blur-md cursor-pointer transition"
+                  >
+                    <Music className="w-3.5 h-3.5" />
+                    <span>Upload Audio</span>
+                  </button>
+                )}
+                {customAudioFile && !isRecordingAudio && (
+                  <button
+                    type="button"
+                    onClick={() => setCustomAudioFile(null)}
+                    aria-label="Remove custom audio"
+                    className="w-7 h-7 rounded-full inline-flex items-center justify-center bg-black/75 border border-white/25 text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
               </div>
             )}
 
@@ -3081,10 +3250,14 @@ export function CreateHuddleModal({
                 <button
                   type="button"
                   onClick={triggerMusicComingSoon}
-                  aria-label="Music"
-                  className={DROPLET_BTN}
+                  aria-label="Audio controls"
+                  className={mode === 'video' && (muteOriginalAudio || customAudioFile) ? DROPLET_BTN_ACTIVE : DROPLET_BTN}
                 >
-                  <Music className="w-5 h-5" strokeWidth={2.1} />
+                  {mode === 'video' && muteOriginalAudio ? (
+                    <VolumeX className="w-5 h-5" strokeWidth={2.1} />
+                  ) : (
+                    <Music className="w-5 h-5" strokeWidth={2.1} />
+                  )}
                 </button>
 
                 {/* 6. @ Mention — ALWAYS LAST */}

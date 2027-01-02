@@ -171,6 +171,8 @@ function serializeHuddleItem(
     mediaWidth: h.mediaWidth ?? null,
     mediaHeight: h.mediaHeight ?? null,
     aspectRatio: resolveHuddleAspectRatio(h.mediaWidth, h.mediaHeight, h.aspectRatio, h.mediaType),
+    muteOriginalAudio: Boolean(h.muteOriginalAudio),
+    audioUrl: h.audioUrl ? sanitizeImageUrl(h.audioUrl) : '',
     caption: h.caption || '',
     textCard: h.textCard || null,
     sportType: h.sportType || '',
@@ -1790,6 +1792,15 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       mediaWidth,
       mediaHeight,
       aspectRatio: resolveHuddleAspectRatio(mediaWidth, mediaHeight, req.body.aspectRatio, resolvedMediaType),
+      muteOriginalAudio: Boolean(req.body.muteOriginalAudio),
+      audioUrl:
+        typeof req.body.audioUrl === 'string' && req.body.audioUrl.trim()
+          ? sanitizeImageUrl(req.body.audioUrl.trim())
+          : '',
+      audioPublicId:
+        typeof req.body.audioPublicId === 'string'
+          ? sanitizeText(req.body.audioPublicId, 200)
+          : '',
       caption,
       textCard,
       sportType,

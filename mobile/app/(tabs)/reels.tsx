@@ -9,6 +9,7 @@ import {
   type GestureResponderEvent,
   Image,
   Modal,
+  PanResponder,
   Platform,
   Pressable,
   RefreshControl,
@@ -266,9 +267,88 @@ export function ReelsScreenContent({
   const durationMsMap = useRef<Record<string, number>>({});
   const positionMsMap = useRef<Record<string, number>>({});
   const rewindTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const rewindSeekingRef = useRef(false);
+  const frameSeekingRef = useRef(false);
+  const frameStepActiveRef = useRef(false);
+  const frameStepClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holdIndicatorRef = useRef<null | "forward-2x" | "rewind-2x">(null);
   const holdActiveRef = useRef(false);
   const seekBarWidthRef = useRef(1);
   const initialScrollDoneRef = useRef(false);
+
+  // Draggable -1F / +1F frame-step controls (move together, reset on resume/reel change)
+  const frameBtnPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
+  const frameBtnOffsetRef = useRef({ x: 0, y: 0 });
+  const [draggingFrameBtns, setDraggingFrameBtns] = useState(false);
+
+  const resetFrameBtnPosition = useCallback(() => {
+    frameBtnOffsetRef.current = { x: 0, y: 0 };
+    frameBtnPan.stopAnimation();
+    frameBtnPan.setValue({ x: 0, y: 0 });
+  }, [frameBtnPan]);
+
+  const frameBtnPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => false,
+        onMoveShouldSetPanResponder: (_, g) =>
+          Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6,
+        onMoveShouldSetPanResponderCapture: (_, g) =>
+          Math.abs(g.dx) > 6 || Math.abs(g.dy) > 6,
+        onPanResponderGrant: () => {
+          setDraggingFrameBtns(true);
+          pager?.setSwipeLock("reels-frame-drag", true);
+          frameBtnPan.setOffset({
+            x: frameBtnOffsetRef.current.x,
+            y: frameBtnOffsetRef.current.y,
+          });
+          frameBtnPan.setValue({ x: 0, y: 0 });
+        },
+        onPanResponderMove: (_, g) => {
+          const maxX = Math.max(80, screenWidth * 0.34);
+          const maxY = Math.max(120, (stageHeight || 560) * 0.34);
+          const nextTotalX = Math.max(
+            -maxX,
+            Math.min(maxX, frameBtnOffsetRef.current.x + g.dx),
+          );
+          const nextTotalY = Math.max(
+            -maxY,
+            Math.min(maxY, frameBtnOffsetRef.current.y + g.dy),
+          );
+          frameBtnPan.setValue({
+            x: nextTotalX - frameBtnOffsetRef.current.x,
+            y: nextTotalY - frameBtnOffsetRef.current.y,
+          });
+        },
+        onPanResponderRelease: (_, g) => {
+          const maxX = Math.max(80, screenWidth * 0.34);
+          const maxY = Math.max(120, (stageHeight || 560) * 0.34);
+          const finalX = Math.max(
+            -maxX,
+            Math.min(maxX, frameBtnOffsetRef.current.x + g.dx),
+          );
+          const finalY = Math.max(
+            -maxY,
+            Math.min(maxY, frameBtnOffsetRef.current.y + g.dy),
+          );
+          frameBtnPan.flattenOffset();
+          frameBtnPan.setValue({ x: finalX, y: finalY });
+          frameBtnOffsetRef.current = { x: finalX, y: finalY };
+          setDraggingFrameBtns(false);
+          pager?.setSwipeLock("reels-frame-drag", false);
+        },
+        onPanResponderTerminate: () => {
+          frameBtnPan.flattenOffset();
+          frameBtnPan.setValue({
+            x: frameBtnOffsetRef.current.x,
+            y: frameBtnOffsetRef.current.y,
+          });
+          setDraggingFrameBtns(false);
+          pager?.setSwipeLock("reels-frame-drag", false);
+        },
+      }),
+    [frameBtnPan, pager, screenWidth, stageHeight],
+  );
 
   const activeFilterCount =
     (appliedFilters.sport !== "ALL" ? 1 : 0) +
@@ -338,6 +418,8 @@ export function ReelsScreenContent({
 
   const stopHoldGesture = useCallback(() => {
     holdActiveRef.current = false;
+    holdIndicatorRef.current = null;
+    rewindSeekingRef.current = false;
     if (rewindTimerRef.current) {
       clearInterval(rewindTimerRef.current);
       rewindTimerRef.current = null;
@@ -359,11 +441,13 @@ export function ReelsScreenContent({
     return () => {
       sub.remove();
       releasePagerLock();
+      pager?.setSwipeLock("reels-frame-drag", false);
       stopHoldGesture();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
+      if (frameStepClearTimerRef.current) clearTimeout(frameStepClearTimerRef.current);
     };
-  }, [releasePagerLock, stopHoldGesture]);
+  }, [pager, releasePagerLock, stopHoldGesture]);
 
   useEffect(() => {
     setSignedIn(Boolean(user));
@@ -440,11 +524,12 @@ export function ReelsScreenContent({
     return list;
   }, [feedQuery.data, overrides, hiddenReelIds]);
 
-  // Reset speed to 1x whenever switching to another reel
+  // Reset speed and draggable frame controls whenever switching to another reel
   useEffect(() => {
     setPlaybackSpeed(1);
     stopHoldGesture();
-  }, [activeIndex, stopHoldGesture]);
+    resetFrameBtnPosition();
+  }, [activeIndex, stopHoldGesture, resetFrameBtnPosition]);
 
   // Real-time Socket.IO sync for reel likes, saves, comments, and deletions
   useEffect(() => {
@@ -819,8 +904,30 @@ export function ReelsScreenContent({
       if (dur > 0) {
         setProgressMap((prev) => ({ ...prev, [reelId]: nextMs / dur }));
       }
-      if (vRef) {
-        void vRef.setPositionAsync(nextMs).catch(() => {});
+      // Suppress buffering spinner while stepping frames smoothly
+      frameStepActiveRef.current = true;
+      setBufferingMap((prev) => (prev[reelId] ? { ...prev, [reelId]: false } : prev));
+      if (frameStepClearTimerRef.current) {
+        clearTimeout(frameStepClearTimerRef.current);
+      }
+      if (vRef && !frameSeekingRef.current) {
+        frameSeekingRef.current = true;
+        void vRef
+          .setPositionAsync(nextMs, {
+            toleranceMillisBefore: 120,
+            toleranceMillisAfter: 120,
+          })
+          .catch(() => {})
+          .finally(() => {
+            frameSeekingRef.current = false;
+            frameStepClearTimerRef.current = setTimeout(() => {
+              frameStepActiveRef.current = false;
+            }, 220);
+          });
+      } else {
+        frameStepClearTimerRef.current = setTimeout(() => {
+          frameStepActiveRef.current = false;
+        }, 220);
       }
       if (!frameHintShown) {
         setFrameHintShown(true);
@@ -951,7 +1058,7 @@ export function ReelsScreenContent({
         await FileSystem.deleteAsync(result.uri, { idempotent: true }).catch(
           () => {},
         );
-        showNotice("Saved to Gallery with MAXVIU watermark!");
+        showNotice("Downloaded", { durationMs: 2200 });
       } catch (err) {
         showNotice(extractApiError(err, "Could not download video."));
       } finally {
@@ -1127,7 +1234,14 @@ export function ReelsScreenContent({
       if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
       singleTapTimerRef.current = setTimeout(() => {
         if (isDirectVideo) {
-          setPausedMap((prev) => ({ ...prev, [item.id]: !prev[item.id] }));
+          setPausedMap((prev) => {
+            const nextPaused = !prev[item.id];
+            if (!nextPaused) {
+              // Reset dragged -1F / +1F position once video resumes
+              resetFrameBtnPosition();
+            }
+            return { ...prev, [item.id]: nextPaused };
+          });
         } else {
           handleOpenVideo(item);
         }
@@ -1136,6 +1250,8 @@ export function ReelsScreenContent({
 
     const handleStageLongPress = (e: GestureResponderEvent) => {
       if (!isDirectVideo) return;
+      // Disable tap-and-hold -2x / 2x completely while video is paused
+      if (isPaused) return;
       const x = e.nativeEvent?.locationX ?? screenWidth / 2;
       const ratio = x / Math.max(1, screenWidth);
       if (ratio >= 0.33 && ratio <= 0.66) {
@@ -1146,12 +1262,16 @@ export function ReelsScreenContent({
       holdActiveRef.current = true;
       triggerLightHaptic();
       if (ratio > 0.66) {
+        holdIndicatorRef.current = "forward-2x";
         setHoldIndicator("forward-2x");
         return;
       }
-      // Left zone: honest 2x backward rewind-seek clamped at 0
+      // Left zone: smooth 2x backward rewind-seek with coalesced seeks & no spinner
+      holdIndicatorRef.current = "rewind-2x";
       setHoldIndicator("rewind-2x");
+      setBufferingMap((prev) => (prev[item.id] ? { ...prev, [item.id]: false } : prev));
       if (rewindTimerRef.current) clearInterval(rewindTimerRef.current);
+      rewindSeekingRef.current = false;
       rewindTimerRef.current = setInterval(() => {
         const vRef = videoRefsMap.current[item.id];
         const dur = durationMsMap.current[item.id] || 0;
@@ -1161,8 +1281,17 @@ export function ReelsScreenContent({
         if (dur > 0) {
           setProgressMap((prev) => ({ ...prev, [item.id]: nextMs / dur }));
         }
-        if (vRef) {
-          void vRef.setPositionAsync(nextMs).catch(() => {});
+        if (vRef && !rewindSeekingRef.current) {
+          rewindSeekingRef.current = true;
+          void vRef
+            .setPositionAsync(nextMs, {
+              toleranceMillisBefore: 350,
+              toleranceMillisAfter: 350,
+            })
+            .catch(() => {})
+            .finally(() => {
+              rewindSeekingRef.current = false;
+            });
         }
         if (nextMs <= 0) {
           stopHoldGesture();
@@ -1175,8 +1304,10 @@ export function ReelsScreenContent({
       const dur = status.durationMillis || 0;
       const pos = status.positionMillis || 0;
       if (dur > 0) durationMsMap.current[item.id] = dur;
-      positionMsMap.current[item.id] = pos;
-      if (dur > 0) {
+      if (holdIndicatorRef.current !== "rewind-2x" && !frameStepActiveRef.current) {
+        positionMsMap.current[item.id] = pos;
+      }
+      if (dur > 0 && holdIndicatorRef.current !== "rewind-2x") {
         const now = Date.now();
         if (now - lastProgressPushRef.current >= 120) {
           lastProgressPushRef.current = now;
@@ -1191,9 +1322,13 @@ export function ReelsScreenContent({
           flatListRef.current?.scrollToIndex({ index: nextIdx, animated: true });
         }
       }
-      if (status.isBuffering && bufferingMap[item.id] !== true) {
+      const suppressBuffering =
+        holdIndicatorRef.current === "rewind-2x" ||
+        frameStepActiveRef.current ||
+        isPaused;
+      if (!suppressBuffering && status.isBuffering && bufferingMap[item.id] !== true) {
         setBufferingMap((prev) => ({ ...prev, [item.id]: true }));
-      } else if (!status.isBuffering && bufferingMap[item.id]) {
+      } else if ((!status.isBuffering || suppressBuffering) && bufferingMap[item.id]) {
         setBufferingMap((prev) => ({ ...prev, [item.id]: false }));
       }
     };
@@ -1241,8 +1376,13 @@ export function ReelsScreenContent({
           </View>
         )}
 
-        {/* Buffering Spinner */}
-        {isDirectVideo && isActiveSlide && isBuffering && !hasVideoError ? (
+        {/* Buffering Spinner (suppressed during -2x rewind and frame stepping) */}
+        {isDirectVideo &&
+        isActiveSlide &&
+        isBuffering &&
+        !hasVideoError &&
+        holdIndicator !== "rewind-2x" &&
+        !frameStepActiveRef.current ? (
           <View pointerEvents="none" style={styles.centerOverlay}>
             <ActivityIndicator size="large" color={COLORS.brand} />
           </View>
@@ -1267,7 +1407,7 @@ export function ReelsScreenContent({
             </View>
           </Pressable>
         ) : (
-          /* Single-tap Pause/Play, Double-tap Like-only, Hold Zones (Left rewind, Center menu, Right 2x) */
+          /* Single-tap Pause/Play, Double-tap Like-only, Hold Zones (disabled when paused) */
           <Pressable
             onPress={handleStagePress}
             onLongPress={handleStageLongPress}
@@ -1280,42 +1420,56 @@ export function ReelsScreenContent({
                 : "Play reel video"
             }
           >
-            {!isDirectVideo || isPaused ? (
-              <View style={styles.pausedControlsRow}>
-                {isDirectVideo && isPaused ? (
-                  <Pressable
-                    onPress={() => handleStepFrame(item.id, -1)}
-                    style={styles.frameStepBtn}
-                    hitSlop={8}
-                    accessibilityLabel="Step back one frame"
-                  >
-                    <ChevronLeft size={16} color={COLORS.white} />
-                    <Text style={styles.frameStepText}>-1F</Text>
-                  </Pressable>
-                ) : null}
-                <View style={styles.playCircle}>
-                  <Play
-                    size={28}
-                    color={COLORS.white}
-                    fill={COLORS.white}
-                    style={{ marginLeft: 3 }}
-                  />
-                </View>
-                {isDirectVideo && isPaused ? (
-                  <Pressable
-                    onPress={() => handleStepFrame(item.id, 1)}
-                    style={styles.frameStepBtn}
-                    hitSlop={8}
-                    accessibilityLabel="Step forward one frame"
-                  >
-                    <Text style={styles.frameStepText}>+1F</Text>
-                    <ChevronRight size={16} color={COLORS.white} />
-                  </Pressable>
-                ) : null}
+            {!isDirectVideo ? (
+              <View style={styles.playCircle}>
+                <Play
+                  size={28}
+                  color={COLORS.white}
+                  fill={COLORS.white}
+                  style={{ marginLeft: 3 }}
+                />
               </View>
             ) : null}
           </Pressable>
         )}
+
+        {/* Draggable -1F / +1F Controls (shown only when paused, NO center play icon) */}
+        {isDirectVideo && isPaused && !hasVideoError && isActiveSlide ? (
+          <Animated.View
+            {...frameBtnPanResponder.panHandlers}
+            style={[
+              styles.pausedControlsFloating,
+              {
+                transform: frameBtnPan.getTranslateTransform(),
+              },
+            ]}
+          >
+            <Pressable
+              onPress={() => handleStepFrame(item.id, -1)}
+              style={({ pressed }) => [
+                styles.frameStepBtn,
+                pressed && styles.frameStepBtnPressed,
+              ]}
+              hitSlop={6}
+              accessibilityLabel="Step back one frame"
+            >
+              <ChevronLeft size={16} color={COLORS.white} />
+              <Text style={styles.frameStepText}>-1F</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => handleStepFrame(item.id, 1)}
+              style={({ pressed }) => [
+                styles.frameStepBtn,
+                pressed && styles.frameStepBtnPressed,
+              ]}
+              hitSlop={6}
+              accessibilityLabel="Step forward one frame"
+            >
+              <Text style={styles.frameStepText}>+1F</Text>
+              <ChevronRight size={16} color={COLORS.white} />
+            </Pressable>
+          </Animated.View>
+        ) : null}
 
         {/* Temporary Hold Speed / Rewind Chip */}
         {holdIndicator && isActiveSlide ? (
@@ -1676,6 +1830,26 @@ export function ReelsScreenContent({
           </Pressable>
         </View>
 
+        {/* Top Download Progress Bar */}
+        {downloadingId ? (
+          <View pointerEvents="none" style={styles.downloadTopBanner}>
+            <View style={styles.downloadTopRow}>
+              <Text style={styles.downloadTopText}>
+                {tr("Downloading...", "डाउनलोड हो रहा है...")}{" "}
+                {downloadPct > 0 ? `${downloadPct}%` : ""}
+              </Text>
+            </View>
+            <View style={styles.downloadTopTrack}>
+              <View
+                style={[
+                  styles.downloadTopFill,
+                  { width: `${downloadPct > 0 ? downloadPct : 18}%` },
+                ]}
+              />
+            </View>
+          </View>
+        ) : null}
+
         {/* Full-height Paged Stage */}
         <View
           style={styles.stage}
@@ -1763,6 +1937,7 @@ export function ReelsScreenContent({
               renderItem={renderReel}
               pagingEnabled
               nestedScrollEnabled
+              scrollEnabled={!draggingFrameBtns}
               showsVerticalScrollIndicator={false}
               decelerationRate="fast"
               windowSize={3}
@@ -2644,21 +2819,66 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       alignItems: "center",
       gap: 18,
     },
-    frameStepBtn: {
+    pausedControlsFloating: {
+      position: "absolute",
+      alignSelf: "center",
+      top: "44%",
       flexDirection: "row",
       alignItems: "center",
-      gap: 3,
-      paddingHorizontal: 10,
-      paddingVertical: 7,
-      borderRadius: 999,
-      backgroundColor: "rgba(2,6,23,0.65)",
-      borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.24)",
+      gap: 22,
+      zIndex: 14,
+    },
+    frameStepBtn: {
+      width: 64,
+      height: 64,
+      borderRadius: 32,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 1,
+      backgroundColor: "rgba(2,6,23,0.34)",
+      borderWidth: 1.5,
+      borderColor: "rgba(255,255,255,0.42)",
+    },
+    frameStepBtnPressed: {
+      backgroundColor: "rgba(255,107,0,0.42)",
+      borderColor: "#FFFFFF",
     },
     frameStepText: {
       color: "#FFFFFF",
-      fontSize: 12,
+      fontSize: 13,
       fontWeight: "800",
+    },
+    downloadTopBanner: {
+      paddingHorizontal: 14,
+      paddingTop: 4,
+      paddingBottom: 6,
+      backgroundColor: "rgba(2,6,23,0.9)",
+      borderBottomWidth: 1,
+      borderBottomColor: "rgba(255,255,255,0.08)",
+      zIndex: 30,
+    },
+    downloadTopRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginBottom: 4,
+    },
+    downloadTopText: {
+      color: "#FFFFFF",
+      fontSize: 11.5,
+      fontWeight: "700",
+    },
+    downloadTopTrack: {
+      height: 3.5,
+      borderRadius: 99,
+      backgroundColor: "rgba(255,255,255,0.18)",
+      overflow: "hidden",
+    },
+    downloadTopFill: {
+      height: "100%",
+      borderRadius: 99,
+      backgroundColor: COLORS.brand,
     },
     holdChip: {
       position: "absolute",

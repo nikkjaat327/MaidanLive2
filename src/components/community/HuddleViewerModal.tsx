@@ -133,6 +133,7 @@ export function HuddleViewerModal({
   const dragOffsetXRef = useRef(0);
   const dragRafRef = useRef<number | null>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const customAudioRef = useRef<HTMLAudioElement>(null);
   const recordedViewsRef = useRef<Set<string>>(new Set());
   const onCloseRef = useRef(onClose);
   const viewersOpenRef = useRef(viewersOpen);
@@ -634,23 +635,34 @@ export function HuddleViewerModal({
   // Pause/resume video cleanly; if unmuted autoplay is blocked, fall back to muted play
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !currentItem || currentItem.mediaType !== 'video') return;
-    v.muted = videoMuted;
-    if (isTimerStopped) {
-      v.pause();
-    } else {
-      const playPromise = v.play();
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch((err) => {
-          if (err?.name === 'NotAllowedError' && !v.muted) {
-            v.muted = true;
-            setVideoMuted(true);
-            v.play().catch(() => {});
-          }
-        });
+    const effectiveVideoMuted = videoMuted || Boolean(currentItem?.muteOriginalAudio);
+    if (v && currentItem && currentItem.mediaType === 'video') {
+      v.muted = effectiveVideoMuted;
+      if (isTimerStopped) {
+        v.pause();
+      } else {
+        const playPromise = v.play();
+        if (playPromise && typeof playPromise.catch === 'function') {
+          playPromise.catch((err) => {
+            if (err?.name === 'NotAllowedError' && !v.muted) {
+              v.muted = true;
+              setVideoMuted(true);
+              v.play().catch(() => {});
+            }
+          });
+        }
       }
     }
-  }, [isTimerStopped, videoMuted, currentItem?.id, currentItem?.mediaType]);
+    const a = customAudioRef.current;
+    if (a && currentItem?.audioUrl) {
+      a.muted = videoMuted;
+      if (isTimerStopped || videoMuted) {
+        a.pause();
+      } else {
+        a.play().catch(() => {});
+      }
+    }
+  }, [isTimerStopped, videoMuted, currentItem?.id, currentItem?.mediaType, currentItem?.muteOriginalAudio, currentItem?.audioUrl]);
 
   if (!open || !currentGroup || !currentItem) return null;
 
@@ -1387,7 +1399,7 @@ export function HuddleViewerModal({
                         src={resolveApiMediaUrl(currentItem.mediaUrl)}
                         poster={huddlePoster || undefined}
                         preload="auto"
-                        muted={videoMuted}
+                        muted={videoMuted || Boolean(currentItem.muteOriginalAudio)}
                         playsInline
                         onLoadedData={() => {
                           setMediaReady(true);
@@ -1495,42 +1507,55 @@ export function HuddleViewerModal({
                 currentItem.thumbnailUrl
               );
               return (
-                <video
-                  key={currentItem.id}
-                  ref={videoRef}
-                  src={resolveApiMediaUrl(currentItem.mediaUrl)}
-                  poster={huddlePoster || undefined}
-                  preload="auto"
-                  muted={videoMuted}
-                  playsInline
-                  onLoadedData={() => {
-                    setMediaReady(true);
-                    setVideoBuffering(false);
-                  }}
-                  onCanPlay={() => {
-                    setMediaReady(true);
-                    setVideoBuffering(false);
-                  }}
-                  onPlaying={() => {
-                    setMediaReady(true);
-                    setVideoBuffering(false);
-                  }}
-                  onWaiting={() => setVideoBuffering(true)}
-                  onError={() => {
-                    setVideoBuffering(false);
-                    setMediaError(true);
-                  }}
-                  onTimeUpdate={(e) => {
-                    const v = e.currentTarget;
-                    if (mediaReady && !isTimerStopped && v.duration > 0) {
-                      setActiveProgressDom((v.currentTime / v.duration) * 100);
-                    }
-                  }}
-                  onEnded={() => {
-                    if (!isTimerStopped) goNext(false);
-                  }}
-                  className="w-full h-full object-contain bg-black"
-                />
+                <>
+                  <video
+                    key={currentItem.id}
+                    ref={videoRef}
+                    src={resolveApiMediaUrl(currentItem.mediaUrl)}
+                    poster={huddlePoster || undefined}
+                    preload="auto"
+                    muted={videoMuted || Boolean(currentItem.muteOriginalAudio)}
+                    playsInline
+                    onLoadedData={() => {
+                      setMediaReady(true);
+                      setVideoBuffering(false);
+                    }}
+                    onCanPlay={() => {
+                      setMediaReady(true);
+                      setVideoBuffering(false);
+                    }}
+                    onPlaying={() => {
+                      setMediaReady(true);
+                      setVideoBuffering(false);
+                    }}
+                    onWaiting={() => setVideoBuffering(true)}
+                    onError={() => {
+                      setVideoBuffering(false);
+                      setMediaError(true);
+                    }}
+                    onTimeUpdate={(e) => {
+                      const v = e.currentTarget;
+                      if (mediaReady && !isTimerStopped && v.duration > 0) {
+                        setActiveProgressDom((v.currentTime / v.duration) * 100);
+                      }
+                    }}
+                    onEnded={() => {
+                      if (!isTimerStopped) goNext(false);
+                    }}
+                    className="w-full h-full object-contain bg-black"
+                  />
+                  {currentItem.audioUrl && (
+                    <audio
+                      key={`audio-${currentItem.id}`}
+                      ref={customAudioRef}
+                      src={resolveApiMediaUrl(currentItem.audioUrl)}
+                      loop
+                      muted={videoMuted}
+                      preload="auto"
+                      className="hidden"
+                    />
+                  )}
+                </>
               );
             })()
           ) : (

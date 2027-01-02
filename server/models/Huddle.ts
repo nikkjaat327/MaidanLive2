@@ -81,6 +81,9 @@ export interface IHuddle extends Document {
   mediaWidth?: number | null;
   mediaHeight?: number | null;
   aspectRatio?: string;
+  muteOriginalAudio?: boolean;
+  audioUrl?: string;
+  audioPublicId?: string;
   caption: string;
   textCard?: {
     text: string;
@@ -191,6 +194,9 @@ const huddleSchema = new Schema<IHuddle>(
     mediaWidth: { type: Number, default: null },
     mediaHeight: { type: Number, default: null },
     aspectRatio: { type: String, trim: true, default: '', maxlength: 16 },
+    muteOriginalAudio: { type: Boolean, default: false },
+    audioUrl: { type: String, trim: true, default: '', maxlength: 500 },
+    audioPublicId: { type: String, trim: true, default: '', maxlength: 200 },
     caption: { type: String, trim: true, default: '', maxlength: 400 },
     textCard: {
       text: { type: String, trim: true, default: '', maxlength: 260 },

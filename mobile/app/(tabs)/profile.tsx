@@ -56,6 +56,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Vibrate,
   Wifi,
 } from "lucide-react-native";
 import { useAuth } from "../../src/context/AuthContext";
@@ -237,8 +238,14 @@ export default function ProfileTabScreen() {
 
   const [prefs, setPrefs] = useState<NotificationPreferences>(DEFAULT_PREFS);
   const [savingPrefKey, setSavingPrefKey] = useState<string | null>(null);
-  const { spoilerFree, setSpoilerFree, dataSaver, setDataSaver } =
-    usePreferences();
+  const {
+    spoilerFree,
+    setSpoilerFree,
+    dataSaver,
+    setDataSaver,
+    hapticsEnabled,
+    setHapticsEnabled,
+  } = usePreferences();
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -1649,6 +1656,74 @@ export default function ProfileTabScreen() {
                       thumbColor="#FFFFFF"
                     />
                   </View>
+
+                  <View style={styles.settingSubRow}>
+                    <View style={styles.settingSubLeft}>
+                      <View
+                        style={[
+                          styles.settingIconBox,
+                          { backgroundColor: COLORS.skyLightBg },
+                        ]}
+                      >
+                        <Vibrate size={18} color={COLORS.skyText} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.settingTitle}>
+                          {tr("Haptic Feedback", "हैप्टिक फ़ीडबैक")}
+                        </Text>
+                        <Text style={styles.settingSub}>
+                          {tr(
+                            "Vibration feedback on taps and actions",
+                            "टैप और एक्शन पर हल्का वाइब्रेशन",
+                          )}
+                        </Text>
+                      </View>
+                    </View>
+                    <Switch
+                      value={hapticsEnabled}
+                      onValueChange={(v) => {
+                        setHapticsEnabled(v);
+                        if (v) triggerLightHaptic();
+                      }}
+                      trackColor={{
+                        false: colors.borderStrong,
+                        true: "#1CA32D",
+                      }}
+                      thumbColor="#FFFFFF"
+                    />
+                  </View>
+
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      router.push("/story-settings" as never);
+                    }}
+                    style={styles.settingSubRow}
+                    accessibilityLabel={tr("Story Settings", "स्टोरी सेटिंग्स")}
+                  >
+                    <View style={styles.settingSubLeft}>
+                      <View
+                        style={[
+                          styles.settingIconBox,
+                          { backgroundColor: "rgba(255,107,0,0.14)" },
+                        ]}
+                      >
+                        <Settings size={18} color={COLORS.brand} />
+                      </View>
+                      <View style={{ flex: 1, minWidth: 0 }}>
+                        <Text style={styles.settingTitle}>
+                          {tr("Story Settings", "स्टोरी सेटिंग्स")}
+                        </Text>
+                        <Text style={styles.settingSub}>
+                          {tr(
+                            "Huddle privacy, replies, archive & mute",
+                            "हडल प्राइवेसी, रिप्लाई, आर्काइव और म्यूट",
+                          )}
+                        </Text>
+                      </View>
+                    </View>
+                    <ChevronRight size={18} color={COLORS.textMuted} />
+                  </Pressable>
                 </View>
               </AccordionContent>
             </View>

@@ -536,6 +536,9 @@ export const communityService = {
     mediaWidth?: number | null;
     mediaHeight?: number | null;
     aspectRatio?: string;
+    muteOriginalAudio?: boolean;
+    audioUrl?: string;
+    audioPublicId?: string;
     caption?: string;
     textCard?: { text: string; bgStyle: string };
     sportType?: string;
@@ -2376,6 +2379,8 @@ export interface HuddleItem {
   mediaWidth?: number | null;
   mediaHeight?: number | null;
   aspectRatio?: string;
+  muteOriginalAudio?: boolean;
+  audioUrl?: string;
   caption: string;
   textCard?: { text: string; bgStyle: string } | null;
   sportType: string;

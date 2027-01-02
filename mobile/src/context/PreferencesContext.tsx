@@ -10,12 +10,14 @@ import {
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as SecureStore from 'expo-secure-store';
+import { setHapticsEnabled as applyGlobalHapticsEnabled } from '../utils/haptics';
 
 export type PreferredVideoQuality = 'auto' | 'hd' | 'saver';
 
 const SPOILER_KEY = 'maidanlive_spoiler_free_v1';
 const DATA_SAVER_KEY = 'maidanlive_data_saver_v1';
 const VIDEO_QUALITY_KEY = 'maidanlive_video_quality_v1';
+const HAPTICS_KEY = 'maidanlive_haptics_enabled_v1';
 
 async function readPref(key: string): Promise<string | null> {
   try {
@@ -58,6 +60,9 @@ interface PreferencesContextValue {
   toggleDataSaver: () => void;
   preferredQuality: PreferredVideoQuality;
   setPreferredQuality: (next: PreferredVideoQuality) => void;
+  hapticsEnabled: boolean;
+  setHapticsEnabled: (next: boolean) => void;
+  toggleHapticsEnabled: () => void;
 }
 
 const PreferencesContext = createContext<PreferencesContextValue | null>(null);
@@ -67,18 +72,23 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const [dataSaver, setDataSaverState] = useState(false);
   const [preferredQuality, setPreferredQualityState] =
     useState<PreferredVideoQuality>('auto');
+  const [hapticsEnabled, setHapticsEnabledState] = useState(true);
 
   useEffect(() => {
     void Promise.all([
       readPref(SPOILER_KEY),
       readPref(DATA_SAVER_KEY),
       readPref(VIDEO_QUALITY_KEY),
-    ]).then(([spoilerRaw, saverRaw, qualityRaw]) => {
+      readPref(HAPTICS_KEY),
+    ]).then(([spoilerRaw, saverRaw, qualityRaw, hapticsRaw]) => {
       setSpoilerFreeState(spoilerRaw === '1' || spoilerRaw === 'true');
       setDataSaverState(saverRaw === '1' || saverRaw === 'true');
       if (qualityRaw === 'auto' || qualityRaw === 'hd' || qualityRaw === 'saver') {
         setPreferredQualityState(qualityRaw);
       }
+      const enabled = hapticsRaw === null ? true : hapticsRaw !== '0' && hapticsRaw !== 'false';
+      setHapticsEnabledState(enabled);
+      applyGlobalHapticsEnabled(enabled);
     });
   }, []);
 
@@ -127,6 +137,21 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     void writePref(DATA_SAVER_KEY, shouldSave ? '1' : '0');
   }, []);
 
+  const setHapticsEnabled = useCallback((next: boolean) => {
+    setHapticsEnabledState(next);
+    applyGlobalHapticsEnabled(next);
+    void writePref(HAPTICS_KEY, next ? '1' : '0');
+  }, []);
+
+  const toggleHapticsEnabled = useCallback(() => {
+    setHapticsEnabledState((prev) => {
+      const next = !prev;
+      applyGlobalHapticsEnabled(next);
+      void writePref(HAPTICS_KEY, next ? '1' : '0');
+      return next;
+    });
+  }, []);
+
   const value = useMemo<PreferencesContextValue>(
     () => ({
       spoilerFree,
@@ -137,6 +162,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       toggleDataSaver,
       preferredQuality,
       setPreferredQuality,
+      hapticsEnabled,
+      setHapticsEnabled,
+      toggleHapticsEnabled,
     }),
     [
       spoilerFree,
@@ -147,6 +175,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       toggleDataSaver,
       preferredQuality,
       setPreferredQuality,
+      hapticsEnabled,
+      setHapticsEnabled,
+      toggleHapticsEnabled,
     ]
   );
 

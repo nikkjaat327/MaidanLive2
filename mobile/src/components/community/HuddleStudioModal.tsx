@@ -17,7 +17,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useSingleActiveForm } from "../../utils/formManager";
-import { ResizeMode, Video } from "expo-av";
+import { Audio, ResizeMode, Video } from "expo-av";
 import {
   AlertCircle,
   ArrowLeft,
@@ -31,6 +31,7 @@ import {
   ImagePlus,
   Link2,
   Lock,
+  Mic,
   Minus,
   Music,
   Pencil,
@@ -44,11 +45,14 @@ import {
   SlidersHorizontal,
   Smile,
   Sparkles,
+  Square,
   Star,
   Trash2,
   Type,
   Undo2,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from "lucide-react-native";
 import {
@@ -725,15 +729,95 @@ export function HuddleStudioModal({
   const [toast, setToast] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Video audio mute/unmute + user voiceover recording
+  const [muteOriginalAudio, setMuteOriginalAudio] = useState(false);
+  const [customAudio, setCustomAudio] = useState<{
+    uri: string;
+    name: string;
+    mimeType: string;
+    durationSeconds: number;
+  } | null>(null);
+  const [isRecordingAudio, setIsRecordingAudio] = useState(false);
+  const audioRecordingRef = useRef<Audio.Recording | null>(null);
+  const audioRecordStartMsRef = useRef<number>(0);
+
   const showToast = useCallback((msg: string) => {
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast(msg);
     toastTimerRef.current = setTimeout(() => setToast(null), 2600);
   }, []);
 
+  const stopCustomAudioRecording = useCallback(async () => {
+    const rec = audioRecordingRef.current;
+    if (!rec) {
+      setIsRecordingAudio(false);
+      return;
+    }
+    audioRecordingRef.current = null;
+    setIsRecordingAudio(false);
+    try {
+      await rec.stopAndUnloadAsync();
+      const uri = rec.getURI();
+      const elapsedSec = Math.max(
+        1,
+        Math.min(60, (Date.now() - audioRecordStartMsRef.current) / 1000),
+      );
+      if (uri) {
+        setCustomAudio({
+          uri,
+          name: `huddle-voice-${Date.now()}.m4a`,
+          mimeType: "audio/mp4",
+          durationSeconds: Number(elapsedSec.toFixed(1)),
+        });
+        setMuteOriginalAudio(true);
+        showToast("Audio added (original muted)");
+      }
+    } catch {
+      showToast("Could not save audio recording");
+    } finally {
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: false,
+        playsInSilentModeIOS: true,
+      }).catch(() => {});
+    }
+  }, [showToast]);
+
+  const startCustomAudioRecording = useCallback(async () => {
+    if (isRecordingAudio) {
+      await stopCustomAudioRecording();
+      return;
+    }
+    try {
+      const perm = await Audio.requestPermissionsAsync();
+      if (!perm.granted) {
+        showToast("Microphone permission is required to add audio.");
+        return;
+      }
+      await Audio.setAudioModeAsync({
+        allowsRecordingIOS: true,
+        playsInSilentModeIOS: true,
+      });
+      const { recording } = await Audio.Recording.createAsync(
+        Audio.RecordingOptionsPresets.HIGH_QUALITY,
+      );
+      audioRecordingRef.current = recording;
+      audioRecordStartMsRef.current = Date.now();
+      setIsRecordingAudio(true);
+      setMuteOriginalAudio(true);
+      showToast("Recording your audio... tap Stop when done");
+    } catch {
+      setIsRecordingAudio(false);
+      showToast("Could not start audio recording");
+    }
+  }, [isRecordingAudio, showToast, stopCustomAudioRecording]);
+
   useEffect(() => {
     return () => {
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (audioRecordingRef.current) {
+        void audioRecordingRef.current.stopAndUnloadAsync().catch(() => {});
+        audioRecordingRef.current = null;
+      }
     };
   }, []);
 
@@ -782,6 +866,13 @@ export function HuddleStudioModal({
     setLinkUrl("");
     setLinkLabel("");
     setSelectedTeamId("");
+    setMuteOriginalAudio(false);
+    setCustomAudio(null);
+    setIsRecordingAudio(false);
+    if (audioRecordingRef.current) {
+      void audioRecordingRef.current.stopAndUnloadAsync().catch(() => {});
+      audioRecordingRef.current = null;
+    }
     setError(null);
     setToast(null);
   }, [storySettings.defaultAudience]);
@@ -1378,6 +1469,22 @@ export function HuddleStudioModal({
           }
         : {};
 
+      let uploadedCustomAudio: { url: string; publicId?: string } | null = null;
+      if (customAudio) {
+        showToast("Uploading your audio...");
+        const audioRes = await communityApi.uploadMedia({
+          uri: customAudio.uri,
+          name: customAudio.name,
+          mimeType: customAudio.mimeType,
+          context: "chat_audio",
+          durationSeconds: customAudio.durationSeconds,
+        });
+        uploadedCustomAudio = {
+          url: audioRes.url,
+          publicId: audioRes.publicId,
+        };
+      }
+
       if (reshareSource) {
         const created = await communityApi.createHuddle({
           mediaType: reshareSource.mediaType,
@@ -1387,6 +1494,10 @@ export function HuddleStudioModal({
               : reshareSource.mediaUrl,
           thumbnailUrl: reshareSource.thumbnailUrl || undefined,
           durationSeconds: reshareSource.durationSeconds ?? undefined,
+          muteOriginalAudio:
+            reshareSource.mediaType === "video" ? muteOriginalAudio : false,
+          audioUrl: uploadedCustomAudio?.url,
+          audioPublicId: uploadedCustomAudio?.publicId,
           textCard:
             reshareSource.mediaType === "text"
               ? {
@@ -1497,6 +1608,9 @@ export function HuddleStudioModal({
           uploaded.durationSeconds ?? uploadSource.durationSeconds,
         mediaWidth: uploaded.width,
         mediaHeight: uploaded.height,
+        muteOriginalAudio: uploaded.type === "video" ? muteOriginalAudio : false,
+        audioUrl: uploadedCustomAudio?.url,
+        audioPublicId: uploadedCustomAudio?.publicId,
         caption: combinedCaption,
         sportType: sport,
         privacy,
@@ -2196,7 +2310,7 @@ export function HuddleStudioModal({
                           resizeMode={ResizeMode.CONTAIN}
                           shouldPlay
                           isLooping
-                          isMuted
+                          isMuted={muteOriginalAudio}
                         />
                       ) : (
                         <Image
@@ -2246,6 +2360,128 @@ export function HuddleStudioModal({
                         >
                           {reshareSource.postId ? "· Post" : "· Story"}
                         </Text>
+                      </View>
+                    ) : null}
+                    {picked.mediaType === "video" ? (
+                      <View
+                        style={{
+                          position: "absolute",
+                          bottom: 16,
+                          left: 14,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 8,
+                          zIndex: 18,
+                        }}
+                      >
+                        <Pressable
+                          onPress={() => {
+                            triggerLightHaptic();
+                            setMuteOriginalAudio((prev) => !prev);
+                          }}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                            paddingHorizontal: 11,
+                            paddingVertical: 7,
+                            borderRadius: 999,
+                            backgroundColor: muteOriginalAudio
+                              ? "rgba(239,68,68,0.82)"
+                              : "rgba(2,6,23,0.72)",
+                            borderWidth: 1,
+                            borderColor: "rgba(255,255,255,0.28)",
+                          }}
+                          accessibilityLabel={
+                            muteOriginalAudio
+                              ? "Unmute video audio"
+                              : "Mute video audio"
+                          }
+                        >
+                          {muteOriginalAudio ? (
+                            <VolumeX size={14} color="#FFFFFF" />
+                          ) : (
+                            <Volume2 size={14} color="#FFFFFF" />
+                          )}
+                          <Text
+                            style={{
+                              color: "#FFFFFF",
+                              fontSize: 11.5,
+                              fontWeight: "800",
+                            }}
+                          >
+                            {muteOriginalAudio ? "Muted" : "Sound On"}
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          onPress={() => {
+                            triggerLightHaptic();
+                            void startCustomAudioRecording();
+                          }}
+                          style={{
+                            flexDirection: "row",
+                            alignItems: "center",
+                            gap: 5,
+                            paddingHorizontal: 11,
+                            paddingVertical: 7,
+                            borderRadius: 999,
+                            backgroundColor: isRecordingAudio
+                              ? "#EF4444"
+                              : customAudio
+                                ? "rgba(255,107,0,0.88)"
+                                : "rgba(2,6,23,0.72)",
+                            borderWidth: 1,
+                            borderColor: "rgba(255,255,255,0.28)",
+                          }}
+                          accessibilityLabel={
+                            isRecordingAudio
+                              ? "Stop audio recording"
+                              : "Record your audio"
+                          }
+                        >
+                          {isRecordingAudio ? (
+                            <Square size={12} color="#FFFFFF" fill="#FFFFFF" />
+                          ) : (
+                            <Mic size={14} color="#FFFFFF" />
+                          )}
+                          <Text
+                            style={{
+                              color: "#FFFFFF",
+                              fontSize: 11.5,
+                              fontWeight: "800",
+                            }}
+                          >
+                            {isRecordingAudio
+                              ? "Stop"
+                              : customAudio
+                                ? `${Math.round(customAudio.durationSeconds)}s Audio`
+                                : "Add Audio"}
+                          </Text>
+                        </Pressable>
+
+                        {customAudio && !isRecordingAudio ? (
+                          <Pressable
+                            onPress={() => {
+                              triggerLightHaptic();
+                              setCustomAudio(null);
+                              showToast("Removed custom audio");
+                            }}
+                            style={{
+                              width: 28,
+                              height: 28,
+                              borderRadius: 14,
+                              alignItems: "center",
+                              justifyContent: "center",
+                              backgroundColor: "rgba(2,6,23,0.78)",
+                              borderWidth: 1,
+                              borderColor: "rgba(255,255,255,0.28)",
+                            }}
+                            accessibilityLabel="Remove custom audio"
+                          >
+                            <X size={13} color="#FFFFFF" />
+                          </Pressable>
+                        ) : null}
                       </View>
                     ) : null}
 
@@ -2656,13 +2892,34 @@ export function HuddleStudioModal({
                   <Pressable
                     onPress={() => {
                       triggerLightHaptic();
-                      showToast("Music library coming soon");
+                      if (picked?.mediaType === "video") {
+                        setMuteOriginalAudio((prev) => {
+                          const next = !prev;
+                          showToast(
+                            next
+                              ? "Video muted — tap Add Audio to record yours"
+                              : "Original video sound unmuted",
+                          );
+                          return next;
+                        });
+                      } else {
+                        showToast("Music library coming soon");
+                      }
                     }}
-                    style={styles.dropletBtn}
+                    style={[
+                      styles.dropletBtn,
+                      picked?.mediaType === "video" &&
+                        (muteOriginalAudio || customAudio) &&
+                        styles.dropletBtnActive,
+                    ]}
                     hitSlop={6}
-                    accessibilityLabel="Music"
+                    accessibilityLabel="Audio controls"
                   >
-                    <Music size={19} color="#FFFFFF" strokeWidth={2.2} />
+                    {picked?.mediaType === "video" && muteOriginalAudio ? (
+                      <VolumeX size={19} color="#FFFFFF" strokeWidth={2.2} />
+                    ) : (
+                      <Music size={19} color="#FFFFFF" strokeWidth={2.2} />
+                    )}
                   </Pressable>
                 </View>
               ) : null}

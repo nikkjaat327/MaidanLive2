@@ -32,6 +32,7 @@ import {
   UserCheck,
   UserPlus,
   Users,
+  Vibrate,
 } from "lucide-react";
 import profileStadiumBanner from "../../assets/images/profile_stadium_banner_1797852696116.jpg";
 import { useAuth } from "../../hooks/useAuth.ts";
@@ -66,6 +67,12 @@ import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
 import { shareNativeOrWeb } from "../../services/native/fileAndShareService.ts";
 import { buildUserProfileUrl } from "../../utils/shareUrl.ts";
 import { AppPermissionsPanel } from "../../components/common/AppPermissionsPanel.tsx";
+import { StorySettingsModal } from "../../components/community/StorySettingsModal.tsx";
+import {
+  hapticLight,
+  isHapticsEnabled,
+  setHapticsEnabled as persistHapticsEnabled,
+} from "../../utils/haptics.ts";
 import { useSpoilerFreeMode } from "../../utils/viewerPreferences.ts";
 
 export function ProfilePage() {
@@ -86,6 +93,8 @@ export function ProfilePage() {
   const [alertPrefsOpen, setAlertPrefsOpen] = useState(false);
   const [appearanceOpen, setAppearanceOpen] = useState(false);
   const [permissionsOpen, setPermissionsOpen] = useState(false);
+  const [storySettingsOpen, setStorySettingsOpen] = useState(false);
+  const [hapticsOn, setHapticsOn] = useState<boolean>(() => isHapticsEnabled());
   const [teamActionBusyId, setTeamActionBusyId] = useState<string | null>(null);
   const [followReqBusy, setFollowReqBusy] = useState<Record<string, "ACCEPT" | "REJECT" | undefined>>({});
   const [error, setError] = useState<string | null>(null);
@@ -1297,6 +1306,104 @@ export function ProfilePage() {
                   />
                 </button>
               </div>
+
+              {/* Row 4: Haptic Feedback */}
+              <div
+                className={`rounded-[16px] p-3 flex items-center justify-between gap-2.5 ${
+                  isDarkArena
+                    ? "bg-white/[0.04] border border-white/[0.07]"
+                    : "bg-[#F7F9FC]"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 transition-colors ${
+                      hapticsOn
+                        ? isDarkArena
+                          ? "bg-sky-500/25 text-sky-300"
+                          : "bg-sky-100 text-sky-700"
+                        : isDarkArena
+                          ? "bg-sky-500/15 text-sky-300"
+                          : "bg-sky-50 text-sky-600"
+                    }`}
+                  >
+                    <Vibrate className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-bold tracking-tight truncate">
+                      {isHi ? "हैप्टिक फ़ीडबैक" : "Haptic Feedback"}
+                    </p>
+                    <p className={`text-[11.5px] leading-snug ${muted}`}>
+                      {isHi
+                        ? "टैप और एक्शन पर हल्का वाइब्रेशन"
+                        : "Vibration feedback on taps and actions"}
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={hapticsOn}
+                  aria-label={isHi ? "हैप्टिक फ़ीडबैक" : "Haptic Feedback"}
+                  onClick={() => {
+                    const next = !hapticsOn;
+                    setHapticsOn(next);
+                    persistHapticsEnabled(next);
+                    if (next) hapticLight();
+                  }}
+                  className={`relative inline-flex h-[28px] w-[48px] shrink-0 cursor-pointer items-center rounded-full p-[3px] transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500 focus-visible:ring-offset-2 ${
+                    hapticsOn
+                      ? "bg-[#1CA32D]"
+                      : isDarkArena
+                        ? "bg-slate-600"
+                        : "bg-[#CBD5E1]"
+                  }`}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-[22px] w-[22px] rounded-full bg-white shadow-sm transition-transform duration-200 motion-reduce:transition-none ${
+                      hapticsOn ? "translate-x-[20px]" : "translate-x-0"
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {/* Row 5: Story Settings */}
+              <button
+                type="button"
+                onClick={() => {
+                  hapticLight();
+                  setStorySettingsOpen(true);
+                }}
+                className={`w-full rounded-[16px] p-3 flex items-center justify-between gap-2.5 text-left cursor-pointer transition active:scale-[0.99] ${
+                  isDarkArena
+                    ? "bg-white/[0.04] hover:bg-white/[0.08] border border-white/[0.07]"
+                    : "bg-[#F7F9FC] hover:bg-slate-100"
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0 flex-1">
+                  <div
+                    className={`h-10 w-10 rounded-[13px] flex items-center justify-center shrink-0 ${
+                      isDarkArena
+                        ? "bg-orange-500/20 text-orange-300"
+                        : "bg-orange-50 text-[#EA580C]"
+                    }`}
+                  >
+                    <Settings className="w-5 h-5" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[14px] font-bold tracking-tight truncate">
+                      {isHi ? "स्टोरी सेटिंग्स" : "Story Settings"}
+                    </p>
+                    <p className={`text-[11.5px] leading-snug ${muted}`}>
+                      {isHi
+                        ? "हडल प्राइवेसी, रिप्लाई, आर्काइव और म्यूट"
+                        : "Huddle privacy, replies, archive & mute"}
+                    </p>
+                  </div>
+                </div>
+                <ChevronRight className={`w-5 h-5 shrink-0 ${muted}`} />
+              </button>
             </div>
           </div>
         </div>
@@ -1593,6 +1700,11 @@ export function ProfilePage() {
         }
         title={customerUser.name}
         onClose={() => setAvatarLightboxOpen(false)}
+      />
+
+      <StorySettingsModal
+        open={storySettingsOpen}
+        onClose={() => setStorySettingsOpen(false)}
       />
     </div>
   );

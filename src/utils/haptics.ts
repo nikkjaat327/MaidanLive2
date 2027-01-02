@@ -5,7 +5,30 @@
 
 export type ScorerHapticKind = 'tap' | 'boundary' | 'wicket' | 'undo';
 
+const HAPTICS_KEY = 'maidanlive_haptics_enabled_v1';
+
+export function isHapticsEnabled(): boolean {
+  if (typeof window === 'undefined') return true;
+  try {
+    const raw = window.localStorage.getItem(HAPTICS_KEY);
+    if (raw === null) return true;
+    return raw !== '0' && raw !== 'false';
+  } catch {
+    return true;
+  }
+}
+
+export function setHapticsEnabled(enabled: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(HAPTICS_KEY, enabled ? '1' : '0');
+  } catch {
+    // ignore storage errors
+  }
+}
+
 function triggerVibration(pattern: number | number[]) {
+  if (!isHapticsEnabled()) return;
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
     return;
   }

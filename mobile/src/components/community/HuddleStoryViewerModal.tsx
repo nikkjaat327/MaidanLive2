@@ -151,6 +151,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
   const wasHoldingRef = useRef(false);
   const gestureAxisRef = useRef<'none' | 'vertical' | 'horizontal'>('none');
   const videoRef = useRef<Video | null>(null);
+  const customAudioSoundRef = useRef<Audio.Sound | null>(null);
   const inputRef = useRef<TextInput | null>(null);
 
   // Native-driver animated values (zero JS re-renders during playback/drag)
@@ -338,6 +339,61 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
     });
     return () => sub.remove();
   }, [visible]);
+
+  // Synchronized custom user audio / voiceover playback for video stories
+  useEffect(() => {
+    let cancelled = false;
+    const unload = async () => {
+      const s = customAudioSoundRef.current;
+      customAudioSoundRef.current = null;
+      if (s) {
+        await s.stopAsync().catch(() => {});
+        await s.unloadAsync().catch(() => {});
+      }
+    };
+    const audioUrl = activeHuddle?.audioUrl
+      ? resolveApiMediaUrl(activeHuddle.audioUrl)
+      : '';
+    if (!visible || !audioUrl) {
+      void unload();
+      return;
+    }
+    void (async () => {
+      await unload();
+      try {
+        const { sound } = await Audio.Sound.createAsync(
+          { uri: audioUrl },
+          {
+            shouldPlay: !shouldPause && !muted,
+            isMuted: muted,
+            isLooping: true,
+          },
+        );
+        if (cancelled) {
+          await sound.unloadAsync().catch(() => {});
+          return;
+        }
+        customAudioSoundRef.current = sound;
+      } catch {
+        // ignore audio decode/network failure
+      }
+    })();
+    return () => {
+      cancelled = true;
+      void unload();
+    };
+  }, [visible, activeHuddle?.id, activeHuddle?.audioUrl]);
+
+  useEffect(() => {
+    const s = customAudioSoundRef.current;
+    if (!s) return;
+    void s.setIsMutedAsync(muted).catch(() => {});
+    if (shouldPause || muted) {
+      void s.pauseAsync().catch(() => {});
+    } else {
+      void s.playAsync().catch(() => {});
+    }
+  }, [muted, shouldPause]);
 
   // Animated close that waits for { finished: true } so there is zero snap-back flash
   const performAnimatedClose = useCallback(() => {
@@ -1240,7 +1296,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                       style={StyleSheet.absoluteFill}
                       resizeMode={ResizeMode.CONTAIN}
                       shouldPlay={!shouldPause}
-                      isMuted={muted}
+                      isMuted={Boolean(muted || activeHuddle.muteOriginalAudio)}
                       isLooping={false}
                       onLoad={handleVideoLoad}
                       onPlaybackStatusUpdate={handleVideoStatusUpdate}

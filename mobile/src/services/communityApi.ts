@@ -310,6 +310,8 @@ export interface HuddleItem {
   mediaUrl: string;
   thumbnailUrl: string;
   durationSeconds?: number | null;
+  muteOriginalAudio?: boolean;
+  audioUrl?: string;
   caption: string;
   textCard?: { text: string; bgStyle: string } | null;
   sportType: string;
@@ -754,6 +756,9 @@ export const communityApi = {
     durationSeconds?: number | null;
     mediaWidth?: number | null;
     mediaHeight?: number | null;
+    muteOriginalAudio?: boolean;
+    audioUrl?: string;
+    audioPublicId?: string;
     caption?: string;
     textCard?: { text: string; bgStyle: string };
     sportType?: string;
