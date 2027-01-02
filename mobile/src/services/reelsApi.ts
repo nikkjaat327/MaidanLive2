@@ -1,16 +1,22 @@
-import { customerApi, getViewerApi, publicApi } from '../api/client';
-import { ReelCommentItem, ReelsFeedPage } from '../types/models';
+import { API_BASE_URL, customerApi, getViewerApi, publicApi } from '../api/client';
+import { ReelCommentItem, ReelItem, ReelsFeedPage } from '../types/models';
+
+export type ReelDurationFilter = 'ALL' | 'short' | 'medium' | 'long';
 
 export const reelsApi = {
   async listReels(params: {
     cursor?: string | null;
     limit?: number;
     sportType?: string;
+    city?: string;
+    language?: string;
+    verifiedOnly?: boolean;
+    durationRange?: ReelDurationFilter;
     feedMode?: 'for-you' | 'following' | 'verified';
     authorId?: string;
   }): Promise<ReelsFeedPage> {
     const client = await getViewerApi();
-    const cleanParams: Record<string, string | number> = {
+    const cleanParams: Record<string, string | number | boolean> = {
       limit: params.limit ?? 8,
     };
     if (params.cursor) cleanParams.cursor = params.cursor;
@@ -18,11 +24,20 @@ export const reelsApi = {
     if (params.sportType && params.sportType !== 'ALL') {
       cleanParams.sportType = params.sportType;
     }
+    if (params.city && params.city.trim()) {
+      cleanParams.city = params.city.trim();
+    }
+    if (params.language && params.language !== 'ALL') {
+      cleanParams.language = params.language;
+    }
+    if (params.verifiedOnly) {
+      cleanParams.verifiedOnly = true;
+    }
+    if (params.durationRange && params.durationRange !== 'ALL') {
+      cleanParams.durationRange = params.durationRange;
+    }
     if (params.feedMode && params.feedMode !== 'for-you') {
       cleanParams.feedMode = params.feedMode;
-    }
-    if (params.authorId) {
-      cleanParams.authorId = params.authorId;
     }
     const { data } = await client.get<ReelsFeedPage>('/reels', { params: cleanParams });
     return {
@@ -34,11 +49,32 @@ export const reelsApi = {
     };
   },
 
+  async listSavedReels(limit = 40): Promise<ReelItem[]> {
+    const { data } = await customerApi.get<{ reels?: ReelItem[] }>('/reels/saved', {
+      params: { limit },
+    });
+    return Array.isArray(data?.reels) ? data.reels : [];
+  },
+
   async toggleLike(reelId: string): Promise<{ liked: boolean; likesCount: number }> {
     const { data } = await customerApi.post<{ liked: boolean; likesCount: number }>(
       `/reels/${encodeURIComponent(reelId)}/like`
     );
     return data;
+  },
+
+  async toggleBookmark(
+    reelId: string
+  ): Promise<{ bookmarked: boolean; bookmarksCount: number }> {
+    const { data } = await customerApi.post<{
+      bookmarked: boolean;
+      bookmarksCount: number;
+    }>(`/reels/${encodeURIComponent(reelId)}/bookmark`);
+    return data;
+  },
+
+  getDownloadUrl(reelId: string): string {
+    return `${API_BASE_URL}/reels/${encodeURIComponent(reelId)}/download`;
   },
 
   async listComments(reelId: string): Promise<ReelCommentItem[]> {
@@ -51,12 +87,26 @@ export const reelsApi = {
 
   async addComment(
     reelId: string,
-    text: string
+    text: string,
+    parentCommentId?: string | null
   ): Promise<{ comment: ReelCommentItem; commentsCount: number }> {
     const { data } = await customerApi.post<{
       comment: ReelCommentItem;
       commentsCount: number;
-    }>(`/reels/${encodeURIComponent(reelId)}/comments`, { text });
+    }>(`/reels/${encodeURIComponent(reelId)}/comments`, {
+      text,
+      parentCommentId: parentCommentId || undefined,
+    });
+    return data;
+  },
+
+  async toggleCommentLike(
+    reelId: string,
+    commentId: string
+  ): Promise<{ liked: boolean; likesCount: number }> {
+    const { data } = await customerApi.post<{ liked: boolean; likesCount: number }>(
+      `/reels/${encodeURIComponent(reelId)}/comments/${encodeURIComponent(commentId)}/like`
+    );
     return data;
   },
 

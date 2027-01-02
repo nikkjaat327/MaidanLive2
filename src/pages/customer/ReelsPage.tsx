@@ -565,6 +565,38 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     }
   }
 
+  async function handleSaveReel(reel: ReelItem) {
+    if (!customerUser) {
+      navigate('/login?next=/skills');
+      return;
+    }
+    if (reel.id.startsWith('post-video:')) return;
+    const prevSaved = Boolean(reel.bookmarkedByMe);
+    const prevCount = Number(reel.bookmarksCount || 0);
+    patchReelInCaches(reel.id, (r) => ({
+      ...r,
+      bookmarkedByMe: !prevSaved,
+      bookmarksCount: Math.max(0, prevCount + (prevSaved ? -1 : 1)),
+    }));
+    try {
+      const res = await reelService.toggleBookmark(reel.id);
+      patchReelInCaches(reel.id, (r) => ({
+        ...r,
+        bookmarkedByMe: res.bookmarked,
+        bookmarksCount: res.bookmarksCount,
+      }));
+      void queryClient.invalidateQueries({ queryKey: ['savedHub', 'reels'] });
+      showActionNotice(res.bookmarked ? 'Saved to your collection.' : 'Removed from Saved.');
+    } catch (err) {
+      patchReelInCaches(reel.id, (r) => ({
+        ...r,
+        bookmarkedByMe: prevSaved,
+        bookmarksCount: prevCount,
+      }));
+      showActionNotice(extractApiError(err, 'Could not update saved state.'));
+    }
+  }
+
   async function handleFollowAuthor(authorId: string) {
     if (!customerUser) {
       navigate('/login?next=/skills');
@@ -1095,7 +1127,8 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
                     onToggleFullscreen={() => void handleToggleFullscreen()}
                     onToggleMute={() => setMuted((m) => !m)}
                     onLikeToggle={(r) => void handleLike(r, false)}
-                    onDoubleTapLike={(r) => void handleLike(r, true)}
+                    onSaveToggle={(r) => void handleSaveReel(r)}
+                    onDoubleTapLike={(r) => void handleLike(r, false)}
                     onOpenComments={(r) => {
                       if (r.id.startsWith('post-video:')) {
                         if (postIdParam) {

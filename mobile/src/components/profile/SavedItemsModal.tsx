@@ -33,6 +33,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { resolveApiMediaUrl } from "../../api/client";
 import { scrollTabIntoSmartView } from "../../utils/smartTabScroll";
 import { communityApi, type SocialPostData } from "../../services/communityApi";
+import { reelsApi } from "../../services/reelsApi";
 import { academiesApi, type AcademyData } from "../../services/academiesApi";
 import { teamsApi } from "../../services/teamsApi";
 import { TeamAvatar } from "../home/TeamAvatar";
@@ -225,6 +226,13 @@ export function SavedItemsModal({
     staleTime: 15_000,
   });
 
+  const savedReelsQuery = useQuery({
+    queryKey: ["savedHub", "reels", user?.id || "guest"],
+    queryFn: () => reelsApi.listSavedReels(40),
+    enabled: visible && Boolean(user),
+    staleTime: 15_000,
+  });
+
   const academyBookmarkIdsQuery = useQuery({
     queryKey: ["savedHub", "academyIds", user?.id || "guest"],
     queryFn: () => academiesApi.getMyBookmarks(),
@@ -265,6 +273,7 @@ export function SavedItemsModal({
   });
 
   const savedPosts = savedPostsQuery.data?.posts || [];
+  const savedReels = savedReelsQuery.data || [];
   const savedAcademies = savedAcademiesQuery.data || [];
 
   const followedTeamIds = useMemo(
@@ -291,9 +300,13 @@ export function SavedItemsModal({
   );
 
   const totalCount =
-    savedPosts.length + savedAcademies.length + savedTeams.length;
+    savedPosts.length +
+    savedReels.length +
+    savedAcademies.length +
+    savedTeams.length;
   const isLoading =
     savedPostsQuery.isLoading ||
+    savedReelsQuery.isLoading ||
     academyBookmarkIdsQuery.isLoading ||
     (Boolean(academyBookmarkIdsQuery.data?.length) &&
       savedAcademiesQuery.isLoading);
@@ -314,7 +327,7 @@ export function SavedItemsModal({
     {
       id: "clips",
       label: tr("Clips", "रील्स/क्लिप्स"),
-      count: clipPosts.length,
+      count: clipPosts.length + savedReels.length,
       icon: Film,
     },
     {
@@ -346,6 +359,20 @@ export function SavedItemsModal({
         qc.invalidateQueries({ queryKey: ["savedHub"] }),
         qc.invalidateQueries({ queryKey: ["community"] }),
         qc.invalidateQueries({ queryKey: ["profile"] }),
+      ]);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const handleUnsaveReel = async (reelId: string) => {
+    triggerLightHaptic();
+    setBusyId(`reel:${reelId}`);
+    try {
+      await reelsApi.toggleBookmark(reelId);
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ["savedHub", "reels"] }),
+        qc.invalidateQueries({ queryKey: ["reels-tab"] }),
       ]);
     } finally {
       setBusyId(null);
@@ -393,10 +420,12 @@ export function SavedItemsModal({
       ? tournamentPosts
       : [];
 
+  const showSavedReels = activeTab === "all" || activeTab === "clips";
   const showAcademies = activeTab === "all" || activeTab === "academies";
   const showTeams = activeTab === "all" || activeTab === "teams";
   const hasVisibleItems =
     displayedPosts.length > 0 ||
+    (showSavedReels && savedReels.length > 0) ||
     (showAcademies && savedAcademies.length > 0) ||
     (showTeams && savedTeams.length > 0);
 
@@ -630,6 +659,102 @@ export function SavedItemsModal({
               </View>
             ) : (
               <>
+                {showSavedReels && savedReels.length > 0 ? (
+                  <View style={styles.section}>
+                    {activeTab === "all" ? (
+                      <Text
+                        style={[styles.sectionTitle, { color: colors.muted }]}
+                      >
+                        {tr("Saved Reels", "सेव की गई रील्स")} (
+                        {savedReels.length})
+                      </Text>
+                    ) : null}
+                    <View style={styles.grid}>
+                      {savedReels.map((reel) => {
+                        const thumb = resolveApiMediaUrl(reel.thumbnailUrl);
+                        const busy = busyId === `reel:${reel.id}`;
+                        return (
+                          <Pressable
+                            key={reel.id}
+                            onPress={() => navigateTo("/(tabs)/reels")}
+                            style={({ pressed }) => [
+                              styles.gridTile,
+                              {
+                                width: gridTileSize,
+                                height: gridTileSize,
+                                backgroundColor: isDark
+                                  ? colors.surfaceElevated
+                                  : colors.surfaceMuted,
+                                borderColor: colors.border,
+                                opacity: pressed ? 0.85 : 1,
+                              },
+                            ]}
+                          >
+                            {thumb ? (
+                              <Image
+                                source={{ uri: thumb }}
+                                style={styles.gridImg}
+                                resizeMode="cover"
+                              />
+                            ) : (
+                              <View
+                                style={[
+                                  styles.gridTextTile,
+                                  { backgroundColor: colors.brandSoft },
+                                ]}
+                              >
+                                <Film size={20} color={colors.brand} />
+                                <Text
+                                  style={[
+                                    styles.gridTextBody,
+                                    { color: colors.text },
+                                  ]}
+                                  numberOfLines={2}
+                                >
+                                  {reel.caption || reel.sportType || "Skill Reel"}
+                                </Text>
+                              </View>
+                            )}
+                            <View style={styles.clipPill}>
+                              <Play
+                                size={10}
+                                color="#FFFFFF"
+                                fill="#FFFFFF"
+                              />
+                            </View>
+                            <Pressable
+                              disabled={busy}
+                              onPress={(e) => {
+                                e.stopPropagation();
+                                void handleUnsaveReel(reel.id);
+                              }}
+                              hitSlop={8}
+                              style={[
+                                styles.unsaveDot,
+                                { backgroundColor: `${colors.surface}ee` },
+                              ]}
+                              accessibilityLabel="Remove reel from saved"
+                            >
+                              {busy ? (
+                                <ActivityIndicator
+                                  size="small"
+                                  color={colors.brand}
+                                />
+                              ) : (
+                                <Bookmark
+                                  size={13}
+                                  color={colors.brand}
+                                  fill={colors.brand}
+                                />
+                              )}
+                            </Pressable>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+
                 {displayedPosts.length > 0 ? (
                   <View style={styles.section}>
                     {activeTab === "all" ? (

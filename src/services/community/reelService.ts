@@ -31,6 +31,8 @@ export interface ReelItem {
   caption: string;
   sportType: string;
   skillTag?: string;
+  language?: string;
+  allowDownload?: boolean;
   coverTimestampSeconds?: number | null;
   playbackUrl: string;
   dataSaverUrl: string;
@@ -47,10 +49,12 @@ export interface ReelItem {
   processingStatus: 'READY' | 'PROCESSING' | 'FAILED';
   processingError?: string;
   likesCount: number;
+  bookmarksCount?: number;
   commentsCount: number;
   sharesCount: number;
   viewsCount: number;
   likedByMe: boolean;
+  bookmarkedByMe?: boolean;
   createdAt: string;
   updatedAt?: string;
 }
@@ -69,6 +73,8 @@ export interface ReelCommentItem {
   text: string;
   commentKind?: 'COMMENT' | 'COACH_FEEDBACK';
   feedbackFocus?: string;
+  likesCount?: number;
+  likedByMe?: boolean;
   createdAt: string;
 }
 
@@ -355,13 +361,17 @@ export const reelService = {
       limit?: number;
       sportType?: string;
       skillTag?: string;
+      city?: string;
+      language?: string;
+      verifiedOnly?: boolean;
+      durationRange?: 'short' | 'medium' | 'long';
       feedMode?: 'for-you' | 'following' | 'verified';
       authorId?: string;
     } = {},
     isLoggedIn = false
   ): Promise<ReelsFeedPage> {
     const client = authClientOrPublic(isLoggedIn);
-    const cleanParams: Record<string, string | number> = {};
+    const cleanParams: Record<string, string | number | boolean> = {};
     if (params.cursor) cleanParams.cursor = params.cursor;
     if (params.limit) cleanParams.limit = params.limit;
     if (params.sportType && params.sportType !== 'ALL') {
@@ -370,12 +380,31 @@ export const reelService = {
     if (params.skillTag && params.skillTag !== 'ALL') {
       cleanParams.skillTag = params.skillTag;
     }
+    if (params.city && params.city.trim()) {
+      cleanParams.city = params.city.trim();
+    }
+    if (params.language && params.language !== 'ALL') {
+      cleanParams.language = params.language;
+    }
+    if (params.verifiedOnly) {
+      cleanParams.verifiedOnly = true;
+    }
+    if (params.durationRange) {
+      cleanParams.durationRange = params.durationRange;
+    }
     if (params.feedMode && params.feedMode !== 'for-you') {
       cleanParams.feedMode = params.feedMode;
     }
     if (params.authorId) cleanParams.authorId = params.authorId;
     const { data } = await client.get<ReelsFeedPage>('/reels', { params: cleanParams });
     return data;
+  },
+
+  async listSavedReels(limit = 40): Promise<{ reels: ReelItem[] }> {
+    const { data } = await customerApi.get<{ reels: ReelItem[] }>('/reels/saved', {
+      params: { limit },
+    });
+    return { reels: Array.isArray(data?.reels) ? data.reels : [] };
   },
 
   async getReelById(reelId: string, isLoggedIn = false): Promise<ReelItem> {
@@ -394,6 +423,16 @@ export const reelService = {
     const { data } = await customerApi.post<{ liked: boolean; likesCount: number }>(
       `/reels/${encodeURIComponent(reelId)}/like`
     );
+    return data;
+  },
+
+  async toggleBookmark(
+    reelId: string
+  ): Promise<{ bookmarked: boolean; bookmarksCount: number }> {
+    const { data } = await customerApi.post<{
+      bookmarked: boolean;
+      bookmarksCount: number;
+    }>(`/reels/${encodeURIComponent(reelId)}/bookmark`);
     return data;
   },
 
@@ -421,6 +460,16 @@ export const reelService = {
       comment: ReelCommentItem;
       commentsCount: number;
     }>(`/reels/${encodeURIComponent(reelId)}/comments`, payload);
+    return data;
+  },
+
+  async toggleCommentLike(
+    reelId: string,
+    commentId: string
+  ): Promise<{ liked: boolean; likesCount: number }> {
+    const { data } = await customerApi.post<{ liked: boolean; likesCount: number }>(
+      `/reels/${encodeURIComponent(reelId)}/comments/${encodeURIComponent(commentId)}/like`
+    );
     return data;
   },
 

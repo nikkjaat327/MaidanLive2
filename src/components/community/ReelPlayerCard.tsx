@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   AlertCircle,
   BadgeCheck,
+  Bookmark,
   Download,
   Gauge,
   Heart,
@@ -84,6 +85,7 @@ interface ReelPlayerCardProps {
   onToggleFullscreen?: () => void;
   onToggleMute: () => void;
   onLikeToggle: (reel: ReelItem) => void;
+  onSaveToggle?: (reel: ReelItem) => void;
   onDoubleTapLike: (reel: ReelItem) => void;
   onOpenComments: (reel: ReelItem) => void;
   onOpenShare: (reel: ReelItem) => void;
@@ -104,6 +106,7 @@ export function ReelPlayerCard({
   onToggleFullscreen,
   onToggleMute,
   onLikeToggle,
+  onSaveToggle,
   onDoubleTapLike,
   onOpenComments,
   onOpenShare,
@@ -128,7 +131,11 @@ export function ReelPlayerCard({
   const [duration, setDuration] = useState(reel.durationSeconds || 0);
   const [internalFullscreen, setInternalFullscreen] = useState(false);
   const [captionExpanded, setCaptionExpanded] = useState(false);
-  const [burstKey, setBurstKey] = useState<number | null>(null);
+  const [burstState, setBurstState] = useState<{
+    key: number;
+    xPct: number;
+    yPct: number;
+  } | null>(null);
   const [tapFeedback, setTapFeedback] = useState<'play' | 'pause' | null>(null);
   const [posterError, setPosterError] = useState(false);
   const [downloading, setDownloading] = useState(false);
@@ -332,17 +339,29 @@ export function ReelPlayerCard({
     window.setTimeout(() => setTapFeedback(null), 500);
   }
 
-  function handleVideoStageTap() {
+  function handleVideoStageTap(e: React.MouseEvent<HTMLDivElement>) {
     const now = Date.now();
+    const rect = e.currentTarget.getBoundingClientRect();
+    const xPct =
+      rect.width > 0
+        ? Math.max(12, Math.min(88, ((e.clientX - rect.left) / rect.width) * 100))
+        : 50;
+    const yPct =
+      rect.height > 0
+        ? Math.max(16, Math.min(80, ((e.clientY - rect.top) / rect.height) * 100))
+        : 50;
+
     if (now - lastTapAtRef.current < 275) {
-      // Double tap -> Like!
+      // Double tap -> Like / Unlike with heart at exact tap coordinates
       if (singleTapTimerRef.current) {
         window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
       }
       lastTapAtRef.current = 0;
-      setBurstKey(now);
-      window.setTimeout(() => setBurstKey(null), 700);
+      setBurstState({ key: now, xPct, yPct });
+      window.setTimeout(() => {
+        setBurstState((curr) => (curr?.key === now ? null : curr));
+      }, 680);
       onDoubleTapLike(reel);
       return;
     }
@@ -554,9 +573,9 @@ export function ReelPlayerCard({
           className="absolute inset-0 z-10 cursor-pointer"
         />
 
-        {/* Gradient Contrast Scrims */}
-        <div className="pointer-events-none absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-black/65 via-black/20 to-transparent z-10" />
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-52 bg-gradient-to-t from-black/85 via-black/40 to-transparent z-10" />
+        {/* Feather-light Gradient Readability Scrims (video stays clear) */}
+        <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/40 to-transparent z-10" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 h-40 bg-gradient-to-t from-black/60 via-black/22 to-transparent z-10" />
 
         {/* Buffering / Slow-Network Indicator (shows over poster thumbnail until stream loads) */}
         {lifecycle === 'active' && !videoError && (buffering || !hasFirstFrame) && (
@@ -647,16 +666,21 @@ export function ReelPlayerCard({
           </div>
         )}
 
-        {/* Double-Tap Heart Animation */}
+        {/* Double-Tap Heart Animation at Exact Tap Coordinates */}
         <AnimatePresence>
-          {burstKey && (
+          {burstState && (
             <motion.div
-              key={burstKey}
-              initial={{ opacity: 0, scale: 0.45 }}
-              animate={{ opacity: 1, scale: 1.05 }}
-              exit={{ opacity: 0, scale: 1.25 }}
+              key={burstState.key}
+              initial={{ opacity: 0, scale: 0.4 }}
+              animate={{ opacity: 1, scale: 1.1 }}
+              exit={{ opacity: 0, scale: 1.28 }}
               transition={{ duration: 0.45 }}
-              className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
+              style={{
+                left: `${burstState.xPct}%`,
+                top: `${burstState.yPct}%`,
+                transform: 'translate(-50%, -50%)',
+              }}
+              className="pointer-events-none absolute z-20"
             >
               <img
                 src="/assets/aistudio/Glowing_Neon_Heart_Ripples_75bd8f71.png"
@@ -664,7 +688,7 @@ export function ReelPlayerCard({
                 loading="eager"
                 decoding="async"
                 draggable={false}
-                className="w-[74px] h-[74px] object-contain select-none pointer-events-none drop-shadow-[0_6px_16px_rgba(255,45,85,0.45)]"
+                className="w-[80px] h-[80px] object-contain select-none pointer-events-none drop-shadow-[0_6px_16px_rgba(255,45,85,0.45)]"
               />
             </motion.div>
           )}
@@ -767,6 +791,58 @@ export function ReelPlayerCard({
             )}
           </button>
 
+          {/* Exact Order: 4. Save, 5. Download */}
+          {!isPostVideoProxy && onSaveToggle && (
+            <button
+              type="button"
+              onClick={() => onSaveToggle(reel)}
+              aria-label={reel.bookmarkedByMe ? 'Remove from saved' : 'Save skill'}
+              title={reel.bookmarkedByMe ? 'Saved' : 'Save to collection'}
+              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
+            >
+              <span
+                className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-xs border flex items-center justify-center transition ${
+                  reel.bookmarkedByMe
+                    ? 'bg-[#EA580C]/90 border-[#EA580C]'
+                    : 'bg-black/45 hover:bg-black/65 border-white/10'
+                }`}
+              >
+                <Bookmark
+                  className={`w-5 h-5 ${reel.bookmarkedByMe ? 'fill-white text-white' : 'text-white'}`}
+                />
+              </span>
+              <span className="text-[10px] font-bold leading-none">
+                {reel.bookmarkedByMe ? 'Saved' : 'Save'}
+              </span>
+            </button>
+          )}
+
+          {!isPostVideoProxy && (
+            <button
+              type="button"
+              onClick={() => void handleDownloadWatermarked()}
+              disabled={downloading || reel.allowDownload === false}
+              aria-label="Download skill video"
+              title={
+                reel.allowDownload === false
+                  ? 'Downloads turned off by creator'
+                  : 'Download with MAXVIU watermark'
+              }
+              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow disabled:opacity-50"
+            >
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
+                {downloading ? (
+                  <Loader2 className="w-5 h-5 animate-spin" />
+                ) : (
+                  <Download className="w-5 h-5" />
+                )}
+              </span>
+              <span className="text-[10px] font-bold leading-none">
+                {reel.allowDownload === false ? 'Off' : 'Save'}
+              </span>
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -793,25 +869,6 @@ export function ReelPlayerCard({
               {playbackSpeed}x
             </span>
           </button>
-
-          {!isPostVideoProxy && (
-            <button
-              type="button"
-              onClick={() => void handleDownloadWatermarked()}
-              disabled={downloading}
-              aria-label="Download skill video"
-              title="Download with MaidanLive watermark"
-              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow disabled:opacity-70"
-            >
-              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
-                {downloading ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : (
-                  <Download className="w-5 h-5" />
-                )}
-              </span>
-            </button>
-          )}
 
           <button
             type="button"
@@ -951,15 +1008,22 @@ export function ReelPlayerCard({
             <button
               type="button"
               onClick={() => setCaptionExpanded((v) => !v)}
-              className="text-left block w-full"
+              className={`text-left block w-full transition ${
+                captionExpanded ? 'rounded-xl bg-black/45 backdrop-blur-xs px-2.5 py-1.5' : ''
+              }`}
             >
               <p
                 className={`text-xs text-white/95 leading-snug drop-shadow ${
-                  captionExpanded ? '' : 'line-clamp-2'
+                  captionExpanded ? '' : 'line-clamp-1'
                 }`}
               >
                 {reel.caption}
               </p>
+              {reel.caption.length > 42 && (
+                <span className="text-[11px] font-bold text-slate-300">
+                  {captionExpanded ? 'less' : 'more'}
+                </span>
+              )}
             </button>
           )}
         </div>

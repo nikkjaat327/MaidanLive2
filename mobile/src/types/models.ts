@@ -99,6 +99,7 @@ export interface ReelAuthor {
   avatarUrl?: string;
   favoriteSport?: string;
   city?: string;
+  isFollowedByMe?: boolean;
   isVerifiedPlayer?: boolean;
   uniquePlayerId?: string;
 }
@@ -110,15 +111,19 @@ export interface ReelItem {
   caption: string;
   sportType: string;
   skillTag?: string;
+  language?: string;
+  allowDownload?: boolean;
   playbackUrl: string;
   dataSaverUrl?: string;
   thumbnailUrl: string;
   durationSeconds?: number;
   likesCount: number;
+  bookmarksCount?: number;
   commentsCount: number;
   sharesCount: number;
   viewsCount: number;
   likedByMe?: boolean;
+  bookmarkedByMe?: boolean;
   createdAt: string;
 }
 
@@ -134,6 +139,7 @@ export interface ReelCommentItem {
   id: string;
   reelId: string;
   userId: string;
+  parentCommentId?: string | null;
   user: {
     id: string;
     name: string;
@@ -143,6 +149,8 @@ export interface ReelCommentItem {
   text: string;
   commentKind?: 'COMMENT' | 'COACH_FEEDBACK';
   feedbackFocus?: string;
+  likesCount?: number;
+  likedByMe?: boolean;
   createdAt: string;
 }
 

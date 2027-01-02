@@ -10,6 +10,8 @@ export interface IReel extends Document {
   caption: string;
   sportType: string;
   skillTag: string;
+  language: string;
+  allowDownload: boolean;
   coverTimestampSeconds?: number | null;
   playbackUrl: string;
   dataSaverUrl: string;
@@ -27,6 +29,7 @@ export interface IReel extends Document {
   processingStatus: ReelProcessingStatus;
   processingError: string;
   likesCount: number;
+  bookmarksCount: number;
   commentsCount: number;
   sharesCount: number;
   viewsCount: number;
@@ -47,6 +50,8 @@ const reelSchema = new Schema<IReel>(
     caption: { type: String, trim: true, default: '', maxlength: 1000 },
     sportType: { type: String, trim: true, default: '', maxlength: 60, index: true },
     skillTag: { type: String, trim: true, default: '', maxlength: 60, index: true },
+    language: { type: String, trim: true, default: '', maxlength: 40, index: true },
+    allowDownload: { type: Boolean, default: true },
     coverTimestampSeconds: { type: Number, default: null, min: 0 },
     playbackUrl: { type: String, trim: true, required: true },
     dataSaverUrl: { type: String, trim: true, default: '' },
@@ -76,6 +81,7 @@ const reelSchema = new Schema<IReel>(
     },
     processingError: { type: String, trim: true, default: '' },
     likesCount: { type: Number, default: 0 },
+    bookmarksCount: { type: Number, default: 0 },
     commentsCount: { type: Number, default: 0 },
     sharesCount: { type: Number, default: 0 },
     viewsCount: { type: Number, default: 0 },
@@ -106,6 +112,23 @@ const reelLikeSchema = new Schema<IReelLike>(
 
 reelLikeSchema.index({ reelId: 1, userId: 1 }, { unique: true });
 
+export interface IReelBookmark extends Document {
+  reelId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  createdAt: Date;
+}
+
+const reelBookmarkSchema = new Schema<IReelBookmark>(
+  {
+    reelId: { type: Schema.Types.ObjectId, ref: 'Reel', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
+);
+
+reelBookmarkSchema.index({ reelId: 1, userId: 1 }, { unique: true });
+reelBookmarkSchema.index({ userId: 1, createdAt: -1 });
+
 export interface IReelComment extends Document {
   reelId: mongoose.Types.ObjectId;
   userId: mongoose.Types.ObjectId;
@@ -113,6 +136,7 @@ export interface IReelComment extends Document {
   text: string;
   commentKind: 'COMMENT' | 'COACH_FEEDBACK';
   feedbackFocus: string;
+  likesCount: number;
   isHidden: boolean;
   isDeleted: boolean;
   createdAt: Date;
@@ -136,6 +160,7 @@ const reelCommentSchema = new Schema<IReelComment>(
       default: 'COMMENT',
     },
     feedbackFocus: { type: String, trim: true, default: '', maxlength: 60 },
+    likesCount: { type: Number, default: 0 },
     isHidden: { type: Boolean, default: false },
     isDeleted: { type: Boolean, default: false },
   },
@@ -144,11 +169,41 @@ const reelCommentSchema = new Schema<IReelComment>(
 
 reelCommentSchema.index({ reelId: 1, isDeleted: 1, createdAt: 1 });
 
+export interface IReelCommentLike extends Document {
+  commentId: mongoose.Types.ObjectId;
+  reelId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  createdAt: Date;
+}
+
+const reelCommentLikeSchema = new Schema<IReelCommentLike>(
+  {
+    commentId: { type: Schema.Types.ObjectId, ref: 'ReelComment', required: true, index: true },
+    reelId: { type: Schema.Types.ObjectId, ref: 'Reel', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+  },
+  { timestamps: { createdAt: true, updatedAt: false } }
+);
+
+reelCommentLikeSchema.index({ commentId: 1, userId: 1 }, { unique: true });
+
 const MongooseReel = mongoose.model<IReel>('Reel', reelSchema);
 export const Reel = createDualModel<IReel>('reels', MongooseReel);
 
 const MongooseReelLike = mongoose.model<IReelLike>('ReelLike', reelLikeSchema);
 export const ReelLike = createDualModel<IReelLike>('reellikes', MongooseReelLike);
 
+const MongooseReelBookmark = mongoose.model<IReelBookmark>('ReelBookmark', reelBookmarkSchema);
+export const ReelBookmark = createDualModel<IReelBookmark>('reelbookmarks', MongooseReelBookmark);
+
 const MongooseReelComment = mongoose.model<IReelComment>('ReelComment', reelCommentSchema);
 export const ReelComment = createDualModel<IReelComment>('reelcomments', MongooseReelComment);
+
+const MongooseReelCommentLike = mongoose.model<IReelCommentLike>(
+  'ReelCommentLike',
+  reelCommentLikeSchema
+);
+export const ReelCommentLike = createDualModel<IReelCommentLike>(
+  'reelcommentlikes',
+  MongooseReelCommentLike
+);

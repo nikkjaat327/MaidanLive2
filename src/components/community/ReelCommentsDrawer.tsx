@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ClipboardCheck,
   CornerDownRight,
+  Heart,
   Loader2,
   MessageCircle,
   Send,
@@ -11,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { reelService, type ReelCommentItem } from '../../services/community/reelService.ts';
+import { communityService, type FollowUserItem } from '../../services/community/communityService.ts';
 import { COACH_FEEDBACK_FOCUS_OPTIONS } from '../../constants/skillsDrills.ts';
 import { CACHE_POLICIES, queryKeys } from '../../cache/queryKeys.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
@@ -47,6 +49,7 @@ export function ReelCommentsDrawer({
   const [feedbackFocus, setFeedbackFocus] = useState<string>(COACH_FEEDBACK_FOCUS_OPTIONS[0]);
   const [replyTo, setReplyTo] = useState<ReelCommentItem | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [mentionUsers, setMentionUsers] = useState<FollowUserItem[]>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const commentsQuery = useQuery({
@@ -63,6 +66,7 @@ export function ReelCommentsDrawer({
       setFeedbackFocus(COACH_FEEDBACK_FOCUS_OPTIONS[0]);
       setReplyTo(null);
       setErrorMsg(null);
+      setMentionUsers([]);
       return;
     }
     const onKey = (e: KeyboardEvent) => {
@@ -71,6 +75,33 @@ export function ReelCommentsDrawer({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open || !customerUser) {
+      setMentionUsers([]);
+      return;
+    }
+    const match = text.match(/(?:^|\s)@([a-zA-Z0-9._]{1,24})$/);
+    if (!match) {
+      setMentionUsers([]);
+      return;
+    }
+    let cancelled = false;
+    const t = window.setTimeout(() => {
+      communityService
+        .discover({ q: match[1], type: 'users' }, true)
+        .then((res) => {
+          if (!cancelled) setMentionUsers((res.users || []).slice(0, 5));
+        })
+        .catch(() => {
+          if (!cancelled) setMentionUsers([]);
+        });
+    }, 200);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+    };
+  }, [open, customerUser, text]);
 
   const addMutation = useMutation({
     mutationFn: async (payload: {
@@ -121,6 +152,46 @@ export function ReelCommentsDrawer({
       setErrorMsg(extractApiError(err, 'Could not delete comment.'));
     },
   });
+
+  const handleToggleCommentLike = async (comment: ReelCommentItem) => {
+    if (!reelId || !customerUser) return;
+    const prevLiked = Boolean(comment.likedByMe);
+    const prevCount = Number(comment.likesCount || 0);
+    queryClient.setQueryData<{ comments: ReelCommentItem[] }>(
+      queryKeys.reelComments(reelId),
+      (prev) => ({
+        comments: (prev?.comments || []).map((c) =>
+          c.id === comment.id
+            ? {
+                ...c,
+                likedByMe: !prevLiked,
+                likesCount: Math.max(0, prevCount + (prevLiked ? -1 : 1)),
+              }
+            : c
+        ),
+      })
+    );
+    try {
+      const res = await reelService.toggleCommentLike(reelId, comment.id);
+      queryClient.setQueryData<{ comments: ReelCommentItem[] }>(
+        queryKeys.reelComments(reelId),
+        (prev) => ({
+          comments: (prev?.comments || []).map((c) =>
+            c.id === comment.id ? { ...c, likedByMe: res.liked, likesCount: res.likesCount } : c
+          ),
+        })
+      );
+    } catch {
+      queryClient.setQueryData<{ comments: ReelCommentItem[] }>(
+        queryKeys.reelComments(reelId),
+        (prev) => ({
+          comments: (prev?.comments || []).map((c) =>
+            c.id === comment.id ? { ...c, likedByMe: prevLiked, likesCount: prevCount } : c
+          ),
+        })
+      );
+    }
+  };
 
   const comments = commentsQuery.data?.comments || [];
   const grouped = useMemo(() => {
@@ -251,6 +322,24 @@ export function ReelCommentsDrawer({
                         {comment.text}
                       </p>
                       <div className="flex items-center gap-3 mt-1">
+                        {customerUser && (
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleCommentLike(comment)}
+                            className={`text-[11px] font-semibold inline-flex items-center gap-1 ${
+                              comment.likedByMe
+                                ? 'text-rose-500'
+                                : 'text-slate-500 hover:text-rose-500'
+                            }`}
+                          >
+                            <Heart
+                              className={`w-3 h-3 ${comment.likedByMe ? 'fill-rose-500' : ''}`}
+                            />
+                            {(comment.likesCount || 0) > 0 && (
+                              <span className="tabular-nums">{comment.likesCount}</span>
+                            )}
+                          </button>
+                        )}
                         {customerUser && (
                           <button
                             type="button"
@@ -389,6 +478,41 @@ export function ReelCommentsDrawer({
                       ))}
                     </select>
                   )}
+                </div>
+              )}
+
+              {mentionUsers.length > 0 && (
+                <div className="rounded-xl border border-slate-200 bg-white shadow-sm max-h-36 overflow-y-auto divide-y divide-slate-100">
+                  {mentionUsers.map((u) => (
+                    <button
+                      key={u.id}
+                      type="button"
+                      onClick={() => {
+                        const handle = u.username || u.name.replace(/\s+/g, '').toLowerCase();
+                        setText((curr) =>
+                          curr.replace(/(^|\s)@([a-zA-Z0-9._]{1,24})$/, `$1@${handle} `)
+                        );
+                        setMentionUsers([]);
+                        inputRef.current?.focus();
+                      }}
+                      className="w-full px-2.5 py-1.5 flex items-center gap-2 hover:bg-orange-50 text-left"
+                    >
+                      <AppImage
+                        src={u.avatarUrl}
+                        name={u.name}
+                        alt={u.name}
+                        variant="avatar"
+                        maxWidth={40}
+                        showSkeleton={false}
+                        className="w-6 h-6 rounded-full text-[10px] font-bold shrink-0"
+                        fallbackClassName="bg-slate-800 text-white"
+                      />
+                      <span className="text-xs font-bold text-slate-900 truncate">
+                        {u.username ? `@${u.username}` : u.name}
+                      </span>
+                      <span className="text-[11px] text-slate-500 truncate">{u.name}</span>
+                    </button>
+                  ))}
                 </div>
               )}
 

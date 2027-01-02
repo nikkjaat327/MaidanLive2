@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Dimensions,
+  Linking,
   Modal,
   PanResponder,
   Pressable,
@@ -13,10 +14,16 @@ import {
   TextInput,
   View,
 } from "react-native";
+import * as Clipboard from "expo-clipboard";
 import {
   AlertCircle,
+  Bookmark,
   Check,
-  MessageSquare,
+  Copy,
+  Download,
+  ExternalLink,
+  MessageCircle,
+  PlusCircle,
   Search,
   Send,
   Share2,
@@ -49,11 +56,23 @@ export function ShareToChatModal({
   payload,
   onClose,
   onShared,
+  onAddToHuddle,
+  isSaved,
+  onToggleSave,
+  downloading,
+  downloadDisabled,
+  onDownload,
 }: {
   visible: boolean;
   payload: ShareToChatPayload | null;
   onClose: () => void;
   onShared?: () => void;
+  onAddToHuddle?: () => void;
+  isSaved?: boolean;
+  onToggleSave?: () => void;
+  downloading?: boolean;
+  downloadDisabled?: boolean;
+  onDownload?: () => void;
 }) {
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
@@ -65,11 +84,11 @@ export function ShareToChatModal({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [note, setNote] = useState("");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [sentMap, setSentMap] = useState<Record<string, boolean>>({});
-  const [busyId, setBusyId] = useState<string | null>(null);
+  const [sendingBatch, setSendingBatch] = useState(false);
 
-  // Slide + drag
-  const sheetH = Math.round(Dimensions.get("window").height * 0.82);
+  const sheetH = Math.round(Dimensions.get("window").height * 0.84);
   const translateY = useRef(new Animated.Value(0)).current;
   const closingRef = useRef(false);
 
@@ -128,6 +147,7 @@ export function ShareToChatModal({
     }
     setSearch("");
     setNote("");
+    setSelectedIds([]);
     setSentMap({});
     setLoadError(null);
     let cancelled = false;
@@ -176,33 +196,102 @@ export function ShareToChatModal({
     });
   }, [chats, search]);
 
-  const handleSendToChat = async (conv: DirectConversationItem) => {
-    if (!payload || sentMap[conv.id] || busyId) return;
+  const recentUsers = useMemo(
+    () => filtered.filter((c) => c.conversationType !== "group"),
+    [filtered],
+  );
+  const recentGroups = useMemo(
+    () => filtered.filter((c) => c.conversationType === "group"),
+    [filtered],
+  );
+
+  const toggleSelect = (convId: string) => {
+    if (sentMap[convId] || sendingBatch) return;
     triggerLightHaptic();
-    setBusyId(conv.id);
+    setSelectedIds((prev) =>
+      prev.includes(convId)
+        ? prev.filter((id) => id !== convId)
+        : [...prev, convId],
+    );
+  };
+
+  const handleBatchSend = async () => {
+    if (!payload || selectedIds.length === 0 || sendingBatch) return;
+    triggerLightHaptic();
+    setSendingBatch(true);
+    const msgText = [
+      note.trim(),
+      payload.textFallback || payload.title,
+      payload.shareUrl,
+    ]
+      .filter(Boolean)
+      .join("\n");
     try {
-      const msgText = [
-        note.trim(),
-        payload.textFallback || payload.title,
-        payload.shareUrl,
-      ]
-        .filter(Boolean)
-        .join("\n");
-      await messagesApi.sendDirectMessage(conv.id, {
-        messageType: "text",
-        text: msgText,
-      });
-      setSentMap((prev) => ({ ...prev, [conv.id]: true }));
-      onShared?.();
-      showToast(tr("Sent to chat!", "चैट में भेज दिया गया!"), "ok", 2200);
-    } catch {
-      showToast(
-        tr("Could not send message.", "मैसेज नहीं भेजा जा सका।"),
-        "err",
-        3000,
+      const results = await Promise.allSettled(
+        selectedIds.map((convId) =>
+          messagesApi.sendDirectMessage(convId, {
+            messageType:
+              payload.messageType === "shared_post" && payload.sharedPayload
+                ? "shared_post"
+                : "text",
+            text: msgText,
+            sharedPayload:
+              payload.messageType === "shared_post"
+                ? payload.sharedPayload
+                : undefined,
+          }),
+        ),
       );
+      let okCount = 0;
+      const newlySent: Record<string, boolean> = {};
+      results.forEach((res, idx) => {
+        if (res.status === "fulfilled") {
+          okCount += 1;
+          newlySent[selectedIds[idx]] = true;
+        }
+      });
+      if (okCount > 0) {
+        setSentMap((prev) => ({ ...prev, ...newlySent }));
+        setSelectedIds((prev) => prev.filter((id) => !newlySent[id]));
+        setNote("");
+        onShared?.();
+        showToast(
+          okCount === 1
+            ? tr("Sent to chat!", "चैट में भेज दिया गया!")
+            : tr(
+                `Sent to ${okCount} chats!`,
+                `${okCount} चैट में भेज दिया गया!`,
+              ),
+          "ok",
+          2200,
+        );
+      } else {
+        showToast(
+          tr("Could not send message.", "मैसेज नहीं भेजा जा सका।"),
+          "err",
+          2800,
+        );
+      }
     } finally {
-      setBusyId(null);
+      setSendingBatch(false);
+    }
+  };
+
+  const buildShareMessage = () =>
+    [payload?.title, payload?.subtitle, payload?.shareUrl]
+      .filter(Boolean)
+      .join("\n");
+
+  const handleCopyLink = async () => {
+    if (!payload) return;
+    triggerLightHaptic();
+    const toCopy = payload.shareUrl || buildShareMessage();
+    try {
+      await Clipboard.setStringAsync(toCopy);
+      showToast(tr("Link copied!", "लिंक कॉपी हो गया!"), "ok", 2000);
+      onShared?.();
+    } catch {
+      showToast(tr("Could not copy link.", "कॉपी नहीं हो सका।"), "err", 2200);
     }
   };
 
@@ -210,13 +299,58 @@ export function ShareToChatModal({
     if (!payload) return;
     triggerLightHaptic();
     try {
-      const message = [payload.title, payload.subtitle, payload.shareUrl]
-        .filter(Boolean)
-        .join("\n");
-      await Share.share({ title: payload.title, message });
+      await Share.share({ title: payload.title, message: buildShareMessage() });
       onShared?.();
     } catch {
       // Dismissed
+    }
+  };
+
+  const handleSocialShare = async (
+    target: "whatsapp" | "instagram" | "telegram" | "facebook",
+  ) => {
+    if (!payload) return;
+    triggerLightHaptic();
+    const text = buildShareMessage();
+    const url = payload.shareUrl || "";
+    try {
+      if (target === "whatsapp") {
+        const wa = `whatsapp://send?text=${encodeURIComponent(text)}`;
+        const webWa = `https://wa.me/?text=${encodeURIComponent(text)}`;
+        if (await Linking.canOpenURL(wa)) {
+          await Linking.openURL(wa);
+        } else {
+          await Linking.openURL(webWa);
+        }
+      } else if (target === "telegram") {
+        const tg = `https://t.me/share/url?url=${encodeURIComponent(
+          url || "https://maidanlive.com",
+        )}&text=${encodeURIComponent(payload.title || "")}`;
+        await Linking.openURL(tg);
+      } else if (target === "facebook") {
+        const fb = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(
+          url || "https://maidanlive.com",
+        )}`;
+        await Linking.openURL(fb);
+      } else {
+        // Instagram has no direct text deep-link; copy & open Instagram or fallback to native share
+        if (url) await Clipboard.setStringAsync(url).catch(() => {});
+        const ig = "instagram://app";
+        if (await Linking.canOpenURL(ig)) {
+          showToast(
+            tr("Link copied — paste in Instagram!", "लिंक कॉपी हुआ — Instagram में पेस्ट करें!"),
+            "ok",
+            2500,
+          );
+          await Linking.openURL(ig);
+        } else {
+          await handleNativeShare();
+          return;
+        }
+      }
+      onShared?.();
+    } catch {
+      await handleNativeShare();
     }
   };
 
@@ -225,6 +359,98 @@ export function ShareToChatModal({
     (colors as any).emeraldSoft ||
     (isDark ? "rgba(5,150,105,0.14)" : "#ECFDF5");
   const danger = (colors as any).danger || "#DC2626";
+  const hasQuickActions = Boolean(onAddToHuddle || onToggleSave || onDownload);
+
+  const renderChatRow = (conv: DirectConversationItem) => {
+    const isGroup = conv.conversationType === "group";
+    const name = isGroup
+      ? conv.group?.name || "Team Chat"
+      : conv.peer?.name || "User";
+    const avatar = isGroup ? conv.group?.avatarUrl : conv.peer?.avatarUrl;
+    const isSent = Boolean(sentMap[conv.id]);
+    const isSelected = selectedIds.includes(conv.id);
+
+    return (
+      <Pressable
+        key={conv.id}
+        onPress={() => toggleSelect(conv.id)}
+        disabled={isSent || sendingBatch}
+        style={({ pressed }) => [
+          styles.chatRow,
+          {
+            backgroundColor: isSent
+              ? emeraldSoft
+              : isSelected
+                ? colors.brandSoft
+                : colors.bg,
+            borderColor: isSent
+              ? emerald
+              : isSelected
+                ? colors.brand
+                : colors.border,
+            opacity: pressed ? 0.8 : 1,
+          },
+        ]}
+      >
+        <TeamAvatar name={name} logoUrl={avatar} size={40} />
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+            <Text
+              style={[styles.chatName, { color: colors.text }]}
+              numberOfLines={1}
+            >
+              {name}
+            </Text>
+            {isGroup ? (
+              <View
+                style={[
+                  styles.groupTag,
+                  { backgroundColor: colors.surfaceMuted },
+                ]}
+              >
+                <Users size={10} color={colors.muted} />
+                <Text style={[styles.groupTagText, { color: colors.muted }]}>
+                  {conv.group?.memberCount || 0}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <Text
+            style={[styles.chatSub, { color: colors.muted }]}
+            numberOfLines={1}
+          >
+            {isGroup
+              ? tr("Group chat", "ग्रुप चैट")
+              : conv.peer?.username
+                ? `@${conv.peer.username}`
+                : tr("Direct chat", "डायरेक्ट चैट")}
+          </Text>
+        </View>
+
+        <View
+          style={[
+            styles.selectCircle,
+            {
+              backgroundColor: isSent
+                ? emerald
+                : isSelected
+                  ? colors.brand
+                  : "transparent",
+              borderColor: isSent
+                ? emerald
+                : isSelected
+                  ? colors.brand
+                  : colors.borderStrong || colors.border,
+            },
+          ]}
+        >
+          {isSent || isSelected ? (
+            <Check size={14} color="#FFFFFF" strokeWidth={3} />
+          ) : null}
+        </View>
+      </Pressable>
+    );
+  };
 
   return (
     <Modal
@@ -241,336 +467,430 @@ export function ShareToChatModal({
         ]}
         onPress={dismissWithSlide}
       >
-        <Animated.View
-          style={[
-            styles.sheet,
-            {
-              height: sheetH,
-              backgroundColor: colors.surface,
-              borderColor: colors.borderStrong || colors.border,
-              transform: [{ translateY }],
-            },
-          ]}
-        >
-          {/* Handle + header (drag zone) */}
-          <View {...panResponder.panHandlers}>
-            <View style={styles.handleWrap}>
-              <View
-                style={[
-                  styles.handle,
-                  {
-                    backgroundColor: colors.borderStrong || colors.border,
-                  },
-                ]}
-              />
-            </View>
-
-            <View style={[styles.header, { borderBottomColor: colors.border }]}>
-              <View
-                style={[
-                  styles.headerIcon,
-                  { backgroundColor: colors.brandSoft },
-                ]}
-              >
-                <Share2 size={18} color={colors.brand} strokeWidth={2.2} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text
-                  style={[styles.title, { color: colors.text }]}
-                  numberOfLines={1}
-                >
-                  {tr("Share", "शेयर करें")}
-                </Text>
-                {payload?.title ? (
-                  <Text
-                    style={[styles.sub, { color: colors.muted }]}
-                    numberOfLines={1}
-                  >
-                    {payload.title}
-                  </Text>
-                ) : null}
-              </View>
-              <Pressable
-                onPress={dismissWithSlide}
-                style={[
-                  styles.closeBtn,
-                  { backgroundColor: colors.surfaceMuted },
-                ]}
-                hitSlop={10}
-                accessibilityLabel="Close share"
-              >
-                <X size={18} color={colors.muted} />
-              </Pressable>
-            </View>
-          </View>
-
-          {/* Body */}
-          <View style={styles.body}>
-            {user ? (
-              <>
-                {/* Search */}
+        <Pressable onPress={() => {}}>
+          <Animated.View
+            style={[
+              styles.sheet,
+              {
+                height: sheetH,
+                backgroundColor: colors.surface,
+                borderColor: colors.borderStrong || colors.border,
+                transform: [{ translateY }],
+              },
+            ]}
+          >
+            {/* Drag Handle + Header */}
+            <View {...panResponder.panHandlers}>
+              <View style={styles.handleWrap}>
                 <View
                   style={[
-                    styles.searchBox,
-                    {
-                      backgroundColor: colors.inputBg || colors.bg,
-                      borderColor: colors.border,
-                    },
+                    styles.handle,
+                    { backgroundColor: colors.borderStrong || colors.border },
+                  ]}
+                />
+              </View>
+
+              <View
+                style={[styles.header, { borderBottomColor: colors.border }]}
+              >
+                <View
+                  style={[
+                    styles.headerIcon,
+                    { backgroundColor: colors.brandSoft },
                   ]}
                 >
-                  <Search size={16} color={colors.muted} />
-                  <TextInput
-                    value={search}
-                    onChangeText={setSearch}
-                    placeholder={tr(
-                      "Search chats or teams...",
-                      "चैट या टीम खोजें...",
-                    )}
-                    placeholderTextColor={colors.muted}
-                    autoCorrect={false}
-                    autoCapitalize="none"
-                    style={[styles.searchInput, { color: colors.text }]}
-                  />
-                  {search.length > 0 ? (
-                    <Pressable onPress={() => setSearch("")} hitSlop={8}>
-                      <X size={14} color={colors.muted} />
+                  <Share2 size={18} color={colors.brand} strokeWidth={2.2} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text
+                    style={[styles.title, { color: colors.text }]}
+                    numberOfLines={1}
+                  >
+                    {tr("Share", "शेयर करें")}
+                  </Text>
+                  {payload?.title ? (
+                    <Text
+                      style={[styles.sub, { color: colors.muted }]}
+                      numberOfLines={1}
+                    >
+                      {payload.title}
+                    </Text>
+                  ) : null}
+                </View>
+                <Pressable
+                  onPress={dismissWithSlide}
+                  style={[
+                    styles.closeBtn,
+                    { backgroundColor: colors.surfaceMuted },
+                  ]}
+                  hitSlop={10}
+                  accessibilityLabel="Close share"
+                >
+                  <X size={18} color={colors.muted} />
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={styles.body}>
+              {/* ROW 1: Add to Huddle · Save · Download */}
+              {hasQuickActions ? (
+                <View
+                  style={[
+                    styles.quickRow,
+                    { borderBottomColor: colors.border },
+                  ]}
+                >
+                  {onAddToHuddle ? (
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        onAddToHuddle();
+                      }}
+                      style={({ pressed }) => [
+                        styles.quickTile,
+                        { opacity: pressed ? 0.75 : 1 },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.quickCircle,
+                          {
+                            backgroundColor: colors.brandSoft,
+                            borderColor: colors.brand,
+                          },
+                        ]}
+                      >
+                        <PlusCircle size={20} color={colors.brand} />
+                      </View>
+                      <Text
+                        style={[styles.quickLabel, { color: colors.text }]}
+                        numberOfLines={1}
+                      >
+                        {tr("Add to Huddle", "हडल में जोड़ें")}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
+                  {onToggleSave ? (
+                    <Pressable
+                      onPress={() => {
+                        triggerLightHaptic();
+                        onToggleSave();
+                      }}
+                      style={({ pressed }) => [
+                        styles.quickTile,
+                        { opacity: pressed ? 0.75 : 1 },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.quickCircle,
+                          {
+                            backgroundColor: isSaved
+                              ? colors.brandSoft
+                              : colors.surfaceMuted,
+                            borderColor: isSaved ? colors.brand : colors.border,
+                          },
+                        ]}
+                      >
+                        <Bookmark
+                          size={20}
+                          color={isSaved ? colors.brand : colors.text}
+                          fill={isSaved ? colors.brand : "transparent"}
+                        />
+                      </View>
+                      <Text
+                        style={[styles.quickLabel, { color: colors.text }]}
+                        numberOfLines={1}
+                      >
+                        {isSaved ? tr("Saved", "सेव्ड") : tr("Save", "सेव")}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
+                  {onDownload ? (
+                    <Pressable
+                      disabled={Boolean(downloading || downloadDisabled)}
+                      onPress={() => {
+                        triggerLightHaptic();
+                        onDownload();
+                      }}
+                      style={({ pressed }) => [
+                        styles.quickTile,
+                        {
+                          opacity: downloadDisabled
+                            ? 0.45
+                            : pressed
+                              ? 0.75
+                              : 1,
+                        },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.quickCircle,
+                          {
+                            backgroundColor: colors.surfaceMuted,
+                            borderColor: colors.border,
+                          },
+                        ]}
+                      >
+                        {downloading ? (
+                          <ActivityIndicator
+                            size="small"
+                            color={colors.brand}
+                          />
+                        ) : (
+                          <Download size={20} color={colors.text} />
+                        )}
+                      </View>
+                      <Text
+                        style={[styles.quickLabel, { color: colors.text }]}
+                        numberOfLines={1}
+                      >
+                        {downloadDisabled
+                          ? tr("Off", "बंद")
+                          : downloading
+                            ? tr("Saving…", "सेव हो रहा…")
+                            : tr("Download", "डाउनलोड")}
+                      </Text>
                     </Pressable>
                   ) : null}
                 </View>
+              ) : null}
 
-                {/* Optional note */}
-                <View
-                  style={[
-                    styles.noteBox,
-                    {
-                      backgroundColor: colors.inputBg || colors.bg,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <MessageSquare
-                    size={15}
-                    color={colors.muted}
-                    style={{ marginTop: 12 }}
-                  />
-                  <TextInput
-                    value={note}
-                    onChangeText={setNote}
-                    placeholder={tr(
-                      "Add a message (optional)...",
-                      "एक संदेश जोड़ें (वैकल्पिक)...",
-                    )}
-                    placeholderTextColor={colors.muted}
-                    multiline
-                    style={[styles.noteInput, { color: colors.text }]}
-                  />
-                </View>
+              {/* SECTION 2: In-App Recipients (Multi-select + Send) */}
+              {user ? (
+                <>
+                  <View
+                    style={[
+                      styles.searchBox,
+                      {
+                        backgroundColor: colors.inputBg || colors.bg,
+                        borderColor: colors.border,
+                      },
+                    ]}
+                  >
+                    <Search size={16} color={colors.muted} />
+                    <TextInput
+                      value={search}
+                      onChangeText={setSearch}
+                      placeholder={tr(
+                        "Search people or groups...",
+                        "लोग या ग्रुप खोजें...",
+                      )}
+                      placeholderTextColor={colors.muted}
+                      autoCorrect={false}
+                      autoCapitalize="none"
+                      style={[styles.searchInput, { color: colors.text }]}
+                    />
+                    {search.length > 0 ? (
+                      <Pressable onPress={() => setSearch("")} hitSlop={8}>
+                        <X size={14} color={colors.muted} />
+                      </Pressable>
+                    ) : null}
+                  </View>
 
-                {/* Chat list */}
-                <ScrollView
-                  style={{ flex: 1 }}
-                  contentContainerStyle={styles.chatList}
-                  showsVerticalScrollIndicator={false}
-                  keyboardShouldPersistTaps="handled"
-                >
-                  {loading ? (
-                    <View style={styles.center}>
-                      <ActivityIndicator size="small" color={colors.brand} />
-                      <Text style={[styles.emptyText, { color: colors.muted }]}>
-                        {tr("Loading chats…", "चैट लोड हो रही हैं…")}
-                      </Text>
-                    </View>
-                  ) : loadError ? (
-                    <View style={styles.center}>
-                      <View
-                        style={[
-                          styles.emptyIcon,
-                          { backgroundColor: `${danger}20` },
-                        ]}
-                      >
-                        <AlertCircle size={24} color={danger} />
-                      </View>
-                      <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                        {tr("Could not load chats", "चैट लोड नहीं हो सकीं")}
-                      </Text>
-                      <Text style={[styles.emptyText, { color: colors.muted }]}>
-                        {loadError}
-                      </Text>
-                    </View>
-                  ) : filtered.length === 0 ? (
-                    <View style={styles.center}>
-                      <View
-                        style={[
-                          styles.emptyIcon,
-                          { backgroundColor: colors.surfaceMuted },
-                        ]}
-                      >
-                        <Search size={24} color={colors.muted} />
-                      </View>
-                      <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                        {search.trim()
-                          ? tr("No matches found", "कोई मैच नहीं मिला")
-                          : tr("No chats yet", "अभी तक कोई चैट नहीं")}
-                      </Text>
-                      <Text style={[styles.emptyText, { color: colors.muted }]}>
-                        {search.trim()
-                          ? tr(
-                              "Try a different name or username.",
-                              "दूसरा नाम या username आज़माएं।",
-                            )
-                          : tr(
-                              "Start a conversation first, then share here.",
-                              "पहले बातचीत शुरू करें, फिर यहां शेयर करें।",
-                            )}
-                      </Text>
-                    </View>
-                  ) : (
-                    filtered.map((conv) => {
-                      const isGroup = conv.conversationType === "group";
-                      const name = isGroup
-                        ? conv.group?.name || "Team Chat"
-                        : conv.peer?.name || "User";
-                      const avatar = isGroup
-                        ? conv.group?.avatarUrl
-                        : conv.peer?.avatarUrl;
-                      const isSent = Boolean(sentMap[conv.id]);
-                      const isBusy = busyId === conv.id;
-                      const disabled = isSent || isBusy || Boolean(busyId);
-
-                      return (
-                        <Pressable
-                          key={conv.id}
-                          onPress={() => void handleSendToChat(conv)}
-                          disabled={disabled}
-                          style={({ pressed }) => [
-                            styles.chatRow,
-                            {
-                              backgroundColor: isSent ? emeraldSoft : colors.bg,
-                              borderColor: isSent ? emerald : colors.border,
-                              opacity:
-                                disabled && !isSent ? 0.5 : pressed ? 0.75 : 1,
-                            },
-                          ]}
-                          accessibilityLabel={`Send to ${name}`}
+                  <ScrollView
+                    style={{ flex: 1 }}
+                    contentContainerStyle={styles.chatList}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {loading ? (
+                      <View style={styles.center}>
+                        <ActivityIndicator size="small" color={colors.brand} />
+                        <Text
+                          style={[styles.emptyText, { color: colors.muted }]}
                         >
-                          <TeamAvatar name={name} logoUrl={avatar} size={44} />
-                          <View style={{ flex: 1, minWidth: 0 }}>
-                            <View
-                              style={{
-                                flexDirection: "row",
-                                alignItems: "center",
-                                gap: 6,
-                              }}
-                            >
-                              <Text
-                                style={[
-                                  styles.chatName,
-                                  { color: colors.text },
-                                ]}
-                                numberOfLines={1}
-                              >
-                                {name}
-                              </Text>
-                              {isGroup ? (
-                                <View
-                                  style={[
-                                    styles.groupTag,
-                                    {
-                                      backgroundColor: colors.surfaceMuted,
-                                    },
-                                  ]}
-                                >
-                                  <Users size={10} color={colors.muted} />
-                                  <Text
-                                    style={[
-                                      styles.groupTagText,
-                                      { color: colors.muted },
-                                    ]}
-                                  >
-                                    {conv.group?.memberCount || 0}
-                                  </Text>
-                                </View>
-                              ) : null}
-                            </View>
+                          {tr("Loading chats…", "चैट लोड हो रही हैं…")}
+                        </Text>
+                      </View>
+                    ) : loadError ? (
+                      <View style={styles.center}>
+                        <AlertCircle size={24} color={danger} />
+                        <Text
+                          style={[styles.emptyText, { color: colors.muted }]}
+                        >
+                          {loadError}
+                        </Text>
+                      </View>
+                    ) : filtered.length === 0 ? (
+                      <View style={styles.center}>
+                        <Text
+                          style={[styles.emptyTitle, { color: colors.text }]}
+                        >
+                          {search.trim()
+                            ? tr("No matches found", "कोई मैच नहीं मिला")
+                            : tr("No chats yet", "अभी तक कोई चैट नहीं")}
+                        </Text>
+                      </View>
+                    ) : (
+                      <>
+                        {recentUsers.length > 0 ? (
+                          <View style={styles.sectionBlock}>
                             <Text
-                              style={[styles.chatSub, { color: colors.muted }]}
-                              numberOfLines={1}
+                              style={[
+                                styles.sectionHeading,
+                                { color: colors.muted },
+                              ]}
                             >
-                              {isGroup
-                                ? tr("Team chat", "टीम चैट")
-                                : conv.peer?.username
-                                ? `@${conv.peer.username}`
-                                : tr("Direct chat", "डायरेक्ट चैट")}
+                              {tr("Recent Chats", "हाल की चैट")}
                             </Text>
+                            {recentUsers.map(renderChatRow)}
                           </View>
-
-                          <View
-                            style={[
-                              styles.stateCircle,
-                              {
-                                backgroundColor: isSent
-                                  ? emerald
-                                  : colors.brandSoft,
-                              },
-                            ]}
-                          >
-                            {isBusy ? (
-                              <ActivityIndicator size="small" color="#FFFFFF" />
-                            ) : isSent ? (
-                              <Check
-                                size={16}
-                                color="#FFFFFF"
-                                strokeWidth={3}
-                              />
-                            ) : (
-                              <Send
-                                size={15}
-                                color={colors.brand}
-                                strokeWidth={2.4}
-                              />
-                            )}
+                        ) : null}
+                        {recentGroups.length > 0 ? (
+                          <View style={styles.sectionBlock}>
+                            <Text
+                              style={[
+                                styles.sectionHeading,
+                                { color: colors.muted },
+                              ]}
+                            >
+                              {tr("Groups & Teams", "ग्रुप और टीम्स")}
+                            </Text>
+                            {recentGroups.map(renderChatRow)}
                           </View>
-                        </Pressable>
-                      );
-                    })
-                  )}
-                </ScrollView>
-              </>
-            ) : null}
+                        ) : null}
+                      </>
+                    )}
+                  </ScrollView>
 
-            {/* External share button */}
-            <Pressable
-              onPress={() => void handleNativeShare()}
-              style={({ pressed }) => [
-                styles.externalBtn,
-                {
-                  backgroundColor: colors.brandSoft,
-                  borderColor: colors.brandBorder || colors.brand,
-                  opacity: pressed ? 0.85 : 1,
-                },
-              ]}
-              accessibilityLabel="More share options"
-            >
+                  {selectedIds.length > 0 ? (
+                    <View
+                      style={[
+                        styles.sendBar,
+                        {
+                          backgroundColor: colors.surfaceElevated || colors.bg,
+                          borderColor: colors.border,
+                        },
+                      ]}
+                    >
+                      <TextInput
+                        value={note}
+                        onChangeText={setNote}
+                        placeholder={tr("Write a message...", "मैसेज लिखें...")}
+                        placeholderTextColor={colors.muted}
+                        style={[styles.noteInput, { color: colors.text }]}
+                      />
+                      <Pressable
+                        disabled={sendingBatch}
+                        onPress={() => void handleBatchSend()}
+                        style={[
+                          styles.batchSendBtn,
+                          { backgroundColor: colors.brand },
+                        ]}
+                      >
+                        {sendingBatch ? (
+                          <ActivityIndicator size="small" color="#FFFFFF" />
+                        ) : (
+                          <>
+                            <Send size={14} color="#FFFFFF" strokeWidth={2.5} />
+                            <Text style={styles.batchSendText}>
+                              Send ({selectedIds.length})
+                            </Text>
+                          </>
+                        )}
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </>
+              ) : (
+                <View style={styles.center}>
+                  <Text style={[styles.emptyText, { color: colors.muted }]}>
+                    {tr(
+                      "Sign in to send directly to chats and groups.",
+                      "चैट और ग्रुप में भेजने के लिए साइन इन करें।",
+                    )}
+                  </Text>
+                </View>
+              )}
+
+              {/* SECTION 3: Social + Copy Link + Native Share */}
               <View
-                style={[styles.externalIcon, { backgroundColor: colors.brand }]}
+                style={[styles.socialWrap, { borderTopColor: colors.border }]}
               >
-                <Share2 size={15} color="#FFFFFF" strokeWidth={2.4} />
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.socialRow}
+                >
+                  {(
+                    [
+                      {
+                        key: "whatsapp",
+                        label: "WhatsApp",
+                        bg: "#16A34A",
+                        icon: <MessageCircle size={18} color="#FFFFFF" />,
+                        onPress: () => void handleSocialShare("whatsapp"),
+                      },
+                      {
+                        key: "instagram",
+                        label: "Instagram",
+                        bg: "#E1306C",
+                        icon: <ExternalLink size={18} color="#FFFFFF" />,
+                        onPress: () => void handleSocialShare("instagram"),
+                      },
+                      {
+                        key: "telegram",
+                        label: "Telegram",
+                        bg: "#0284C7",
+                        icon: <Send size={17} color="#FFFFFF" />,
+                        onPress: () => void handleSocialShare("telegram"),
+                      },
+                      {
+                        key: "facebook",
+                        label: "Facebook",
+                        bg: "#2563EB",
+                        icon: <Share2 size={17} color="#FFFFFF" />,
+                        onPress: () => void handleSocialShare("facebook"),
+                      },
+                      {
+                        key: "copy",
+                        label: tr("Copy Link", "कॉपी लिंक"),
+                        bg: colors.surfaceMuted,
+                        icon: <Copy size={17} color={colors.text} />,
+                        onPress: () => void handleCopyLink(),
+                      },
+                      {
+                        key: "more",
+                        label: tr("More", "अन्य"),
+                        bg: colors.brand,
+                        icon: <Share2 size={17} color="#FFFFFF" />,
+                        onPress: () => void handleNativeShare(),
+                      },
+                    ] as const
+                  ).map((item) => (
+                    <Pressable
+                      key={item.key}
+                      onPress={item.onPress}
+                      style={({ pressed }) => [
+                        styles.socialItem,
+                        { opacity: pressed ? 0.72 : 1 },
+                      ]}
+                    >
+                      <View
+                        style={[
+                          styles.socialCircle,
+                          { backgroundColor: item.bg },
+                        ]}
+                      >
+                        {item.icon}
+                      </View>
+                      <Text
+                        style={[styles.socialLabel, { color: colors.text }]}
+                        numberOfLines={1}
+                      >
+                        {item.label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </ScrollView>
               </View>
-              <Text
-                style={[styles.externalBtnText, { color: colors.brand }]}
-                numberOfLines={1}
-              >
-                {tr("More Share Options", "अन्य शेयर विकल्प")}
-              </Text>
-              <Text
-                style={[styles.externalSubText, { color: colors.muted }]}
-                numberOfLines={1}
-              >
-                WhatsApp, Copy, etc.
-              </Text>
-            </Pressable>
-          </View>
-        </Animated.View>
+            </View>
+          </Animated.View>
+        </Pressable>
       </Pressable>
     </Modal>
   );
@@ -597,107 +917,112 @@ const styles = StyleSheet.create({
     height: 5,
     borderRadius: 3,
   },
-
   header: {
     flexDirection: "row",
     alignItems: "center",
     gap: 11,
     paddingHorizontal: 16,
-    paddingVertical: 12,
+    paddingVertical: 11,
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
   headerIcon: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
   },
   title: {
-    fontSize: 16.5,
+    fontSize: 16,
     fontWeight: "800",
-    letterSpacing: 0.1,
   },
   sub: {
     fontSize: 11.5,
-    marginTop: 2,
+    marginTop: 1,
   },
   closeBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    width: 34,
+    height: 34,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
   },
-
   body: {
     flex: 1,
     paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 16,
+    paddingTop: 12,
+    paddingBottom: 18,
     gap: 10,
   },
-
-  /* Search */
+  quickRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  quickTile: {
+    alignItems: "center",
+    gap: 6,
+    minWidth: 84,
+  },
+  quickCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  quickLabel: {
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
   searchBox: {
     flexDirection: "row",
     alignItems: "center",
     gap: 9,
-    height: 46,
-    borderRadius: 13,
+    height: 44,
+    borderRadius: 12,
     borderWidth: 1,
-    paddingHorizontal: 13,
+    paddingHorizontal: 12,
   },
   searchInput: {
     flex: 1,
     fontSize: 14,
     paddingVertical: 0,
   },
-
-  /* Note */
-  noteBox: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 9,
-    borderRadius: 13,
-    borderWidth: 1,
-    paddingHorizontal: 13,
-    paddingVertical: 8,
-    minHeight: 46,
-  },
-  noteInput: {
-    flex: 1,
-    fontSize: 14,
-    paddingVertical: 6,
-    minHeight: 30,
-    textAlignVertical: "top",
-  },
-
-  /* Chat list */
   chatList: {
-    gap: 8,
-    paddingTop: 4,
-    paddingBottom: 4,
+    gap: 10,
+    paddingBottom: 6,
+  },
+  sectionBlock: {
+    gap: 7,
+  },
+  sectionHeading: {
+    fontSize: 11,
+    fontWeight: "800",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    paddingHorizontal: 2,
   },
   chatRow: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
-    padding: 10,
+    gap: 11,
+    padding: 9,
     paddingRight: 12,
-    borderRadius: 14,
+    borderRadius: 13,
     borderWidth: 1.5,
   },
   chatName: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: "700",
     flexShrink: 1,
   },
   chatSub: {
-    fontSize: 12,
-    marginTop: 2,
+    fontSize: 11.5,
+    marginTop: 1,
   },
   groupTag: {
     flexDirection: "row",
@@ -706,74 +1031,83 @@ const styles = StyleSheet.create({
     paddingHorizontal: 6,
     paddingVertical: 2,
     borderRadius: 6,
-    flexShrink: 0,
   },
   groupTagText: {
     fontSize: 10,
     fontWeight: "800",
-    fontVariant: ["tabular-nums"],
   },
-
-  stateCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+  selectCircle: {
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
   },
-
-  /* Center states */
+  sendBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 14,
+    borderWidth: 1,
+  },
+  noteInput: {
+    flex: 1,
+    fontSize: 13.5,
+    paddingVertical: 4,
+    paddingHorizontal: 6,
+  },
+  batchSendBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 9,
+    borderRadius: 11,
+  },
+  batchSendText: {
+    color: "#FFFFFF",
+    fontSize: 12.5,
+    fontWeight: "800",
+  },
   center: {
     alignItems: "center",
-    paddingVertical: 32,
+    paddingVertical: 26,
     gap: 8,
   },
-  emptyIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 4,
-  },
   emptyTitle: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: "700",
   },
   emptyText: {
     fontSize: 12.5,
     textAlign: "center",
-    paddingHorizontal: 24,
-    lineHeight: 18,
+    paddingHorizontal: 18,
   },
-
-  /* External share */
-  externalBtn: {
-    flexDirection: "row",
+  socialWrap: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: 12,
+  },
+  socialRow: {
+    gap: 16,
+    paddingHorizontal: 4,
+  },
+  socialItem: {
     alignItems: "center",
-    gap: 10,
-    height: 50,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    paddingLeft: 10,
+    gap: 6,
+    width: 62,
   },
-  externalIcon: {
-    width: 32,
-    height: 32,
-    borderRadius: 10,
+  socialCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
     alignItems: "center",
     justifyContent: "center",
-    flexShrink: 0,
   },
-  externalBtnText: {
-    fontSize: 13.5,
-    fontWeight: "800",
-    flex: 1,
-  },
-  externalSubText: {
+  socialLabel: {
     fontSize: 11,
-    fontWeight: "600",
+    fontWeight: "700",
   },
 });

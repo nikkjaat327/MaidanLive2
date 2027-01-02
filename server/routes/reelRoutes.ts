@@ -9,7 +9,13 @@ import {
   optionalAuthenticate,
   type AuthenticatedRequest,
 } from '../middleware/auth.ts';
-import { Reel, ReelComment, ReelLike } from '../models/Reel.ts';
+import {
+  Reel,
+  ReelBookmark,
+  ReelComment,
+  ReelCommentLike,
+  ReelLike,
+} from '../models/Reel.ts';
 import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
 import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
@@ -134,38 +140,45 @@ export async function hydrateReels(reels: any[], viewerUserId: string) {
     )
   );
 
-  const [authors, myLikes, myFollowingRows, playerProfiles, playerSports] = await Promise.all([
-    authorIds.length
-      ? User.find({ _id: { $in: authorIds } })
-          .select('name username avatarUrl city favoriteSport isPrivateProfile role isActive')
-          .lean()
-      : [],
-    viewerUserId
-      ? ReelLike.find({ reelId: { $in: reelIds }, userId: viewerUserId }).select('reelId').lean()
-      : [],
-    viewerUserId && authorIds.length
-      ? UserFollow.find({
-          followerUserId: viewerUserId,
-          followingUserId: { $in: authorIds },
-          status: 'ACCEPTED',
-        })
-          .select('followingUserId')
-          .lean()
-      : [],
-    authorIds.length
-      ? PlayerProfile.find({ userId: { $in: authorIds }, approvalStatus: 'APPROVED' })
-          .select('userId uniquePlayerId availabilityStatus availabilityNote')
-          .lean()
-      : [],
-    authorIds.length
-      ? PlayerSportProfile.find({ userId: { $in: authorIds } })
-          .select('userId sportName playingRole playingPosition')
-          .lean()
-      : [],
-  ]);
+  const [authors, myLikes, myBookmarks, myFollowingRows, playerProfiles, playerSports] =
+    await Promise.all([
+      authorIds.length
+        ? User.find({ _id: { $in: authorIds } })
+            .select('name username avatarUrl city favoriteSport isPrivateProfile role isActive')
+            .lean()
+        : [],
+      viewerUserId
+        ? ReelLike.find({ reelId: { $in: reelIds }, userId: viewerUserId }).select('reelId').lean()
+        : [],
+      viewerUserId
+        ? ReelBookmark.find({ reelId: { $in: reelIds }, userId: viewerUserId })
+            .select('reelId')
+            .lean()
+        : [],
+      viewerUserId && authorIds.length
+        ? UserFollow.find({
+            followerUserId: viewerUserId,
+            followingUserId: { $in: authorIds },
+            status: 'ACCEPTED',
+          })
+            .select('followingUserId')
+            .lean()
+        : [],
+      authorIds.length
+        ? PlayerProfile.find({ userId: { $in: authorIds }, approvalStatus: 'APPROVED' })
+            .select('userId uniquePlayerId availabilityStatus availabilityNote')
+            .lean()
+        : [],
+      authorIds.length
+        ? PlayerSportProfile.find({ userId: { $in: authorIds } })
+            .select('userId sportName playingRole playingPosition')
+            .lean()
+        : [],
+    ]);
 
   const authorMap = new Map<string, any>(authors.map((u: any) => [String(u._id), u]));
   const likedSet = new Set(myLikes.map((l: any) => String(l.reelId)));
+  const bookmarkedSet = new Set(myBookmarks.map((b: any) => String(b.reelId)));
   const followingSet = new Set(myFollowingRows.map((f: any) => String(f.followingUserId)));
   const playerProfileMap = new Map<string, any>(
     playerProfiles.map((p: any) => [String(p.userId), p])
@@ -211,6 +224,8 @@ export async function hydrateReels(reels: any[], viewerUserId: string) {
       caption: r.caption || '',
       sportType: r.sportType || '',
       skillTag: r.skillTag || '',
+      language: r.language || '',
+      allowDownload: r.allowDownload !== false,
       coverTimestampSeconds:
         typeof r.coverTimestampSeconds === 'number' ? r.coverTimestampSeconds : null,
       playbackUrl: r.playbackUrl || '',
@@ -229,10 +244,12 @@ export async function hydrateReels(reels: any[], viewerUserId: string) {
       processingStatus: r.processingStatus || 'READY',
       processingError: r.processingError || '',
       likesCount: Number(r.likesCount || 0),
+      bookmarksCount: Number(r.bookmarksCount || 0),
       commentsCount: Number(r.commentsCount || 0),
       sharesCount: Number(r.sharesCount || 0),
       viewsCount: Number(r.viewsCount || 0),
       likedByMe: viewerUserId ? likedSet.has(id) : false,
+      bookmarkedByMe: viewerUserId ? bookmarkedSet.has(id) : false,
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
     };
@@ -635,6 +652,8 @@ router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Respo
     const caption = sanitizeText(req.body?.caption || '', 1000);
     const sportType = sanitizeText(req.body?.sportType || '', 60);
     const skillTag = sanitizeText(req.body?.skillTag || '', 60);
+    const language = sanitizeText(req.body?.language || '', 40);
+    const allowDownload = req.body?.allowDownload !== false;
     const rawCoverTs =
       req.body?.coverTimestampSeconds !== undefined && req.body?.coverTimestampSeconds !== null
         ? Number(req.body.coverTimestampSeconds)
@@ -710,6 +729,8 @@ router.post('/reels', authenticate, async (req: AuthenticatedRequest, res: Respo
       caption,
       sportType,
       skillTag,
+      language,
+      allowDownload,
       coverTimestampSeconds,
       playbackUrl,
       dataSaverUrl,
@@ -755,6 +776,12 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
     const viewerUserId = req.user?._id ? String(req.user._id) : '';
     const sportType = sanitizeText(req.query.sportType || '', 60);
     const skillTag = sanitizeText(req.query.skillTag || '', 60);
+    const cityFilter = sanitizeText(req.query.city || '', 80).toLowerCase();
+    const languageFilter = sanitizeText(req.query.language || '', 40);
+    const verifiedOnly =
+      String(req.query.verifiedOnly || '').trim().toLowerCase() === 'true' ||
+      String(req.query.verifiedOnly || '').trim() === '1';
+    const rawDurationRange = String(req.query.durationRange || '').trim().toLowerCase();
     const rawFeedMode = String(req.query.feedMode || 'for-you').trim().toLowerCase();
     const feedMode =
       rawFeedMode === 'following' || rawFeedMode === 'verified' ? rawFeedMode : 'for-you';
@@ -769,24 +796,32 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
     };
     if (sportType) filter.sportType = sportType;
     if (skillTag) filter.skillTag = skillTag;
+    if (languageFilter && languageFilter.toUpperCase() !== 'ALL') {
+      const escapedLang = languageFilter.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      filter.language = new RegExp(`^${escapedLang}$`, 'i');
+    }
+    if (rawDurationRange === 'short') {
+      filter.durationSeconds = { $gt: 0, $lte: 15 };
+    } else if (rawDurationRange === 'medium') {
+      filter.durationSeconds = { $gt: 15, $lte: 45 };
+    } else if (rawDurationRange === 'long') {
+      filter.durationSeconds = { $gt: 45 };
+    }
 
     const { blockedIds, followingIds } = await getViewerAccessContext(viewerUserId);
+
+    const applyVerified = feedMode === 'verified' || verifiedOnly;
+    let allowedAuthorIds: Set<string> | null = null;
 
     if (feedMode === 'following') {
       if (!viewerUserId || followingIds.size === 0) {
         res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
         return;
       }
-      if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
-        if (!followingIds.has(authorId) && authorId !== viewerUserId) {
-          res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
-          return;
-        }
-        filter.authorUserId = authorId;
-      } else {
-        filter.authorUserId = { $in: Array.from(followingIds) };
-      }
-    } else if (feedMode === 'verified') {
+      allowedAuthorIds = new Set(followingIds);
+    }
+
+    if (applyVerified) {
       const approvedProfiles: any[] = await PlayerProfile.find({
         approvalStatus: 'APPROVED',
         uniquePlayerId: { $ne: null },
@@ -796,21 +831,29 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
       const verifiedSet = new Set(
         approvedProfiles.map((p) => String(p.userId)).filter((id) => mongoose.Types.ObjectId.isValid(id))
       );
-      if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
-        if (!verifiedSet.has(authorId)) {
-          res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
-          return;
-        }
-        filter.authorUserId = authorId;
+      if (allowedAuthorIds) {
+        allowedAuthorIds = new Set(Array.from(allowedAuthorIds).filter((id) => verifiedSet.has(id)));
       } else {
-        if (verifiedSet.size === 0) {
-          res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
-          return;
-        }
-        filter.authorUserId = { $in: Array.from(verifiedSet) };
+        allowedAuthorIds = verifiedSet;
       }
-    } else if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+    }
+
+    if (authorId && mongoose.Types.ObjectId.isValid(authorId)) {
+      if (allowedAuthorIds && !allowedAuthorIds.has(authorId) && authorId !== viewerUserId) {
+        res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
+        return;
+      }
+      if (feedMode === 'following' && !followingIds.has(authorId) && authorId !== viewerUserId) {
+        res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
+        return;
+      }
       filter.authorUserId = authorId;
+    } else if (allowedAuthorIds) {
+      if (allowedAuthorIds.size === 0) {
+        res.json({ reels: [], page, limit, hasMore: false, nextCursor: null });
+        return;
+      }
+      filter.authorUserId = { $in: Array.from(allowedAuthorIds) };
     }
 
     const skip = cursor ? 0 : (page - 1) * limit;
@@ -821,7 +864,7 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
       }
     }
 
-    const batchSize = Math.min(80, limit * 3);
+    const batchSize = Math.min(120, cityFilter ? limit * 8 : limit * 3);
     const candidates: any[] = await Reel.find(filter)
       .sort({ createdAt: -1 })
       .skip(skip)
@@ -837,7 +880,7 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
     );
     const authors = candidateAuthorIds.length
       ? await User.find({ _id: { $in: candidateAuthorIds } })
-          .select('isActive isPrivateProfile blockedUserIds')
+          .select('isActive isPrivateProfile blockedUserIds city')
           .lean()
       : [];
     const authorAccessMap = new Map<string, any>(authors.map((a: any) => [String(a._id), a]));
@@ -847,6 +890,9 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
       const aId = String(r.authorUserId);
       const author = authorAccessMap.get(aId);
       if (!author || author.isActive === false) continue;
+      if (cityFilter && !String(author.city || '').toLowerCase().includes(cityFilter)) {
+        continue;
+      }
       if (viewerUserId && aId !== viewerUserId) {
         if (blockedIds.has(aId)) continue;
         if ((author.blockedUserIds || []).some((bid: any) => String(bid) === viewerUserId)) {
@@ -880,6 +926,71 @@ router.get('/reels', optionalAuthenticate, async (req: AuthenticatedRequest, res
   } catch (err) {
     console.error('[Reels] Feed error:', err);
     res.status(500).json({ message: 'Failed to load Reels.' });
+  }
+});
+
+router.get('/reels/saved', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const viewerUserId = String(req.user!._id);
+    const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 30));
+    const bookmarks: any[] = await ReelBookmark.find({ userId: viewerUserId })
+      .sort({ createdAt: -1 })
+      .limit(limit * 2)
+      .lean();
+
+    if (bookmarks.length === 0) {
+      res.json({ reels: [] });
+      return;
+    }
+
+    const orderedIds = bookmarks.map((b) => String(b.reelId));
+    const docs: any[] = await Reel.find({
+      _id: { $in: orderedIds },
+      isDeleted: { $ne: true },
+      isHidden: { $ne: true },
+    }).lean();
+    const docMap = new Map<string, any>(docs.map((d) => [String(d._id), d]));
+
+    const authorIds = Array.from(
+      new Set(
+        docs
+          .map((d) => String(d.authorUserId))
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      )
+    );
+    const [{ blockedIds, followingIds }, authors] = await Promise.all([
+      getViewerAccessContext(viewerUserId),
+      authorIds.length
+        ? User.find({ _id: { $in: authorIds } })
+            .select('isActive isPrivateProfile blockedUserIds')
+            .lean()
+        : [],
+    ]);
+    const authorMap = new Map<string, any>(authors.map((a: any) => [String(a._id), a]));
+
+    const orderedVisible: any[] = [];
+    for (const rid of orderedIds) {
+      const r = docMap.get(rid);
+      if (!r) continue;
+      const aId = String(r.authorUserId);
+      const author = authorMap.get(aId);
+      if (!author || author.isActive === false) continue;
+      if (aId !== viewerUserId && !isAdminViewer(req.user)) {
+        if (blockedIds.has(aId)) continue;
+        if ((author.blockedUserIds || []).some((bid: any) => String(bid) === viewerUserId)) {
+          continue;
+        }
+        if (author.isPrivateProfile && !followingIds.has(aId)) continue;
+      }
+      orderedVisible.push(r);
+      if (orderedVisible.length >= limit) break;
+    }
+
+    const hydrated = await hydrateReels(orderedVisible, viewerUserId);
+    res.json({ reels: hydrated });
+  } catch (err) {
+    console.error('[Reels] Saved list error:', err);
+    res.status(500).json({ message: 'Failed to load saved Reels.' });
   }
 });
 
@@ -962,6 +1073,12 @@ router.get(
       }
 
       if (viewerUserId !== authorId && !isAdminViewer(req.user)) {
+        if (reel.allowDownload === false) {
+          res.status(403).json({
+            message: 'The creator has turned off downloads for this Skill video.',
+          });
+          return;
+        }
         if (viewerUserId) {
           const { blockedIds, followingIds } = await getViewerAccessContext(viewerUserId);
           if (
@@ -1225,6 +1342,54 @@ router.post('/reels/:id/like', authenticate, async (req: AuthenticatedRequest, r
   }
 });
 
+router.post(
+  '/reels/:id/bookmark',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid Reel ID.' });
+        return;
+      }
+      const reel: any = await Reel.findById(id);
+      if (!reel || reel.isDeleted || reel.isHidden) {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      const viewerId = String(req.user!._id);
+      const access = await checkReelAuthorAccess(String(reel.authorUserId), viewerId);
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'This account is private.' });
+        return;
+      }
+
+      const existing = await ReelBookmark.findOne({ reelId: id, userId: viewerId });
+      let bookmarked = false;
+      if (existing) {
+        await ReelBookmark.deleteOne({ _id: existing._id });
+        bookmarked = false;
+      } else {
+        await ReelBookmark.create({ reelId: id, userId: viewerId });
+        bookmarked = true;
+      }
+
+      const bookmarksCount = await ReelBookmark.countDocuments({ reelId: id });
+      reel.bookmarksCount = bookmarksCount;
+      await reel.save();
+
+      res.json({ bookmarked, bookmarksCount });
+    } catch (err) {
+      console.error('[Reels] Bookmark toggle error:', err);
+      res.status(500).json({ message: 'Failed to update saved state.' });
+    }
+  }
+);
+
 router.get(
   '/reels/:id/comments',
   optionalAuthenticate,
@@ -1263,23 +1428,35 @@ router.get(
       const userIds = Array.from(
         new Set(rows.map((r) => String(r.userId)).filter((uid) => mongoose.Types.ObjectId.isValid(uid)))
       );
-      const users = userIds.length
-        ? await User.find({ _id: { $in: userIds } })
-            .select('name username avatarUrl')
-            .lean()
-        : [];
+      const commentIds = rows.map((r) => String(r._id));
+      const [users, myCommentLikes] = await Promise.all([
+        userIds.length
+          ? User.find({ _id: { $in: userIds } })
+              .select('name username avatarUrl')
+              .lean()
+          : [],
+        viewerId && commentIds.length
+          ? ReelCommentLike.find({ commentId: { $in: commentIds }, userId: viewerId })
+              .select('commentId')
+              .lean()
+          : [],
+      ]);
       const userMap = new Map<string, any>(users.map((u: any) => [String(u._id), u]));
+      const likedCommentSet = new Set(myCommentLikes.map((l: any) => String(l.commentId)));
 
       const comments = rows.map((c: any) => {
+        const cid = String(c._id);
         const u = userMap.get(String(c.userId)) || null;
         return {
-          id: String(c._id),
+          id: cid,
           reelId: String(c.reelId),
           userId: String(c.userId),
           parentCommentId: c.parentCommentId ? String(c.parentCommentId) : null,
           text: c.text || '',
           commentKind: c.commentKind === 'COACH_FEEDBACK' ? 'COACH_FEEDBACK' : 'COMMENT',
           feedbackFocus: c.feedbackFocus || '',
+          likesCount: Number(c.likesCount || 0),
+          likedByMe: viewerId ? likedCommentSet.has(cid) : false,
           createdAt: c.createdAt,
           user: u
             ? {
@@ -1397,6 +1574,8 @@ router.post(
           text,
           commentKind,
           feedbackFocus,
+          likesCount: 0,
+          likedByMe: false,
           createdAt: created.createdAt,
           user: {
             id: userId,
@@ -1410,6 +1589,64 @@ router.post(
     } catch (err) {
       console.error('[Reels] Comment create error:', err);
       res.status(500).json({ message: 'Failed to post comment.' });
+    }
+  }
+);
+
+router.post(
+  '/reels/:id/comments/:commentId/like',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const commentId = String(req.params.commentId || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(commentId)) {
+        res.status(400).json({ message: 'Invalid ID.' });
+        return;
+      }
+      const [reel, comment]: [any, any] = await Promise.all([
+        Reel.findById(id).select('_id authorUserId isDeleted isHidden').lean(),
+        ReelComment.findById(commentId),
+      ]);
+      if (
+        !reel ||
+        reel.isDeleted ||
+        reel.isHidden ||
+        !comment ||
+        String(comment.reelId) !== id ||
+        comment.isDeleted
+      ) {
+        res.status(404).json({ message: 'Comment not found.' });
+        return;
+      }
+      const viewerId = String(req.user!._id);
+      const access = await checkReelAuthorAccess(String(reel.authorUserId), viewerId);
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Comment not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'This account is private.' });
+        return;
+      }
+
+      const existing = await ReelCommentLike.findOne({ commentId, userId: viewerId });
+      let liked = false;
+      if (existing) {
+        await ReelCommentLike.deleteOne({ _id: existing._id });
+        liked = false;
+      } else {
+        await ReelCommentLike.create({ commentId, reelId: id, userId: viewerId });
+        liked = true;
+      }
+      const likesCount = await ReelCommentLike.countDocuments({ commentId });
+      comment.likesCount = likesCount;
+      await comment.save();
+
+      res.json({ liked, likesCount });
+    } catch (err) {
+      console.error('[Reels] Comment like toggle error:', err);
+      res.status(500).json({ message: 'Failed to toggle comment like.' });
     }
   }
 );
