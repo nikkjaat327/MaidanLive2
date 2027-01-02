@@ -22,8 +22,11 @@ export interface IGroundChallenge extends Document {
   teamId?: mongoose.Types.ObjectId | null;
   teamName: string;
   sport: string;
-  city: string;
-  groundName: string;
+  city?: string;
+  groundName?: string;
+  locationLabel?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   matchDate: Date;
   timeWindow: string;
   skillLevel: 'OPEN' | 'CASUAL' | 'INTERMEDIATE' | 'COMPETITIVE';
@@ -69,8 +72,11 @@ const groundChallengeSchema = new Schema<IGroundChallenge>(
     teamId: { type: Schema.Types.ObjectId, ref: 'Team', default: null },
     teamName: { type: String, trim: true, maxlength: 120, default: '' },
     sport: { type: String, required: true, trim: true, maxlength: 60, index: true },
-    city: { type: String, required: true, trim: true, maxlength: 80, index: true },
-    groundName: { type: String, required: true, trim: true, maxlength: 140 },
+    city: { type: String, required: false, trim: true, maxlength: 80, default: '', index: true },
+    groundName: { type: String, required: false, trim: true, maxlength: 140, default: '' },
+    locationLabel: { type: String, trim: true, maxlength: 180, default: '' },
+    latitude: { type: Number, default: null, min: -90, max: 90 },
+    longitude: { type: Number, default: null, min: -180, max: 180 },
     matchDate: { type: Date, required: true, index: true },
     timeWindow: { type: String, required: true, trim: true, maxlength: 60 },
     skillLevel: {

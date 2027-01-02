@@ -1,7 +1,22 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Bell, Calendar, Check, MapPin, MessageCircle, Plus, Shield, Users, X } from 'lucide-react';
+import {
+  Bell,
+  Calendar,
+  Check,
+  ExternalLink,
+  Loader2,
+  LocateFixed,
+  MapPin,
+  MessageCircle,
+  Plus,
+  Shield,
+  Users,
+  X,
+} from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth.ts';
+import { requestDeviceLocationCoords } from '../../services/native/locationService.ts';
+import { reverseGeocodeLabel } from '../../utils/geoDistance.ts';
 import {
   groundsService,
   type ChallengePostType,
@@ -22,7 +37,14 @@ function downloadGroundReminderIcs(item: GroundChallengeItem): void {
   const start = new Date(item.matchDate);
   if (Number.isNaN(start.getTime())) return;
   const end = new Date(start.getTime() + 2 * 60 * 60 * 1000);
-  const title = `${item.sport}: ${item.groundName}`;
+  const placeName = item.groundName || item.locationLabel || item.city || 'Pinned Location';
+  const locText =
+    [item.groundName, item.city].filter(Boolean).join(', ') ||
+    item.locationLabel ||
+    (typeof item.latitude === 'number' && typeof item.longitude === 'number'
+      ? `${item.latitude}, ${item.longitude}`
+      : 'Pinned Location');
+  const title = `${item.sport}: ${placeName}`;
   const desc = [
     item.postType === 'OPPONENT_WANTED' ? 'Friendly match challenge' : 'Fill-in player session',
     item.timeWindow ? `Time: ${item.timeWindow}` : '',
@@ -41,7 +63,7 @@ function downloadGroundReminderIcs(item: GroundChallengeItem): void {
     `DTSTART:${formatIcsDate(start)}`,
     `DTEND:${formatIcsDate(end)}`,
     `SUMMARY:${escapeIcs(title)}`,
-    `LOCATION:${escapeIcs(`${item.groundName}, ${item.city}`)}`,
+    `LOCATION:${escapeIcs(locText)}`,
     `DESCRIPTION:${escapeIcs(desc)}`,
     'BEGIN:VALARM',
     'TRIGGER:-PT30M',
@@ -81,6 +103,12 @@ export function OpenGroundsPage() {
   const [sport, setSport] = useState('Cricket');
   const [city, setCity] = useState(customerUser?.city || '');
   const [groundName, setGroundName] = useState('');
+  const [currentLocation, setCurrentLocation] = useState<{
+    latitude: number;
+    longitude: number;
+    label: string;
+  } | null>(null);
+  const [locatingGps, setLocatingGps] = useState(false);
   const [teamName, setTeamName] = useState('');
   const [matchDate, setMatchDate] = useState('');
   const [timeWindow, setTimeWindow] = useState('6:30 AM – 9:30 AM');
@@ -116,14 +144,42 @@ export function OpenGroundsPage() {
     void loadList();
   }, [loadList]);
 
+  async function handleDetectLocation() {
+    if (locatingGps) return;
+    setLocatingGps(true);
+    setError('');
+    try {
+      const { latitude, longitude } = await requestDeviceLocationCoords();
+      let label = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+      try {
+        const resolved = await reverseGeocodeLabel({ lat: latitude, lng: longitude });
+        if (resolved) label = resolved;
+      } catch {
+        // Keep coordinate fallback
+      }
+      setCurrentLocation({ latitude, longitude, label });
+      flash('Current location pinned.');
+    } catch (err: any) {
+      setError(err?.message || 'Could not detect your current location.');
+    } finally {
+      setLocatingGps(false);
+    }
+  }
+
   async function handleCreate(e: React.FormEvent) {
     e.preventDefault();
     if (!customerUser) {
       setError('Please sign in to post an opening.');
       return;
     }
-    if (!city.trim() || !groundName.trim() || !matchDate || !timeWindow.trim()) {
-      setError('City, ground name, date, and time window are required.');
+    const hasManualLocation = Boolean(city.trim() || groundName.trim());
+    const hasCurrentLocation = Boolean(currentLocation);
+    if (!matchDate || !timeWindow.trim()) {
+      setError('Date and time window are required.');
+      return;
+    }
+    if (!hasManualLocation && !hasCurrentLocation) {
+      setError('Add city, ground/turf name, or click the current location icon.');
       return;
     }
     setSubmitting(true);
@@ -134,6 +190,9 @@ export function OpenGroundsPage() {
         sport,
         city: city.trim(),
         groundName: groundName.trim(),
+        latitude: currentLocation ? currentLocation.latitude : null,
+        longitude: currentLocation ? currentLocation.longitude : null,
+        locationLabel: currentLocation ? currentLocation.label : '',
         teamName: teamName.trim(),
         matchDate,
         timeWindow: timeWindow.trim(),
@@ -144,6 +203,7 @@ export function OpenGroundsPage() {
       setItems((prev) => [created, ...prev]);
       setShowCreate(false);
       setGroundName('');
+      setCurrentLocation(null);
       setNotes('');
       flash('Opening published! Captains and players nearby can now respond.');
     } catch (err: any) {
@@ -274,18 +334,38 @@ export function OpenGroundsPage() {
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>
-            <input
-              type="text"
-              value={city}
-              onChange={(e) => setCity(e.target.value)}
-              placeholder="City (e.g. Jaipur)"
-              className="min-h-[42px] rounded-xl border border-slate-200 px-3 text-sm"
-            />
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                value={city}
+                onChange={(e) => setCity(e.target.value)}
+                placeholder="City (or use GPS)"
+                className="min-h-[42px] flex-1 min-w-0 rounded-xl border border-slate-200 px-3 text-sm"
+              />
+              <button
+                type="button"
+                onClick={() => void handleDetectLocation()}
+                disabled={locatingGps}
+                title="Use current location"
+                aria-label="Use current location"
+                className={`min-h-[42px] min-w-[42px] inline-flex items-center justify-center rounded-xl border transition cursor-pointer disabled:opacity-60 ${
+                  currentLocation
+                    ? 'border-emerald-300 bg-emerald-50 text-emerald-700'
+                    : 'border-orange-200 bg-orange-50 text-[#EA580C] hover:bg-orange-100'
+                }`}
+              >
+                {locatingGps ? (
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                ) : (
+                  <LocateFixed className="w-4 h-4" />
+                )}
+              </button>
+            </div>
             <input
               type="text"
               value={groundName}
               onChange={(e) => setGroundName(e.target.value)}
-              placeholder="Ground / Turf name"
+              placeholder="Ground / Turf name (optional with city/GPS)"
               className="min-h-[42px] rounded-xl border border-slate-200 px-3 text-sm"
             />
             <input
@@ -329,6 +409,24 @@ export function OpenGroundsPage() {
               <option value="INTERMEDIATE">Intermediate</option>
               <option value="COMPETITIVE">Competitive</option>
             </select>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+            <span>Enter city, ground/turf name, or click the current location icon (any one is enough).</span>
+            {currentLocation && (
+              <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800">
+                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                <span className="max-w-[260px] truncate">{currentLocation.label}</span>
+                <button
+                  type="button"
+                  onClick={() => setCurrentLocation(null)}
+                  className="text-emerald-700 hover:text-emerald-950 cursor-pointer"
+                  aria-label="Remove current location"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </span>
+            )}
           </div>
 
           <textarea
@@ -446,7 +544,7 @@ export function OpenGroundsPage() {
                   </div>
 
                   <h2 className="text-lg font-extrabold text-slate-900">
-                    {item.groundName}
+                    {item.groundName || item.locationLabel || item.city || 'Pinned Location'}
                   </h2>
 
                   <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
@@ -485,10 +583,29 @@ export function OpenGroundsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
-                    <span className="inline-flex items-center gap-1">
-                      <MapPin className="w-3.5 h-3.5 text-[#EA580C]" />
-                      {item.city}
-                    </span>
+                    {typeof item.latitude === 'number' && typeof item.longitude === 'number' ? (
+                      <a
+                        href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                          `${item.latitude},${item.longitude}`
+                        )}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[#EA580C] hover:underline font-semibold"
+                      >
+                        <MapPin className="w-3.5 h-3.5" />
+                        <span>
+                          {item.city ||
+                            (item.groundName && item.locationLabel ? item.locationLabel : '') ||
+                            `${item.latitude.toFixed(4)}, ${item.longitude.toFixed(4)}`}
+                        </span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    ) : (
+                      <span className="inline-flex items-center gap-1">
+                        <MapPin className="w-3.5 h-3.5 text-[#EA580C]" />
+                        {item.city || item.locationLabel || 'Pinned Location'}
+                      </span>
+                    )}
                     <span className="inline-flex items-center gap-1 font-mono tabular-nums">
                       <Calendar className="w-3.5 h-3.5 text-slate-400" />
                       {dateText} · {item.timeWindow}

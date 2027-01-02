@@ -40,6 +40,11 @@ function serializeChallenge(doc: any, viewerId: string | null) {
     sport: String(doc.sport || ''),
     city: String(doc.city || ''),
     groundName: String(doc.groundName || ''),
+    locationLabel: String(doc.locationLabel || ''),
+    latitude:
+      typeof doc.latitude === 'number' && Number.isFinite(doc.latitude) ? doc.latitude : null,
+    longitude:
+      typeof doc.longitude === 'number' && Number.isFinite(doc.longitude) ? doc.longitude : null,
     matchDate: doc.matchDate ? new Date(doc.matchDate).toISOString() : new Date().toISOString(),
     timeWindow: String(doc.timeWindow || ''),
     skillLevel: String(doc.skillLevel || 'OPEN'),
@@ -156,8 +161,33 @@ router.post(
       const notes = sanitizeText(String(req.body?.notes || ''), 400);
       const matchDate = new Date(String(req.body?.matchDate || ''));
 
-      if (!sport || !city || !groundName || !timeWindow || Number.isNaN(matchDate.getTime())) {
-        res.status(400).json({ error: 'Sport, city, ground name, valid date, and time are required.' });
+      const rawLat = req.body?.latitude;
+      const rawLng = req.body?.longitude;
+      const parsedLat =
+        rawLat !== null && rawLat !== undefined && rawLat !== '' ? Number(rawLat) : NaN;
+      const parsedLng =
+        rawLng !== null && rawLng !== undefined && rawLng !== '' ? Number(rawLng) : NaN;
+      const hasCoords =
+        Number.isFinite(parsedLat) &&
+        Number.isFinite(parsedLng) &&
+        parsedLat >= -90 &&
+        parsedLat <= 90 &&
+        parsedLng >= -180 &&
+        parsedLng <= 180;
+      const latitude = hasCoords ? Number(parsedLat.toFixed(6)) : null;
+      const longitude = hasCoords ? Number(parsedLng.toFixed(6)) : null;
+      const locationLabel = sanitizeText(String(req.body?.locationLabel || ''), 180);
+
+      if (!sport || !timeWindow || Number.isNaN(matchDate.getTime())) {
+        res.status(400).json({ error: 'Sport, valid date, and time window are required.' });
+        return;
+      }
+
+      const hasManualLocation = Boolean(city || groundName);
+      if (!hasManualLocation && !hasCoords) {
+        res.status(400).json({
+          error: 'Please enter city, ground/turf name, or add your current location.',
+        });
         return;
       }
 
@@ -188,6 +218,9 @@ router.post(
         sport,
         city,
         groundName,
+        locationLabel,
+        latitude,
+        longitude,
         matchDate,
         timeWindow,
         skillLevel: skillLevel as any,
@@ -278,7 +311,9 @@ router.post(
           updated.postType === 'OPPONENT_WANTED'
             ? `New Friendly Challenge · ${updated.sport}`
             : `New Fill-In Request · ${updated.sport}`,
-        message: `${userName}${teamName ? ` (${teamName})` : ''} responded for ${updated.groundName}.`,
+        message: `${userName}${teamName ? ` (${teamName})` : ''} responded for ${
+          updated.groundName || updated.locationLabel || updated.city || 'the ground'
+        }.`,
         entityType: 'ground_challenge',
         entityId: String(updated._id),
         link: '/grounds',
@@ -371,7 +406,9 @@ router.patch(
         userId: reqObjId,
         type: 'SYSTEM',
         title: `Request Accepted · ${updated.sport}`,
-        message: `You are confirmed for ${updated.groundName} (${updated.timeWindow}).`,
+        message: `You are confirmed for ${
+          updated.groundName || updated.locationLabel || updated.city || 'the ground'
+        } (${updated.timeWindow}).`,
         entityType: 'ground_challenge',
         entityId: String(updated._id),
         link: '/grounds',

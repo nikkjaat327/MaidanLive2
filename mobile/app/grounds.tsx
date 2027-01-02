@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Modal,
   Platform,
   Pressable,
@@ -24,6 +25,8 @@ import {
   Check,
   ChevronRight,
   Clock,
+  ExternalLink,
+  LocateFixed,
   MapPin,
   MessageCircle,
   Plus,
@@ -37,6 +40,10 @@ import { useAuth } from '../src/context/AuthContext';
 import { useToast } from '../src/context/ToastContext';
 import { triggerLightHaptic } from '../src/utils/haptics';
 import { scheduleMatchReminderNotifications } from '../src/utils/matchReminders';
+import {
+  detectCurrentLocation,
+  type DetectedCurrentLocation,
+} from '../src/utils/currentLocation';
 import {
   groundsApi,
   type ChallengePostType,
@@ -102,6 +109,9 @@ export default function OpenGroundsScreen() {
   const [sport, setSport] = useState('Cricket');
   const [city, setCity] = useState(user?.city || '');
   const [groundName, setGroundName] = useState('');
+  const [currentLocation, setCurrentLocation] =
+    useState<DetectedCurrentLocation | null>(null);
+  const [locatingGps, setLocatingGps] = useState(false);
   const [matchDate, setMatchDate] = useState<Date>(todayAt(18, 30));
   const [startTime, setStartTime] = useState<Date>(todayAt(18, 30));
   const [endTime, setEndTime] = useState<Date>(todayAt(21, 30));
@@ -110,8 +120,7 @@ export default function OpenGroundsScreen() {
   const [notes, setNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errors, setErrors] = useState<{
-    city?: string;
-    groundName?: string;
+    location?: string;
     spotsNeeded?: string;
   }>({});
 
@@ -262,6 +271,32 @@ export default function OpenGroundsScreen() {
 
   /* ────────── create ────────── */
 
+  const handleDetectLocation = async () => {
+    if (locatingGps) return;
+    triggerLightHaptic();
+    setLocatingGps(true);
+    try {
+      const detected = await detectCurrentLocation();
+      setCurrentLocation(detected);
+      setErrors((prev) => ({ ...prev, location: undefined }));
+      showToast(
+        tr('Current location added!', 'करंट लोकेशन जुड़ गई!'),
+        'ok'
+      );
+    } catch (err: any) {
+      showToast(
+        err?.message ||
+          tr(
+            'Could not detect current location.',
+            'करंट लोकेशन नहीं मिल सकी।'
+          ),
+        'err'
+      );
+    } finally {
+      setLocatingGps(false);
+    }
+  };
+
   const handleCreate = async () => {
     if (!user) {
       showToast(
@@ -272,9 +307,14 @@ export default function OpenGroundsScreen() {
     }
 
     const next: typeof errors = {};
-    if (!city.trim()) next.city = tr('Enter the city', 'शहर दर्ज करें');
-    if (!groundName.trim())
-      next.groundName = tr('Enter the ground or turf name', 'मैदान का नाम दर्ज करें');
+    const hasManualLocation = Boolean(city.trim() || groundName.trim());
+    const hasCurrentLocation = Boolean(currentLocation);
+    if (!hasManualLocation && !hasCurrentLocation) {
+      next.location = tr(
+        'Enter city, ground/turf name, or add current location',
+        'शहर, मैदान/टर्फ का नाम या करंट लोकेशन में से कोई एक जोड़ें'
+      );
+    }
     if (postType === 'NEED_PLAYERS') {
       const n = Number(spotsNeeded);
       if (!Number.isFinite(n) || n < 1 || n > 99) {
@@ -302,6 +342,9 @@ export default function OpenGroundsScreen() {
         sport,
         city: city.trim(),
         groundName: groundName.trim(),
+        latitude: currentLocation ? currentLocation.latitude : null,
+        longitude: currentLocation ? currentLocation.longitude : null,
+        locationLabel: currentLocation ? currentLocation.label : '',
         matchDate: dateStr,
         timeWindow,
         teamName: teamName.trim(),
@@ -311,6 +354,7 @@ export default function OpenGroundsScreen() {
       setItems((prev) => [created, ...prev]);
       setCreateOpen(false);
       setGroundName('');
+      setCurrentLocation(null);
       setNotes('');
       setSpotsNeeded('2');
       setMatchDate(todayAt(18, 30));
@@ -389,11 +433,15 @@ export default function OpenGroundsScreen() {
 
   const handleRemind = async (item: GroundChallengeItem) => {
     triggerLightHaptic();
+    const placeTitle =
+      item.groundName || item.locationLabel || item.city || 'Pinned Location';
+    const placeSub =
+      item.city || item.locationLabel || tr('Current location', 'करंट लोकेशन');
     const res = await scheduleMatchReminderNotifications({
       id: `ground_${item.id}`,
-      title: `${item.sport} at ${item.groundName}`,
+      title: `${item.sport} at ${placeTitle}`,
       matchDate: item.matchDate,
-      tournamentName: `${item.city} · ${item.timeWindow}`,
+      tournamentName: `${placeSub} · ${item.timeWindow}`,
     });
     if (res.scheduled) {
       setRemindedIds((prev) => ({ ...prev, [item.id]: true }));
@@ -668,6 +716,22 @@ export default function OpenGroundsScreen() {
             const isFull = item.status === 'FULL' || item.spotsLeft === 0;
             const isClosed = item.status === 'CLOSED';
             const isOwner = item.isOwner;
+            const hasCoords =
+              typeof item.latitude === 'number' &&
+              Number.isFinite(item.latitude) &&
+              typeof item.longitude === 'number' &&
+              Number.isFinite(item.longitude);
+            const displayTitle =
+              item.groundName ||
+              item.locationLabel ||
+              item.city ||
+              tr('Pinned Location', 'पिन की गई लोकेशन');
+            const displayLoc =
+              item.city ||
+              (item.groundName && item.locationLabel ? item.locationLabel : '') ||
+              (hasCoords
+                ? `${item.latitude!.toFixed(4)}, ${item.longitude!.toFixed(4)}`
+                : tr('Location pinned', 'लोकेशन पिन की गई'));
 
             return (
               <View
@@ -732,19 +796,43 @@ export default function OpenGroundsScreen() {
                   style={[styles.cardTitle, { color: colors.text }]}
                   numberOfLines={2}
                 >
-                  {item.groundName}
+                  {displayTitle}
                 </Text>
 
                 <View style={{ gap: 5 }}>
-                  <View style={styles.metaLine}>
+                  <Pressable
+                    disabled={!hasCoords}
+                    onPress={() => {
+                      if (!hasCoords) return;
+                      const url = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(
+                        `${item.latitude},${item.longitude}`
+                      )}`;
+                      void Linking.openURL(url).catch(() => {
+                        showToast(
+                          tr('Could not open map.', 'मैप नहीं खुल सका।'),
+                          'err'
+                        );
+                      });
+                    }}
+                    style={styles.metaLine}
+                    accessibilityLabel={
+                      hasCoords ? 'Open pinned location in maps' : undefined
+                    }
+                  >
                     <MapPin size={13} color={colors.brand} />
                     <Text
-                      style={[styles.metaText, { color: colors.muted }]}
+                      style={[
+                        styles.metaText,
+                        { color: hasCoords ? colors.brand : colors.muted },
+                      ]}
                       numberOfLines={1}
                     >
-                      {item.city}
+                      {displayLoc}
                     </Text>
-                  </View>
+                    {hasCoords ? (
+                      <ExternalLink size={11} color={colors.brand} />
+                    ) : null}
+                  </Pressable>
                   <View style={styles.metaLine}>
                     <Calendar size={13} color={colors.muted} />
                     <Text
@@ -1223,14 +1311,100 @@ export default function OpenGroundsScreen() {
                 })}
               </ScrollView>
 
+              <View style={styles.locationHeaderRow}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
+                    {tr('Location', 'लोकेशन')}{' '}
+                    <Text style={{ color: danger }}>*</Text>
+                  </Text>
+                  <Text style={[styles.locationHint, { color: colors.muted }]}>
+                    {tr(
+                      'Add city, ground/turf name, or only current location.',
+                      'शहर, मैदान/टर्फ का नाम या सिर्फ़ करंट लोकेशन जोड़ें।'
+                    )}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => void handleDetectLocation()}
+                  disabled={locatingGps}
+                  style={({ pressed }) => [
+                    styles.gpsActionBtn,
+                    {
+                      backgroundColor: currentLocation
+                        ? emeraldSoft
+                        : colors.brandSoft,
+                      borderColor: currentLocation ? emerald : colors.brand,
+                      opacity: locatingGps ? 0.7 : pressed ? 0.85 : 1,
+                    },
+                  ]}
+                  hitSlop={6}
+                  accessibilityLabel="Use current location"
+                >
+                  {locatingGps ? (
+                    <ActivityIndicator
+                      size="small"
+                      color={currentLocation ? emerald : colors.brand}
+                    />
+                  ) : (
+                    <LocateFixed
+                      size={16}
+                      color={currentLocation ? emerald : colors.brand}
+                      strokeWidth={2.3}
+                    />
+                  )}
+                  <Text
+                    style={[
+                      styles.gpsActionText,
+                      { color: currentLocation ? emerald : colors.brand },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {locatingGps
+                      ? tr('Locating…', 'खोज रहा…')
+                      : currentLocation
+                        ? tr('Updated', 'जुड़ गई')
+                        : tr('Use GPS', 'करंट लोकेशन')}
+                  </Text>
+                </Pressable>
+              </View>
+
+              {currentLocation ? (
+                <View
+                  style={[
+                    styles.pinnedLocRow,
+                    { backgroundColor: emeraldSoft, borderColor: emerald },
+                  ]}
+                >
+                  <MapPin size={14} color={emerald} />
+                  <Text
+                    style={[styles.pinnedLocText, { color: emerald }]}
+                    numberOfLines={2}
+                  >
+                    {currentLocation.label}
+                  </Text>
+                  <Pressable
+                    onPress={() => setCurrentLocation(null)}
+                    hitSlop={8}
+                    style={styles.clearLocBtn}
+                    accessibilityLabel="Remove current location"
+                  >
+                    <X size={14} color={emerald} strokeWidth={2.4} />
+                  </Pressable>
+                </View>
+              ) : null}
+
               <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
-                {tr('City', 'शहर')} <Text style={{ color: danger }}>*</Text>
+                {tr('City', 'शहर')}{' '}
+                <Text style={{ color: colors.muted }}>
+                  ({tr('or use GPS', 'या GPS')})
+                </Text>
               </Text>
               <TextInput
                 value={city}
                 onChangeText={(v) => {
                   setCity(v);
-                  if (errors.city) setErrors((p) => ({ ...p, city: undefined }));
+                  if (errors.location)
+                    setErrors((p) => ({ ...p, location: undefined }));
                 }}
                 placeholder={tr('e.g. Noida', 'जैसे नोएडा')}
                 placeholderTextColor={colors.muted}
@@ -1239,29 +1413,23 @@ export default function OpenGroundsScreen() {
                   {
                     color: colors.text,
                     backgroundColor: colors.inputBg || colors.bg,
-                    borderColor: errors.city ? danger : colors.border,
+                    borderColor: errors.location ? danger : colors.border,
                   },
                 ]}
               />
-              {errors.city ? (
-                <View style={styles.errorRow}>
-                  <AlertCircle size={12} color={danger} />
-                  <Text style={[styles.errorText, { color: danger }]}>
-                    {errors.city}
-                  </Text>
-                </View>
-              ) : null}
 
               <Text style={[styles.fieldLabel, { color: colors.textBody }]}>
                 {tr('Ground / Turf Name', 'मैदान / टर्फ का नाम')}{' '}
-                <Text style={{ color: danger }}>*</Text>
+                <Text style={{ color: colors.muted }}>
+                  ({tr('optional if city or GPS added', 'वैकल्पिक')})
+                </Text>
               </Text>
               <TextInput
                 value={groundName}
                 onChangeText={(v) => {
                   setGroundName(v);
-                  if (errors.groundName)
-                    setErrors((p) => ({ ...p, groundName: undefined }));
+                  if (errors.location)
+                    setErrors((p) => ({ ...p, location: undefined }));
                 }}
                 placeholder={tr('e.g. Sector 62 Ground', 'जैसे सेक्टर 62 ग्राउंड')}
                 placeholderTextColor={colors.muted}
@@ -1270,15 +1438,15 @@ export default function OpenGroundsScreen() {
                   {
                     color: colors.text,
                     backgroundColor: colors.inputBg || colors.bg,
-                    borderColor: errors.groundName ? danger : colors.border,
+                    borderColor: errors.location ? danger : colors.border,
                   },
                 ]}
               />
-              {errors.groundName ? (
+              {errors.location ? (
                 <View style={styles.errorRow}>
                   <AlertCircle size={12} color={danger} />
                   <Text style={[styles.errorText, { color: danger }]}>
-                    {errors.groundName}
+                    {errors.location}
                   </Text>
                 </View>
               ) : null}
@@ -1741,6 +1909,41 @@ const styles = StyleSheet.create({
   sheetBody: { padding: 16, gap: 10 },
 
   fieldLabel: { fontSize: 12.5, fontWeight: '700', marginTop: 2 },
+  locationHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 4,
+  },
+  locationHint: { fontSize: 11.5, marginTop: 2, lineHeight: 16 },
+  gpsActionBtn: {
+    minHeight: 36,
+    paddingHorizontal: 11,
+    borderRadius: 10,
+    borderWidth: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    flexShrink: 0,
+  },
+  gpsActionText: { fontSize: 11.5, fontWeight: '800' },
+  pinnedLocRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    borderRadius: 11,
+    borderWidth: 1,
+  },
+  pinnedLocText: { flex: 1, fontSize: 12, fontWeight: '700', lineHeight: 16 },
+  clearLocBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   helperText: { fontSize: 11.5, marginTop: -2 },
   errorRow: { flexDirection: 'row', alignItems: 'center', gap: 5, marginTop: -2 },
   errorText: { fontSize: 11.5, fontWeight: '600', flex: 1 },

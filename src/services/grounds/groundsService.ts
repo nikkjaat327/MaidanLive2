@@ -21,6 +21,9 @@ export interface GroundChallengeItem {
   sport: string;
   city: string;
   groundName: string;
+  locationLabel?: string;
+  latitude?: number | null;
+  longitude?: number | null;
   matchDate: string;
   timeWindow: string;
   skillLevel: string;
@@ -69,8 +72,11 @@ export const groundsService = {
   async createChallenge(payload: {
     postType: ChallengePostType;
     sport: string;
-    city: string;
-    groundName: string;
+    city?: string;
+    groundName?: string;
+    locationLabel?: string;
+    latitude?: number | null;
+    longitude?: number | null;
     matchDate: string;
     timeWindow: string;
     teamName?: string;
