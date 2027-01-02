@@ -477,13 +477,15 @@ export function attachSocketQueryCacheSync(): () => void {
   socket.on('notification:new', onNotificationNew);
   socket.on('notification:deleted', onNotificationDeleted);
 
+  const onDmUnreadUpdate = () => {
+    void appQueryClient.invalidateQueries({ queryKey: ['chat', 'unreadCount'] });
+  };
+
   socket.on('dm:message', onDmActivity);
   socket.on('dm:seen', onDmActivity);
   socket.on('dm:group-invite', onDmActivity);
   socket.on('dm:group-removed', onDmActivity);
-  socket.on('dm:unread-update', () => {
-    void appQueryClient.invalidateQueries({ queryKey: ['chat', 'unreadCount'] });
-  });
+  socket.on('dm:unread-update', onDmUnreadUpdate);
 
   socket.on('community:post:approved', onCommunityPostChanged);
   socket.on('community:post:deleted', onCommunityPostChanged);
@@ -516,6 +518,7 @@ export function attachSocketQueryCacheSync(): () => void {
     socket.off('dm:seen', onDmActivity);
     socket.off('dm:group-invite', onDmActivity);
     socket.off('dm:group-removed', onDmActivity);
+    socket.off('dm:unread-update', onDmUnreadUpdate);
     socket.off('community:post:approved', onCommunityPostChanged);
     socket.off('community:post:deleted', onCommunityPostChanged);
     socket.off('community:huddle:new', onHuddleNew);

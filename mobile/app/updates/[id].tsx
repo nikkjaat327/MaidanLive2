@@ -154,21 +154,36 @@ export default function PostDetailScreen() {
       );
     };
 
-    const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
+    const lastVersions = new Map<string, number>();
+    const acceptEventVersion = (key: string, version?: number): boolean => {
+      if (typeof version !== 'number' || !Number.isFinite(version)) return true;
+      const prev = lastVersions.get(key) ?? 0;
+      if (version < prev) return false;
+      lastVersions.set(key, version);
+      return true;
+    };
+
+    const onPostLiked = (payload: { postId?: string; likesCount?: number; version?: number }) => {
       if (
         payload?.postId === postId &&
         typeof payload.likesCount === 'number' &&
-        !isInteractionActive(`post-like:${postId}`)
+        !isInteractionActive(`post-like:${postId}`) &&
+        acceptEventVersion('like', payload.version)
       ) {
         setPostCache((curr) => ({ ...curr, likesCount: payload.likesCount! }));
       }
     };
 
-    const onPostBookmarked = (payload: { postId?: string; bookmarksCount?: number }) => {
+    const onPostBookmarked = (payload: {
+      postId?: string;
+      bookmarksCount?: number;
+      version?: number;
+    }) => {
       if (
         payload?.postId === postId &&
         typeof payload.bookmarksCount === 'number' &&
-        !isInteractionActive(`post-bookmark:${postId}`)
+        !isInteractionActive(`post-bookmark:${postId}`) &&
+        acceptEventVersion('bookmark', payload.version)
       ) {
         setPostCache((curr) => ({ ...curr, bookmarksCount: payload.bookmarksCount! }));
       }
@@ -177,14 +192,25 @@ export default function PostDetailScreen() {
     const onPostCommented = (payload: {
       postId?: string;
       commentsCount?: number;
+      comment?: SocialCommentData;
       deletedCommentIds?: string[];
+      version?: number;
     }) => {
-      if (payload?.postId === postId && typeof payload.commentsCount === 'number') {
+      if (
+        payload?.postId === postId &&
+        typeof payload.commentsCount === 'number' &&
+        acceptEventVersion('comment', payload.version)
+      ) {
         setPostCache((curr) => ({ ...curr, commentsCount: payload.commentsCount! }));
         if (Array.isArray(payload.deletedCommentIds) && payload.deletedCommentIds.length > 0) {
           const removed = new Set(payload.deletedCommentIds);
           setComments((prev) =>
             prev.filter((c) => !removed.has(c.id) && !removed.has(c.parentCommentId || ''))
+          );
+        } else if (payload.comment?.id) {
+          const incoming = payload.comment;
+          setComments((prev) =>
+            prev.some((c) => c.id === incoming.id) ? prev : [...prev, incoming]
           );
         } else {
           void loadComments();

@@ -796,7 +796,7 @@ router.get('/community/entity-search', authenticate, async (req: AuthenticatedRe
 });
 
 // List Community Updates Feed
-async function checkAuthorPostAccess(
+export async function checkAuthorPostAccess(
   authorUserId: string,
   viewerId: string
 ): Promise<'ok' | 'not_found' | 'forbidden'> {
@@ -1698,14 +1698,18 @@ router.post('/community/posts/:id/like', authenticate, async (req: Authenticated
       await PostLike.deleteOne({ _id: existing._id });
       liked = false;
     } else {
-      await PostLike.create({ postId, userId });
-      liked = true;
+      try {
+        await PostLike.create({ postId, userId });
+        liked = true;
+      } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+        liked = true;
+      }
     }
 
     const likesCount = await PostLike.countDocuments({ postId });
-    post.likesCount = likesCount;
-    await post.save();
-    emitCommunityEvent('community:post:liked', { postId, likesCount });
+    await SocialPost.updateOne({ _id: postId }, { $set: { likesCount } });
+    emitCommunityEvent('community:post:liked', { postId, likesCount, version: Date.now() });
 
     if (liked && String(post.authorUserId) !== userId) {
       notifyUser({
@@ -1824,13 +1828,17 @@ router.post('/community/posts/:id/bookmark', authenticate, async (req: Authentic
       await PostBookmark.deleteOne({ _id: existing._id });
       bookmarked = false;
     } else {
-      await PostBookmark.create({ postId, userId });
-      bookmarked = true;
+      try {
+        await PostBookmark.create({ postId, userId });
+        bookmarked = true;
+      } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+        bookmarked = true;
+      }
     }
 
     const bookmarksCount = await PostBookmark.countDocuments({ postId });
-    post.bookmarksCount = bookmarksCount;
-    await post.save();
+    await SocialPost.updateOne({ _id: postId }, { $set: { bookmarksCount } });
     emitCommunityEvent('community:post:bookmarked', { postId, bookmarksCount, version: Date.now() });
 
     res.json({ bookmarked, bookmarksCount });
@@ -1999,10 +2007,6 @@ router.post('/community/posts/:id/comments', authenticate, async (req: Authentic
   try {
     const postId = String(req.params.id || '').trim();
     const text = sanitizeText(req.body.text, 800);
-    const parentCommentId =
-      req.body.parentCommentId && mongoose.Types.ObjectId.isValid(String(req.body.parentCommentId))
-        ? String(req.body.parentCommentId)
-        : null;
 
     if (!text) {
       res.status(400).json({ message: 'Comment text cannot be empty.' });
@@ -2026,6 +2030,23 @@ router.post('/community/posts/:id/comments', authenticate, async (req: Authentic
       return;
     }
 
+    let parentCommentId: string | null = null;
+    const rawParent = req.body.parentCommentId ? String(req.body.parentCommentId).trim() : '';
+    if (rawParent) {
+      if (!mongoose.Types.ObjectId.isValid(rawParent)) {
+        res.status(400).json({ message: 'Invalid parent comment ID.' });
+        return;
+      }
+      const parent: any = await PostComment.findById(rawParent)
+        .select('postId parentCommentId isDeleted')
+        .lean();
+      if (!parent || String(parent.postId) !== postId || parent.isDeleted) {
+        res.status(404).json({ message: 'Parent comment not found.' });
+        return;
+      }
+      parentCommentId = parent.parentCommentId ? String(parent.parentCommentId) : rawParent;
+    }
+
     const mentionedHandles = extractMentions(text);
     const mentionUsers = mentionedHandles.length
       ? await User.find({ usernameNormalized: { $in: mentionedHandles }, isActive: true })
@@ -2046,8 +2067,7 @@ router.post('/community/posts/:id/comments', authenticate, async (req: Authentic
       isDeleted: { $ne: true },
       isHidden: { $ne: true },
     });
-    post.commentsCount = commentsCount;
-    await post.save();
+    await SocialPost.updateOne({ _id: postId }, { $set: { commentsCount } });
 
     const actorId = String(req.user!._id);
     const commentId = String(created._id);
@@ -2119,6 +2139,7 @@ router.post('/community/posts/:id/comments', authenticate, async (req: Authentic
       postId,
       commentsCount,
       comment: commentPayload,
+      version: Date.now(),
     });
 
     res.status(201).json({

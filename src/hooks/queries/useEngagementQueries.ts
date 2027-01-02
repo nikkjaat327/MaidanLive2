@@ -147,7 +147,8 @@ export function useGlobalSearchQuery(q: string, type = 'all', enabled = true) {
     queryKey: queryKeys.search(cleanQ, type, scope),
     queryFn: ({ signal }) => entityService.globalSearch(cleanQ, type, signal),
     enabled: cleanQ.length >= 2 && enabled,
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) =>
+      previousQuery?.queryKey?.[3] === scope ? previousData : undefined,
     staleTime: CACHE_POLICIES.search.staleTime,
     gcTime: CACHE_POLICIES.search.gcTime,
   });

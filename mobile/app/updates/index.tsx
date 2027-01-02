@@ -401,11 +401,21 @@ export function UpdatesScreenContent() {
       setPendingNewPosts((prev) => prev.filter((p) => p.id !== payload.postId));
     };
 
-    const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
+    const lastVersions = new Map<string, number>();
+    const acceptEventVersion = (key: string, version?: number): boolean => {
+      if (typeof version !== 'number' || !Number.isFinite(version)) return true;
+      const prev = lastVersions.get(key) ?? 0;
+      if (version < prev) return false;
+      lastVersions.set(key, version);
+      return true;
+    };
+
+    const onPostLiked = (payload: { postId?: string; likesCount?: number; version?: number }) => {
       if (
         !payload?.postId ||
         typeof payload.likesCount !== 'number' ||
-        isInteractionActive(`post-like:${payload.postId}`)
+        isInteractionActive(`post-like:${payload.postId}`) ||
+        !acceptEventVersion(`like:${payload.postId}`, payload.version)
       ) {
         return;
       }
@@ -416,11 +426,16 @@ export function UpdatesScreenContent() {
       );
     };
 
-    const onPostBookmarked = (payload: { postId?: string; bookmarksCount?: number }) => {
+    const onPostBookmarked = (payload: {
+      postId?: string;
+      bookmarksCount?: number;
+      version?: number;
+    }) => {
       if (
         !payload?.postId ||
         typeof payload.bookmarksCount !== 'number' ||
-        isInteractionActive(`post-bookmark:${payload.postId}`)
+        isInteractionActive(`post-bookmark:${payload.postId}`) ||
+        !acceptEventVersion(`bookmark:${payload.postId}`, payload.version)
       ) {
         return;
       }
@@ -437,8 +452,15 @@ export function UpdatesScreenContent() {
       postId?: string;
       commentsCount?: number;
       deletedCommentIds?: string[];
+      version?: number;
     }) => {
-      if (!payload?.postId || typeof payload.commentsCount !== 'number') return;
+      if (
+        !payload?.postId ||
+        typeof payload.commentsCount !== 'number' ||
+        !acceptEventVersion(`comment:${payload.postId}`, payload.version)
+      ) {
+        return;
+      }
       updatePostsCache((prev) =>
         prev.map((p) =>
           p.id === payload.postId

@@ -56,6 +56,14 @@ export const reelsApi = {
     return Array.isArray(data?.reels) ? data.reels : [];
   },
 
+  async getReelById(reelId: string): Promise<ReelItem> {
+    const client = await getViewerApi();
+    const { data } = await client.get<{ reel: ReelItem }>(
+      `/reels/${encodeURIComponent(reelId)}`
+    );
+    return data.reel;
+  },
+
   async toggleLike(reelId: string): Promise<{ liked: boolean; likesCount: number }> {
     const { data } = await customerApi.post<{ liked: boolean; likesCount: number }>(
       `/reels/${encodeURIComponent(reelId)}/like`

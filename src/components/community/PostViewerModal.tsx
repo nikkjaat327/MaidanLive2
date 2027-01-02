@@ -8,6 +8,7 @@ import {
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
+import { isInteractionActive } from '../../utils/interactionQueue.ts';
 import { PostCard } from './PostCard.tsx';
 import { CommentsSheetModal } from './CommentsSheetModal.tsx';
 import { ShareContentModal } from './ShareContentModal.tsx';
@@ -82,13 +83,34 @@ export function PostViewerModal({
     const releaseCommunity = retainCommunityRoom();
     const socket = getSocketClient();
 
-    const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
-      if (payload?.postId === postId && typeof payload.likesCount === 'number') {
+    const lastVersions = new Map<string, number>();
+    const acceptEventVersion = (key: string, version?: number): boolean => {
+      if (typeof version !== 'number' || !Number.isFinite(version)) return true;
+      const prev = lastVersions.get(key) ?? 0;
+      if (version < prev) return false;
+      lastVersions.set(key, version);
+      return true;
+    };
+    const onPostLiked = (payload: { postId?: string; likesCount?: number; version?: number }) => {
+      if (
+        payload?.postId === postId &&
+        typeof payload.likesCount === 'number' &&
+        !isInteractionActive(`post-like:${postId}`) &&
+        acceptEventVersion(`liked:${postId}`, payload.version)
+      ) {
         setPost((curr) => (curr ? { ...curr, likesCount: payload.likesCount! } : curr));
       }
     };
-    const onPostCommented = (payload: { postId?: string; commentsCount?: number }) => {
-      if (payload?.postId === postId && typeof payload.commentsCount === 'number') {
+    const onPostCommented = (payload: {
+      postId?: string;
+      commentsCount?: number;
+      version?: number;
+    }) => {
+      if (
+        payload?.postId === postId &&
+        typeof payload.commentsCount === 'number' &&
+        acceptEventVersion(`commented:${postId}`, payload.version)
+      ) {
         setPost((curr) => (curr ? { ...curr, commentsCount: payload.commentsCount! } : curr));
       }
     };

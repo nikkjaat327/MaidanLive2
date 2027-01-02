@@ -28,7 +28,8 @@ import { notifyUser } from '../utils/notifications.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
 import { emitCommunityEvent } from '../socket/index.ts';
-import { hydratePosts } from './communityRoutes.ts';
+import { checkAuthorPostAccess, hydratePosts } from './communityRoutes.ts';
+import { checkReelAuthorAccess } from './reelRoutes.ts';
 
 const router = Router();
 
@@ -122,11 +123,21 @@ router.post('/community/reports', authenticate, async (req: AuthenticatedRequest
         return;
       }
       const post: any = await SocialPost.findById(targetId).lean();
-      if (!post || post.isDeleted) {
+      if (!post || post.isDeleted || post.isHidden) {
         res.status(404).json({ message: 'Post not found.' });
         return;
       }
+      const access = await checkAuthorPostAccess(String(post.authorUserId), uid);
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Post not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'You do not have permission to access this post.' });
+        return;
+      }
       reportedUserId = post.authorUserId;
+      contextSnapshot.contentOwnerUserId = String(post.authorUserId);
       contextSnapshot.captionPreview = String(post.caption || '').slice(0, 260);
       contextSnapshot.category = post.category;
       contextSnapshot.mediaCount = Array.isArray(post.mediaItems) ? post.mediaItems.length : 0;
@@ -136,24 +147,55 @@ router.post('/community/reports', authenticate, async (req: AuthenticatedRequest
         return;
       }
       const comment: any = await PostComment.findById(targetId).lean();
-      if (!comment || comment.isDeleted) {
+      if (!comment || comment.isDeleted || comment.isHidden) {
         res.status(404).json({ message: 'Comment not found.' });
         return;
+      }
+      const parentPost: any = comment.postId
+        ? await SocialPost.findById(comment.postId)
+            .select('_id authorUserId isDeleted isHidden')
+            .lean()
+        : null;
+      if (!parentPost || parentPost.isDeleted || parentPost.isHidden) {
+        res.status(404).json({ message: 'Parent post not found.' });
+        return;
+      }
+      if (String(parentPost.authorUserId) !== uid) {
+        const access = await checkAuthorPostAccess(String(parentPost.authorUserId), uid);
+        if (access === 'not_found') {
+          res.status(404).json({ message: 'Comment not found.' });
+          return;
+        }
+        if (access === 'forbidden') {
+          res.status(403).json({ message: 'You do not have permission to access this comment.' });
+          return;
+        }
       }
       reportedUserId = comment.userId;
       contextSnapshot.commentPreview = String(comment.text || '').slice(0, 260);
       contextSnapshot.postId = String(comment.postId || '');
+      contextSnapshot.contentOwnerUserId = String(parentPost.authorUserId);
     } else if (targetType === 'reel') {
       if (!mongoose.Types.ObjectId.isValid(targetId)) {
         res.status(400).json({ message: 'Invalid Skill ID.' });
         return;
       }
       const reel: any = await Reel.findById(targetId).lean();
-      if (!reel || reel.isDeleted) {
+      if (!reel || reel.isDeleted || reel.isHidden) {
         res.status(404).json({ message: 'Skill video not found.' });
         return;
       }
+      const access = await checkReelAuthorAccess(String(reel.authorUserId), uid);
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Skill video not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'You do not have permission to access this Skill video.' });
+        return;
+      }
       reportedUserId = reel.authorUserId;
+      contextSnapshot.contentOwnerUserId = String(reel.authorUserId);
       contextSnapshot.captionPreview = String(reel.caption || '').slice(0, 260);
       contextSnapshot.sportType = reel.sportType || '';
     } else if (targetType === 'reel_comment') {
@@ -162,13 +204,34 @@ router.post('/community/reports', authenticate, async (req: AuthenticatedRequest
         return;
       }
       const rComment: any = await ReelComment.findById(targetId).lean();
-      if (!rComment || rComment.isDeleted) {
+      if (!rComment || rComment.isDeleted || rComment.isHidden) {
         res.status(404).json({ message: 'Comment not found.' });
         return;
+      }
+      const parentReel: any = rComment.reelId
+        ? await Reel.findById(rComment.reelId)
+            .select('_id authorUserId isDeleted isHidden')
+            .lean()
+        : null;
+      if (!parentReel || parentReel.isDeleted || parentReel.isHidden) {
+        res.status(404).json({ message: 'Parent Skill video not found.' });
+        return;
+      }
+      if (String(parentReel.authorUserId) !== uid) {
+        const access = await checkReelAuthorAccess(String(parentReel.authorUserId), uid);
+        if (access === 'not_found') {
+          res.status(404).json({ message: 'Comment not found.' });
+          return;
+        }
+        if (access === 'forbidden') {
+          res.status(403).json({ message: 'You do not have permission to access this comment.' });
+          return;
+        }
       }
       reportedUserId = rComment.userId;
       contextSnapshot.commentPreview = String(rComment.text || '').slice(0, 260);
       contextSnapshot.reelId = String(rComment.reelId || '');
+      contextSnapshot.contentOwnerUserId = String(parentReel.authorUserId);
     } else if (targetType === 'huddle') {
       if (!mongoose.Types.ObjectId.isValid(targetId)) {
         res.status(400).json({ message: 'Invalid Huddle ID.' });

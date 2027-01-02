@@ -110,8 +110,7 @@ function isAdminViewer(user: any): boolean {
   return (
     user?.role === 'ADMIN' ||
     user?.role === 'SUPER_ADMIN' ||
-    user?.role === 'MODERATOR' ||
-    Boolean(user?.permissions?.moderateChat)
+    user?.role === 'MODERATOR'
   );
 }
 
@@ -1161,33 +1160,55 @@ router.get(
         usernameLabel: rawHandle,
       });
 
-      res.setHeader('Content-Type', 'video/mp4');
-      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
-      res.setHeader('Cache-Control', 'no-store');
-
       if (watermarked) {
-        const stat = fs.statSync(watermarked.outPath);
-        res.setHeader('Content-Length', stat.size);
         let cleaned = false;
         const doCleanup = () => {
           if (cleaned) return;
           cleaned = true;
           watermarked.cleanup();
         };
+
+        let fileSize: number;
+        try {
+          fileSize = fs.statSync(watermarked.outPath).size;
+        } catch (statErr) {
+          doCleanup();
+          console.error('[Reels] Watermarked file stat error:', statErr);
+          res.status(500).json({ message: 'Failed to prepare Skill video download.' });
+          return;
+        }
+
+        res.setHeader('Content-Type', 'video/mp4');
+        res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+        res.setHeader('Cache-Control', 'no-store');
+        res.setHeader('Content-Length', fileSize);
         res.on('close', doCleanup);
         res.on('finish', doCleanup);
         const stream = fs.createReadStream(watermarked.outPath);
         stream.on('error', () => {
           doCleanup();
           if (!res.headersSent) {
-            res.status(500).end();
+            res.status(500).json({ message: 'Failed to stream Skill video download.' });
+          } else {
+            res.end();
           }
         });
         stream.pipe(res);
         return;
       }
 
-      // Safe fallback if ffmpeg watermarking failed unexpectedly
+      const canBypassWatermarkFailure =
+        Boolean(viewerUserId) && (viewerUserId === authorId || isAdminViewer(req.user));
+      if (!canBypassWatermarkFailure) {
+        res.status(503).json({
+          message: 'Watermarked download is temporarily unavailable. Please try again later.',
+        });
+        return;
+      }
+
+      res.setHeader('Content-Type', 'video/mp4');
+      res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
+      res.setHeader('Cache-Control', 'no-store');
       res.setHeader('Content-Length', videoBuffer.length);
       res.end(videoBuffer);
     } catch (err) {
@@ -1251,7 +1272,7 @@ router.delete('/reels/:id', authenticate, async (req: AuthenticatedRequest, res:
   }
 });
 
-async function checkReelAuthorAccess(
+export async function checkReelAuthorAccess(
   authorUserId: string,
   viewerId: string
 ): Promise<'ok' | 'not_found' | 'forbidden'> {
@@ -1554,6 +1575,15 @@ router.put(
         return;
       }
       const viewerId = String(req.user!._id);
+      const access = await checkReelAuthorAccess(String(reel.authorUserId), viewerId);
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'This account is private.' });
+        return;
+      }
       if (value === 'NONE') {
         await ReelFeedback.deleteOne({ reelId: id, userId: viewerId });
         res.json({ feedback: null });
@@ -1724,16 +1754,39 @@ router.post(
         isDeleted: { $ne: true },
         isHidden: { $ne: true },
       });
-      reel.commentsCount = commentsCount;
-      await reel.save();
-
-      emitCommunityEvent('community:reel:commented', { reelId: id, commentsCount });
+      await Reel.updateOne({ _id: id }, { $set: { commentsCount } });
 
       const userId = String(req.user!._id);
+      const commentPayload = {
+        id: String(created._id),
+        reelId: id,
+        userId,
+        parentCommentId,
+        text,
+        commentKind,
+        feedbackFocus,
+        likesCount: 0,
+        likedByMe: false,
+        createdAt: created.createdAt,
+        user: {
+          id: userId,
+          name: req.user!.name || 'Athlete',
+          username: req.user!.username || '',
+          avatarUrl: req.user!.avatarUrl || '',
+        },
+      };
+
+      emitCommunityEvent('community:reel:commented', {
+        reelId: id,
+        commentsCount,
+        comment: commentPayload,
+        version: Date.now(),
+      });
+
       if (String(reel.authorUserId) !== userId) {
         void notifyUser({
           userId: String(reel.authorUserId),
-          type: commentKind === 'COACH_FEEDBACK' ? 'POST_COMMENT' : 'POST_COMMENT',
+          type: 'POST_COMMENT',
           title:
             commentKind === 'COACH_FEEDBACK'
               ? `${req.user!.name || 'A Coach'} shared technique feedback on your Skill`
@@ -1748,24 +1801,7 @@ router.post(
       }
 
       res.status(201).json({
-        comment: {
-          id: String(created._id),
-          reelId: id,
-          userId,
-          parentCommentId,
-          text,
-          commentKind,
-          feedbackFocus,
-          likesCount: 0,
-          likedByMe: false,
-          createdAt: created.createdAt,
-          user: {
-            id: userId,
-            name: req.user!.name || 'Athlete',
-            username: req.user!.username || '',
-            avatarUrl: req.user!.avatarUrl || '',
-          },
-        },
+        comment: commentPayload,
         commentsCount,
       });
     } catch (err) {
@@ -1818,12 +1854,16 @@ router.post(
         await ReelCommentLike.deleteOne({ _id: existing._id });
         liked = false;
       } else {
-        await ReelCommentLike.create({ commentId, reelId: id, userId: viewerId });
-        liked = true;
+        try {
+          await ReelCommentLike.create({ commentId, reelId: id, userId: viewerId });
+          liked = true;
+        } catch (e: any) {
+          if (e?.code !== 11000) throw e;
+          liked = true;
+        }
       }
       const likesCount = await ReelCommentLike.countDocuments({ commentId });
-      comment.likesCount = likesCount;
-      await comment.save();
+      await ReelComment.updateOne({ _id: commentId }, { $set: { likesCount } });
 
       res.json({ liked, likesCount });
     } catch (err) {

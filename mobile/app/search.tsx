@@ -33,6 +33,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { searchApi } from '../src/services/searchApi';
+import { useAuth } from '../src/context/AuthContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { extractApiError } from '../src/api/client';
 import { COLORS } from '../src/theme/colors';
@@ -105,6 +106,7 @@ async function writeRecent(list: string[]): Promise<void> {
 }
 
 export default function SearchScreen() {
+  const { user } = useAuth();
   const { COLORS } = useThemedColors();
   const { tr } = useLanguage();
   const styles = useScreenStyles();
@@ -125,7 +127,7 @@ export default function SearchScreen() {
   }, [input]);
 
   const searchQuery = useQuery({
-    queryKey: ['global-search', debounced, activeTab],
+    queryKey: ['global-search', user?.id || 'guest', debounced, activeTab],
     queryFn: ({ signal }) => searchApi.globalSearch(debounced, activeTab, signal),
     enabled: debounced.length >= 2,
     staleTime: 25_000,
@@ -202,7 +204,13 @@ export default function SearchScreen() {
               autoCorrect={false}
             />
             {input.length > 0 ? (
-              <Pressable onPress={() => setInput('')} hitSlop={8}>
+              <Pressable
+                onPress={() => {
+                  setInput('');
+                  setDebounced('');
+                }}
+                hitSlop={8}
+              >
                 <X size={16} color={COLORS.textSecondary} />
               </Pressable>
             ) : null}

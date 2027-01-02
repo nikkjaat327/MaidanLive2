@@ -261,34 +261,25 @@ export const HomeForYouSection = memo(function HomeForYouSection({
           }
           return (
             <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-1">
-              {items.map((reel) => {
-                const metric = reel.viewsCount > 0 ? reel.viewsCount : reel.likesCount;
-                return (
-                  <Link
-                    key={reel.id}
-                    to={`/skills/${encodeURIComponent(reel.id)}`}
-                    className="w-[31vw] min-w-[112px] max-w-[148px] sm:w-[152px] shrink-0 aspect-[9/14] rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative group"
-                  >
-                    <VideoThumbnail
-                      videoUrl={reel.playbackUrl || reel.dataSaverUrl}
-                      thumbnailUrl={reel.thumbnailUrl}
-                      alt={reel.caption || `${reel.sportType || 'Sports'} skill clip`}
-                      maxWidth={480}
-                      loading="lazy"
-                      className="w-full h-full"
-                      imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                      fallbackClassName="bg-[#121927]"
-                    />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
-                    <div className="absolute bottom-2 left-2.5 right-2 flex items-center justify-between gap-1 text-white">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-mono font-bold tabular-nums">
-                        <Play className="w-3 h-3 fill-white" />
-                        <span>{formatCompactCount(metric)}</span>
-                      </span>
-                    </div>
-                  </Link>
-                );
-              })}
+              {items.map((reel) => (
+                <Link
+                  key={reel.id}
+                  to={`/skills/${encodeURIComponent(reel.id)}`}
+                  aria-label={reel.caption || `${reel.sportType || 'Sports'} skill clip`}
+                  className="w-[31vw] min-w-[112px] max-w-[148px] sm:w-[152px] shrink-0 aspect-[9/14] rounded-2xl overflow-hidden bg-[#121927] border border-white/10 relative group"
+                >
+                  <VideoThumbnail
+                    videoUrl={reel.playbackUrl || reel.dataSaverUrl}
+                    thumbnailUrl={reel.thumbnailUrl}
+                    alt={reel.caption || `${reel.sportType || 'Sports'} skill clip`}
+                    maxWidth={480}
+                    loading="lazy"
+                    className="w-full h-full"
+                    imgClassName="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                    fallbackClassName="bg-[#121927]"
+                  />
+                </Link>
+              ))}
             </div>
           );
         })()

@@ -106,30 +106,52 @@ export function PostDetailPage() {
           : curr
       );
     };
-    const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
+    const lastVersions = new Map<string, number>();
+    const acceptEventVersion = (key: string, version?: number): boolean => {
+      if (typeof version !== 'number' || !Number.isFinite(version)) return true;
+      const prev = lastVersions.get(key) ?? 0;
+      if (version < prev) return false;
+      lastVersions.set(key, version);
+      return true;
+    };
+    const onPostLiked = (payload: { postId?: string; likesCount?: number; version?: number }) => {
       if (
         payload?.postId === postId &&
         typeof payload.likesCount === 'number' &&
-        !isInteractionActive(`post-like:${postId}`)
+        !isInteractionActive(`post-like:${postId}`) &&
+        acceptEventVersion(`liked:${postId}`, payload.version)
       ) {
         queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
           curr ? { ...curr, likesCount: payload.likesCount! } : curr
         );
       }
     };
-    const onPostBookmarked = (payload: { postId?: string; bookmarksCount?: number }) => {
+    const onPostBookmarked = (payload: {
+      postId?: string;
+      bookmarksCount?: number;
+      version?: number;
+    }) => {
       if (
         payload?.postId === postId &&
         typeof payload.bookmarksCount === 'number' &&
-        !isInteractionActive(`post-bookmark:${postId}`)
+        !isInteractionActive(`post-bookmark:${postId}`) &&
+        acceptEventVersion(`bookmarked:${postId}`, payload.version)
       ) {
         queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
           curr ? { ...curr, bookmarksCount: payload.bookmarksCount! } : curr
         );
       }
     };
-    const onPostCommented = (payload: { postId?: string; commentsCount?: number }) => {
-      if (payload?.postId === postId && typeof payload.commentsCount === 'number') {
+    const onPostCommented = (payload: {
+      postId?: string;
+      commentsCount?: number;
+      version?: number;
+    }) => {
+      if (
+        payload?.postId === postId &&
+        typeof payload.commentsCount === 'number' &&
+        acceptEventVersion(`commented:${postId}`, payload.version)
+      ) {
         queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
           curr ? { ...curr, commentsCount: payload.commentsCount! } : curr
         );

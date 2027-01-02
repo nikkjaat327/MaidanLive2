@@ -105,7 +105,7 @@ export function GlobalBottomBar() {
     };
   }, [user, loadUnread]);
 
-  if (isBarHidden(pathname)) {
+  if (isBarHidden(pathname) || pager?.isReelsFullscreen) {
     return null;
   }
 

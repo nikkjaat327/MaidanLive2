@@ -87,9 +87,7 @@ export function ReelCommentsSheet({
   const inputRef = useRef<TextInput>(null);
 
   const isModViewer = Boolean(
-    user &&
-      (["SUPER_ADMIN", "ADMIN", "MODERATOR"].includes(user.role || "") ||
-        Boolean(user.permissions?.moderateChat)),
+    user && ["SUPER_ADMIN", "ADMIN", "MODERATOR"].includes(user.role || ""),
   );
 
   const sheetH = Math.round(Dimensions.get("window").height * 0.78);
@@ -155,14 +153,24 @@ export function ReelCommentsSheet({
     setMentionSuggestions([]);
     setReportTarget(null);
     setReportDetails("");
-    void getStoredToken().then((tok) => setSignedIn(Boolean(tok) || Boolean(user)));
+    let cancelled = false;
+    void getStoredToken().then((tok) => {
+      if (!cancelled) setSignedIn(Boolean(tok) || Boolean(user));
+    });
     reelsApi
       .listComments(reel.id)
-      .then((list) => setComments(list))
-      .catch((err) =>
-        setError(extractApiError(err, "Could not load comments.")),
-      )
-      .finally(() => setLoading(false));
+      .then((list) => {
+        if (!cancelled) setComments(list);
+      })
+      .catch((err) => {
+        if (!cancelled) setError(extractApiError(err, "Could not load comments."));
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [reel, user]);
 
   // Live @mention suggestions
@@ -360,7 +368,9 @@ export function ReelCommentsSheet({
     const parentId = replyTo?.id || null;
     try {
       const res = await reelsApi.addComment(reel.id, draft.trim(), parentId);
-      setComments((prev) => [...prev, res.comment]);
+      setComments((prev) =>
+        prev.some((c) => c.id === res.comment.id) ? prev : [...prev, res.comment],
+      );
       if (parentId) {
         setExpandedThreads((prev) => ({ ...prev, [parentId]: true }));
       }

@@ -231,6 +231,7 @@ export function UpdatesPage() {
   const [viewerItemId, setViewerItemId] = useState<string | null>(null);
   const viewerOpenRef = useRef(false);
   const pendingHuddleRefreshRef = useRef(false);
+  const lastEventVersionsRef = useRef<Map<string, number>>(new Map());
   const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
   viewerOpenRef.current = viewerGroupIdx !== null;
 
@@ -650,11 +651,25 @@ export function UpdatesPage() {
       prependPostToActiveFeed(incoming);
     };
 
-    const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
+    const acceptEventVersion = (key: string, version?: number): boolean => {
+      if (typeof version !== "number" || !Number.isFinite(version)) return true;
+      const map = lastEventVersionsRef.current;
+      const prev = map.get(key) ?? 0;
+      if (version < prev) return false;
+      map.set(key, version);
+      return true;
+    };
+
+    const onPostLiked = (payload: {
+      postId?: string;
+      likesCount?: number;
+      version?: number;
+    }) => {
       if (
         !payload?.postId ||
         typeof payload.likesCount !== "number" ||
-        isInteractionActive(`post-like:${payload.postId}`)
+        isInteractionActive(`post-like:${payload.postId}`) ||
+        !acceptEventVersion(`liked:${payload.postId}`, payload.version)
       ) {
         return;
       }
@@ -670,11 +685,13 @@ export function UpdatesPage() {
     const onPostBookmarked = (payload: {
       postId?: string;
       bookmarksCount?: number;
+      version?: number;
     }) => {
       if (
         !payload?.postId ||
         typeof payload.bookmarksCount !== "number" ||
-        isInteractionActive(`post-bookmark:${payload.postId}`)
+        isInteractionActive(`post-bookmark:${payload.postId}`) ||
+        !acceptEventVersion(`bookmarked:${payload.postId}`, payload.version)
       ) {
         return;
       }
@@ -690,8 +707,15 @@ export function UpdatesPage() {
     const onPostCommented = (payload: {
       postId?: string;
       commentsCount?: number;
+      version?: number;
     }) => {
-      if (!payload?.postId || typeof payload.commentsCount !== "number") return;
+      if (
+        !payload?.postId ||
+        typeof payload.commentsCount !== "number" ||
+        !acceptEventVersion(`commented:${payload.postId}`, payload.version)
+      ) {
+        return;
+      }
       updatePostsInCache((prev) =>
         prev.map((p) =>
           p.id === payload.postId

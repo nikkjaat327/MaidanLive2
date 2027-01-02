@@ -472,31 +472,6 @@ export function ReelRailCard({
           <Play size={26} color={COLORS.textMuted} />
         </View>
       )}
-      <View style={styles.reelScrim} />
-      <View style={styles.reelTop}>
-        {reel.skillTag ? (
-          <View style={styles.skillBadge}>
-            <Text style={styles.skillBadgeText} numberOfLines={1}>
-              {reel.skillTag}
-            </Text>
-          </View>
-        ) : null}
-      </View>
-      <View style={styles.reelBottom}>
-        <Text style={styles.reelCaption} numberOfLines={2}>
-          {reel.caption || reel.sportType}
-        </Text>
-        <View style={styles.reelMetaRow}>
-          <Text style={styles.reelAuthor} numberOfLines={1}>
-            {reel.author?.username
-              ? `@${reel.author.username}`
-              : reel.author?.name || reel.sportType}
-          </Text>
-          <Text style={styles.reelViews}>
-            {formatCompactCount(reel.viewsCount)} views
-          </Text>
-        </View>
-      </View>
     </Pressable>
   );
 }
@@ -990,66 +965,11 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       backgroundColor: COLORS.surfaceMuted,
       borderWidth: 1,
       borderColor: COLORS.border,
-      justifyContent: "space-between",
-      padding: 10,
     },
     reelFallback: {
       alignItems: "center",
       justifyContent: "center",
       backgroundColor: COLORS.surfaceElevated,
-    },
-    reelScrim: {
-      position: "absolute",
-      top: 0,
-      right: 0,
-      bottom: 0,
-      left: 0,
-      backgroundColor: "rgba(7,13,26,0.34)",
-    },
-    reelTop: {
-      alignItems: "flex-start",
-    },
-    skillBadge: {
-      backgroundColor: "rgba(255,107,0,0.92)",
-      borderRadius: 6,
-      paddingHorizontal: 7,
-      paddingVertical: 3,
-      maxWidth: "100%",
-    },
-    skillBadgeText: {
-      color: COLORS.white,
-      fontSize: 10,
-      fontWeight: "800",
-      letterSpacing: 0.2,
-    },
-    reelBottom: {
-      gap: 5,
-      backgroundColor: "rgba(7,13,26,0.72)",
-      padding: 8,
-      borderRadius: 10,
-    },
-    reelCaption: {
-      color: COLORS.white,
-      fontSize: 12,
-      fontWeight: "700",
-      lineHeight: 16,
-    },
-    reelMetaRow: {
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 6,
-    },
-    reelAuthor: {
-      color: COLORS.textSecondary,
-      fontSize: 10,
-      fontWeight: "600",
-      flexShrink: 1,
-    },
-    reelViews: {
-      color: COLORS.textSecondary,
-      fontSize: 10,
-      fontVariant: ["tabular-nums"],
     },
 
     /* Tournament card */

@@ -140,6 +140,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
   const [huddleReshare, setHuddleReshare] = useState<HuddleReshareSource | null>(null);
   const [inviteTarget, setInviteTarget] = useState<InvitePlayerTarget | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [deleteConfirmReel, setDeleteConfirmReel] = useState<ReelItem | null>(null);
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
   const [dataSaverNotice, setDataSaverNotice] = useState<string | null>(null);
@@ -362,7 +363,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     }
   }, [feedMode, sportFilter, skillFilter, routeReelId, videoUrlParam, postIdParam]);
 
-  // IntersectionObserver for active Reel detection
+  // IntersectionObserver + scroll-settle sync for responsive Instagram-style reel transitions
   useEffect(() => {
     const root = feedContainerRef.current;
     if (!root || reels.length === 0) return;
@@ -380,15 +381,32 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
             }
           }
         }
-        if (bestIdx >= 0 && bestRatio >= 0.55) {
+        if (bestIdx >= 0 && bestRatio >= 0.5) {
           setActiveIndex(bestIdx);
         }
       },
-      { root, threshold: [0.55, 0.75] }
+      { root, threshold: [0.35, 0.5, 0.75] }
     );
 
     itemRefs.current.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
+
+    let settleTimer: number | null = null;
+    const onScrollSettle = () => {
+      if (settleTimer) window.clearTimeout(settleTimer);
+      settleTimer = window.setTimeout(() => {
+        const h = root.clientHeight;
+        if (h <= 0) return;
+        const estimated = Math.max(0, Math.min(reels.length - 1, Math.round(root.scrollTop / h)));
+        setActiveIndex((curr) => (curr === estimated ? curr : estimated));
+      }, 110);
+    };
+    root.addEventListener('scroll', onScrollSettle, { passive: true });
+
+    return () => {
+      observer.disconnect();
+      root.removeEventListener('scroll', onScrollSettle);
+      if (settleTimer) window.clearTimeout(settleTimer);
+    };
   }, [reels.length]);
 
   // Cursor prefetch when approaching tail
@@ -506,7 +524,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     const onKeyDown = (e: KeyboardEvent) => {
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (commentsReel || commentsPostTarget || sharePayload) return;
+      if (commentsReel || commentsPostTarget || sharePayload || reportReel || deleteConfirmReel) return;
 
       if (e.key === 'ArrowDown') {
         e.preventDefault();
@@ -522,7 +540,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isTabActive, activeIndex, scrollToIndex, commentsReel, commentsPostTarget, sharePayload, cssFullscreen]);
+  }, [isTabActive, activeIndex, scrollToIndex, commentsReel, commentsPostTarget, sharePayload, reportReel, deleteConfirmReel, cssFullscreen]);
 
   function patchReelInCaches(reelId: string, updater: (r: ReelItem) => ReelItem) {
     queryClient.setQueryData<InfiniteData<ReelsFeedPage>>(feedQueryKey, (prev) => {
@@ -547,22 +565,37 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     const release = retainCommunityRoom();
     const socket = getSocketClient();
 
-    const onReelLiked = (payload: { reelId?: string; likesCount?: number }) => {
+    const lastVersions = new Map<string, number>();
+    const acceptEventVersion = (key: string, version?: number): boolean => {
+      if (typeof version !== 'number' || !Number.isFinite(version)) return true;
+      const prev = lastVersions.get(key) ?? 0;
+      if (version < prev) return false;
+      lastVersions.set(key, version);
+      return true;
+    };
+
+    const onReelLiked = (payload: { reelId?: string; likesCount?: number; version?: number }) => {
       if (
         !payload?.reelId ||
         typeof payload.likesCount !== 'number' ||
-        isInteractionActive(`reel-like:${payload.reelId}`)
+        isInteractionActive(`reel-like:${payload.reelId}`) ||
+        !acceptEventVersion(`liked:${payload.reelId}`, payload.version)
       ) {
         return;
       }
       patchReelInCaches(payload.reelId, (r) => ({ ...r, likesCount: payload.likesCount! }));
     };
 
-    const onReelBookmarked = (payload: { reelId?: string; bookmarksCount?: number }) => {
+    const onReelBookmarked = (payload: {
+      reelId?: string;
+      bookmarksCount?: number;
+      version?: number;
+    }) => {
       if (
         !payload?.reelId ||
         typeof payload.bookmarksCount !== 'number' ||
-        isInteractionActive(`reel-bookmark:${payload.reelId}`)
+        isInteractionActive(`reel-bookmark:${payload.reelId}`) ||
+        !acceptEventVersion(`bookmarked:${payload.reelId}`, payload.version)
       ) {
         return;
       }
@@ -576,8 +609,15 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
       reelId?: string;
       commentsCount?: number;
       deletedCommentIds?: string[];
+      version?: number;
     }) => {
-      if (!payload?.reelId || typeof payload.commentsCount !== 'number') return;
+      if (
+        !payload?.reelId ||
+        typeof payload.commentsCount !== 'number' ||
+        !acceptEventVersion(`commented:${payload.reelId}`, payload.version)
+      ) {
+        return;
+      }
       patchReelInCaches(payload.reelId, (r) => ({
         ...r,
         commentsCount: payload.commentsCount!,
@@ -826,6 +866,9 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
           })),
         };
       });
+      setHiddenReelIds((prev) => new Set(prev).add(reel.id));
+      setDeleteConfirmReel(null);
+      showActionNotice('Skill video deleted.');
       if (routeReelId === reel.id) {
         navigate('/skills', { replace: true });
       }
@@ -850,18 +893,15 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
             }`
       }
     >
-      {/* Compact Single-Row Top Navigation (For You | Verified | Following | Filter) */}
-      <div
-        className={
-          isFullscreen
-            ? 'absolute inset-x-0 top-0 z-40 px-2.5 sm:px-5 pt-2 pb-4 pointer-events-none'
-            : `shrink-0 z-40 px-2.5 sm:px-5 py-2 border-b backdrop-blur-xs transition-colors ${
-                isDarkArena
-                  ? 'bg-[#0B101B]/95 border-white/10 text-white'
-                  : 'bg-white/95 border-slate-200 text-slate-900'
-              }`
-        }
-      >
+      {/* Compact Single-Row Top Navigation (hidden completely during Full Screen mode) */}
+      {!isFullscreen && (
+        <div
+          className={`shrink-0 z-40 px-2.5 sm:px-5 py-2 border-b backdrop-blur-xs transition-colors ${
+            isDarkArena
+              ? 'bg-[#0B101B]/95 border-white/10 text-white'
+              : 'bg-white/95 border-slate-200 text-slate-900'
+          }`}
+        >
         <div className="pointer-events-auto w-full flex items-center justify-between gap-2 max-w-[460px] mx-auto">
           <div
             role="tablist"
@@ -946,7 +986,8 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
             )}
           </button>
         </div>
-      </div>
+        </div>
+      )}
 
       {/* Main Feed Stage Area */}
       <div className="relative flex-1 min-h-0 w-full">
@@ -1004,8 +1045,8 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
           </div>
         )}
 
-        {/* Desktop Previous / Next Skill Controls */}
-        {reels.length > 1 && (
+        {/* Desktop Previous / Next Skill Controls (hidden in Full Screen) */}
+        {reels.length > 1 && !isFullscreen && (
           <div className="hidden md:flex flex-col gap-2 absolute right-6 top-1/2 -translate-y-1/2 z-40">
             <button
               type="button"
@@ -1211,7 +1252,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
         ) : (
           <div
             ref={feedContainerRef}
-            className="w-full h-full overflow-y-scroll snap-y snap-mandatory scroll-smooth no-scrollbar touch-pan-y overscroll-y-contain"
+            className="w-full h-full overflow-y-scroll snap-y snap-mandatory no-scrollbar touch-pan-y overscroll-y-contain"
           >
             {reels.map((reel, idx) => {
               const isPostProxy = reel.id.startsWith('post-video:');
@@ -1258,7 +1299,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
                     autoScroll={autoScroll}
                     onToggleAutoScroll={() => setAutoScroll((v) => !v)}
                     onAutoAdvance={() => {
-                      if (idx + 1 < reels.length && !commentsReel && !sharePayload && !filterOpen && !reportReel) {
+                      if (idx + 1 < reels.length && !commentsReel && !sharePayload && !filterOpen && !reportReel && !deleteConfirmReel) {
                         scrollToIndex(idx + 1);
                       }
                     }}
@@ -1336,7 +1377,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
                             })
                         : undefined
                     }
-                    onDeleteReel={(r) => void handleDeleteReel(r)}
+                    onDeleteReel={(r) => setDeleteConfirmReel(r)}
                     onViewed={(id) => {
                       if (id.startsWith('post-video:')) return;
                       void reelService
@@ -1639,6 +1680,57 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
                 className="flex-1 min-h-[42px] rounded-xl bg-[#EA580C] hover:bg-orange-700 text-white text-xs font-bold shadow-sm cursor-pointer"
               >
                 Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deleteConfirmReel && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !deletingId) setDeleteConfirmReel(null);
+          }}
+          className="fixed inset-0 z-[96] bg-black/65 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="delete-reel-title"
+            className={`w-full max-w-sm rounded-2xl border shadow-2xl p-5 space-y-4 ${
+              isDarkArena
+                ? 'bg-[#0F1624] border-white/10 text-slate-100'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="space-y-1.5">
+              <h2 id="delete-reel-title" className="font-display font-bold text-base">
+                Delete Skill Video
+              </h2>
+              <p className={`text-xs leading-relaxed ${isDarkArena ? 'text-slate-300' : 'text-slate-600'}`}>
+                Are you sure you want to permanently delete this video? This action cannot be undone.
+              </p>
+            </div>
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => setDeleteConfirmReel(null)}
+                className={`flex-1 min-h-[42px] rounded-xl border text-xs font-bold cursor-pointer disabled:opacity-50 ${
+                  isDarkArena
+                    ? 'border-white/15 text-slate-200 hover:bg-white/10'
+                    : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={Boolean(deletingId)}
+                onClick={() => void handleDeleteReel(deleteConfirmReel)}
+                className="flex-1 min-h-[42px] rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {deletingId ? 'Deleting...' : 'Delete'}
               </button>
             </div>
           </div>

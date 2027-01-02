@@ -67,6 +67,8 @@ interface PrimaryPagerContextValue {
   setScrollEnabled: (enabled: boolean) => void;
   isPagerVisible: boolean;
   setIsPagerVisible: (visible: boolean) => void;
+  isReelsFullscreen: boolean;
+  setIsReelsFullscreen: (full: boolean) => void;
   goToTab: (tab: PrimaryTabKey, animated?: boolean) => void;
   setActiveIndexSilent: (idx: number) => void;
   pendingTabRef: React.MutableRefObject<PrimaryTabKey | null>;
@@ -104,6 +106,7 @@ export function PrimaryPagerProvider({ children }: { children: ReactNode }) {
   const [pageWidth, setPageWidthState] = useState(390);
   const [scrollEnabled, setScrollEnabled] = useState(true);
   const [isPagerVisible, setIsPagerVisible] = useState(true);
+  const [isReelsFullscreen, setIsReelsFullscreen] = useState(false);
   const [chatLaunchTarget, setChatLaunchTarget] = useState<ChatLaunchTarget | null>(null);
 
   const scrollX = useRef(new Animated.Value(0)).current;
@@ -196,6 +199,8 @@ export function PrimaryPagerProvider({ children }: { children: ReactNode }) {
       setScrollEnabled,
       isPagerVisible,
       setIsPagerVisible,
+      isReelsFullscreen,
+      setIsReelsFullscreen,
       goToTab,
       setActiveIndexSilent,
       pendingTabRef,
@@ -213,6 +218,7 @@ export function PrimaryPagerProvider({ children }: { children: ReactNode }) {
       setPageWidth,
       scrollEnabled,
       isPagerVisible,
+      isReelsFullscreen,
       goToTab,
       setActiveIndexSilent,
       registerScrollRef,

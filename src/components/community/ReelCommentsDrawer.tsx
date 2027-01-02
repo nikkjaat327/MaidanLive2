@@ -73,9 +73,7 @@ export function ReelCommentsDrawer({
   const deletingRef = useRef<Set<string>>(new Set());
 
   const isModViewer = Boolean(
-    customerUser &&
-      (['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(customerUser.role) ||
-        Boolean(customerUser.permissions?.moderateChat))
+    customerUser && ['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(customerUser.role)
   );
 
   const commentsQuery = useQuery({
@@ -147,9 +145,13 @@ export function ReelCommentsDrawer({
       if (!reelId) return;
       queryClient.setQueryData<{ comments: ReelCommentItem[] }>(
         queryKeys.reelComments(reelId),
-        (prev) => ({
-          comments: [...(prev?.comments || []), res.comment],
-        })
+        (prev) => {
+          const existing = prev?.comments || [];
+          if (existing.some((c) => c.id === res.comment.id)) {
+            return { comments: existing };
+          }
+          return { comments: [...existing, res.comment] };
+        }
       );
       setText('');
       setReplyTo(null);

@@ -144,7 +144,7 @@ function ThemedAppShell() {
 
   useEffect(() => {
     const currentId = user?.id || null;
-    if (prevUserIdRef.current && !currentId) {
+    if (prevUserIdRef.current && prevUserIdRef.current !== currentId) {
       void clearUserScopedQueryCache(queryClient);
     }
     prevUserIdRef.current = currentId;
@@ -321,6 +321,10 @@ function ThemedAppShell() {
           <Stack.Screen
             name="users/[id]"
             options={{ ...headerOpts, title: tr('Profile', 'प्रोफ़ाइल') }}
+          />
+          <Stack.Screen
+            name="skills/[id]"
+            options={{ ...headerOpts, headerShown: false, title: tr('Skills', 'स्किल्स') }}
           />
           <Stack.Screen
             name="qr-scanner"

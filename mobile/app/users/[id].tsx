@@ -597,8 +597,12 @@ export default function UserProfileScreen() {
 
   const openSkillVideo = (reel: ReelItem) => {
     const rid = String(reel?.id || '').trim();
+    const creatorId = String(profile?.id || reel?.authorUserId || '').trim();
     if (rid) {
-      router.push(`/skills/${encodeURIComponent(rid)}` as never);
+      router.push({
+        pathname: '/skills/[id]',
+        params: creatorId ? { id: rid, authorId: creatorId } : { id: rid },
+      } as never);
     } else {
       router.push('/(tabs)/reels' as never);
     }

@@ -5,6 +5,7 @@ import {
   Animated,
   AppState,
   type AppStateStatus,
+  BackHandler,
   FlatList,
   type GestureResponderEvent,
   Image,
@@ -25,7 +26,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as FileSystem from "expo-file-system";
 import * as MediaLibrary from "expo-media-library";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type AVPlaybackStatus, ResizeMode, Video } from "expo-av";
 import { router, usePathname } from "expo-router";
 import {
@@ -40,7 +41,9 @@ import {
   Flag,
   Gauge,
   Heart,
+  Maximize2,
   MessageCircle,
+  Minimize2,
   MoreHorizontal,
   Pause,
   Play,
@@ -164,15 +167,21 @@ interface ReelOverride {
 
 export function ReelsScreenContent({
   initialReelId,
+  authorId,
   standalone = false,
 }: {
   initialReelId?: string;
+  authorId?: string;
   standalone?: boolean;
 } = {}) {
+  const requestedReelId = (initialReelId || "").trim();
+  const scopedAuthorId = standalone && authorId ? authorId.trim() : "";
   const { COLORS } = useThemedColors();
   const styles = useScreenStyles();
   const { width: screenWidth } = useWindowDimensions();
   const { user } = useAuth();
+  const viewerScope = user?.id || "guest";
+  const prevViewerScopeRef = useRef<string>(viewerScope);
   const { tr } = useLanguage();
   const { dataSaver } = usePreferences();
   const qc = useQueryClient();
@@ -239,6 +248,7 @@ export function ReelsScreenContent({
     null | "forward-2x" | "rewind-2x"
   >(null);
   const [cleanViewActive, setCleanViewActive] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [frameHintShown, setFrameHintShown] = useState(false);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [bufferingMap, setBufferingMap] = useState<Record<string, boolean>>({});
@@ -281,6 +291,8 @@ export function ReelsScreenContent({
   const holdActiveRef = useRef(false);
   const seekBarWidthRef = useRef(1);
   const initialScrollDoneRef = useRef(false);
+  const prevActiveReelIdRef = useRef<string | null>(null);
+  const wasReelsFocusedRef = useRef(isReelsFocused);
 
   // Draggable -1F / +1F frame-step controls (move together, reset on resume/reel change)
   const frameBtnPan = useRef(new Animated.ValueXY({ x: 0, y: 0 })).current;
@@ -482,6 +494,8 @@ export function ReelsScreenContent({
       sub.remove();
       releasePagerLock();
       pager?.setSwipeLock("reels-frame-drag", false);
+      pager?.setSwipeLock("reels-fullscreen", false);
+      pager?.setIsReelsFullscreen(false);
       stopHoldGesture();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
@@ -510,28 +524,61 @@ export function ReelsScreenContent({
     });
   }, []);
 
+  useEffect(() => {
+    if (prevViewerScopeRef.current !== viewerScope) {
+      prevViewerScopeRef.current = viewerScope;
+      setOverrides({});
+      setHiddenReelIds(new Set());
+      setFeedbackMap({});
+      viewedIdsRef.current.clear();
+      setCommentsReel(null);
+      setShareReel(null);
+      setMenuReel(null);
+      setReportReel(null);
+    }
+  }, [viewerScope]);
+
+  const deepLinkReelQuery = useQuery({
+    queryKey: ["reel-detail", viewerScope, requestedReelId],
+    enabled: Boolean(requestedReelId),
+    queryFn: () => reelsApi.getReelById(requestedReelId),
+    retry: false,
+    staleTime: 25_000,
+  });
+
+  const isAuthorMismatch = Boolean(
+    standalone &&
+      scopedAuthorId &&
+      deepLinkReelQuery.data &&
+      deepLinkReelQuery.data.authorUserId &&
+      String(deepLinkReelQuery.data.authorUserId).trim() !== scopedAuthorId,
+  );
+
   const feedQuery = useInfiniteQuery({
     queryKey: [
       "reels-tab",
-      feedMode,
-      appliedFilters.sport,
-      appliedFilters.city,
-      appliedFilters.language,
-      appliedFilters.verifiedOnly,
-      appliedFilters.durationRange,
+      viewerScope,
+      scopedAuthorId || null,
+      scopedAuthorId ? "author" : feedMode,
+      scopedAuthorId ? "ALL" : appliedFilters.sport,
+      scopedAuthorId ? "" : appliedFilters.city,
+      scopedAuthorId ? "ALL" : appliedFilters.language,
+      scopedAuthorId ? false : appliedFilters.verifiedOnly,
+      scopedAuthorId ? "ALL" : appliedFilters.durationRange,
     ],
     initialPageParam: null as string | null,
-    enabled: !(feedMode === "following" && !signedIn),
+    enabled: scopedAuthorId ? true : !(feedMode === "following" && !signedIn),
     queryFn: ({ pageParam }) =>
       reelsApi.listReels({
         cursor: pageParam,
         limit: 8,
-        feedMode,
-        sportType: appliedFilters.sport,
-        city: appliedFilters.city,
-        language: appliedFilters.language,
-        verifiedOnly: appliedFilters.verifiedOnly,
-        durationRange: appliedFilters.durationRange,
+        authorId: scopedAuthorId || undefined,
+        feedMode: scopedAuthorId ? "for-you" : feedMode,
+        sportType: scopedAuthorId ? undefined : appliedFilters.sport,
+        city: scopedAuthorId ? undefined : appliedFilters.city,
+        language: scopedAuthorId ? undefined : appliedFilters.language,
+        verifiedOnly: scopedAuthorId ? undefined : appliedFilters.verifiedOnly,
+        durationRange: scopedAuthorId ? undefined : appliedFilters.durationRange,
       }),
     getNextPageParam: (lastPage) =>
       lastPage?.hasMore ? lastPage.nextCursor : undefined,
@@ -541,51 +588,230 @@ export function ReelsScreenContent({
   const reels = useMemo(() => {
     const seen = new Set<string>();
     const list: ReelItem[] = [];
+    const applyOverride = (r: ReelItem): ReelItem => {
+      const ov = overrides[r.id];
+      if (!ov) return r;
+      return {
+        ...r,
+        ...ov,
+        author: r.author
+          ? {
+              ...r.author,
+              isFollowedByMe:
+                typeof ov.authorFollowed === "boolean"
+                  ? ov.authorFollowed
+                  : r.author.isFollowedByMe,
+            }
+          : null,
+      };
+    };
+
+    if (isAuthorMismatch) {
+      return [];
+    }
+
+    const target = deepLinkReelQuery.data;
+    if (
+      target &&
+      target.id &&
+      !seen.has(target.id) &&
+      !hiddenReelIds.has(target.id)
+    ) {
+      seen.add(target.id);
+      list.push(applyOverride(target));
+    } else if (standalone && requestedReelId && !hiddenReelIds.has(requestedReelId)) {
+      for (const page of feedQuery.data?.pages || []) {
+        const match = (page.reels || []).find(
+          (r) =>
+            r.id === requestedReelId &&
+            (!scopedAuthorId || String(r.authorUserId || "").trim() === scopedAuthorId),
+        );
+        if (match) {
+          seen.add(match.id);
+          list.push(applyOverride(match));
+          break;
+        }
+      }
+    }
+
     for (const page of feedQuery.data?.pages || []) {
       for (const r of page.reels || []) {
         if (!seen.has(r.id) && !hiddenReelIds.has(r.id)) {
           seen.add(r.id);
-          const ov = overrides[r.id];
-          if (ov) {
-            list.push({
-              ...r,
-              ...ov,
-              author: r.author
-                ? {
-                    ...r.author,
-                    isFollowedByMe:
-                      typeof ov.authorFollowed === "boolean"
-                        ? ov.authorFollowed
-                        : r.author.isFollowedByMe,
-                  }
-                : null,
-            });
-          } else {
-            list.push(r);
-          }
+          list.push(applyOverride(r));
         }
       }
     }
     return list;
-  }, [feedQuery.data, overrides, hiddenReelIds]);
+  }, [
+    deepLinkReelQuery.data,
+    feedQuery.data,
+    overrides,
+    hiddenReelIds,
+    standalone,
+    requestedReelId,
+    scopedAuthorId,
+    isAuthorMismatch,
+  ]);
 
-  // Reset speed and draggable frame controls whenever switching to another reel
+  // Sync full-screen mode with global bottom bar & horizontal pager lock; always exit on blur
   useEffect(() => {
+    if (!isReelsFocused && isFullscreen) {
+      setIsFullscreen(false);
+    }
+    const activeFull = isFullscreen && isReelsFocused;
+    pager?.setIsReelsFullscreen(activeFull);
+    pager?.setSwipeLock("reels-fullscreen", activeFull);
+  }, [isFullscreen, isReelsFocused, pager]);
+
+  // Android hardware back button exits full-screen first before navigating away
+  useEffect(() => {
+    if (!isFullscreen || !isReelsFocused) return;
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (
+        commentsReel ||
+        shareReel ||
+        menuReel ||
+        reportReel ||
+        filterOpen ||
+        activeVideo ||
+        huddleSource
+      ) {
+        return false;
+      }
+      setIsFullscreen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [
+    isFullscreen,
+    isReelsFocused,
+    commentsReel,
+    shareReel,
+    menuReel,
+    reportReel,
+    filterOpen,
+    activeVideo,
+    huddleSource,
+  ]);
+
+  // Keep the active reel aligned when stageHeight changes (e.g., entering/exiting full screen)
+  useEffect(() => {
+    if (stageHeight <= 0 || reels.length === 0) return;
+    if (activeIndex > 0 && activeIndex < reels.length) {
+      try {
+        flatListRef.current?.scrollToOffset({
+          offset: activeIndex * stageHeight,
+          animated: false,
+        });
+      } catch {
+        // ignore if list not yet laid out
+      }
+    }
+  }, [stageHeight]);
+
+  const currentReelId = reels[activeIndex]?.id ?? null;
+
+  // Fix 1: Reset speed, drag locks, and previous reel playback ONLY when active reel ID changes
+  useEffect(() => {
+    const prevId = prevActiveReelIdRef.current;
+    if (prevId === currentReelId) return;
+
     setPlaybackSpeed(1);
     stopHoldGesture();
     resetFrameBtnPosition();
-  }, [activeIndex, stopHoldGesture, resetFrameBtnPosition]);
+    setDraggingFrameBtns(false);
+    pager?.setSwipeLock("reels-frame-drag", false);
+
+    if (prevId) {
+      const prevVideo = videoRefsMap.current[prevId];
+      if (prevVideo) {
+        void prevVideo.stopAsync().catch(() => {});
+        void prevVideo.setPositionAsync(0).catch(() => {});
+      }
+      positionMsMap.current[prevId] = 0;
+      clearDelayedBuffering(prevId);
+      setPausedMap((prev) => (prev[prevId] ? { ...prev, [prevId]: false } : prev));
+      setProgressMap((prev) => (prev[prevId] ? { ...prev, [prevId]: 0 } : prev));
+      setBufferingMap((prev) => (prev[prevId] ? { ...prev, [prevId]: false } : prev));
+      setExpandedCaptions((prev) =>
+        prev[prevId] ? { ...prev, [prevId]: false } : prev,
+      );
+    }
+    prevActiveReelIdRef.current = currentReelId;
+  }, [
+    currentReelId,
+    pager,
+    stopHoldGesture,
+    resetFrameBtnPosition,
+    clearDelayedBuffering,
+  ]);
+
+  // Fix 2: Clear active reel playback & UI state when leaving the Reels tab
+  useEffect(() => {
+    const wasFocused = wasReelsFocusedRef.current;
+    wasReelsFocusedRef.current = isReelsFocused;
+    if (!wasFocused || isReelsFocused) return;
+
+    setPlaybackSpeed(1);
+    stopHoldGesture();
+    resetFrameBtnPosition();
+    setDraggingFrameBtns(false);
+    pager?.setSwipeLock("reels-frame-drag", false);
+
+    if (currentReelId) {
+      const curVideo = videoRefsMap.current[currentReelId];
+      if (curVideo) {
+        void curVideo.stopAsync().catch(() => {});
+        void curVideo.setPositionAsync(0).catch(() => {});
+      }
+      positionMsMap.current[currentReelId] = 0;
+      clearDelayedBuffering(currentReelId);
+      setPausedMap((prev) =>
+        prev[currentReelId] ? { ...prev, [currentReelId]: false } : prev,
+      );
+      setProgressMap((prev) =>
+        prev[currentReelId] ? { ...prev, [currentReelId]: 0 } : prev,
+      );
+      setBufferingMap((prev) =>
+        prev[currentReelId] ? { ...prev, [currentReelId]: false } : prev,
+      );
+      setExpandedCaptions((prev) =>
+        prev[currentReelId] ? { ...prev, [currentReelId]: false } : prev,
+      );
+    }
+  }, [
+    isReelsFocused,
+    currentReelId,
+    pager,
+    stopHoldGesture,
+    resetFrameBtnPosition,
+    clearDelayedBuffering,
+  ]);
 
   // Real-time Socket.IO sync for reel likes, saves, comments, and deletions
   useEffect(() => {
     const release = retainCommunityRoom();
     const socket = getSocketClient();
+    const lastVersions = new Map<string, number>();
+    const acceptEventVersion = (key: string, version?: number): boolean => {
+      if (typeof version !== "number" || !Number.isFinite(version)) return true;
+      const prev = lastVersions.get(key) ?? 0;
+      if (version < prev) return false;
+      lastVersions.set(key, version);
+      return true;
+    };
 
-    const onReelLiked = (payload: { reelId?: string; likesCount?: number }) => {
+    const onReelLiked = (payload: {
+      reelId?: string;
+      likesCount?: number;
+      version?: number;
+    }) => {
       if (
         !payload?.reelId ||
         typeof payload.likesCount !== "number" ||
-        isInteractionActive(`reel-like:${payload.reelId}`)
+        isInteractionActive(`reel-like:${payload.reelId}`) ||
+        !acceptEventVersion(`like:${payload.reelId}`, payload.version)
       ) {
         return;
       }
@@ -601,11 +827,13 @@ export function ReelsScreenContent({
     const onReelBookmarked = (payload: {
       reelId?: string;
       bookmarksCount?: number;
+      version?: number;
     }) => {
       if (
         !payload?.reelId ||
         typeof payload.bookmarksCount !== "number" ||
-        isInteractionActive(`reel-bookmark:${payload.reelId}`)
+        isInteractionActive(`reel-bookmark:${payload.reelId}`) ||
+        !acceptEventVersion(`bookmark:${payload.reelId}`, payload.version)
       ) {
         return;
       }
@@ -621,8 +849,15 @@ export function ReelsScreenContent({
     const onReelCommented = (payload: {
       reelId?: string;
       commentsCount?: number;
+      version?: number;
     }) => {
-      if (!payload?.reelId || typeof payload.commentsCount !== "number") return;
+      if (
+        !payload?.reelId ||
+        typeof payload.commentsCount !== "number" ||
+        !acceptEventVersion(`comment:${payload.reelId}`, payload.version)
+      ) {
+        return;
+      }
       setOverrides((prev) => ({
         ...prev,
         [payload.reelId!]: {
@@ -657,23 +892,29 @@ export function ReelsScreenContent({
     };
   }, []);
 
+  // Reset initial scroll guard if requestedReelId changes
+  useEffect(() => {
+    initialScrollDoneRef.current = false;
+    setActiveIndex(0);
+  }, [requestedReelId]);
+
   // Native deep link scroll to requested initialReelId
   useEffect(() => {
-    if (!initialReelId || initialScrollDoneRef.current || reels.length === 0) {
+    if (!requestedReelId || initialScrollDoneRef.current || reels.length === 0) {
       return;
     }
-    const targetIdx = reels.findIndex((r) => r.id === initialReelId);
+    const targetIdx = reels.findIndex((r) => r.id === requestedReelId);
     if (targetIdx >= 0) {
       initialScrollDoneRef.current = true;
       setActiveIndex(targetIdx);
-      if (stageHeight > 0) {
+      if (targetIdx > 0 && stageHeight > 0) {
         flatListRef.current?.scrollToIndex({
           index: targetIdx,
           animated: false,
         });
       }
     }
-  }, [initialReelId, reels, stageHeight]);
+  }, [requestedReelId, reels, stageHeight]);
 
   useEffect(() => {
     const current = reels[activeIndex];
@@ -696,11 +937,22 @@ export function ReelsScreenContent({
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await feedQuery.refetch();
+      await Promise.all([
+        feedQuery.refetch(),
+        ...(requestedReelId ? [deepLinkReelQuery.refetch()] : []),
+      ]);
     } finally {
       setRefreshing(false);
     }
-  }, [feedQuery]);
+  }, [deepLinkReelQuery, feedQuery, requestedReelId]);
+
+  const handleStandaloneBack = useCallback(() => {
+    if (router.canGoBack()) {
+      router.back();
+    } else {
+      router.replace("/(tabs)/reels" as never);
+    }
+  }, []);
 
   const applyDesiredLike = useCallback(
     async (reel: ReelItem, desiredLiked: boolean) => {
@@ -1202,7 +1454,7 @@ export function ReelsScreenContent({
     }
   }, []);
 
-  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 60 }).current;
+  const viewabilityConfig = useRef({ itemVisiblePercentThreshold: 50 }).current;
   const onViewableItemsChanged = useRef(
     ({ viewableItems }: { viewableItems: Array<{ index: number | null }> }) => {
       if (
@@ -1214,11 +1466,54 @@ export function ReelsScreenContent({
     },
   ).current;
 
-  const isLoading = feedQuery.isPending && reels.length === 0;
+  const hasTargetReel = Boolean(
+    requestedReelId && reels.some((r) => r.id === requestedReelId),
+  );
+  const deepLinkTargetHidden = Boolean(
+    requestedReelId && hiddenReelIds.has(requestedReelId),
+  );
+  const deepLinkTargetPending = Boolean(
+    standalone &&
+      requestedReelId &&
+      deepLinkReelQuery.isPending &&
+      !hasTargetReel &&
+      !deepLinkTargetHidden,
+  );
+  const authorMismatchError = isAuthorMismatch
+    ? tr(
+        "This skill video does not belong to the requested creator profile.",
+        "यह स्किल वीडियो अनुरोधित क्रिएटर प्रोफ़ाइल से संबंधित नहीं है।",
+      )
+    : null;
+  const deepLinkTargetError =
+    authorMismatchError ||
+    (standalone &&
+    requestedReelId &&
+    deepLinkReelQuery.isError &&
+    !hasTargetReel &&
+    !deepLinkTargetHidden
+      ? extractApiError(
+          deepLinkReelQuery.error,
+          "This skill video is unavailable.",
+        )
+      : null);
+
+  const isLoading =
+    !isAuthorMismatch &&
+    (deepLinkTargetPending || (feedQuery.isPending && reels.length === 0));
   const errorMessage =
-    feedQuery.isError && reels.length === 0
+    deepLinkTargetError ||
+    (feedQuery.isError && reels.length === 0
       ? extractApiError(feedQuery.error, "Could not load reels.")
-      : null;
+      : null);
+
+  const scopedAuthorLabel = useMemo(() => {
+    if (!scopedAuthorId) return "";
+    const first = reels[0];
+    if (first?.author?.username) return `@${first.author.username}`;
+    if (first?.author?.name) return first.author.name;
+    return tr("Skills", "स्किल्स");
+  }, [reels, scopedAuthorId, tr]);
 
   const activeShareReel = useMemo(() => {
     if (!shareReel) return null;
@@ -1324,14 +1619,15 @@ export function ReelsScreenContent({
 
     const handleStageLongPress = (e: GestureResponderEvent) => {
       if (!isDirectVideo) return;
-      // Disable tap-and-hold -2x / 2x completely while video is paused
-      if (isPaused) return;
       const x = e.nativeEvent?.locationX ?? screenWidth / 2;
       const ratio = x / Math.max(1, screenWidth);
-      if (ratio >= 0.33 && ratio <= 0.66) {
+      const isCenterZone = ratio >= 0.33 && ratio <= 0.66;
+      // Disable tap-and-hold -2x / 2x speed zones while paused; allow center hold for three-dot menu
+      if (isPaused && !isCenterZone) return;
+      if (isCenterZone) {
         holdActiveRef.current = true;
         triggerLightHaptic();
-        setCleanViewActive(true);
+        setMenuReel(item);
         return;
       }
       holdActiveRef.current = true;
@@ -1552,7 +1848,7 @@ export function ReelsScreenContent({
           </Pressable>
         )}
 
-        {/* Draggable -1F / +1F Controls (shown only when paused, NO center play icon) */}
+        {/* Grouped Draggable -1F / Play / +1F Controls (shown when paused; all move together, reset on resume) */}
         {isDirectVideo && isPaused && !hasVideoError && isActiveSlide ? (
           <Animated.View
             {...frameBtnPanResponder.panHandlers}
@@ -1572,8 +1868,30 @@ export function ReelsScreenContent({
               hitSlop={6}
               accessibilityLabel="Step back one frame"
             >
-              <ChevronLeft size={16} color={COLORS.white} />
+              <ChevronLeft size={15} color={COLORS.white} />
               <Text style={styles.frameStepText}>-1F</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                triggerLightHaptic();
+                resetFrameBtnPosition();
+                setDraggingFrameBtns(false);
+                pager?.setSwipeLock("reels-frame-drag", false);
+                setPausedMap((prev) => ({ ...prev, [item.id]: false }));
+              }}
+              style={({ pressed }) => [
+                styles.playStepBtn,
+                pressed && styles.playStepBtnPressed,
+              ]}
+              hitSlop={6}
+              accessibilityLabel="Resume video playback"
+            >
+              <Play
+                size={28}
+                color={COLORS.white}
+                fill={COLORS.white}
+                style={{ marginLeft: 3 }}
+              />
             </Pressable>
             <Pressable
               onPress={() => handleStepFrame(item.id, 1)}
@@ -1585,7 +1903,7 @@ export function ReelsScreenContent({
               accessibilityLabel="Step forward one frame"
             >
               <Text style={styles.frameStepText}>+1F</Text>
-              <ChevronRight size={16} color={COLORS.white} />
+              <ChevronRight size={15} color={COLORS.white} />
             </Pressable>
           </Animated.View>
         ) : null}
@@ -1653,7 +1971,7 @@ export function ReelsScreenContent({
           </View>
         ) : null}
 
-        {/* Full-video 95% transparent black overlay for expanded description (no box behind text) */}
+        {/* Expanded Description Overlay: fixed username header at top, maxHeight 70%, scrollable body below */}
         {captionExpanded && !hideAllOverlays && item.caption ? (
           <Pressable
             onPress={() =>
@@ -1661,33 +1979,45 @@ export function ReelsScreenContent({
             }
             style={styles.fullDescBackdrop}
           >
-            <ScrollView
-              nestedScrollEnabled
-              showsVerticalScrollIndicator={false}
-              contentContainerStyle={styles.fullDescScrollContent}
+            <Pressable
+              onPress={(e) => e.stopPropagation()}
+              style={styles.fullDescCard}
             >
-              <Text style={styles.fullDescText}>
-                <Text
-                  style={styles.fullDescUsername}
+              <View style={styles.fullDescHeader}>
+                <Pressable
                   onPress={() => {
                     triggerLightHaptic();
                     handleOpenCreatorProfile(item);
                   }}
+                  style={styles.fullDescUsernameWrap}
                 >
-                  {authorLabel}{" "}
-                </Text>
-                {renderRichCaptionTokens(item.caption)}
-              </Text>
-              <Pressable
-                onPress={() =>
-                  setExpandedCaptions((prev) => ({ ...prev, [item.id]: false }))
-                }
-                hitSlop={10}
-                style={{ alignSelf: "flex-start", marginTop: 8 }}
+                  <Text style={styles.fullDescUsername} numberOfLines={1}>
+                    {authorLabel}
+                  </Text>
+                  {item.author?.isVerifiedPlayer ? (
+                    <ShieldCheck size={14} color={COLORS.brand} />
+                  ) : null}
+                </Pressable>
+                <Pressable
+                  onPress={() =>
+                    setExpandedCaptions((prev) => ({ ...prev, [item.id]: false }))
+                  }
+                  hitSlop={10}
+                >
+                  <Text style={styles.fullDescClose}>{tr("Close", "बंद करें")}</Text>
+                </Pressable>
+              </View>
+              <ScrollView
+                nestedScrollEnabled
+                showsVerticalScrollIndicator={false}
+                style={styles.fullDescScroll}
+                contentContainerStyle={styles.fullDescScrollContent}
               >
-                <Text style={styles.fullDescClose}>{tr("Close", "बंद करें")}</Text>
-              </Pressable>
-            </ScrollView>
+                <Text style={styles.fullDescText}>
+                  {renderRichCaptionTokens(item.caption)}
+                </Text>
+              </ScrollView>
+            </Pressable>
           </Pressable>
         ) : null}
 
@@ -1854,6 +2184,21 @@ export function ReelsScreenContent({
               </Text>
             </Pressable>
 
+            {/* Exit Full Screen icon directly below Save — visible ONLY when fullscreen is active */}
+            {isFullscreen ? (
+              <Pressable
+                onPress={() => {
+                  triggerLightHaptic();
+                  setIsFullscreen(false);
+                }}
+                style={styles.exitFullscreenRailBtn}
+                hitSlop={6}
+                accessibilityLabel="Exit full screen"
+              >
+                <Minimize2 size={20} color={COLORS.white} />
+              </Pressable>
+            ) : null}
+
             <Pressable
               onPress={() => {
                 triggerLightHaptic();
@@ -1917,13 +2262,17 @@ export function ReelsScreenContent({
   };
 
   return (
-    <SafeAreaView style={styles.container} edges={["top"]}>
-      <SwipeTabWrapper currentTab="skills">
-        {/* Top Overlay Header — hidden smoothly during center tap-and-hold clean view */}
+    <SafeAreaView
+      style={styles.container}
+      edges={isFullscreen ? [] : ["top"]}
+    >
+      <SwipeTabWrapper currentTab="skills" enabled={!standalone}>
+        {/* Top Overlay Header — hidden smoothly during center tap-and-hold clean view or Full Screen */}
+        {!isFullscreen ? (
         <View style={[styles.topBar, cleanViewActive && { opacity: 0 }]}>
           {standalone ? (
             <Pressable
-              onPress={() => router.back()}
+              onPress={handleStandaloneBack}
               style={styles.standaloneBackBtn}
               hitSlop={8}
               accessibilityLabel="Go back"
@@ -1931,53 +2280,64 @@ export function ReelsScreenContent({
               <ArrowLeft size={20} color={COLORS.white} />
             </Pressable>
           ) : null}
-          <View style={styles.modeTabs}>
-            {(
-              [
-                { key: "for-you", label: tr("For You", "आपके लिए") },
-                { key: "verified", label: tr("Verified", "सत्यापित") },
-                { key: "following", label: tr("Following", "फ़ॉलोइंग") },
-              ] as const
-            ).map((tab) => {
-              const active = feedMode === tab.key;
-              return (
-                <Pressable
-                  key={tab.key}
-                  onPress={() => {
-                    setFeedMode(tab.key);
-                    setActiveIndex(0);
-                  }}
-                  style={[styles.modeBtn, active && styles.modeBtnActive]}
-                >
-                  <Text
-                    style={[styles.modeText, active && styles.modeTextActive]}
-                  >
-                    {tab.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          {scopedAuthorId ? (
+            <View style={{ flex: 1, justifyContent: "center" }}>
+              <Text style={styles.standaloneHeaderTitle} numberOfLines={1}>
+                {scopedAuthorLabel}
+              </Text>
+            </View>
+          ) : (
+            <>
+              <View style={styles.modeTabs}>
+                {(
+                  [
+                    { key: "for-you", label: tr("For You", "आपके लिए") },
+                    { key: "verified", label: tr("Verified", "सत्यापित") },
+                    { key: "following", label: tr("Following", "फ़ॉलोइंग") },
+                  ] as const
+                ).map((tab) => {
+                  const active = feedMode === tab.key;
+                  return (
+                    <Pressable
+                      key={tab.key}
+                      onPress={() => {
+                        setFeedMode(tab.key);
+                        setActiveIndex(0);
+                      }}
+                      style={[styles.modeBtn, active && styles.modeBtnActive]}
+                    >
+                      <Text
+                        style={[styles.modeText, active && styles.modeTextActive]}
+                      >
+                        {tab.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
 
-          <Pressable
-            onPress={() => {
-              setDraftFilters(appliedFilters);
-              setFilterOpen(true);
-            }}
-            style={[
-              styles.filterBtn,
-              activeFilterCount > 0 && styles.filterBtnActive,
-            ]}
-            accessibilityLabel="Filter reels"
-          >
-            <SlidersHorizontal
-              size={17}
-              color={
-                activeFilterCount > 0 ? COLORS.white : COLORS.textPrimary
-              }
-            />
-          </Pressable>
+              <Pressable
+                onPress={() => {
+                  setDraftFilters(appliedFilters);
+                  setFilterOpen(true);
+                }}
+                style={[
+                  styles.filterBtn,
+                  activeFilterCount > 0 && styles.filterBtnActive,
+                ]}
+                accessibilityLabel="Filter reels"
+              >
+                <SlidersHorizontal
+                  size={17}
+                  color={
+                    activeFilterCount > 0 ? COLORS.white : COLORS.textPrimary
+                  }
+                />
+              </Pressable>
+            </>
+          )}
         </View>
+        ) : null}
 
         {/* Top Download Progress Bar */}
         {downloadingId ? (
@@ -2009,7 +2369,7 @@ export function ReelsScreenContent({
             }
           }}
         >
-          {feedMode === "following" && !signedIn ? (
+          {!scopedAuthorId && feedMode === "following" && !signedIn ? (
             <View style={styles.centerBox}>
               <Film size={28} color={COLORS.brand} />
               <Text style={styles.emptyTitle}>
@@ -2036,18 +2396,47 @@ export function ReelsScreenContent({
             <View style={styles.centerBox}>
               <AlertCircle size={24} color={COLORS.live} />
               <Text style={styles.emptyTitle}>
-                {tr("Couldn't load reels", "रील्स लोड नहीं हो सकीं")}
+                {deepLinkTargetError
+                  ? tr("Video unavailable", "वीडियो उपलब्ध नहीं है")
+                  : tr("Couldn't load reels", "रील्स लोड नहीं हो सकीं")}
               </Text>
               <Text style={styles.emptyDesc}>{errorMessage}</Text>
-              <Pressable
-                onPress={() => void feedQuery.refetch()}
-                style={styles.retryBtn}
-              >
-                <RefreshCw size={14} color={COLORS.white} />
-                <Text style={styles.retryBtnText}>
-                  {tr("Retry", "पुनः प्रयास करें")}
-                </Text>
-              </Pressable>
+              <View style={{ flexDirection: "row", gap: 10 }}>
+                {standalone ? (
+                  <Pressable
+                    onPress={handleStandaloneBack}
+                    style={[
+                      styles.retryBtn,
+                      {
+                        backgroundColor: "rgba(255,255,255,0.14)",
+                        borderWidth: 1,
+                        borderColor: "rgba(255,255,255,0.22)",
+                      },
+                    ]}
+                  >
+                    <ArrowLeft size={14} color={COLORS.white} />
+                    <Text style={styles.retryBtnText}>
+                      {tr("Go Back", "वापस जाएं")}
+                    </Text>
+                  </Pressable>
+                ) : null}
+                {!isAuthorMismatch ? (
+                  <Pressable
+                    onPress={() => {
+                      if (deepLinkTargetError) {
+                        void deepLinkReelQuery.refetch();
+                      }
+                      void feedQuery.refetch();
+                    }}
+                    style={styles.retryBtn}
+                  >
+                    <RefreshCw size={14} color={COLORS.white} />
+                    <Text style={styles.retryBtnText}>
+                      {tr("Retry", "पुनः प्रयास करें")}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </View>
           ) : reels.length === 0 ? (
             <View style={styles.centerBox}>
@@ -2056,17 +2445,32 @@ export function ReelsScreenContent({
                 {tr("No reels found", "कोई रील नहीं मिली")}
               </Text>
               <Text style={styles.emptyDesc}>
-                {activeFilterCount === 0
+                {standalone
                   ? tr(
-                      "Pull down to refresh for newly uploaded clips.",
-                      "नई अपलोड की गई क्लिप्स के लिए नीचे खींचकर रिफ्रेश करें।",
+                      "This creator doesn't have any visible skill videos right now.",
+                      "इस क्रिएटर के पास अभी कोई दृश्यमान स्किल वीडियो नहीं है।",
                     )
-                  : tr(
-                      "No reels match your current filters.",
-                      "आपके फ़िल्टर से कोई रील मेल नहीं खाती।",
-                    )}
+                  : activeFilterCount === 0
+                    ? tr(
+                        "Pull down to refresh for newly uploaded clips.",
+                        "नई अपलोड की गई क्लिप्स के लिए नीचे खींचकर रिफ्रेश करें।",
+                      )
+                    : tr(
+                        "No reels match your current filters.",
+                        "आपके फ़िल्टर से कोई रील मेल नहीं खाती।",
+                      )}
               </Text>
-              {activeFilterCount > 0 ? (
+              {standalone ? (
+                <Pressable
+                  onPress={handleStandaloneBack}
+                  style={styles.retryBtn}
+                >
+                  <ArrowLeft size={14} color={COLORS.white} />
+                  <Text style={styles.retryBtnText}>
+                    {tr("Go Back", "वापस जाएं")}
+                  </Text>
+                </Pressable>
+              ) : activeFilterCount > 0 ? (
                 <Pressable
                   onPress={() => {
                     setAppliedFilters(DEFAULT_FILTERS);
@@ -2086,7 +2490,9 @@ export function ReelsScreenContent({
               data={reels}
               keyExtractor={(item) => item.id}
               renderItem={renderReel}
-              pagingEnabled
+              snapToInterval={stageHeight > 0 ? stageHeight : 560}
+              snapToAlignment="start"
+              disableIntervalMomentum
               nestedScrollEnabled
               scrollEnabled={!draggingFrameBtns}
               showsVerticalScrollIndicator={false}
@@ -2097,7 +2503,18 @@ export function ReelsScreenContent({
               removeClippedSubviews={false}
               onScrollBeginDrag={lockPagerForVerticalDrag}
               onScrollEndDrag={releasePagerLock}
-              onMomentumScrollEnd={releasePagerLock}
+              onMomentumScrollEnd={(e) => {
+                releasePagerLock();
+                const h = stageHeight > 0 ? stageHeight : 560;
+                const y = e.nativeEvent?.contentOffset?.y ?? 0;
+                const nextIdx = Math.max(
+                  0,
+                  Math.min(reels.length - 1, Math.round(y / h)),
+                );
+                if (nextIdx !== activeIndex) {
+                  setActiveIndex(nextIdx);
+                }
+              }}
               getItemLayout={(_, index) => {
                 const h = stageHeight > 0 ? stageHeight : 560;
                 return { length: h, offset: h * index, index };
@@ -2432,6 +2849,26 @@ export function ReelsScreenContent({
 
               {menuReel ? (
                 <View style={{ gap: 6 }}>
+                  <Pressable
+                    onPress={() => {
+                      triggerLightHaptic();
+                      setMenuReel(null);
+                      setIsFullscreen((prev) => !prev);
+                    }}
+                    style={styles.menuActionRow}
+                  >
+                    {isFullscreen ? (
+                      <Minimize2 size={19} color={COLORS.brand} />
+                    ) : (
+                      <Maximize2 size={19} color={COLORS.textPrimary} />
+                    )}
+                    <Text style={styles.menuRowText}>
+                      {isFullscreen
+                        ? tr("Exit Full Screen", "फ़ुल स्क्रीन बंद करें")
+                        : tr("Full Screen", "फ़ुल स्क्रीन")}
+                    </Text>
+                  </Pressable>
+
                   <View style={styles.menuRow}>
                     <Text style={styles.menuRowText}>
                       {tr("Auto-scroll to next video", "ऑटो-स्क्रॉल")}
@@ -2897,13 +3334,31 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       zIndex: 28,
       justifyContent: "flex-end",
       paddingHorizontal: 16,
-      paddingTop: 64,
-      paddingBottom: 112,
+      paddingTop: 48,
+      paddingBottom: 92,
+    },
+    fullDescCard: {
+      maxHeight: "70%",
+      paddingRight: 52,
+    },
+    fullDescHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 10,
+      paddingBottom: 6,
+    },
+    fullDescUsernameWrap: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 5,
+      flexShrink: 1,
+    },
+    fullDescScroll: {
+      flexGrow: 0,
     },
     fullDescScrollContent: {
-      flexGrow: 1,
-      justifyContent: "flex-end",
-      paddingRight: 52,
+      paddingBottom: 4,
     },
     fullDescText: {
       color: "#FFFFFF",
@@ -2915,6 +3370,7 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     },
     fullDescUsername: {
       color: "#FFFFFF",
+      fontSize: 14,
       fontWeight: "800",
       textShadowColor: "rgba(0,0,0,0.92)",
       textShadowOffset: { width: 0, height: 1 },
@@ -3007,6 +3463,14 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       borderColor: "rgba(255,255,255,0.18)",
       marginRight: 6,
     },
+    standaloneHeaderTitle: {
+      color: COLORS.white,
+      fontSize: 15,
+      fontWeight: "700",
+      textShadowColor: "rgba(0,0,0,0.65)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 3,
+    },
     pausedControlsRow: {
       flexDirection: "row",
       alignItems: "center",
@@ -3015,21 +3479,21 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     pausedControlsFloating: {
       position: "absolute",
       alignSelf: "center",
-      top: "44%",
+      top: "43%",
       flexDirection: "row",
       alignItems: "center",
-      gap: 22,
+      gap: 14,
       zIndex: 14,
     },
     frameStepBtn: {
-      width: 64,
-      height: 64,
-      borderRadius: 32,
+      width: 56,
+      height: 56,
+      borderRadius: 28,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
       gap: 1,
-      backgroundColor: "rgba(2,6,23,0.34)",
+      backgroundColor: "rgba(2,6,23,0.44)",
       borderWidth: 1.5,
       borderColor: "rgba(255,255,255,0.42)",
     },
@@ -3039,8 +3503,32 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     },
     frameStepText: {
       color: "#FFFFFF",
-      fontSize: 13,
+      fontSize: 12,
       fontWeight: "800",
+    },
+    playStepBtn: {
+      width: 66,
+      height: 66,
+      borderRadius: 33,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(2,6,23,0.58)",
+      borderWidth: 2,
+      borderColor: "rgba(255,255,255,0.82)",
+    },
+    playStepBtnPressed: {
+      backgroundColor: "rgba(255,107,0,0.85)",
+      borderColor: "#FFFFFF",
+    },
+    exitFullscreenRailBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(255,107,0,0.92)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.3)",
     },
     downloadTopBanner: {
       paddingHorizontal: 14,

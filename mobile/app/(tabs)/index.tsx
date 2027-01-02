@@ -63,6 +63,7 @@ import {
   SponsorCard,
   TournamentRailCard,
 } from "../../src/components/home/HomeCards";
+import { TopNavHeroBanner } from "../../src/components/home/TopNavHeroBanner";
 import { HeroMatchSkeleton } from "../../src/components/common/SkeletonLoader";
 import {
   type HomeSectionKey,
@@ -588,6 +589,13 @@ export function HomeScreenContent() {
             />
           }
         >
+          <TopNavHeroBanner
+            section={activeSection}
+            accessibilityLabel={
+              QUICK_NAV_ITEMS.find((i) => i.key === activeSection)?.label ||
+              "MaidanLive Banner"
+            }
+          />
           {activeSection === "for-you" ? (
             <>
               {/* Featured Hero Carousel */}
@@ -884,7 +892,9 @@ export function HomeScreenContent() {
                     renderItem={({ item }) => (
                       <ReelRailCard
                         reel={item}
-                        onPress={() => router.replace("/(tabs)/reels")}
+                        onPress={() =>
+                          router.push(`/skills/${encodeURIComponent(item.id)}`)
+                        }
                       />
                     )}
                   />
@@ -1217,7 +1227,7 @@ const styles = StyleSheet.create({
     borderRadius: 3.5,
   },
   scrollContent: {
-    paddingTop: 16,
+    paddingTop: 0,
     paddingBottom: 36,
     gap: 20,
   },

@@ -22,6 +22,7 @@ import { useDebounce } from '../../hooks/useDebounce.ts';
 import { entityService } from '../../services/entities/entityService.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { useLowDataMode } from '../../utils/viewerPreferences.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
 import { SearchResultsPayload } from '../../types/index.ts';
 import { TeamAvatar } from './TeamAvatar.tsx';
 
@@ -77,6 +78,7 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
   const navigate = useNavigate();
   const inputRef = useRef<HTMLInputElement>(null);
   const { lowDataMode, toggleLowDataMode } = useLowDataMode();
+  const { customerUser } = useAuth();
 
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<QuickSearchCategory>('all');
@@ -102,8 +104,15 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
     };
   }, [open]);
 
+  const lastViewerIdRef = useRef<string | undefined>(customerUser?.id);
+
   useEffect(() => {
     if (!open) return;
+    if (lastViewerIdRef.current !== customerUser?.id) {
+      lastViewerIdRef.current = customerUser?.id;
+      setResults(null);
+      setActiveIndex(0);
+    }
     if (!debouncedQuery) {
       setResults(null);
       setLoading(false);
@@ -136,7 +145,7 @@ export function GlobalSearchModal({ open, onClose }: GlobalSearchModalProps) {
       cancelled = true;
       controller.abort();
     };
-  }, [open, debouncedQuery, category]);
+  }, [open, debouncedQuery, category, customerUser?.id]);
 
   const visibleMatches = useMemo(() => {
     if (!results?.matches) return [];

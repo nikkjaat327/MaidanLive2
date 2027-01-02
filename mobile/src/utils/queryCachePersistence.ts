@@ -128,10 +128,32 @@ export async function persistQueryClient(queryClient: QueryClient): Promise<void
   }
 }
 
+function isViewerScopedQuery(queryKey: QueryKey): boolean {
+  if (getScopedUserId(queryKey)) return true;
+  if (!Array.isArray(queryKey) || queryKey.length === 0) return false;
+  const scope = queryKey[0];
+  return (
+    scope === 'reel-detail' ||
+    scope === 'reels-tab' ||
+    scope === 'savedHub' ||
+    scope === 'global-search' ||
+    scope === 'notifications' ||
+    scope === 'chat' ||
+    scope === 'messages' ||
+    scope === 'conversations' ||
+    scope === 'following' ||
+    scope === 'community' ||
+    scope === 'community-posts' ||
+    scope === 'community-huddles' ||
+    scope === 'profile' ||
+    scope === 'userProfile'
+  );
+}
+
 export async function clearUserScopedQueryCache(queryClient: QueryClient): Promise<void> {
   try {
     queryClient.removeQueries({
-      predicate: (query) => Boolean(getScopedUserId(query.queryKey)),
+      predicate: (query) => isViewerScopedQuery(query.queryKey),
     });
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     if (!raw) return;

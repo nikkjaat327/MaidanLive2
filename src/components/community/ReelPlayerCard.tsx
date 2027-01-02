@@ -182,6 +182,9 @@ export function ReelPlayerCard({
   const bufferingTimerRef = useRef<number | null>(null);
   const holdTimerRef = useRef<number | null>(null);
   const rewindIntervalRef = useRef<number | null>(null);
+  const tapFeedbackTimerRef = useRef<number | null>(null);
+  const burstTimerRef = useRef<number | null>(null);
+  const frameDragResetTimerRef = useRef<number | null>(null);
   const holdTriggeredRef = useRef(false);
   const activeStartTsRef = useRef<number | null>(null);
   const viewedSentRef = useRef(false);
@@ -226,6 +229,13 @@ export function ReelPlayerCard({
       setPlaybackSpeed(1);
       setMenuOpen(false);
       setHoldIndicator(null);
+      setCleanViewActive(false);
+      setCaptionExpanded(false);
+      setFrameBtnPos({ x: 0, y: 0 });
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
       if (holdTimerRef.current) {
         window.clearTimeout(holdTimerRef.current);
         holdTimerRef.current = null;
@@ -237,7 +247,7 @@ export function ReelPlayerCard({
     }
   }, [lifecycle]);
 
-  // Enforce strict video lifecycle & buffer release for idle cards
+  // Enforce strict video lifecycle, playback reset on scroll-away & buffer release for idle cards
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
@@ -250,6 +260,7 @@ export function ReelPlayerCard({
     if (lifecycle === 'idle') {
       try {
         vid.pause();
+        vid.currentTime = 0;
       } catch {
         // ignore
       }
@@ -258,10 +269,13 @@ export function ReelPlayerCard({
         vid.load();
       }
       prevSrcRef.current = '';
+      resumeTimeRef.current = 0;
+      setCurrentTime(0);
       setPlaying(false);
       setBuffering(false);
       setEnded(false);
       setHasFirstFrame(false);
+      setFrameBtnPos({ x: 0, y: 0 });
       activeStartTsRef.current = null;
       return;
     }
@@ -269,7 +283,7 @@ export function ReelPlayerCard({
     // Active or Preload
     const srcChanged = prevSrcRef.current !== resolvedVideoSrc;
     if (srcChanged) {
-      if (prevSrcRef.current && vid.currentTime > 0) {
+      if (lifecycle === 'active' && prevSrcRef.current && vid.currentTime > 0) {
         resumeTimeRef.current = vid.currentTime;
         updateReelMetrics((m) => {
           m.dataSaverSwitches += 1;
@@ -288,11 +302,16 @@ export function ReelPlayerCard({
     if (lifecycle === 'preload') {
       try {
         vid.pause();
+        vid.currentTime = 0;
       } catch {
         // ignore
       }
+      resumeTimeRef.current = 0;
+      setCurrentTime(0);
+      setEnded(false);
       setPlaying(false);
       setBuffering(false);
+      setFrameBtnPos({ x: 0, y: 0 });
       return;
     }
 
@@ -349,13 +368,30 @@ export function ReelPlayerCard({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, [onToggleFullscreen]);
 
-  // Cleanup timers on unmount
+  // Cleanup all timers, intervals, and drag state on unmount
   useEffect(() => {
     return () => {
       if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
       if (bufferingTimerRef.current) window.clearTimeout(bufferingTimerRef.current);
       if (frameStepTimerRef.current) window.clearTimeout(frameStepTimerRef.current);
       if (scrubClearTimerRef.current) window.clearTimeout(scrubClearTimerRef.current);
+      if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+      if (rewindIntervalRef.current) window.clearInterval(rewindIntervalRef.current);
+      if (tapFeedbackTimerRef.current) window.clearTimeout(tapFeedbackTimerRef.current);
+      if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
+      if (frameDragResetTimerRef.current) window.clearTimeout(frameDragResetTimerRef.current);
+      singleTapTimerRef.current = null;
+      bufferingTimerRef.current = null;
+      frameStepTimerRef.current = null;
+      scrubClearTimerRef.current = null;
+      holdTimerRef.current = null;
+      rewindIntervalRef.current = null;
+      tapFeedbackTimerRef.current = null;
+      burstTimerRef.current = null;
+      frameDragResetTimerRef.current = null;
+      holdIndicatorRef.current = null;
+      frameDragRef.current.active = false;
+      frameDragRef.current.moved = false;
     };
   }, []);
 
@@ -380,7 +416,11 @@ export function ReelPlayerCard({
         .then(() => setPlaying(true))
         .catch(() => {});
       setTapFeedback('play');
-      window.setTimeout(() => setTapFeedback(null), 500);
+      if (tapFeedbackTimerRef.current) window.clearTimeout(tapFeedbackTimerRef.current);
+      tapFeedbackTimerRef.current = window.setTimeout(() => {
+        tapFeedbackTimerRef.current = null;
+        setTapFeedback(null);
+      }, 500);
       return;
     }
     if (vid.paused) {
@@ -395,7 +435,11 @@ export function ReelPlayerCard({
       setPlaying(false);
       setTapFeedback('pause');
     }
-    window.setTimeout(() => setTapFeedback(null), 500);
+    if (tapFeedbackTimerRef.current) window.clearTimeout(tapFeedbackTimerRef.current);
+    tapFeedbackTimerRef.current = window.setTimeout(() => {
+      tapFeedbackTimerRef.current = null;
+      setTapFeedback(null);
+    }, 500);
   }
 
   function stopHoldGesture() {
@@ -437,11 +481,12 @@ export function ReelPlayerCard({
 
   function handleStagePointerDown(e: React.PointerEvent<HTMLDivElement>) {
     if (e.button !== 0) return;
-    // Disable tap-and-hold -2x / 2x when video is paused
-    if (!playing) return;
     holdTriggeredRef.current = false;
     const rect = e.currentTarget.getBoundingClientRect();
     const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+    const isCenterZone = ratio >= 0.33 && ratio <= 0.66;
+    // Disable tap-and-hold -2x / 2x speed zones when video is paused; allow center hold for menu
+    if (!playing && !isCenterZone) return;
     if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
     holdTimerRef.current = window.setTimeout(() => {
       holdTriggeredRef.current = true;
@@ -449,8 +494,8 @@ export function ReelPlayerCard({
         window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
       }
-      if (ratio >= 0.33 && ratio <= 0.66) {
-        setCleanViewActive(true);
+      if (isCenterZone) {
+        setMenuOpen(true);
         return;
       }
       if (ratio > 0.66) {
@@ -506,7 +551,9 @@ export function ReelPlayerCard({
       }
       lastTapAtRef.current = 0;
       setBurstState({ key: now, xPct, yPct });
-      window.setTimeout(() => {
+      if (burstTimerRef.current) window.clearTimeout(burstTimerRef.current);
+      burstTimerRef.current = window.setTimeout(() => {
+        burstTimerRef.current = null;
         setBurstState((curr) => (curr?.key === now ? null : curr));
       }, 680);
       onDoubleTapLike(reel);
@@ -787,12 +834,16 @@ export function ReelPlayerCard({
           </div>
         )}
 
-        {/* Draggable -1f / +1f Frame-Step Controls (move together, reset on resume) */}
+        {/* Grouped Draggable -1F / Play / +1F Controls (shown when paused; all move together, reset on resume) */}
         {!playing && !ended && !videoError && lifecycle === 'active' && hasFirstFrame && !cleanViewActive && (
           <div
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => {
               e.stopPropagation();
+              if (frameDragResetTimerRef.current) {
+                window.clearTimeout(frameDragResetTimerRef.current);
+                frameDragResetTimerRef.current = null;
+              }
               frameDragRef.current = {
                 active: true,
                 moved: false,
@@ -801,15 +852,20 @@ export function ReelPlayerCard({
                 originX: frameBtnPos.x,
                 originY: frameBtnPos.y,
               };
-              e.currentTarget.setPointerCapture(e.pointerId);
             }}
             onPointerMove={(e) => {
               if (!frameDragRef.current.active) return;
               const dx = e.clientX - frameDragRef.current.startX;
               const dy = e.clientY - frameDragRef.current.startY;
-              if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+              if (!frameDragRef.current.moved && (Math.abs(dx) > 6 || Math.abs(dy) > 6)) {
                 frameDragRef.current.moved = true;
+                try {
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                } catch {
+                  // ignore
+                }
               }
+              if (!frameDragRef.current.moved) return;
               const cardRect = cardRef.current?.getBoundingClientRect();
               const maxX = cardRect ? Math.max(80, cardRect.width * 0.34) : 140;
               const maxY = cardRect ? Math.max(120, cardRect.height * 0.34) : 200;
@@ -821,22 +877,39 @@ export function ReelPlayerCard({
             onPointerUp={(e) => {
               frameDragRef.current.active = false;
               try {
-                e.currentTarget.releasePointerCapture(e.pointerId);
+                if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                  e.currentTarget.releasePointerCapture(e.pointerId);
+                }
               } catch {
                 // ignore
               }
+              if (frameDragResetTimerRef.current) {
+                window.clearTimeout(frameDragResetTimerRef.current);
+              }
+              frameDragResetTimerRef.current = window.setTimeout(() => {
+                frameDragRef.current.moved = false;
+                frameDragResetTimerRef.current = null;
+              }, 0);
             }}
             onPointerCancel={() => {
               frameDragRef.current.active = false;
+              if (frameDragResetTimerRef.current) {
+                window.clearTimeout(frameDragResetTimerRef.current);
+              }
+              frameDragResetTimerRef.current = window.setTimeout(() => {
+                frameDragRef.current.moved = false;
+                frameDragResetTimerRef.current = null;
+              }, 0);
             }}
             style={{
               transform: `translate(${frameBtnPos.x}px, ${frameBtnPos.y}px)`,
             }}
-            className="absolute top-[44%] left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-5 touch-none select-none cursor-grab active:cursor-grabbing"
+            className="absolute top-[43%] left-1/2 -translate-x-1/2 z-20 inline-flex items-center gap-3.5 touch-none select-none cursor-grab active:cursor-grabbing"
           >
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 if (frameDragRef.current.moved) {
                   frameDragRef.current.moved = false;
                   return;
@@ -844,14 +917,30 @@ export function ReelPlayerCard({
                 handleStepFrame(-0.04);
               }}
               aria-label="Step backward one frame"
-              className="w-16 h-16 rounded-full bg-black/35 hover:bg-black/50 backdrop-blur-xs border border-white/40 text-white text-[13px] font-extrabold inline-flex items-center justify-center gap-0.5 tabular-nums cursor-pointer transition"
+              className="w-14 h-14 rounded-full bg-black/45 hover:bg-black/60 backdrop-blur-xs border border-white/40 text-white text-[12px] font-extrabold inline-flex items-center justify-center gap-0.5 tabular-nums cursor-pointer transition shadow-lg"
             >
               <SkipBack className="w-3.5 h-3.5" />
               <span>-1F</span>
             </button>
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
+                if (frameDragRef.current.moved) {
+                  frameDragRef.current.moved = false;
+                  return;
+                }
+                handleTogglePlayPause();
+              }}
+              aria-label="Resume video playback"
+              className="w-16 h-16 rounded-full bg-black/55 hover:bg-[#EA580C]/90 backdrop-blur-xs border-2 border-white/75 text-white inline-flex items-center justify-center cursor-pointer transition shadow-xl"
+            >
+              <Play className="w-7 h-7 fill-white text-white ml-0.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
                 if (frameDragRef.current.moved) {
                   frameDragRef.current.moved = false;
                   return;
@@ -859,7 +948,7 @@ export function ReelPlayerCard({
                 handleStepFrame(0.04);
               }}
               aria-label="Step forward one frame"
-              className="w-16 h-16 rounded-full bg-black/35 hover:bg-black/50 backdrop-blur-xs border border-white/40 text-white text-[13px] font-extrabold inline-flex items-center justify-center gap-0.5 tabular-nums cursor-pointer transition"
+              className="w-14 h-14 rounded-full bg-black/45 hover:bg-black/60 backdrop-blur-xs border border-white/40 text-white text-[12px] font-extrabold inline-flex items-center justify-center gap-0.5 tabular-nums cursor-pointer transition shadow-lg"
             >
               <span>+1F</span>
               <SkipForward className="w-3.5 h-3.5" />
@@ -1050,7 +1139,22 @@ export function ReelPlayerCard({
             </button>
           )}
 
-          {/* Three-Dot Options Menu (replaces standalone Download button) */}
+          {/* Exit Full Screen icon directly below Save — visible ONLY when fullscreen is active */}
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={() => void handleToggleFullscreen()}
+              aria-label="Exit full screen"
+              title="Exit full screen"
+              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow cursor-pointer"
+            >
+              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-[#EA580C]/90 hover:bg-[#EA580C] backdrop-blur-xs border border-white/25 flex items-center justify-center transition">
+                <Minimize2 className="w-5 h-5" />
+              </span>
+            </button>
+          )}
+
+          {/* Three-Dot Options Menu */}
           <button
             type="button"
             onClick={() => setMenuOpen(true)}
@@ -1070,21 +1174,6 @@ export function ReelPlayerCard({
           >
             <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
               {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => void handleToggleFullscreen()}
-            aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow cursor-pointer"
-          >
-            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
-              {isFullscreen ? (
-                <Minimize2 className="w-5 h-5" />
-              ) : (
-                <Maximize2 className="w-5 h-5" />
-              )}
             </span>
           </button>
         </div>
@@ -1128,6 +1217,22 @@ export function ReelPlayerCard({
                 </button>
               </div>
 
+              <button
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void handleToggleFullscreen();
+                }}
+                className="w-full flex items-center gap-3 py-2.5 px-2 rounded-xl hover:bg-white/10 text-sm font-semibold text-left cursor-pointer"
+              >
+                {isFullscreen ? (
+                  <Minimize2 className="w-4 h-4 text-[#EA580C]" />
+                ) : (
+                  <Maximize2 className="w-4 h-4" />
+                )}
+                <span>{isFullscreen ? 'Exit Full Screen' : 'Full Screen'}</span>
+              </button>
+
               {onToggleAutoScroll && (
                 <label className="flex items-center justify-between py-2 px-1 text-sm font-semibold cursor-pointer">
                   <span>Auto-scroll to next video</span>
@@ -1143,7 +1248,7 @@ export function ReelPlayerCard({
               {!isPostVideoProxy && (
                 <button
                   type="button"
-                  disabled={downloading || reel.allowDownload === false}
+                  disabled={downloading || (reel.allowDownload === false && !canDelete)}
                   onClick={() => {
                     setMenuOpen(false);
                     void handleDownloadWatermarked();
@@ -1156,7 +1261,7 @@ export function ReelPlayerCard({
                     <Download className="w-4 h-4" />
                   )}
                   <span>
-                    {reel.allowDownload === false
+                    {reel.allowDownload === false && !canDelete
                       ? 'Download turned off'
                       : 'Download with watermark'}
                   </span>
@@ -1244,63 +1349,75 @@ export function ReelPlayerCard({
           </div>
         )}
 
-        {/* Full-video 95% transparent black overlay for expanded description (no box behind text) */}
+        {/* Expanded Description Overlay: fixed username header at top, max-height 70%, scrollable body below */}
         {captionExpanded && !cleanViewActive && reel.caption && (
           <div
             onClick={(e) => {
               e.stopPropagation();
               setCaptionExpanded(false);
             }}
-            className="absolute inset-0 z-40 bg-black/5 flex flex-col justify-end px-4 pt-16 pb-24 cursor-pointer"
+            className="absolute inset-0 z-40 bg-black/5 flex flex-col justify-end px-4 pt-16 pb-20 cursor-pointer"
           >
-            <div className="max-h-[65%] overflow-y-auto no-scrollbar pr-12">
-              <p className="text-[13.5px] leading-relaxed text-white whitespace-pre-line [text-shadow:0_1px_6px_rgba(0,0,0,0.92)]">
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="max-h-[70%] pr-12 flex flex-col cursor-default"
+            >
+              <div className="shrink-0 flex items-center justify-between gap-2 pb-1.5">
                 <Link
                   to={creatorProfilePath}
                   onClick={(e) => e.stopPropagation()}
-                  className="font-extrabold text-white mr-1.5 hover:underline"
+                  className="inline-flex items-center gap-1 min-w-0 font-extrabold text-[14px] text-white hover:underline [text-shadow:0_1px_6px_rgba(0,0,0,0.92)]"
                 >
-                  {reel.author?.username
-                    ? `@${reel.author.username}`
-                    : reel.author?.name || 'Athlete'}
+                  <span className="truncate">
+                    {reel.author?.username
+                      ? `@${reel.author.username}`
+                      : reel.author?.name || 'Athlete'}
+                  </span>
+                  {reel.author?.isVerifiedPlayer && (
+                    <BadgeCheck className="w-4 h-4 text-emerald-400 shrink-0 drop-shadow-[0_1px_3px_rgba(0,0,0,0.85)]" />
+                  )}
                 </Link>
-                {reel.caption.split(/([@#][a-zA-Z0-9._]+)/g).map((part, idx) => {
-                  if (part.startsWith('@') && part.length > 1) {
-                    return (
-                      <Link
-                        key={`m-${idx}`}
-                        to={creatorProfilePath}
-                        onClick={(e) => e.stopPropagation()}
-                        className="font-bold text-orange-300 hover:underline"
-                      >
-                        {part}
-                      </Link>
-                    );
-                  }
-                  if (part.startsWith('#') && part.length > 1) {
-                    return (
-                      <span
-                        key={`h-${idx}`}
-                        onClick={(e) => e.stopPropagation()}
-                        className="font-bold text-orange-300"
-                      >
-                        {part}
-                      </span>
-                    );
-                  }
-                  return <span key={`t-${idx}`}>{part}</span>;
-                })}
-              </p>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setCaptionExpanded(false);
-                }}
-                className="mt-2 text-xs font-extrabold text-white [text-shadow:0_1px_5px_rgba(0,0,0,0.9)] cursor-pointer"
-              >
-                Close
-              </button>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setCaptionExpanded(false);
+                  }}
+                  className="shrink-0 text-xs font-extrabold text-white/90 hover:text-white [text-shadow:0_1px_5px_rgba(0,0,0,0.9)] cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar overscroll-contain">
+                <p className="text-[13.5px] leading-relaxed text-white whitespace-pre-line [text-shadow:0_1px_6px_rgba(0,0,0,0.92)]">
+                  {reel.caption.split(/([@#][a-zA-Z0-9._]+)/g).map((part, idx) => {
+                    if (part.startsWith('@') && part.length > 1) {
+                      return (
+                        <Link
+                          key={`m-${idx}`}
+                          to={creatorProfilePath}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-bold text-orange-300 hover:underline"
+                        >
+                          {part}
+                        </Link>
+                      );
+                    }
+                    if (part.startsWith('#') && part.length > 1) {
+                      return (
+                        <span
+                          key={`h-${idx}`}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-bold text-orange-300"
+                        >
+                          {part}
+                        </span>
+                      );
+                    }
+                    return <span key={`t-${idx}`}>{part}</span>;
+                  })}
+                </p>
+              </div>
             </div>
           </div>
         )}
