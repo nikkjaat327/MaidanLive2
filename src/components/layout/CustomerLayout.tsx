@@ -1037,7 +1037,10 @@ export function CustomerLayout() {
           >
             {() => (
               <>
-                <Home className={`w-[18px] h-[18px] ${isHomeTabActive ? 'fill-[#FF6B00]/20' : ''}`} />
+                <Home
+                  className="w-[18px] h-[18px]"
+                  strokeWidth={isHomeTabActive ? 2.4 : 1.9}
+                />
                 <span className="mt-1 truncate max-w-full tracking-tight">{t('nav.home')}</span>
               </>
             )}
@@ -1068,7 +1071,10 @@ export function CustomerLayout() {
             {({ isActive }) => (
               <>
                 <span className="relative inline-flex">
-                  <Compass className={`w-[18px] h-[18px] ${isActive ? 'fill-[#FF6B00]/15' : ''}`} />
+                  <Compass
+                    className="w-[18px] h-[18px]"
+                    strokeWidth={isActive ? 2.4 : 1.9}
+                  />
                   {hasUnseenUpdates && !isUpdatesRoute && (
                     <span
                       aria-label="New updates available"

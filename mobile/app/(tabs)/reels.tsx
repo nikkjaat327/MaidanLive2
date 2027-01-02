@@ -238,6 +238,7 @@ export function ReelsScreenContent({
   const [holdIndicator, setHoldIndicator] = useState<
     null | "forward-2x" | "rewind-2x"
   >(null);
+  const [cleanViewActive, setCleanViewActive] = useState(false);
   const [frameHintShown, setFrameHintShown] = useState(false);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [bufferingMap, setBufferingMap] = useState<Record<string, boolean>>({});
@@ -271,6 +272,11 @@ export function ReelsScreenContent({
   const frameSeekingRef = useRef(false);
   const frameStepActiveRef = useRef(false);
   const frameStepClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scrubbingRef = useRef(false);
+  const scrubSeekingRef = useRef(false);
+  const scrubClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bufferingDelayTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const videoReadyMapRef = useRef<Record<string, boolean>>({});
   const holdIndicatorRef = useRef<null | "forward-2x" | "rewind-2x">(null);
   const holdActiveRef = useRef(false);
   const seekBarWidthRef = useRef(1);
@@ -416,6 +422,39 @@ export function ReelsScreenContent({
     [],
   );
 
+  const clearDelayedBuffering = useCallback((reelId: string) => {
+    const t = bufferingDelayTimersRef.current[reelId];
+    if (t) {
+      clearTimeout(t);
+      delete bufferingDelayTimersRef.current[reelId];
+    }
+  }, []);
+
+  const scheduleDelayedBuffering = useCallback(
+    (reelId: string, delayMs = 650) => {
+      if (
+        scrubbingRef.current ||
+        holdIndicatorRef.current === "rewind-2x" ||
+        frameStepActiveRef.current
+      ) {
+        return;
+      }
+      if (bufferingDelayTimersRef.current[reelId]) return;
+      bufferingDelayTimersRef.current[reelId] = setTimeout(() => {
+        delete bufferingDelayTimersRef.current[reelId];
+        if (
+          scrubbingRef.current ||
+          holdIndicatorRef.current === "rewind-2x" ||
+          frameStepActiveRef.current
+        ) {
+          return;
+        }
+        setBufferingMap((prev) => (prev[reelId] ? prev : { ...prev, [reelId]: true }));
+      }, delayMs);
+    },
+    [],
+  );
+
   const stopHoldGesture = useCallback(() => {
     holdActiveRef.current = false;
     holdIndicatorRef.current = null;
@@ -425,6 +464,7 @@ export function ReelsScreenContent({
       rewindTimerRef.current = null;
     }
     setHoldIndicator(null);
+    setCleanViewActive(false);
   }, []);
 
   useEffect(() => {
@@ -446,6 +486,11 @@ export function ReelsScreenContent({
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
       if (frameStepClearTimerRef.current) clearTimeout(frameStepClearTimerRef.current);
+      if (scrubClearTimerRef.current) clearTimeout(scrubClearTimerRef.current);
+      Object.values(bufferingDelayTimersRef.current).forEach((timer) => {
+        clearTimeout(timer);
+      });
+      bufferingDelayTimersRef.current = {};
     };
   }, [pager, releasePagerLock, stopHoldGesture]);
 
@@ -876,17 +921,40 @@ export function ReelsScreenContent({
     [showNotice],
   );
 
-  const handleSeekToFraction = useCallback((reelId: string, frac: number) => {
-    const clamped = Math.max(0, Math.min(1, frac));
-    const dur = durationMsMap.current[reelId] || 0;
-    const vRef = videoRefsMap.current[reelId];
-    setProgressMap((prev) => ({ ...prev, [reelId]: clamped }));
-    if (dur > 0 && vRef) {
-      const targetMs = Math.round(dur * clamped);
-      positionMsMap.current[reelId] = targetMs;
-      void vRef.setPositionAsync(targetMs).catch(() => {});
-    }
-  }, []);
+  const handleSeekToFraction = useCallback(
+    (reelId: string, frac: number) => {
+      const clamped = Math.max(0, Math.min(1, frac));
+      const dur = durationMsMap.current[reelId] || 0;
+      const vRef = videoRefsMap.current[reelId];
+      scrubbingRef.current = true;
+      clearDelayedBuffering(reelId);
+      setBufferingMap((prev) => (prev[reelId] ? { ...prev, [reelId]: false } : prev));
+      if (scrubClearTimerRef.current) {
+        clearTimeout(scrubClearTimerRef.current);
+      }
+      setProgressMap((prev) => ({ ...prev, [reelId]: clamped }));
+      if (dur > 0 && vRef) {
+        const targetMs = Math.round(dur * clamped);
+        positionMsMap.current[reelId] = targetMs;
+        if (!scrubSeekingRef.current) {
+          scrubSeekingRef.current = true;
+          void vRef
+            .setPositionAsync(targetMs, {
+              toleranceMillisBefore: 200,
+              toleranceMillisAfter: 200,
+            })
+            .catch(() => {})
+            .finally(() => {
+              scrubSeekingRef.current = false;
+            });
+        }
+      }
+      scrubClearTimerRef.current = setTimeout(() => {
+        scrubbingRef.current = false;
+      }, 400);
+    },
+    [clearDelayedBuffering],
+  );
 
   const handleStepFrame = useCallback(
     (reelId: string, deltaFrames: number) => {
@@ -1195,9 +1263,15 @@ export function ReelsScreenContent({
       !activeVideo &&
       !huddleSource &&
       isReelsFocused;
+    const isNearbySlide =
+      Math.abs(index - activeIndex) <= 1 &&
+      !activeVideo &&
+      !huddleSource &&
+      isReelsFocused;
     const isPaused = Boolean(pausedMap[item.id]);
     const isBuffering = Boolean(bufferingMap[item.id]);
     const hasVideoError = Boolean(videoErrMap[item.id]);
+    const hideAllOverlays = cleanViewActive && isActiveSlide;
     const isSaved = Boolean(item.bookmarkedByMe);
     const isOwnReel = Boolean(user?.id && item.authorUserId === user.id);
     const isFollowing = Boolean(item.author?.isFollowedByMe);
@@ -1255,8 +1329,9 @@ export function ReelsScreenContent({
       const x = e.nativeEvent?.locationX ?? screenWidth / 2;
       const ratio = x / Math.max(1, screenWidth);
       if (ratio >= 0.33 && ratio <= 0.66) {
+        holdActiveRef.current = true;
         triggerLightHaptic();
-        setMenuReel(item);
+        setCleanViewActive(true);
         return;
       }
       holdActiveRef.current = true;
@@ -1325,46 +1400,57 @@ export function ReelsScreenContent({
       const suppressBuffering =
         holdIndicatorRef.current === "rewind-2x" ||
         frameStepActiveRef.current ||
+        scrubbingRef.current ||
         isPaused;
-      if (!suppressBuffering && status.isBuffering && bufferingMap[item.id] !== true) {
-        setBufferingMap((prev) => ({ ...prev, [item.id]: true }));
-      } else if ((!status.isBuffering || suppressBuffering) && bufferingMap[item.id]) {
-        setBufferingMap((prev) => ({ ...prev, [item.id]: false }));
+      if (!suppressBuffering && status.isBuffering && videoReadyMapRef.current[item.id]) {
+        scheduleDelayedBuffering(item.id, 650);
+      } else if (!status.isBuffering || suppressBuffering) {
+        clearDelayedBuffering(item.id);
+        if (bufferingMap[item.id]) {
+          setBufferingMap((prev) => ({ ...prev, [item.id]: false }));
+        }
       }
+    };
+
+    const renderRichCaptionTokens = (text: string) => {
+      const parts = text.split(/([@#][a-zA-Z0-9._]+)/g);
+      return parts.map((part, idx) => {
+        if (part.startsWith("@") && part.length > 1) {
+          return (
+            <Text
+              key={`${part}-${idx}`}
+              style={styles.captionTokenHighlight}
+              onPress={() => {
+                triggerLightHaptic();
+                handleOpenCreatorProfile(item);
+              }}
+            >
+              {part}
+            </Text>
+          );
+        }
+        if (part.startsWith("#") && part.length > 1) {
+          return (
+            <Text
+              key={`${part}-${idx}`}
+              style={styles.captionTokenHighlight}
+              onPress={() => {
+                triggerLightHaptic();
+                showNotice(`${part}`, { durationMs: 1400 });
+              }}
+            >
+              {part}
+            </Text>
+          );
+        }
+        return <Text key={`t-${idx}`}>{part}</Text>;
+      });
     };
 
     return (
       <View style={[styles.reelSlide, { height: cardHeight }]}>
-        {/* Crisp Full-Screen Video (Zero black cover/scrim!) */}
-        {isDirectVideo && isActiveSlide && muteReady && !hasVideoError ? (
-          <Video
-            ref={(ref) => {
-              videoRefsMap.current[item.id] = ref;
-            }}
-            source={{ uri: videoUrl }}
-            posterSource={thumb ? { uri: thumb } : undefined}
-            usePoster={Boolean(thumb)}
-            style={StyleSheet.absoluteFill}
-            resizeMode={ResizeMode.COVER}
-            isLooping={!autoScroll}
-            isMuted={muted}
-            rate={effectiveRate}
-            shouldCorrectPitch
-            shouldPlay={!isPaused && appActive && isReelsFocused}
-            progressUpdateIntervalMillis={140}
-            onPlaybackStatusUpdate={handlePlaybackStatus}
-            onLoadStart={() =>
-              setBufferingMap((prev) => ({ ...prev, [item.id]: true }))
-            }
-            onReadyForDisplay={() =>
-              setBufferingMap((prev) => ({ ...prev, [item.id]: false }))
-            }
-            onError={() => {
-              setBufferingMap((prev) => ({ ...prev, [item.id]: false }));
-              setVideoErrMap((prev) => ({ ...prev, [item.id]: true }));
-            }}
-          />
-        ) : thumb ? (
+        {/* Keep crisp poster mounted underneath so switching slides never flashes or jumps */}
+        {thumb ? (
           <CachedImage
             uri={thumb}
             style={StyleSheet.absoluteFill}
@@ -1376,13 +1462,46 @@ export function ReelsScreenContent({
           </View>
         )}
 
-        {/* Buffering Spinner (suppressed during -2x rewind and frame stepping) */}
+        {/* Pre-mount adjacent reels (prev/active/next) for instant zero-loader scroll */}
+        {isDirectVideo && isNearbySlide && muteReady && !hasVideoError ? (
+          <Video
+            ref={(ref) => {
+              videoRefsMap.current[item.id] = ref;
+            }}
+            source={{ uri: videoUrl }}
+            style={StyleSheet.absoluteFill}
+            resizeMode={ResizeMode.COVER}
+            isLooping={!autoScroll}
+            isMuted={muted}
+            rate={effectiveRate}
+            shouldCorrectPitch
+            shouldPlay={isActiveSlide && !isPaused && appActive && isReelsFocused}
+            progressUpdateIntervalMillis={140}
+            onPlaybackStatusUpdate={handlePlaybackStatus}
+            onReadyForDisplay={() => {
+              videoReadyMapRef.current[item.id] = true;
+              clearDelayedBuffering(item.id);
+              setBufferingMap((prev) => (prev[item.id] ? { ...prev, [item.id]: false } : prev));
+            }}
+            onError={() => {
+              clearDelayedBuffering(item.id);
+              setBufferingMap((prev) => ({ ...prev, [item.id]: false }));
+              if (isActiveSlide) {
+                setVideoErrMap((prev) => ({ ...prev, [item.id]: true }));
+              }
+            }}
+          />
+        ) : null}
+
+        {/* Buffering Spinner (delayed, never on scroll mount / scrub / rewind / frame-step / clean-view) */}
         {isDirectVideo &&
         isActiveSlide &&
         isBuffering &&
         !hasVideoError &&
+        !hideAllOverlays &&
         holdIndicator !== "rewind-2x" &&
-        !frameStepActiveRef.current ? (
+        !frameStepActiveRef.current &&
+        !scrubbingRef.current ? (
           <View pointerEvents="none" style={styles.centerOverlay}>
             <ActivityIndicator size="large" color={COLORS.brand} />
           </View>
@@ -1511,7 +1630,7 @@ export function ReelsScreenContent({
         ) : null}
 
         {/* Audio Mute / Unmute Toggle */}
-        {isDirectVideo ? (
+        {isDirectVideo && !hideAllOverlays ? (
           <Pressable
             onPress={toggleMutedPersisted}
             style={styles.muteBtn}
@@ -1527,14 +1646,53 @@ export function ReelsScreenContent({
         ) : null}
 
         {/* Small Pause Chip */}
-        {isDirectVideo && isPaused ? (
+        {isDirectVideo && isPaused && !hideAllOverlays ? (
           <View pointerEvents="none" style={styles.pausedChip}>
             <Pause size={12} color={COLORS.white} />
             <Text style={styles.pausedChipText}>Paused</Text>
           </View>
         ) : null}
 
+        {/* Full-video 95% transparent black overlay for expanded description (no box behind text) */}
+        {captionExpanded && !hideAllOverlays && item.caption ? (
+          <Pressable
+            onPress={() =>
+              setExpandedCaptions((prev) => ({ ...prev, [item.id]: false }))
+            }
+            style={styles.fullDescBackdrop}
+          >
+            <ScrollView
+              nestedScrollEnabled
+              showsVerticalScrollIndicator={false}
+              contentContainerStyle={styles.fullDescScrollContent}
+            >
+              <Text style={styles.fullDescText}>
+                <Text
+                  style={styles.fullDescUsername}
+                  onPress={() => {
+                    triggerLightHaptic();
+                    handleOpenCreatorProfile(item);
+                  }}
+                >
+                  {authorLabel}{" "}
+                </Text>
+                {renderRichCaptionTokens(item.caption)}
+              </Text>
+              <Pressable
+                onPress={() =>
+                  setExpandedCaptions((prev) => ({ ...prev, [item.id]: false }))
+                }
+                hitSlop={10}
+                style={{ alignSelf: "flex-start", marginTop: 8 }}
+              >
+                <Text style={styles.fullDescClose}>{tr("Close", "बंद करें")}</Text>
+              </Pressable>
+            </ScrollView>
+          </Pressable>
+        ) : null}
+
         {/* Bottom Creator Info + Right Action Rail */}
+        {!hideAllOverlays ? (
         <View style={styles.bottomRow}>
           <View style={styles.authorBlock}>
             <View style={styles.authorLine}>
@@ -1586,50 +1744,26 @@ export function ReelsScreenContent({
               ) : null}
             </View>
 
-            {item.caption ? (
-              captionExpanded ? (
-                <View style={styles.captionExpandedBox}>
-                  <ScrollView
-                    nestedScrollEnabled
-                    showsVerticalScrollIndicator={false}
-                    style={{ maxHeight: 140 }}
-                  >
-                    <Pressable
-                      onPress={() =>
-                        setExpandedCaptions((prev) => ({
-                          ...prev,
-                          [item.id]: false,
-                        }))
-                      }
-                    >
-                      <Text style={styles.caption}>{item.caption}</Text>
-                      <Text style={styles.captionMoreLink}>
-                        {tr("less", "कम")}
-                      </Text>
-                    </Pressable>
-                  </ScrollView>
-                </View>
-              ) : (
-                <Pressable
-                  onPress={() => {
-                    if (item.caption.length > 36) {
-                      setExpandedCaptions((prev) => ({
-                        ...prev,
-                        [item.id]: true,
-                      }));
-                    }
-                  }}
-                >
-                  <Text style={styles.caption} numberOfLines={1}>
-                    {item.caption}
+            {item.caption && !captionExpanded ? (
+              <Pressable
+                onPress={() => {
+                  if (item.caption.length > 36) {
+                    setExpandedCaptions((prev) => ({
+                      ...prev,
+                      [item.id]: true,
+                    }));
+                  }
+                }}
+              >
+                <Text style={styles.caption} numberOfLines={1}>
+                  {item.caption}
+                </Text>
+                {item.caption.length > 36 ? (
+                  <Text style={styles.captionMoreLink}>
+                    {tr("more", "और")}
                   </Text>
-                  {item.caption.length > 36 ? (
-                    <Text style={styles.captionMoreLink}>
-                      {tr("more", "और")}
-                    </Text>
-                  ) : null}
-                </Pressable>
-              )
+                ) : null}
+              </Pressable>
             ) : null}
 
             <Text style={styles.viewsText}>
@@ -1733,8 +1867,10 @@ export function ReelsScreenContent({
             </Pressable>
           </View>
         </View>
+        ) : null}
 
-        {/* Interactive Tap/Drag-to-Seek Progress Bar (isolated from video taps) */}
+        {/* Interactive Tap/Drag-to-Seek Progress Bar (isolated from video taps, hidden during clean view) */}
+        {!hideAllOverlays ? (
         <View
           onLayout={(e) => {
             seekBarWidthRef.current = Math.max(1, e.nativeEvent.layout.width);
@@ -1748,6 +1884,18 @@ export function ReelsScreenContent({
           onResponderMove={(e) => {
             const x = e.nativeEvent.locationX || 0;
             handleSeekToFraction(item.id, x / seekBarWidthRef.current);
+          }}
+          onResponderRelease={() => {
+            if (scrubClearTimerRef.current) clearTimeout(scrubClearTimerRef.current);
+            scrubClearTimerRef.current = setTimeout(() => {
+              scrubbingRef.current = false;
+            }, 350);
+          }}
+          onResponderTerminate={() => {
+            if (scrubClearTimerRef.current) clearTimeout(scrubClearTimerRef.current);
+            scrubClearTimerRef.current = setTimeout(() => {
+              scrubbingRef.current = false;
+            }, 350);
           }}
           style={styles.progressTouchWrap}
         >
@@ -1763,6 +1911,7 @@ export function ReelsScreenContent({
             />
           </View>
         </View>
+        ) : null}
       </View>
     );
   };
@@ -1770,8 +1919,8 @@ export function ReelsScreenContent({
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       <SwipeTabWrapper currentTab="skills">
-        {/* Top Overlay Header — Preserved exact structure + native back in standalone */}
-        <View style={styles.topBar}>
+        {/* Top Overlay Header — hidden smoothly during center tap-and-hold clean view */}
+        <View style={[styles.topBar, cleanViewActive && { opacity: 0 }]}>
           {standalone ? (
             <Pressable
               onPress={() => router.back()}
@@ -1855,7 +2004,9 @@ export function ReelsScreenContent({
           style={styles.stage}
           onLayout={(e) => {
             const h = Math.round(e.nativeEvent.layout.height);
-            if (h > 0 && h !== stageHeight) setStageHeight(h);
+            if (h > 0 && (stageHeight === 0 || Math.abs(h - stageHeight) > 4)) {
+              setStageHeight(h);
+            }
           }}
         >
           {feedMode === "following" && !signedIn ? (
@@ -1940,10 +2091,10 @@ export function ReelsScreenContent({
               scrollEnabled={!draggingFrameBtns}
               showsVerticalScrollIndicator={false}
               decelerationRate="fast"
-              windowSize={3}
-              initialNumToRender={2}
-              maxToRenderPerBatch={2}
-              removeClippedSubviews={Platform.OS === "android"}
+              windowSize={5}
+              initialNumToRender={3}
+              maxToRenderPerBatch={3}
+              removeClippedSubviews={false}
               onScrollBeginDrag={lockPagerForVerticalDrag}
               onScrollEndDrag={releasePagerLock}
               onMomentumScrollEnd={releasePagerLock}
@@ -2738,26 +2889,68 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       fontWeight: "800",
     },
     captionExpandedBox: {
-      backgroundColor: "rgba(0,0,0,0.42)",
-      borderRadius: 10,
-      borderWidth: 1,
-      borderColor: "rgba(255,255,255,0.12)",
-      paddingHorizontal: 10,
-      paddingVertical: 7,
+      backgroundColor: "transparent",
+    },
+    fullDescBackdrop: {
+      ...StyleSheet.absoluteFillObject,
+      backgroundColor: "rgba(0,0,0,0.05)",
+      zIndex: 28,
+      justifyContent: "flex-end",
+      paddingHorizontal: 16,
+      paddingTop: 64,
+      paddingBottom: 112,
+    },
+    fullDescScrollContent: {
+      flexGrow: 1,
+      justifyContent: "flex-end",
+      paddingRight: 52,
+    },
+    fullDescText: {
+      color: "#FFFFFF",
+      fontSize: 13.5,
+      lineHeight: 20,
+      textShadowColor: "rgba(0,0,0,0.88)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 6,
+    },
+    fullDescUsername: {
+      color: "#FFFFFF",
+      fontWeight: "800",
+      textShadowColor: "rgba(0,0,0,0.92)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 6,
+    },
+    captionTokenHighlight: {
+      color: "#FDBA74",
+      fontWeight: "800",
+      textShadowColor: "rgba(0,0,0,0.92)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 6,
+    },
+    fullDescClose: {
+      color: "#FFFFFF",
+      fontSize: 12,
+      fontWeight: "800",
+      textShadowColor: "rgba(0,0,0,0.9)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 5,
     },
     caption: {
       color: "#F8FAFC",
       fontSize: 13,
       lineHeight: 18,
-      textShadowColor: "rgba(0,0,0,0.65)",
+      textShadowColor: "rgba(0,0,0,0.75)",
       textShadowOffset: { width: 0, height: 1 },
-      textShadowRadius: 3,
+      textShadowRadius: 4,
     },
     captionMoreLink: {
       color: "#CBD5E1",
       fontSize: 11.5,
       fontWeight: "800",
       marginTop: 2,
+      textShadowColor: "rgba(0,0,0,0.8)",
+      textShadowOffset: { width: 0, height: 1 },
+      textShadowRadius: 4,
     },
     viewsText: {
       color: "#E2E8F0",

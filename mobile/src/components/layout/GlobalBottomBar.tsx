@@ -292,7 +292,7 @@ export function GlobalBottomBar() {
         <Icon
           size={22}
           color={active ? colors.brand : inactiveColor}
-          fill={active ? colors.brandSoft : "transparent"}
+          fill="transparent"
           strokeWidth={active ? 2.4 : 1.9}
         />
         {badge && badge > 0 ? (

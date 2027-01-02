@@ -161,6 +161,7 @@ export function ReelPlayerCard({
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const [holdIndicator, setHoldIndicator] = useState<null | 'forward-2x' | 'rewind-2x'>(null);
+  const [cleanViewActive, setCleanViewActive] = useState(false);
   const [frameBtnPos, setFrameBtnPos] = useState({ x: 0, y: 0 });
   const frameDragRef = useRef<{
     active: boolean;
@@ -172,6 +173,8 @@ export function ReelPlayerCard({
   }>({ active: false, moved: false, startX: 0, startY: 0, originX: 0, originY: 0 });
   const frameSteppingRef = useRef(false);
   const frameStepTimerRef = useRef<number | null>(null);
+  const scrubbingRef = useRef(false);
+  const scrubClearTimerRef = useRef<number | null>(null);
   const holdIndicatorRef = useRef<null | 'forward-2x' | 'rewind-2x'>(null);
 
   const lastTapAtRef = useRef(0);
@@ -275,11 +278,11 @@ export function ReelPlayerCard({
       prevSrcRef.current = resolvedVideoSrc;
       setVideoError(null);
       setEnded(false);
-      vid.preload = lifecycle === 'active' ? 'auto' : 'metadata';
+      vid.preload = 'auto';
       vid.src = resolvedVideoSrc;
       vid.load();
     } else {
-      vid.preload = lifecycle === 'active' ? 'auto' : 'metadata';
+      vid.preload = 'auto';
     }
 
     if (lifecycle === 'preload') {
@@ -352,6 +355,7 @@ export function ReelPlayerCard({
       if (singleTapTimerRef.current) window.clearTimeout(singleTapTimerRef.current);
       if (bufferingTimerRef.current) window.clearTimeout(bufferingTimerRef.current);
       if (frameStepTimerRef.current) window.clearTimeout(frameStepTimerRef.current);
+      if (scrubClearTimerRef.current) window.clearTimeout(scrubClearTimerRef.current);
     };
   }, []);
 
@@ -405,6 +409,7 @@ export function ReelPlayerCard({
     }
     holdIndicatorRef.current = null;
     setHoldIndicator(null);
+    setCleanViewActive(false);
   }
 
   function handleStepFrame(deltaSeconds: number) {
@@ -445,7 +450,7 @@ export function ReelPlayerCard({
         singleTapTimerRef.current = null;
       }
       if (ratio >= 0.33 && ratio <= 0.66) {
-        setMenuOpen(true);
+        setCleanViewActive(true);
         return;
       }
       if (ratio > 0.66) {
@@ -686,7 +691,8 @@ export function ReelPlayerCard({
             if (
               lifecycle !== 'active' ||
               holdIndicatorRef.current === 'rewind-2x' ||
-              frameSteppingRef.current
+              frameSteppingRef.current ||
+              scrubbingRef.current
             ) {
               return;
             }
@@ -694,7 +700,8 @@ export function ReelPlayerCard({
             bufferingTimerRef.current = window.setTimeout(() => {
               if (
                 holdIndicatorRef.current === 'rewind-2x' ||
-                frameSteppingRef.current
+                frameSteppingRef.current ||
+                scrubbingRef.current
               ) {
                 return;
               }
@@ -702,7 +709,7 @@ export function ReelPlayerCard({
               updateReelMetrics((m) => {
                 m.bufferingEvents += 1;
               });
-            }, 250);
+            }, 650);
           }}
           onTimeUpdate={(e) => {
             const vid = e.currentTarget;
@@ -756,12 +763,15 @@ export function ReelPlayerCard({
 
         {/* Clean Video Surface — no dark gradient cover over the video */}
 
-        {/* Buffering / Slow-Network Indicator (suppressed during -2x rewind and frame stepping) */}
+        {/* Buffering Indicator (only on real stall > 650ms; never on scroll/scrub/rewind/frame-step/clean-view) */}
         {lifecycle === 'active' &&
           !videoError &&
-          (buffering || !hasFirstFrame) &&
+          buffering &&
+          hasFirstFrame &&
+          !cleanViewActive &&
           holdIndicator !== 'rewind-2x' &&
-          !frameSteppingRef.current && (
+          !frameSteppingRef.current &&
+          !scrubbingRef.current && (
             <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
               <div className="w-12 h-12 rounded-full bg-black/55 backdrop-blur-xs flex items-center justify-center">
                 <Loader2 className="w-6 h-6 text-white animate-spin" />
@@ -770,7 +780,7 @@ export function ReelPlayerCard({
           )}
 
         {/* Top Paused Chip (no center play button) */}
-        {!playing && !ended && !videoError && lifecycle === 'active' && hasFirstFrame && (
+        {!playing && !ended && !videoError && lifecycle === 'active' && hasFirstFrame && !cleanViewActive && (
           <div className="pointer-events-none absolute top-4 left-3.5 z-20 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-xs border border-white/20 text-[11px] font-bold text-white">
             <Pause className="w-3 h-3 fill-white" />
             <span>Paused</span>
@@ -778,7 +788,7 @@ export function ReelPlayerCard({
         )}
 
         {/* Draggable -1f / +1f Frame-Step Controls (move together, reset on resume) */}
-        {!playing && !ended && !videoError && lifecycle === 'active' && hasFirstFrame && (
+        {!playing && !ended && !videoError && lifecycle === 'active' && hasFirstFrame && !cleanViewActive && (
           <div
             onClick={(e) => e.stopPropagation()}
             onPointerDown={(e) => {
@@ -921,10 +931,12 @@ export function ReelPlayerCard({
           </div>
         )}
 
-        {/* Right Action Rail */}
+        {/* Right Action Rail (hidden during center tap-and-hold clean view) */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute right-2.5 sm:right-3 bottom-12 sm:bottom-14 z-30 flex flex-col items-center gap-1.5 sm:gap-2"
+          className={`absolute right-2.5 sm:right-3 bottom-12 sm:bottom-14 z-30 flex flex-col items-center gap-1.5 sm:gap-2 transition-opacity duration-150 ${
+            cleanViewActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
         >
           <button
             type="button"
@@ -1232,10 +1244,73 @@ export function ReelPlayerCard({
           </div>
         )}
 
-        {/* Bottom-Left Creator & Caption Overlay */}
+        {/* Full-video 95% transparent black overlay for expanded description (no box behind text) */}
+        {captionExpanded && !cleanViewActive && reel.caption && (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              setCaptionExpanded(false);
+            }}
+            className="absolute inset-0 z-40 bg-black/5 flex flex-col justify-end px-4 pt-16 pb-24 cursor-pointer"
+          >
+            <div className="max-h-[65%] overflow-y-auto no-scrollbar pr-12">
+              <p className="text-[13.5px] leading-relaxed text-white whitespace-pre-line [text-shadow:0_1px_6px_rgba(0,0,0,0.92)]">
+                <Link
+                  to={creatorProfilePath}
+                  onClick={(e) => e.stopPropagation()}
+                  className="font-extrabold text-white mr-1.5 hover:underline"
+                >
+                  {reel.author?.username
+                    ? `@${reel.author.username}`
+                    : reel.author?.name || 'Athlete'}
+                </Link>
+                {reel.caption.split(/([@#][a-zA-Z0-9._]+)/g).map((part, idx) => {
+                  if (part.startsWith('@') && part.length > 1) {
+                    return (
+                      <Link
+                        key={`m-${idx}`}
+                        to={creatorProfilePath}
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-bold text-orange-300 hover:underline"
+                      >
+                        {part}
+                      </Link>
+                    );
+                  }
+                  if (part.startsWith('#') && part.length > 1) {
+                    return (
+                      <span
+                        key={`h-${idx}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="font-bold text-orange-300"
+                      >
+                        {part}
+                      </span>
+                    );
+                  }
+                  return <span key={`t-${idx}`}>{part}</span>;
+                })}
+              </p>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setCaptionExpanded(false);
+                }}
+                className="mt-2 text-xs font-extrabold text-white [text-shadow:0_1px_5px_rgba(0,0,0,0.9)] cursor-pointer"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom-Left Creator & Caption Overlay (hidden during center tap-and-hold clean view) */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute left-3.5 right-16 bottom-8 sm:bottom-9 z-30 text-white space-y-1.5"
+          className={`absolute left-3.5 right-16 bottom-8 sm:bottom-9 z-30 text-white space-y-1.5 transition-opacity duration-150 ${
+            cleanViewActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
         >
           <div className="flex items-center gap-2.5 flex-wrap">
             <Link
@@ -1319,36 +1394,32 @@ export function ReelPlayerCard({
             )}
           </div>
 
-          {reel.caption && (
+          {reel.caption && !captionExpanded && (
             <button
               type="button"
-              onClick={() => setCaptionExpanded((v) => !v)}
-              className={`text-left block w-full transition cursor-pointer ${
-                captionExpanded
-                  ? 'max-h-36 overflow-y-auto no-scrollbar rounded-xl bg-black/40 backdrop-blur-xs px-2.5 py-1.5 border border-white/10'
-                  : ''
-              }`}
+              onClick={() => {
+                if (reel.caption.length > 36) setCaptionExpanded(true);
+              }}
+              className="text-left block w-full transition cursor-pointer"
             >
-              <p
-                className={`text-xs text-white leading-snug [text-shadow:0_1px_4px_rgba(0,0,0,0.9)] ${
-                  captionExpanded ? 'whitespace-pre-line' : 'line-clamp-1'
-                }`}
-              >
+              <p className="text-xs text-white leading-snug [text-shadow:0_1px_4px_rgba(0,0,0,0.9)] line-clamp-1">
                 {reel.caption}
               </p>
               {reel.caption.length > 36 && (
                 <span className="text-[11px] font-bold text-white/85 [text-shadow:0_1px_4px_rgba(0,0,0,0.9)]">
-                  {captionExpanded ? 'less' : 'more'}
+                  more
                 </span>
               )}
             </button>
           )}
         </div>
 
-        {/* Interactive Video Progress Scrub Bar */}
+        {/* Interactive Video Progress Scrub Bar (hidden during clean view, zero loader on scrub) */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className="absolute inset-x-0 bottom-0 z-30 px-3.5 pb-2 pt-2.5 flex items-center gap-2.5"
+          className={`absolute inset-x-0 bottom-0 z-30 px-3.5 pb-2 pt-2.5 flex items-center gap-2.5 transition-opacity duration-150 ${
+            cleanViewActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          }`}
         >
           <input
             type="range"
@@ -1357,9 +1428,33 @@ export function ReelPlayerCard({
             max={duration > 0 ? duration : 1}
             step={0.1}
             value={Math.min(currentTime, duration > 0 ? duration : 1)}
+            onPointerDown={() => {
+              scrubbingRef.current = true;
+              setBuffering(false);
+              if (bufferingTimerRef.current) {
+                window.clearTimeout(bufferingTimerRef.current);
+                bufferingTimerRef.current = null;
+              }
+            }}
+            onPointerUp={() => {
+              if (scrubClearTimerRef.current) window.clearTimeout(scrubClearTimerRef.current);
+              scrubClearTimerRef.current = window.setTimeout(() => {
+                scrubbingRef.current = false;
+              }, 350);
+            }}
             onChange={(e) => {
               const next = Number(e.target.value);
               const vid = videoRef.current;
+              scrubbingRef.current = true;
+              setBuffering(false);
+              if (bufferingTimerRef.current) {
+                window.clearTimeout(bufferingTimerRef.current);
+                bufferingTimerRef.current = null;
+              }
+              if (scrubClearTimerRef.current) window.clearTimeout(scrubClearTimerRef.current);
+              scrubClearTimerRef.current = window.setTimeout(() => {
+                scrubbingRef.current = false;
+              }, 350);
               if (vid && Number.isFinite(next)) {
                 vid.currentTime = next;
                 setCurrentTime(next);
