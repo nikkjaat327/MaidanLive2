@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
+  LayoutAnimation,
   Modal,
   Pressable,
   ScrollView,
@@ -8,6 +11,8 @@ import {
   Switch,
   Text,
   TextInput,
+  UIManager,
+  Platform,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -96,6 +101,10 @@ import {
   clearAppOfflineCache,
   getAppCacheSizeBytes,
 } from "../../utils/queryCachePersistence";
+
+if (Platform.OS === "android" && UIManager.setLayoutAnimationEnabledExperimental) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const DEFAULT_PREFS: NotificationPreferences = {
   matchStart: true,
@@ -330,6 +339,20 @@ export function ProfileMenuDrawerModal({
 
   const toggleSection = (key: SectionKey) => {
     triggerLightHaptic();
+    LayoutAnimation.configureNext({
+      duration: 260,
+      create: {
+        type: LayoutAnimation.Types.easeInEaseOut,
+        property: LayoutAnimation.Properties.opacity,
+      },
+      update: {
+        type: LayoutAnimation.Types.easeInEaseOut,
+      },
+      delete: {
+        type: LayoutAnimation.Types.easeInEaseOut,
+        property: LayoutAnimation.Properties.opacity,
+      },
+    });
     setOpenSection((prev) => (prev === key ? null : key));
   };
 
@@ -1901,9 +1924,34 @@ function MenuSectionCard({
 }) {
   const { COLORS } = useThemedColors();
   const styles = useMenuStyles();
+  const rotation = useRef(new Animated.Value(expanded ? 1 : 0)).current;
+
+  useEffect(() => {
+    Animated.timing(rotation, {
+      toValue: expanded ? 1 : 0,
+      duration: 220,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  }, [expanded, rotation]);
+
+  const rotate = rotation.interpolate({
+    inputRange: [0, 1],
+    outputRange: ["0deg", "180deg"],
+  });
+
   return (
-    <View style={styles.accordionCard}>
-      <Pressable onPress={onToggle} style={styles.accordionHeader}>
+    <View style={[styles.accordionCard, expanded && styles.accordionCardActive]}>
+      <Pressable
+        onPress={onToggle}
+        style={({ pressed }) => [
+          styles.accordionHeader,
+          expanded && styles.accordionHeaderActive,
+          pressed && styles.accordionHeaderPressed,
+        ]}
+        accessibilityRole="button"
+        accessibilityState={{ expanded }}
+      >
         <View style={styles.cardLeft}>
           <View style={[styles.cardIconBox, { backgroundColor: iconBg }]}>
             {icon}
@@ -1915,13 +1963,17 @@ function MenuSectionCard({
             </Text>
           </View>
         </View>
-        <ChevronDown
-          size={19}
-          color={COLORS.lightMuted}
-          style={expanded ? { transform: [{ rotate: "180deg" }] } : undefined}
-        />
+        <View style={[styles.expandIconWrap, expanded && styles.expandIconWrapActive]}>
+          <Animated.View style={{ transform: [{ rotate }] }}>
+            <ChevronDown size={18} color={expanded ? COLORS.brand : COLORS.lightMuted} />
+          </Animated.View>
+        </View>
       </Pressable>
-      {expanded ? <View style={styles.accordionBody}>{children}</View> : null}
+      {expanded ? (
+        <View style={styles.accordionBody}>
+          <View style={styles.accordionBodyInner}>{children}</View>
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -2034,138 +2086,184 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 12,
-      paddingHorizontal: 16,
-      paddingVertical: 12,
+      paddingHorizontal: 18,
+      paddingVertical: 15,
       borderBottomWidth: StyleSheet.hairlineWidth,
+      backgroundColor: COLORS.surface,
     },
     headerTitle: {
       color: COLORS.lightText,
-      fontSize: 17,
-      fontWeight: "800",
+      fontSize: 19,
+      fontWeight: "900",
+      letterSpacing: -0.45,
     },
     headerSub: {
       color: COLORS.lightMuted,
       fontSize: 12,
-      marginTop: 1,
+      marginTop: 3,
+      fontWeight: "500",
     },
     closeBtn: {
-      width: 36,
-      height: 36,
-      borderRadius: 18,
+      width: 40,
+      height: 40,
+      borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
+      borderWidth: 1,
+      borderColor: COLORS.lightBorderSoft,
     },
-    scrollContent: { padding: 14, paddingBottom: 32, gap: 11 },
+    scrollContent: {
+      paddingHorizontal: 15,
+      paddingTop: 17,
+      paddingBottom: 38,
+      gap: 13,
+    },
     cardLeft: {
       flex: 1,
       flexDirection: "row",
       alignItems: "center",
-      gap: 12,
+      gap: 13,
       minWidth: 0,
     },
     cardIconBox: {
-      width: 42,
-      height: 42,
-      borderRadius: 13,
+      width: 48,
+      height: 48,
+      borderRadius: 16,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
     },
     cardTitle: {
       color: COLORS.lightText,
-      fontSize: 15,
-      fontWeight: "800",
-      letterSpacing: -0.2,
+      fontSize: 16,
+      fontWeight: "900",
+      letterSpacing: -0.35,
     },
     cardSub: {
       color: COLORS.lightMuted,
-      fontSize: 12,
-      marginTop: 1,
+      fontSize: 11.5,
+      marginTop: 4,
       lineHeight: 16,
     },
     accordionCard: {
       backgroundColor: COLORS.surface,
-      borderRadius: 20,
+      borderRadius: 23,
       borderWidth: 1,
       borderColor: COLORS.lightBorderSoft,
       overflow: "hidden",
+      shadowColor: "#000000",
+      shadowOpacity: 0.045,
+      shadowRadius: 12,
+      shadowOffset: { width: 0, height: 5 },
+      elevation: 2,
+    },
+    accordionCardActive: {
+      borderColor: COLORS.brand,
+      shadowOpacity: 0.075,
+      elevation: 3,
     },
     accordionHeader: {
       paddingHorizontal: 14,
-      paddingVertical: 13,
+      paddingVertical: 15,
+      minHeight: 78,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: 12,
     },
+    accordionHeaderActive: {
+      backgroundColor: COLORS.brandOrangeSoft,
+    },
+    accordionHeaderPressed: { opacity: 0.82 },
+    expandIconWrap: {
+      width: 34,
+      height: 34,
+      borderRadius: 12,
+      backgroundColor: COLORS.lightSubtle,
+      alignItems: "center",
+      justifyContent: "center",
+      flexShrink: 0,
+    },
+    expandIconWrapActive: {
+      backgroundColor: COLORS.surface,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorderSoft,
+    },
     accordionBody: {
       borderTopWidth: 1,
       borderTopColor: COLORS.lightBorderSoft,
       paddingHorizontal: 12,
-      paddingVertical: 12,
-      gap: 8,
+      paddingTop: 12,
+      paddingBottom: 14,
     },
+    accordionBodyInner: { gap: 9 },
     subGroupBlock: {
-      marginTop: 6,
-      paddingTop: 10,
+      marginTop: 8,
+      paddingTop: 13,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: COLORS.lightBorder,
-      gap: 8,
+      gap: 9,
     },
     subGroupHeading: {
       color: COLORS.lightMuted,
-      fontSize: 11.5,
-      fontWeight: "800",
-      letterSpacing: 0.4,
+      fontSize: 10.5,
+      fontWeight: "900",
+      letterSpacing: 0.85,
       textTransform: "uppercase",
-      paddingHorizontal: 2,
+      paddingHorizontal: 3,
+      marginBottom: 1,
     },
     roleNoteCard: {
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 9,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: 10,
       backgroundColor: COLORS.brandOrangeSoft,
       alignSelf: "flex-start",
     },
     roleNoteText: {
-      fontSize: 11.5,
-      fontWeight: "700",
+      fontSize: 11,
+      fontWeight: "800",
       color: COLORS.brandOrangeDark,
     },
     settingSubRow: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      gap: 10,
+      gap: 11,
       backgroundColor: COLORS.lightSubtle,
-      borderRadius: 13,
-      padding: 10,
+      borderRadius: 16,
+      paddingHorizontal: 11,
+      paddingVertical: 11,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorderSoft,
+      minHeight: 60,
     },
     settingSubLeft: {
       flex: 1,
       flexDirection: "row",
       alignItems: "center",
-      gap: 10,
+      gap: 11,
       minWidth: 0,
     },
     settingIconBox: {
-      width: 36,
-      height: 36,
-      borderRadius: 11,
+      width: 39,
+      height: 39,
+      borderRadius: 13,
       alignItems: "center",
       justifyContent: "center",
       flexShrink: 0,
     },
     settingTitle: {
       color: COLORS.lightText,
-      fontSize: 13.5,
-      fontWeight: "700",
+      fontSize: 13,
+      fontWeight: "800",
+      letterSpacing: -0.12,
     },
     settingSub: {
       color: COLORS.lightMuted,
-      fontSize: 11.5,
+      fontSize: 11,
       lineHeight: 15,
-      marginTop: 1,
+      marginTop: 3,
     },
     rowRight: {
       flexDirection: "row",
@@ -2173,9 +2271,9 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       gap: 7,
     },
     countBadge: {
-      minWidth: 24,
-      height: 22,
-      borderRadius: 11,
+      minWidth: 25,
+      height: 23,
+      borderRadius: 12,
       backgroundColor: COLORS.brand,
       paddingHorizontal: 7,
       alignItems: "center",
@@ -2183,14 +2281,14 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     },
     countBadgeText: {
       color: "#FFFFFF",
-      fontSize: 11.5,
-      fontWeight: "800",
+      fontSize: 11,
+      fontWeight: "900",
       fontVariant: ["tabular-nums"],
     },
     neutralCountPill: {
-      minWidth: 24,
-      height: 22,
-      borderRadius: 11,
+      minWidth: 25,
+      height: 23,
+      borderRadius: 12,
       backgroundColor: COLORS.lightBorderSoft,
       paddingHorizontal: 7,
       alignItems: "center",
@@ -2198,14 +2296,14 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     },
     neutralCountText: {
       color: COLORS.lightTextBody,
-      fontSize: 11.5,
-      fontWeight: "800",
+      fontSize: 11,
+      fontWeight: "900",
       fontVariant: ["tabular-nums"],
     },
     miniActionBtn: {
-      width: 32,
-      height: 32,
-      borderRadius: 9,
+      width: 34,
+      height: 34,
+      borderRadius: 11,
       backgroundColor: COLORS.surface,
       borderWidth: 1,
       borderColor: COLORS.lightBorder,
@@ -2215,30 +2313,30 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     inlineTeamBuckets: {
       flexDirection: "row",
       flexWrap: "wrap",
-      gap: 6,
+      gap: 7,
       paddingHorizontal: 2,
     },
     bucketChip: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 5,
-      borderRadius: 8,
+      gap: 5,
+      paddingHorizontal: 11,
+      paddingVertical: 7,
+      borderRadius: 10,
       backgroundColor: COLORS.lightSubtle,
       borderWidth: 1,
       borderColor: COLORS.lightBorder,
     },
     bucketChipText: {
       color: COLORS.lightTextBody,
-      fontSize: 11.5,
-      fontWeight: "700",
+      fontSize: 11,
+      fontWeight: "800",
     },
     nestedCard: {
       backgroundColor: COLORS.lightSubtle,
-      borderRadius: 13,
-      padding: 11,
-      gap: 8,
+      borderRadius: 16,
+      padding: 12,
+      gap: 9,
       borderWidth: 1,
       borderColor: COLORS.lightBorderSoft,
     },
@@ -2247,69 +2345,71 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       alignItems: "center",
       justifyContent: "space-between",
       gap: 10,
-      paddingVertical: 3,
+      paddingVertical: 4,
     },
     nestedTeamName: {
       color: COLORS.lightText,
       fontSize: 13,
-      fontWeight: "700",
+      fontWeight: "800",
     },
     emptyNote: { color: COLORS.lightMuted, fontSize: 11.5 },
     innerDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: COLORS.lightBorder,
-      marginVertical: 2,
+      marginVertical: 4,
     },
     smallPillBtn: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 11,
-      paddingVertical: 6,
-      borderRadius: 8,
+      gap: 5,
+      paddingHorizontal: 12,
+      paddingVertical: 7,
+      borderRadius: 10,
     },
-    smallPillBtnText: { fontSize: 11.5, fontWeight: "800" },
+    smallPillBtnText: { fontSize: 11, fontWeight: "900" },
     quickLinksWrap: {
-      marginTop: 4,
-      paddingTop: 10,
+      marginTop: 5,
+      paddingTop: 13,
       borderTopWidth: StyleSheet.hairlineWidth,
       borderTopColor: COLORS.lightBorder,
-      gap: 7,
+      gap: 8,
     },
     quickLinksRow: { flexDirection: "row", flexWrap: "wrap", gap: 7 },
     quickChip: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 11,
-      paddingVertical: 7,
-      borderRadius: 9,
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      borderRadius: 11,
       backgroundColor: COLORS.lightSubtle,
       borderWidth: 1,
       borderColor: COLORS.lightBorder,
     },
     quickChipText: {
       color: COLORS.lightText,
-      fontSize: 12,
-      fontWeight: "700",
+      fontSize: 11.5,
+      fontWeight: "800",
     },
     accentBox: {
-      paddingVertical: 8,
-      paddingHorizontal: 10,
-      borderRadius: 13,
+      paddingVertical: 11,
+      paddingHorizontal: 12,
+      borderRadius: 16,
       backgroundColor: COLORS.lightSubtle,
-      gap: 8,
+      borderWidth: 1,
+      borderColor: COLORS.lightBorderSoft,
+      gap: 10,
     },
     accentRow: {
       flexDirection: "row",
-      gap: 10,
+      gap: 11,
       alignItems: "center",
       flexWrap: "wrap",
     },
     accentDot: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
+      width: 35,
+      height: 35,
+      borderRadius: 18,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -2318,39 +2418,39 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       backgroundColor: COLORS.surface,
       borderWidth: 1,
       borderColor: COLORS.lightBorder,
-      borderRadius: 10,
-      padding: 2,
+      borderRadius: 11,
+      padding: 3,
     },
     langChip: {
-      paddingHorizontal: 9,
-      paddingVertical: 5,
+      paddingHorizontal: 10,
+      paddingVertical: 6,
       borderRadius: 8,
       color: COLORS.lightMuted,
-      fontSize: 11.5,
-      fontWeight: "800",
+      fontSize: 11,
+      fontWeight: "900",
       overflow: "hidden",
     },
     langChipActive: { backgroundColor: COLORS.brand, color: "#FFFFFF" },
     clearCacheBtn: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 4,
-      paddingHorizontal: 10,
-      paddingVertical: 6,
-      borderRadius: 9,
+      gap: 5,
+      paddingHorizontal: 11,
+      paddingVertical: 8,
+      borderRadius: 10,
       backgroundColor: COLORS.brandOrangeSoft,
     },
     clearCacheText: {
       color: COLORS.brand,
-      fontSize: 11.5,
-      fontWeight: "800",
+      fontSize: 11,
+      fontWeight: "900",
     },
     prefRow: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: 10,
-      paddingVertical: 4,
+      paddingVertical: 8,
     },
     prefRowBorder: {
       borderBottomWidth: StyleSheet.hairlineWidth,
@@ -2358,31 +2458,31 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     },
     prefLabel: {
       color: COLORS.lightTextBody,
-      fontSize: 13,
-      fontWeight: "600",
+      fontSize: 12.5,
+      fontWeight: "700",
       flex: 1,
     },
     unavailableChip: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 7,
+      paddingHorizontal: 9,
+      paddingVertical: 4,
+      borderRadius: 8,
       backgroundColor: COLORS.surfaceMuted,
       borderWidth: 1,
       borderColor: COLORS.lightBorder,
     },
     unavailableChipText: {
       color: COLORS.lightMuted,
-      fontSize: 10.5,
-      fontWeight: "700",
+      fontSize: 10,
+      fontWeight: "800",
     },
     footerCard: {
       backgroundColor: COLORS.surface,
-      borderRadius: 18,
+      borderRadius: 20,
       borderWidth: 1,
       borderColor: COLORS.lightBorderSoft,
-      padding: 12,
-      gap: 10,
-      marginTop: 2,
+      padding: 13,
+      gap: 11,
+      marginTop: 3,
     },
     footerLinksRow: {
       flexDirection: "row",
@@ -2394,71 +2494,71 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
-      paddingVertical: 6,
+      paddingVertical: 7,
       paddingHorizontal: 8,
     },
     footerLinkText: {
       color: COLORS.lightMuted,
-      fontSize: 12,
-      fontWeight: "700",
+      fontSize: 11.5,
+      fontWeight: "800",
     },
     input: {
-      height: 44,
-      borderRadius: 11,
+      height: 46,
+      borderRadius: 13,
       borderWidth: 1,
       borderColor: COLORS.lightBorder,
       backgroundColor: COLORS.surface,
-      paddingHorizontal: 12,
+      paddingHorizontal: 13,
       color: COLORS.lightText,
       fontSize: 13.5,
     },
     primaryBtn: {
-      height: 44,
-      borderRadius: 12,
+      height: 46,
+      borderRadius: 13,
       backgroundColor: COLORS.brand,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 7,
+      gap: 8,
     },
-    primaryBtnText: { color: "#FFFFFF", fontSize: 13.5, fontWeight: "800" },
-    pairBtns: { flexDirection: "row", alignItems: "center", gap: 7 },
+    primaryBtnText: { color: "#FFFFFF", fontSize: 13, fontWeight: "900" },
+    pairBtns: { flexDirection: "row", alignItems: "center", gap: 8 },
     confirmCard: {
       backgroundColor: COLORS.lightSubtle,
       borderWidth: 1,
       borderColor: COLORS.dangerLightBorder,
-      borderRadius: 14,
-      padding: 12,
-      gap: 10,
+      borderRadius: 16,
+      padding: 13,
+      gap: 11,
     },
     confirmText: {
       color: COLORS.lightText,
       fontSize: 13.5,
-      fontWeight: "700",
+      fontWeight: "800",
       textAlign: "center",
     },
     cancelBtn: {
-      height: 44,
-      borderRadius: 12,
+      height: 45,
+      borderRadius: 13,
       backgroundColor: COLORS.lightBorderSoft,
       alignItems: "center",
       justifyContent: "center",
     },
     cancelBtnText: {
       color: COLORS.lightTextBody,
-      fontSize: 13.5,
-      fontWeight: "700",
+      fontSize: 13,
+      fontWeight: "800",
     },
     logoutBtn: {
-      height: 46,
-      borderRadius: 14,
+      height: 48,
+      borderRadius: 15,
       backgroundColor: COLORS.dangerLightBg,
       borderWidth: 1,
       borderColor: COLORS.dangerLightBorder,
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "center",
-      gap: 7,
+      gap: 8,
     },
-    logoutText: { color: COLORS.dangerText, fontSize: 14, fontWeight: "800" },
+    logoutText: { color: COLORS.dangerText, fontSize: 13.5, fontWeight: "900" },
   });
