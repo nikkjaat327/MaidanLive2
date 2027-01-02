@@ -1,0 +1,372 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  AppState,
+  type AppStateStatus,
+  Modal,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  Vibration,
+  View,
+} from 'react-native';
+import { AlarmClock, BellOff, Clock3, Users } from 'lucide-react-native';
+import { useAuth } from '../../context/AuthContext';
+import { useTheme } from '../../context/ThemeContext';
+import { useLanguage } from '../../context/LanguageContext';
+import { getSocketClient } from '../../socket/client';
+import { type NoteReminderItem, notesApi } from '../../services/notesApi';
+import {
+  clearSnooze,
+  isNoteActiveAlarmForUser,
+  loadFiredAlarmMap,
+  loadSnoozeMap,
+  markAlarmFired,
+  playToneClip,
+  snoozeAlarmFiveMin,
+  stopToneClip,
+  syncNoteAlarmNotifications,
+} from '../../utils/noteAlarmService';
+
+const DUE_LOOKBACK_MS = 10 * 60 * 1000;
+
+export function ActiveAlarmOverlay() {
+  const { user } = useAuth();
+  const { colors, isDark } = useTheme();
+  const { tr } = useLanguage();
+
+  const [notes, setNotes] = useState<NoteReminderItem[]>([]);
+  const [ringingNote, setRingingNote] = useState<NoteReminderItem | null>(null);
+  const notesRef = useRef<NoteReminderItem[]>([]);
+  notesRef.current = notes;
+  const ringingRef = useRef<NoteReminderItem | null>(null);
+  ringingRef.current = ringingNote;
+  const userIdRef = useRef<string>('');
+  userIdRef.current = user?.id || '';
+
+  const triggerAlarm = useCallback(async (note: NoteReminderItem) => {
+    if (ringingRef.current?.id === note.id) return;
+    setRingingNote(note);
+    if (Platform.OS !== 'web') {
+      try {
+        Vibration.vibrate([0, 400, 200, 400, 200, 400], false);
+      } catch {
+        // ignore
+      }
+    }
+    await playToneClip({
+      toneType: note.toneType,
+      defaultToneId: note.defaultToneId,
+      customToneUrl: note.customToneUrl,
+      startSec: note.toneType === 'custom' ? 0 : 0,
+      durationSec: Math.min(10, Math.max(1, note.customToneDurationSec || 10)),
+      loop: false,
+    });
+  }, []);
+
+  const checkDueAlarms = useCallback(async () => {
+    const uid = userIdRef.current;
+    if (!uid || ringingRef.current) return;
+    const list = notesRef.current;
+    if (list.length === 0) return;
+
+    const now = Date.now();
+    const [firedMap, snoozeMap] = await Promise.all([
+      loadFiredAlarmMap(uid),
+      loadSnoozeMap(uid),
+    ]);
+
+    for (const note of list) {
+      if (!isNoteActiveAlarmForUser(note, uid)) continue;
+
+      const snoozeAt = snoozeMap[note.id];
+      if (snoozeAt && now >= snoozeAt && now - snoozeAt <= DUE_LOOKBACK_MS) {
+        await clearSnooze(uid, note.id);
+        await triggerAlarm(note);
+        return;
+      }
+
+      if (!note.reminderAt) continue;
+      const fireMs = new Date(note.reminderAt).getTime();
+      if (Number.isNaN(fireMs)) continue;
+      if (firedMap[note.id] === note.reminderAt) continue;
+      if (now >= fireMs && now - fireMs <= DUE_LOOKBACK_MS) {
+        await markAlarmFired(uid, note.id, note.reminderAt);
+        await triggerAlarm(note);
+        return;
+      }
+    }
+  }, [triggerAlarm]);
+
+  const fetchAndSync = useCallback(async () => {
+    const uid = userIdRef.current;
+    if (!uid) {
+      setNotes([]);
+      return;
+    }
+    try {
+      const data = await notesApi.listNotes();
+      const combined = [...data.mine, ...data.sharedIncoming];
+      setNotes(combined);
+      notesRef.current = combined;
+      await syncNoteAlarmNotifications(combined, uid);
+      await checkDueAlarms();
+    } catch {
+      // Non-fatal background sync
+    }
+  }, [checkDueAlarms]);
+
+  useEffect(() => {
+    if (!user?.id) {
+      setNotes([]);
+      setRingingNote(null);
+      void stopToneClip();
+      return;
+    }
+    void fetchAndSync();
+
+    const socket = getSocketClient();
+    const handleUpdate = () => void fetchAndSync();
+    socket.on('note:reminder-updated', handleUpdate);
+
+    const poll = setInterval(() => void checkDueAlarms(), 10_000);
+    const appSub = AppState.addEventListener('change', (st: AppStateStatus) => {
+      if (st === 'active') void fetchAndSync();
+    });
+
+    return () => {
+      socket.off('note:reminder-updated', handleUpdate);
+      clearInterval(poll);
+      appSub.remove();
+    };
+  }, [user?.id, fetchAndSync, checkDueAlarms]);
+
+  const handleDismiss = useCallback(async () => {
+    setRingingNote(null);
+    if (Platform.OS !== 'web') {
+      try {
+        Vibration.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    await stopToneClip();
+  }, []);
+
+  const handleSnooze = useCallback(async () => {
+    const active = ringingNote;
+    const uid = userIdRef.current;
+    setRingingNote(null);
+    if (Platform.OS !== 'web') {
+      try {
+        Vibration.cancel();
+      } catch {
+        // ignore
+      }
+    }
+    await stopToneClip();
+    if (active && uid) {
+      await snoozeAlarmFiveMin(uid, active);
+    }
+  }, [ringingNote]);
+
+  if (!ringingNote) return null;
+
+  const isShared = Boolean(
+    ringingNote.sharedWithUserId && ringingNote.shareStatus === 'approved'
+  );
+  const partnerName =
+    ringingNote.ownerId === user?.id
+      ? ringingNote.sharedWithUser?.name
+      : ringingNote.owner?.name;
+
+  const formattedTime = ringingNote.reminderAt
+    ? new Date(ringingNote.reminderAt).toLocaleString('en-IN', {
+        hour: '2-digit',
+        minute: '2-digit',
+        day: 'numeric',
+        month: 'short',
+      })
+    : '';
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={() => void handleDismiss()}>
+      <View style={styles.backdrop}>
+        <View
+          style={[
+            styles.card,
+            {
+              backgroundColor: isDark ? '#14171F' : '#FFFFFF',
+              borderColor: ringingNote.color || colors.brand,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.iconWrap,
+              { backgroundColor: `${ringingNote.color || '#EA580C'}22` },
+            ]}
+          >
+            <AlarmClock size={34} color={ringingNote.color || '#EA580C'} strokeWidth={2.2} />
+          </View>
+
+          <Text style={[styles.kicker, { color: ringingNote.color || '#EA580C' }]}>
+            {tr('REMINDER ALARM', 'रिमाइंडर अलार्म')}
+          </Text>
+          <Text style={[styles.title, { color: colors.text }]} numberOfLines={2}>
+            {ringingNote.title}
+          </Text>
+
+          {ringingNote.content ? (
+            <Text style={[styles.body, { color: colors.muted }]} numberOfLines={4}>
+              {ringingNote.content}
+            </Text>
+          ) : null}
+
+          <View style={styles.metaRow}>
+            {formattedTime ? (
+              <View style={[styles.metaPill, { backgroundColor: colors.surface }]}>
+                <Clock3 size={13} color={colors.muted} />
+                <Text style={[styles.metaText, { color: colors.muted }]}>{formattedTime}</Text>
+              </View>
+            ) : null}
+            {isShared && partnerName ? (
+              <View style={[styles.metaPill, { backgroundColor: `${colors.brand}1A` }]}>
+                <Users size={13} color={colors.brand} />
+                <Text style={[styles.metaText, { color: colors.brand }]}>
+                  {tr(`With ${partnerName}`, `${partnerName} के साथ`)}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+
+          <View style={styles.actions}>
+            <Pressable
+              onPress={() => void handleSnooze()}
+              style={[
+                styles.secondaryBtn,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}
+            >
+              <Clock3 size={16} color={colors.text} />
+              <Text style={[styles.secondaryText, { color: colors.text }]}>
+                {tr('Snooze 5 min', '5 मिनट स्नूज़')}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              onPress={() => void handleDismiss()}
+              style={[
+                styles.primaryBtn,
+                { backgroundColor: ringingNote.color || '#EA580C' },
+              ]}
+            >
+              <BellOff size={16} color="#FFFFFF" />
+              <Text style={styles.primaryText}>{tr('Dismiss', 'बंद करें')}</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(2, 6, 23, 0.78)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 22,
+  },
+  card: {
+    width: '100%',
+    maxWidth: 360,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    padding: 22,
+    alignItems: 'center',
+    gap: 10,
+    shadowColor: '#000',
+    shadowOpacity: 0.35,
+    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 16,
+  },
+  iconWrap: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+  },
+  kicker: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 1.2,
+  },
+  title: {
+    fontSize: 20,
+    fontWeight: '800',
+    textAlign: 'center',
+  },
+  body: {
+    fontSize: 13.5,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+  metaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 8,
+    marginTop: 4,
+  },
+  metaPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  metaText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  actions: {
+    flexDirection: 'row',
+    gap: 10,
+    width: '100%',
+    marginTop: 10,
+  },
+  secondaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingVertical: 12,
+  },
+  secondaryText: {
+    fontSize: 13.5,
+    fontWeight: '700',
+  },
+  primaryBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderRadius: 12,
+    paddingVertical: 12,
+  },
+  primaryText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+});

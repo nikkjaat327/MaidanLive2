@@ -47,6 +47,7 @@ export interface ChatRadialOverlayState {
 interface PersistedChatPrefs {
   shortcuts: ChatShortcutEntry[];
   coachmarkActive: boolean;
+  hasSeenShortcutTour: boolean;
   nicknames: Record<string, string>;
   lockedChatIds: Record<string, boolean>;
   blockedPeerIds: Record<string, boolean>;
@@ -55,6 +56,7 @@ interface PersistedChatPrefs {
 const DEFAULT_PREFS: PersistedChatPrefs = {
   shortcuts: [],
   coachmarkActive: false,
+  hasSeenShortcutTour: false,
   nicknames: {},
   lockedChatIds: {},
   blockedPeerIds: {},
@@ -206,7 +208,10 @@ export function ChatShortcutsProvider({ children }: { children: ReactNode }) {
           );
           const next: PersistedChatPrefs = {
             shortcuts: loadedShortcuts,
-            coachmarkActive: Boolean(parsed.coachmarkActive && hasInApp),
+            hasSeenShortcutTour: Boolean(parsed.hasSeenShortcutTour),
+            coachmarkActive: Boolean(
+              parsed.coachmarkActive && !parsed.hasSeenShortcutTour && hasInApp
+            ),
             nicknames:
               parsed.nicknames && typeof parsed.nicknames === 'object' ? parsed.nicknames : {},
             lockedChatIds:
@@ -393,8 +398,11 @@ export function ChatShortcutsProvider({ children }: { children: ReactNode }) {
       await persist({
         ...curr,
         shortcuts: nextList,
-        // Force the "Tap and hold" coachmark immediately whenever user enables In App or Both
-        coachmarkActive: wantsInApp ? true : curr.coachmarkActive && nextInAppCount > 0,
+        // Show the forced "Tap and hold" tour ONLY the very first time user adds an In App or Both shortcut
+        coachmarkActive:
+          wantsInApp && !curr.hasSeenShortcutTour
+            ? true
+            : curr.coachmarkActive && nextInAppCount > 0,
       });
 
       return { ok: true, totalInApp: nextInAppCount };
@@ -442,6 +450,7 @@ export function ChatShortcutsProvider({ children }: { children: ReactNode }) {
 
   const triggerCoachmark = useCallback(async () => {
     const curr = prefsRef.current;
+    if (curr.hasSeenShortcutTour) return;
     const hasInApp = curr.shortcuts.some((s) => s.scope === 'in_app' || s.scope === 'both');
     if (!hasInApp) return;
     await persist({ ...curr, coachmarkActive: true });
@@ -449,8 +458,8 @@ export function ChatShortcutsProvider({ children }: { children: ReactNode }) {
 
   const dismissCoachmark = useCallback(async () => {
     const curr = prefsRef.current;
-    if (!curr.coachmarkActive) return;
-    await persist({ ...curr, coachmarkActive: false });
+    if (!curr.coachmarkActive && curr.hasSeenShortcutTour) return;
+    await persist({ ...curr, coachmarkActive: false, hasSeenShortcutTour: true });
   }, [persist]);
 
   const onCoachmarkCompleted = useCallback(async () => {

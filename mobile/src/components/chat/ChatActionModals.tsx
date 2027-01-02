@@ -52,10 +52,12 @@ export interface ChatLongPressSheetProps {
   shortcut?: ChatShortcutEntry;
   onClose: () => void;
   onAddShortcut: () => void;
+  onRemoveShortcut: () => void;
   onToggleMarkUnread: () => void;
   onSelectAll: () => void;
   onToggleLock: () => void;
   onClearChat: () => void;
+  onDeleteChat: () => void;
   onToggleBlock: () => void;
   onTogglePin: () => void;
   onToggleMute: () => void;
@@ -73,10 +75,12 @@ export function ChatLongPressSheet({
   shortcut,
   onClose,
   onAddShortcut,
+  onRemoveShortcut,
   onToggleMarkUnread,
   onSelectAll,
   onToggleLock,
   onClearChat,
+  onDeleteChat,
   onToggleBlock,
   onTogglePin,
   onToggleMute,
@@ -206,18 +210,31 @@ export function ChatLongPressSheet({
           </View>
 
           <ScrollView style={{ maxHeight: 460 }} showsVerticalScrollIndicator={false}>
-            {renderAction(
-              'shortcut',
-              <Zap size={18} color={colors.brand} />,
-              tr('Add chat Shortcut', 'चैट शॉर्टकट जोड़ें'),
-              onAddShortcut,
-              {
-                subtitle: shortcut
-                  ? tr('Manage in-app or home screen shortcut', 'इन-ऐप या होम स्क्रीन शॉर्टकट बदलें')
-                  : tr('In app, Home screen or both', 'इन ऐप, होम स्क्रीन या दोनों'),
-                badge: shortcut ? tr('Active', 'सक्रिय') : undefined,
-              }
-            )}
+            {shortcut
+              ? renderAction(
+                  'removeShortcut',
+                  <Trash2 size={18} color="#DC2626" />,
+                  tr('Remove shortcut', 'शॉर्टकट हटाएं'),
+                  onRemoveShortcut,
+                  {
+                    danger: true,
+                    subtitle:
+                      shortcut.scope === 'both'
+                        ? tr('Remove in-app & home screen shortcut', 'इन-ऐप और होम स्क्रीन शॉर्टकट हटाएं')
+                        : shortcut.scope === 'home_screen'
+                          ? tr('Remove home screen shortcut', 'होम स्क्रीन शॉर्टकट हटाएं')
+                          : tr('Remove from Chat button shortcuts', 'चैट बटन शॉर्टकट से हटाएं'),
+                  }
+                )
+              : renderAction(
+                  'shortcut',
+                  <Zap size={18} color={colors.brand} />,
+                  tr('Add chat Shortcut', 'चैट शॉर्टकट जोड़ें'),
+                  onAddShortcut,
+                  {
+                    subtitle: tr('In app, Home screen or both', 'इन ऐप, होम स्क्रीन या दोनों'),
+                  }
+                )}
             {renderAction(
               'unread',
               isUnread ? (
@@ -298,6 +315,13 @@ export function ChatLongPressSheet({
               <Eraser size={18} color="#DC2626" />,
               tr('Clear chat', 'चैट साफ़ करें'),
               onClearChat,
+              { danger: true }
+            )}
+            {renderAction(
+              'delete',
+              <Trash2 size={18} color="#DC2626" />,
+              tr('Delete chat', 'चैट हटाएं'),
+              onDeleteChat,
               { danger: true }
             )}
             {!isGroup && conversation.peer?.id

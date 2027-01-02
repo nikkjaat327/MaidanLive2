@@ -42,6 +42,7 @@ import teamSocialRoutes from './server/routes/teamSocialRoutes.ts';
 import socialModerationRoutes from './server/routes/socialModerationRoutes.ts';
 import groundChallengeRoutes from './server/routes/groundChallengeRoutes.ts';
 import pushRoutes from './server/routes/pushRoutes.ts';
+import noteReminderRoutes from './server/routes/noteReminderRoutes.ts';
 import { initObsControllerBridge } from './server/services/obsControllerService.ts';
 import { initAdScheduleEngine, stopAdScheduleEngine } from './server/services/broadcastAdScheduleService.ts';
 import {
@@ -700,6 +701,7 @@ async function startServer() {
   app.use('/api', socialModerationRoutes);
   app.use('/api', groundChallengeRoutes);
   app.use('/api', pushRoutes);
+  app.use('/api', noteReminderRoutes);
 
   // API 404 handler (never return index.html for unknown /api routes)
   app.use('/api', (_req, res) => {

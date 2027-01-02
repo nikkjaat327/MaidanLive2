@@ -52,6 +52,7 @@ import {
   Search,
   Send,
   Square,
+  StickyNote,
   Tag,
   Trash2,
   Users,
@@ -72,6 +73,8 @@ import {
   ChatLongPressSheet,
   ChatNicknameModal,
 } from '../src/components/chat/ChatActionModals';
+import { NotesRemindersModal } from '../src/components/chat/NotesRemindersModal';
+import { notesApi } from '../src/services/notesApi';
 import { SwipeTabWrapper } from '../src/components/layout/SwipeTabWrapper';
 import { useIsInsidePagerSlot, usePrimaryPager } from '../src/context/PrimaryPagerContext';
 import { ChatInfoModal } from '../src/components/chat/ChatInfoModal';
@@ -330,6 +333,7 @@ export function MessagesScreenContent() {
   const params = useLocalSearchParams<{
     conversationId?: string;
     userId?: string;
+    openNotes?: string;
   }>();
 
   const [tab, setTab] = useState<MessagesTab>('all');
@@ -393,6 +397,8 @@ export function MessagesScreenContent() {
   const [shortcutTargetConv, setShortcutTargetConv] = useState<DirectConversationItem | null>(null);
   const [nicknameTargetConv, setNicknameTargetConv] = useState<DirectConversationItem | null>(null);
   const [selectMode, setSelectMode] = useState(false);
+  const [notesModalOpen, setNotesModalOpen] = useState(false);
+  const [pendingNotesCount, setPendingNotesCount] = useState(0);
   const [selectedConvIds, setSelectedConvIds] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [confirmState, setConfirmState] = useState<{
@@ -1771,23 +1777,62 @@ export function MessagesScreenContent() {
     }
   };
 
-  const handleDeleteChat = async () => {
-    if (!activeConv) return;
-    const targetId = activeConv.id;
+  const handleDeleteConvById = async (targetConv: DirectConversationItem) => {
+    const targetId = targetConv.id;
     const prevList = conversations;
     conversationCacheRef.current.delete(targetId);
     setInfoOpen(false);
     setChatMenuOpen(false);
-    closeChatModal();
+    if (activeConv?.id === targetId) {
+      closeChatModal();
+    }
     setConversations((prev) => prev.filter((c) => c.id !== targetId));
     try {
       await messagesApi.deleteConversation(targetId);
+      if (getShortcutForConversation(targetId)) {
+        void removeShortcut(targetId);
+      }
       showToast(tr('Chat deleted.', 'चैट हटाई गई।'), 'ok', 2600);
     } catch (err) {
       setConversations(prevList);
       showToast(extractApiError(err, 'Could not delete chat.'), 'err', 3600);
     }
   };
+
+  const handleDeleteChat = async () => {
+    if (!activeConv) return;
+    await handleDeleteConvById(activeConv);
+  };
+
+  useEffect(() => {
+    if (!user?.id) {
+      setPendingNotesCount(0);
+      return;
+    }
+    let alive = true;
+    const fetchPending = async () => {
+      try {
+        const res = await notesApi.listNotes();
+        if (alive) setPendingNotesCount(res.pendingCount || 0);
+      } catch {
+        // non-fatal
+      }
+    };
+    void fetchPending();
+    const sock = getSocketClient();
+    const onNoteUpdate = () => void fetchPending();
+    sock.on('note:reminder-updated', onNoteUpdate);
+    return () => {
+      alive = false;
+      sock.off('note:reminder-updated', onNoteUpdate);
+    };
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (params.openNotes === '1' && user?.id) {
+      setNotesModalOpen(true);
+    }
+  }, [params.openNotes, user?.id]);
 
   const handleLeaveTeam = async () => {
     if (!activeConv) return;
@@ -2055,6 +2100,23 @@ export function MessagesScreenContent() {
                 accessibilityLabel={tr('New Direct Message', 'नई चैट')}
               >
                 <Plus size={18} color="#FFFFFF" />
+              </Pressable>
+              <Pressable
+                onPress={() => setNotesModalOpen(true)}
+                style={[
+                  styles.iconBtnNeutral,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}
+                accessibilityLabel={tr('Notes & Alarms', 'नोट्स और अलार्म')}
+              >
+                <StickyNote size={17} color={colors.brand} />
+                {pendingNotesCount > 0 ? (
+                  <View style={[styles.notesHeaderBadge, { backgroundColor: '#EF4444' }]}>
+                    <Text style={styles.notesHeaderBadgeText}>
+                      {pendingNotesCount > 9 ? '9+' : pendingNotesCount}
+                    </Text>
+                  </View>
+                ) : null}
               </Pressable>
               <Pressable
                 onPress={() => setNewTeamOpen(true)}
@@ -3334,13 +3396,27 @@ export function MessagesScreenContent() {
             <Pressable
               onPress={() => {
                 setChatMenuOpen(false);
-                if (activeConv) setShortcutTargetConv(activeConv);
+                if (!activeConv) return;
+                if (getShortcutForConversation(activeConv.id)) {
+                  void removeShortcut(activeConv.id).then(() => {
+                    showToast(tr('Shortcut removed.', 'शॉर्टकट हटा दिया गया।'), 'ok', 2200);
+                  });
+                } else {
+                  setShortcutTargetConv(activeConv);
+                }
               }}
               style={styles.menuRowBtn}
             >
-              <Zap size={16} color={colors.brand} />
-              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
-                {tr('Add chat Shortcut', 'चैट शॉर्टकट जोड़ें')}
+              <Zap size={16} color={activeConv && getShortcutForConversation(activeConv.id) ? '#DC2626' : colors.brand} />
+              <Text
+                style={[
+                  styles.menuRowBtnText,
+                  { color: activeConv && getShortcutForConversation(activeConv.id) ? '#DC2626' : colors.text },
+                ]}
+              >
+                {activeConv && getShortcutForConversation(activeConv.id)
+                  ? tr('Remove shortcut', 'शॉर्टकट हटाएं')
+                  : tr('Add chat Shortcut', 'चैट शॉर्टकट जोड़ें')}
               </Text>
             </Pressable>
             <Pressable
@@ -3403,6 +3479,31 @@ export function MessagesScreenContent() {
               <Eraser size={16} color="#DC2626" />
               <Text style={[styles.menuRowBtnText, { color: '#DC2626' }]}>
                 {tr('Clear Chat', 'चैट साफ़ करें')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setChatMenuOpen(false);
+                if (activeConv) {
+                  setConfirmState({
+                    title: tr('Delete chat?', 'चैट डिलीट करें?'),
+                    message: tr(
+                      `Delete conversation with ${getDisplayName(activeConv)}?`,
+                      `${getDisplayName(activeConv)} की चैट हमेशा के लिए डिलीट करें?`
+                    ),
+                    confirmLabel: tr('Delete', 'डिलीट करें'),
+                    onConfirm: () => {
+                      setConfirmState(null);
+                      void handleDeleteConvById(activeConv);
+                    },
+                  });
+                }
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Trash2 size={16} color="#DC2626" />
+              <Text style={[styles.menuRowBtnText, { color: '#DC2626' }]}>
+                {tr('Delete Chat', 'चैट डिलीट करें')}
               </Text>
             </Pressable>
             {activeConv?.conversationType === 'group' ? (
@@ -3776,6 +3877,13 @@ export function MessagesScreenContent() {
         onAddShortcut={() => {
           if (longPressConv) setShortcutTargetConv(longPressConv);
         }}
+        onRemoveShortcut={() => {
+          if (!longPressConv) return;
+          const targetId = longPressConv.id;
+          void removeShortcut(targetId).then(() => {
+            showToast(tr('Shortcut removed.', 'शॉर्टकट हटा दिया गया।'), 'ok', 2200);
+          });
+        }}
         onToggleMarkUnread={() => {
           if (longPressConv) void handleToggleConvPref(longPressConv, 'isMarkedUnread');
         }}
@@ -3796,6 +3904,22 @@ export function MessagesScreenContent() {
             onConfirm: () => {
               setConfirmState(null);
               void handleClearConvById(target);
+            },
+          });
+        }}
+        onDeleteChat={() => {
+          if (!longPressConv) return;
+          const target = longPressConv;
+          setConfirmState({
+            title: tr('Delete chat?', 'चैट डिलीट करें?'),
+            message: tr(
+              `Delete conversation with ${getDisplayName(target)}?`,
+              `${getDisplayName(target)} की चैट हमेशा के लिए डिलीट करें?`
+            ),
+            confirmLabel: tr('Delete', 'डिलीट करें'),
+            onConfirm: () => {
+              setConfirmState(null);
+              void handleDeleteConvById(target);
             },
           });
         }}
@@ -3931,6 +4055,13 @@ export function MessagesScreenContent() {
         onCancel={() => setConfirmState(null)}
         onConfirm={() => confirmState?.onConfirm()}
       />
+
+      {/* Notes & Alarms Modal */}
+      <NotesRemindersModal
+        visible={notesModalOpen}
+        onClose={() => setNotesModalOpen(false)}
+        onPendingCountChange={setPendingNotesCount}
+      />
     </SafeAreaView>
   );
 }
@@ -4007,6 +4138,23 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
+  },
+  notesHeaderBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 16,
+    height: 16,
+    borderRadius: 8,
+    paddingHorizontal: 3,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notesHeaderBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
   },
   tabBarScroll: {
     maxHeight: 46,

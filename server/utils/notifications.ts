@@ -44,6 +44,9 @@ function preferenceKeyForType(type: NotificationType): string {
     case 'FOLLOWED_USER_POST':
       return 'followedUserPosts';
     case 'DIRECT_MESSAGE':
+    case 'NOTE_REMINDER_INVITE':
+    case 'NOTE_REMINDER_APPROVED':
+    case 'NOTE_REMINDER_DECLINED':
       return 'directMessages';
     case 'TEAM_INVITE':
     case 'TEAM_JOIN_REQUEST':

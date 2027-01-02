@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Easing,
@@ -8,19 +8,17 @@ import {
   View,
   useWindowDimensions,
 } from 'react-native';
-import { MessageCircle } from 'lucide-react-native';
 import {
   useChatShortcuts,
   type ChatButtonRect,
 } from '../../context/ChatShortcutsContext';
 import { useLanguage } from '../../context/LanguageContext';
-import { useTheme } from '../../context/ThemeContext';
 import { TeamAvatar } from '../home/TeamAvatar';
 import { triggerLightHaptic, triggerMediumHaptic } from '../../utils/haptics';
 
 export const ARC_AVATAR_SIZE = 54;
 export const ARC_RADIUS = 104;
-export const ARC_HIT_RADIUS = 44;
+export const ARC_HIT_RADIUS = 46;
 
 export interface ArcPoint {
   cx: number;
@@ -44,8 +42,6 @@ export function computeRadialArcPoints(
   const btnCenterX = buttonRect.x + buttonRect.width / 2;
   const btnCenterY = buttonRect.y + buttonRect.height / 2;
 
-  // Slightly nudge arc center inward if the button sits near the right edge
-  // so all 5 avatars fit cleanly inside screen bounds just like the design.
   const halfAvatar = ARC_AVATAR_SIZE / 2;
   const minMargin = 14 + halfAvatar;
   const maxReach = n === 5 ? ARC_RADIUS * Math.cos((18 * Math.PI) / 180) : ARC_RADIUS * 0.78;
@@ -55,7 +51,6 @@ export function computeRadialArcPoints(
   );
   const arcCenterY = Math.min(screenHeight - 40, btnCenterY - 8);
 
-  // Evenly distribute angles across the top semicircle
   let anglesDeg: number[] = [];
   if (n === 1) {
     anglesDeg = [90];
@@ -69,7 +64,6 @@ export function computeRadialArcPoints(
     anglesDeg = [164, 127, 90, 53, 16];
   }
 
-  // Slightly adjust radius on very narrow screens so avatars never touch
   const safeRadius = Math.max(82, Math.min(ARC_RADIUS, (screenWidth - 76) * 0.34));
 
   return anglesDeg.map((deg) => {
@@ -105,7 +99,6 @@ export function findHoveredShortcutIndex(
 
 export function ChatRadialShortcutsOverlay() {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
-  const { colors } = useTheme();
   const { tr } = useLanguage();
   const {
     inAppShortcuts,
@@ -125,6 +118,8 @@ export function ChatRadialShortcutsOverlay() {
   const coachHoldTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const coachRadialActiveRef = useRef(false);
   const coachHoveredRef = useRef<number | null>(null);
+  // Keep tour hit-responder mounted & active for the ENTIRE hold -> slide -> release cycle
+  const [tourDragging, setTourDragging] = useState(false);
 
   const activeRect = radialState.buttonRect || chatButtonRect;
   const points = useMemo(
@@ -140,7 +135,6 @@ export function ChatRadialShortcutsOverlay() {
     [activeRect, inAppShortcuts.length, screenWidth, screenHeight]
   );
 
-  // Refs for coachmark PanResponder closure
   const pointsRef = useRef(points);
   pointsRef.current = points;
   const shortcutsRef = useRef(inAppShortcuts);
@@ -148,7 +142,6 @@ export function ChatRadialShortcutsOverlay() {
   const rectRef = useRef(activeRect);
   rectRef.current = activeRect;
 
-  // Animate radial arc spring open / close
   useEffect(() => {
     Animated.spring(openAnim, {
       toValue: radialState.visible ? 1 : 0,
@@ -158,7 +151,6 @@ export function ChatRadialShortcutsOverlay() {
     }).start();
   }, [radialState.visible, openAnim]);
 
-  // Animate pulsing halo & tooltip bounce while forced coachmark is active
   useEffect(() => {
     if (!coachmarkActive || radialState.visible) {
       pulseAnim.stopAnimation();
@@ -222,9 +214,9 @@ export function ChatRadialShortcutsOverlay() {
     ]).start();
   };
 
-  // Dedicated PanResponder on the forced coachmark spotlight Chat button
-  // so holding it immediately completes the coachmark and opens the radial arc
-  // under the exact same finger press!
+  // Dedicated transparent PanResponder placed directly over the REAL Chat button
+  // during the first-time tour. We do NOT dismiss the tour until release/terminate,
+  // so sliding across shortcut avatars works seamlessly inside the tour!
   const coachPanResponder = useMemo(
     () =>
       PanResponder.create({
@@ -234,17 +226,17 @@ export function ChatRadialShortcutsOverlay() {
         onPanResponderGrant: () => {
           coachRadialActiveRef.current = false;
           coachHoveredRef.current = null;
+          setTourDragging(true);
           if (coachHoldTimerRef.current) clearTimeout(coachHoldTimerRef.current);
           coachHoldTimerRef.current = setTimeout(() => {
             coachRadialActiveRef.current = true;
             triggerMediumHaptic();
-            void dismissCoachmark();
             setRadialState({
               visible: true,
               buttonRect: rectRef.current,
               hoveredIndex: null,
             });
-          }, 230);
+          }, 220);
         },
         onPanResponderMove: (_evt, gs) => {
           if (!coachRadialActiveRef.current) return;
@@ -262,16 +254,19 @@ export function ChatRadialShortcutsOverlay() {
             clearTimeout(coachHoldTimerRef.current);
             coachHoldTimerRef.current = null;
           }
-          if (!coachRadialActiveRef.current) {
+          const wasRadial = coachRadialActiveRef.current;
+          const pickedIdx = coachHoveredRef.current;
+          const picked =
+            wasRadial && pickedIdx !== null ? shortcutsRef.current[pickedIdx] : undefined;
+          coachRadialActiveRef.current = false;
+          coachHoveredRef.current = null;
+          setTourDragging(false);
+          if (!wasRadial) {
             shakeCoachTooltip();
             return;
           }
-          const pickedIdx = coachHoveredRef.current;
-          const picked =
-            pickedIdx !== null ? shortcutsRef.current[pickedIdx] : undefined;
-          coachRadialActiveRef.current = false;
-          coachHoveredRef.current = null;
           setRadialState({ visible: false, buttonRect: null, hoveredIndex: null });
+          void dismissCoachmark();
           if (picked) {
             triggerLightHaptic();
             openShortcutConversation(picked.conversationId);
@@ -282,10 +277,13 @@ export function ChatRadialShortcutsOverlay() {
             clearTimeout(coachHoldTimerRef.current);
             coachHoldTimerRef.current = null;
           }
-          if (coachRadialActiveRef.current) {
-            coachRadialActiveRef.current = false;
-            coachHoveredRef.current = null;
+          const wasRadial = coachRadialActiveRef.current;
+          coachRadialActiveRef.current = false;
+          coachHoveredRef.current = null;
+          setTourDragging(false);
+          if (wasRadial) {
             setRadialState({ visible: false, buttonRect: null, hoveredIndex: null });
+            void dismissCoachmark();
           }
         },
       }),
@@ -293,18 +291,20 @@ export function ChatRadialShortcutsOverlay() {
   );
 
   const showRadial = radialState.visible && Boolean(activeRect);
-  const showCoachmark = coachmarkActive && !radialState.visible && Boolean(chatButtonRect);
+  const showCoachmark = coachmarkActive && Boolean(chatButtonRect);
+  const keepTourHitArea = showCoachmark || tourDragging;
 
-  if (!showRadial && !showCoachmark) {
+  if (!showRadial && !keepTourHitArea) {
     return null;
   }
 
   const btnRect = activeRect!;
   const btnCenterX = btnRect.x + btnRect.width / 2;
   const btnCenterY = btnRect.y + btnRect.height / 2;
-  const haloSize = 62;
-  const haloLeft = btnCenterX - haloSize / 2;
-  const haloTop = btnCenterY - haloSize / 2;
+  const ringLeft = Math.max(0, btnRect.x - 2);
+  const ringTop = Math.max(0, btnRect.y - 2);
+  const ringW = btnRect.width + 4;
+  const ringH = btnRect.height + 4;
 
   const hoveredShortcut =
     radialState.hoveredIndex !== null ? inAppShortcuts[radialState.hoveredIndex] : undefined;
@@ -312,56 +312,81 @@ export function ChatRadialShortcutsOverlay() {
   return (
     <View
       style={styles.rootOverlay}
-      pointerEvents="auto"
+      pointerEvents="box-none"
       accessibilityViewIsModal
     >
-      {/* Full-screen dark dim backdrop — blocks all background interactions */}
-      <Animated.View
-        style={[
-          styles.dimBackdrop,
-          {
-            backgroundColor: showRadial ? 'rgba(0,0,0,0.62)' : 'rgba(0,0,0,0.48)',
-            opacity: showRadial ? openAnim : 1,
-          },
-        ]}
-        pointerEvents="auto"
-        onStartShouldSetResponder={() => true}
-        onResponderRelease={() => {
-          if (showCoachmark) {
-            shakeCoachTooltip();
-          } else {
-            setRadialState({ visible: false, buttonRect: null, hoveredIndex: null });
-          }
-        }}
-      />
-
-      {/* Soft warm orange ambient glow radiating above Chat button */}
-      {showRadial && inAppShortcuts.length > 0 ? (
+      {/* Dim overlay:
+          - During first-time tour (before holding): 4-panel cutout leaves the REAL Chat button
+            100% visible in its original place with NO duplicate button, while blocking every other action!
+          - While radial arc is open: subtle dark dim above the bottom bar area so the real Chat button stays visible */}
+      {showRadial ? (
         <Animated.View
-          pointerEvents="none"
           style={[
-            styles.ambientGlow,
+            styles.dimBackdrop,
             {
-              left: btnCenterX - 115,
-              top: btnCenterY - 170,
-              opacity: openAnim.interpolate({
-                inputRange: [0, 1],
-                outputRange: [0, 0.52],
-              }),
-              transform: [
-                {
-                  scale: openAnim.interpolate({
-                    inputRange: [0, 1],
-                    outputRange: [0.55, 1],
-                  }),
-                },
-              ],
+              backgroundColor: 'rgba(0,0,0,0.58)',
+              opacity: openAnim,
             },
           ]}
+          pointerEvents={tourDragging ? 'none' : 'auto'}
+          onStartShouldSetResponder={() => !tourDragging}
+          onResponderRelease={() => {
+            if (!tourDragging) {
+              setRadialState({ visible: false, buttonRect: null, hoveredIndex: null });
+            }
+          }}
         />
-      ) : null}
+      ) : (
+        <>
+          {/* Top dim blocker */}
+          <View
+            style={[
+              styles.cutoutBlocker,
+              { top: 0, left: 0, right: 0, height: Math.max(0, btnRect.y) },
+            ]}
+            pointerEvents="auto"
+            onStartShouldSetResponder={() => true}
+            onResponderRelease={shakeCoachTooltip}
+          />
+          {/* Bottom dim blocker */}
+          <View
+            style={[
+              styles.cutoutBlocker,
+              { top: btnRect.y + btnRect.height, left: 0, right: 0, bottom: 0 },
+            ]}
+            pointerEvents="auto"
+            onStartShouldSetResponder={() => true}
+            onResponderRelease={shakeCoachTooltip}
+          />
+          {/* Left dim blocker */}
+          <View
+            style={[
+              styles.cutoutBlocker,
+              { top: btnRect.y, left: 0, width: Math.max(0, btnRect.x), height: btnRect.height },
+            ]}
+            pointerEvents="auto"
+            onStartShouldSetResponder={() => true}
+            onResponderRelease={shakeCoachTooltip}
+          />
+          {/* Right dim blocker */}
+          <View
+            style={[
+              styles.cutoutBlocker,
+              {
+                top: btnRect.y,
+                left: btnRect.x + btnRect.width,
+                right: 0,
+                height: btnRect.height,
+              },
+            ]}
+            pointerEvents="auto"
+            onStartShouldSetResponder={() => true}
+            onResponderRelease={shakeCoachTooltip}
+          />
+        </>
+      )}
 
-      {/* Radial Arc Avatars (MAX 5 real user chats — NO mock data!) */}
+      {/* Radial Arc Avatars — clean circular DPs with NO orange background blob behind them */}
       {showRadial && inAppShortcuts.length > 0
         ? inAppShortcuts.map((shortcut, idx) => {
             const pt = points[idx];
@@ -391,15 +416,14 @@ export function ChatRadialShortcutsOverlay() {
                 style={[
                   styles.avatarNode,
                   {
-                    left: pt.cx - (ARC_AVATAR_SIZE + 11) / 2,
-                    top: pt.cy - (ARC_AVATAR_SIZE + 11) / 2,
+                    left: pt.cx - (ARC_AVATAR_SIZE + 10) / 2,
+                    top: pt.cy - (ARC_AVATAR_SIZE + 10) / 2,
                     opacity: openAnim,
                     transform: [{ translateX: tx }, { translateY: ty }, { scale }],
                     zIndex: isHovered ? 40 : 20 + idx,
                   },
                 ]}
               >
-                {/* Floating nickname/name pill when finger slides onto this shortcut */}
                 {isHovered ? (
                   <View style={styles.hoveredLabelPill}>
                     <Text style={styles.hoveredLabelText} numberOfLines={1}>
@@ -412,10 +436,7 @@ export function ChatRadialShortcutsOverlay() {
                   style={[
                     styles.avatarRing,
                     {
-                      borderColor: isHovered ? '#FF6B00' : '#FFF7ED',
-                      shadowColor: '#FF6B00',
-                      shadowOpacity: isHovered ? 0.95 : 0.65,
-                      shadowRadius: isHovered ? 16 : 10,
+                      borderColor: isHovered ? '#FF6B00' : '#FFFFFF',
                     },
                   ]}
                 >
@@ -452,7 +473,7 @@ export function ChatRadialShortcutsOverlay() {
         </Animated.View>
       ) : null}
 
-      {/* Subtle release-to-open instruction pill when arc is open & nothing hovered */}
+      {/* Slide instruction pill when arc is open & nothing hovered */}
       {showRadial && inAppShortcuts.length > 0 && !hoveredShortcut ? (
         <Animated.View
           pointerEvents="none"
@@ -471,27 +492,27 @@ export function ChatRadialShortcutsOverlay() {
         </Animated.View>
       ) : null}
 
-      {/* Pulsing ring around Chat button during forced coachmark */}
-      {showCoachmark ? (
+      {/* Clean pulsing outline directly around the REAL Chat button during first-time tour */}
+      {showCoachmark && !showRadial ? (
         <Animated.View
           pointerEvents="none"
           style={[
-            styles.pulseRing,
+            styles.highlightBorder,
             {
-              left: haloLeft - 10,
-              top: haloTop - 10,
-              width: haloSize + 20,
-              height: haloSize + 20,
-              borderRadius: (haloSize + 20) / 2,
+              left: ringLeft,
+              top: ringTop,
+              width: ringW,
+              height: ringH,
+              borderRadius: 16,
               opacity: pulseAnim.interpolate({
                 inputRange: [0, 1],
-                outputRange: [0.85, 0],
+                outputRange: [0.95, 0.25],
               }),
               transform: [
                 {
                   scale: pulseAnim.interpolate({
                     inputRange: [0, 1],
-                    outputRange: [0.92, 1.55],
+                    outputRange: [0.98, 1.18],
                   }),
                 },
               ],
@@ -500,15 +521,15 @@ export function ChatRadialShortcutsOverlay() {
         />
       ) : null}
 
-      {/* Animated "Tap and hold" tooltip pill pointing at the Chat button */}
-      {showCoachmark ? (
+      {/* Animated "Tap and hold" tooltip pointing down at the REAL Chat button */}
+      {showCoachmark && !showRadial ? (
         <Animated.View
           pointerEvents="none"
           style={[
             styles.coachTooltipWrap,
             {
               left: Math.max(16, Math.min(screenWidth - 176, btnCenterX - 80)),
-              top: Math.max(60, haloTop - 62),
+              top: Math.max(60, btnRect.y - 62),
               transform: [
                 { translateY: tooltipBounce },
                 { translateX: tooltipShake },
@@ -521,7 +542,7 @@ export function ChatRadialShortcutsOverlay() {
               {tr('Tap and hold', 'टैप और होल्ड करें')}
             </Text>
             <Text style={styles.coachTooltipSub}>
-              {tr('to open chat shortcuts', 'चैट शॉर्टकट खोलने के लिए')}
+              {tr('then slide to a chat', 'फिर चैट पर स्लाइड करें')}
             </Text>
           </View>
           <View
@@ -530,7 +551,12 @@ export function ChatRadialShortcutsOverlay() {
               {
                 marginLeft: Math.max(
                   14,
-                  Math.min(130, btnCenterX - Math.max(16, Math.min(screenWidth - 176, btnCenterX - 80)) - 7)
+                  Math.min(
+                    130,
+                    btnCenterX -
+                      Math.max(16, Math.min(screenWidth - 176, btnCenterX - 80)) -
+                      7
+                  )
                 ),
               },
             ]}
@@ -538,33 +564,28 @@ export function ChatRadialShortcutsOverlay() {
         </Animated.View>
       ) : null}
 
-      {/* Elevated glowing white/orange Chat button spotlight */}
-      <View
-        {...(showCoachmark ? coachPanResponder.panHandlers : {})}
-        pointerEvents={showCoachmark ? 'auto' : 'none'}
-        style={[
-          styles.glowChatBtn,
-          {
-            left: haloLeft,
-            top: haloTop,
-            width: haloSize,
-            height: haloSize,
-            borderRadius: haloSize / 2,
-            borderColor: showCoachmark ? '#FF6B00' : 'rgba(255,107,0,0.45)',
-          },
-        ]}
-        accessibilityRole="button"
-        accessibilityLabel={tr('Tap and hold for chat shortcuts', 'चैट शॉर्टकट के लिए टैप और होल्ड करें')}
-      >
-        <MessageCircle
-          size={24}
-          color={colors.brand || '#EA580C'}
-          strokeWidth={2.5}
+      {/* Invisible touch-capture overlay strictly over the REAL Chat button during the first-time tour.
+          NO duplicate Chat button is rendered — the real Chat button stays in place underneath! */}
+      {keepTourHitArea ? (
+        <View
+          {...coachPanResponder.panHandlers}
+          pointerEvents="auto"
+          style={[
+            styles.transparentHitBox,
+            {
+              left: btnRect.x,
+              top: btnRect.y,
+              width: btnRect.width,
+              height: btnRect.height,
+            },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel={tr(
+            'Tap and hold for chat shortcuts',
+            'चैट शॉर्टकट के लिए टैप और होल्ड करें'
+          )}
         />
-        <Text style={[styles.glowChatLabel, { color: colors.brand || '#EA580C' }]}>
-          {tr('Chat', 'चैट')}
-        </Text>
-      </View>
+      ) : null}
     </View>
   );
 }
@@ -578,16 +599,9 @@ const styles = StyleSheet.create({
   dimBackdrop: {
     ...StyleSheet.absoluteFillObject,
   },
-  ambientGlow: {
+  cutoutBlocker: {
     position: 'absolute',
-    width: 230,
-    height: 220,
-    borderRadius: 115,
-    backgroundColor: '#F97316',
-    shadowColor: '#F97316',
-    shadowOpacity: 0.9,
-    shadowRadius: 48,
-    shadowOffset: { width: 0, height: 0 },
+    backgroundColor: 'rgba(0,0,0,0.48)',
   },
   avatarNode: {
     position: 'absolute',
@@ -595,12 +609,15 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   avatarRing: {
-    padding: 3,
+    padding: 2.5,
     borderRadius: 40,
     borderWidth: 2.5,
     backgroundColor: '#FFFFFF',
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 12,
+    shadowColor: '#000000',
+    shadowOpacity: 0.35,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 3 },
+    elevation: 10,
   },
   hoveredLabelPill: {
     position: 'absolute',
@@ -620,31 +637,16 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '800',
   },
-  glowChatBtn: {
+  highlightBorder: {
     position: 'absolute',
-    backgroundColor: '#FFFFFF',
     borderWidth: 2.5,
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 1,
-    shadowColor: '#FF6B00',
-    shadowOpacity: 0.85,
-    shadowRadius: 18,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: 18,
-    zIndex: 50,
-  },
-  glowChatLabel: {
-    fontSize: 10.5,
-    fontWeight: '800',
-    letterSpacing: -0.1,
-  },
-  pulseRing: {
-    position: 'absolute',
-    borderWidth: 3,
-    borderColor: '#FF8A34',
-    backgroundColor: 'rgba(255,107,0,0.16)',
+    borderColor: '#FF6B00',
     zIndex: 45,
+  },
+  transparentHitBox: {
+    position: 'absolute',
+    backgroundColor: 'transparent',
+    zIndex: 60,
   },
   coachTooltipWrap: {
     position: 'absolute',

@@ -36,6 +36,7 @@ import { NearMeModal } from '../src/components/location/NearMeModal';
 import { GlobalBottomBar } from '../src/components/layout/GlobalBottomBar';
 import { PrimaryTabPager } from '../src/components/layout/PrimaryTabPager';
 import { ChatRadialShortcutsOverlay } from '../src/components/chat/ChatRadialShortcutsOverlay';
+import { ActiveAlarmOverlay } from '../src/components/chat/ActiveAlarmOverlay';
 import { OfflineBanner } from '../src/components/common/OfflineBanner';
 import { FloatingMiniPlayer } from '../src/components/common/FloatingMiniPlayer';
 import { ApprovalCelebrationOverlay } from '../src/components/common/ApprovalCelebrationOverlay';
@@ -400,6 +401,7 @@ function ThemedAppShell() {
       <FloatingMiniPlayer />
       <GlobalBottomBar />
       <ChatRadialShortcutsOverlay />
+      <ActiveAlarmOverlay />
       <NearMeModal />
       <ApprovalCelebrationOverlay />
       <BiometricLockGate />

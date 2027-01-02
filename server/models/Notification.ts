@@ -76,6 +76,9 @@ export type NotificationType =
   | 'ROSTER_UNLOCKED'
   | 'ROSTER_PLAYER_REPLACED'
   | 'MODERATION_WARNING'
+  | 'NOTE_REMINDER_INVITE'
+  | 'NOTE_REMINDER_APPROVED'
+  | 'NOTE_REMINDER_DECLINED'
   | 'SYSTEM';
 
 export interface INotification extends Document {
@@ -172,6 +175,9 @@ const notificationSchema = new Schema<INotification>(
         'ROSTER_UNLOCKED',
         'ROSTER_PLAYER_REPLACED',
         'MODERATION_WARNING',
+        'NOTE_REMINDER_INVITE',
+        'NOTE_REMINDER_APPROVED',
+        'NOTE_REMINDER_DECLINED',
         'SYSTEM',
       ],
       default: 'SYSTEM',

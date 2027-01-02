@@ -205,9 +205,6 @@ export function GlobalBottomBar() {
           holdTimerRef.current = setTimeout(() => {
             radialActiveRef.current = true;
             triggerMediumHaptic();
-            if (coachmarkActiveRef.current) {
-              void dismissCoachmark();
-            }
             const rect = chatRectRef.current;
             if (rect) {
               setRadialState({
@@ -216,7 +213,7 @@ export function GlobalBottomBar() {
                 hoveredIndex: null,
               });
             }
-          }, 230);
+          }, 220);
         },
         onPanResponderMove: (_evt, gs) => {
           if (!radialActiveRef.current || !chatRectRef.current) return;
@@ -250,6 +247,9 @@ export function GlobalBottomBar() {
           radialActiveRef.current = false;
           hoveredIdxRef.current = null;
           setRadialState({ visible: false, buttonRect: null, hoveredIndex: null });
+          if (coachmarkActiveRef.current) {
+            void dismissCoachmark();
+          }
           if (picked) {
             triggerLightHaptic();
             openShortcutChatRef.current(picked.conversationId);
@@ -264,6 +264,9 @@ export function GlobalBottomBar() {
             radialActiveRef.current = false;
             hoveredIdxRef.current = null;
             setRadialState({ visible: false, buttonRect: null, hoveredIndex: null });
+          }
+          if (coachmarkActiveRef.current) {
+            void dismissCoachmark();
           }
         },
       }),

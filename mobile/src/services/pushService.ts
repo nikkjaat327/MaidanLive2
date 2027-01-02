@@ -40,6 +40,14 @@ export async function ensureAndroidNotificationChannels(): Promise<void> {
         name: 'Tournament & Team Updates',
         importance: Notifications.AndroidImportance.DEFAULT,
       }),
+      Notifications.setNotificationChannelAsync('notes_reminders', {
+        name: 'Notes & Shared Alarms',
+        importance: Notifications.AndroidImportance.HIGH,
+        vibrationPattern: [0, 400, 200, 400, 200, 400],
+        lightColor: '#FF6B00',
+        enableVibrate: true,
+        lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
+      }),
       Notifications.setNotificationChannelAsync('general_notifications', {
         name: 'General Notifications',
         importance: Notifications.AndroidImportance.DEFAULT,
