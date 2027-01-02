@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  KeyboardAvoidingView,
   Modal,
   PanResponder,
   Platform,
@@ -23,6 +24,7 @@ import {
   CheckCircle2,
   Circle,
   Clock3,
+  Inbox,
   Mic,
   Music,
   Pencil,
@@ -31,6 +33,7 @@ import {
   Plus,
   Scissors,
   Search,
+  Send,
   Square,
   StickyNote,
   Trash2,
@@ -49,6 +52,7 @@ import {
   type DefaultReminderTone,
   type DefaultReminderToneId,
   FALLBACK_DEFAULT_TONES,
+  isNoteReminderExpired,
   MAX_CUSTOM_TONE_SECONDS,
   type NoteMiniUser,
   type NoteReminderItem,
@@ -85,8 +89,10 @@ function formatReminderLabel(iso: string | null): string {
   return d.toLocaleString('en-IN', {
     day: 'numeric',
     month: 'short',
+    year: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
+    hour12: true,
   });
 }
 
@@ -123,19 +129,26 @@ export interface NotesRemindersModalProps {
   visible: boolean;
   onClose: () => void;
   onPendingCountChange?: (count: number) => void;
+  initialTab?: 'mine' | 'shared' | 'notifications';
+  initialNotifSubTab?: 'received' | 'sending';
 }
 
 export function NotesRemindersModal({
   visible,
   onClose,
   onPendingCountChange,
+  initialTab,
+  initialNotifSubTab,
 }: NotesRemindersModalProps) {
   const { user } = useAuth();
   const { colors, isDark } = useTheme();
   const { tr, lang } = useLanguage();
   const { showToast } = useToast();
 
-  const [tab, setTab] = useState<'mine' | 'shared'>('mine');
+  const [tab, setTab] = useState<'mine' | 'shared' | 'notifications'>(initialTab || 'mine');
+  const [notifSubTab, setNotifSubTab] = useState<'received' | 'sending'>(
+    initialNotifSubTab || 'received'
+  );
   const [mine, setMine] = useState<NoteReminderItem[]>([]);
   const [sharedIncoming, setSharedIncoming] = useState<NoteReminderItem[]>([]);
   const [loading, setLoading] = useState(false);
@@ -183,14 +196,54 @@ export function NotesRemindersModal({
   const [deleteTarget, setDeleteTarget] = useState<NoteReminderItem | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const pendingCount = useMemo(
-    () => sharedIncoming.filter((n) => n.shareStatus === 'pending').length,
+  // Only count active (non-expired) pending incoming requests
+  const receivedPendingCount = useMemo(
+    () =>
+      sharedIncoming.filter(
+        (n) => n.shareStatus === 'pending' && !isNoteReminderExpired(n.reminderAt)
+      ).length,
     [sharedIncoming]
   );
 
+  // Active approved shared alarms (both received & sent)
+  const approvedSharedNotes = useMemo(
+    () => [
+      ...sharedIncoming.filter((n) => n.shareStatus === 'approved'),
+      ...mine.filter((n) => Boolean(n.sharedWithUserId) && n.shareStatus === 'approved'),
+    ],
+    [mine, sharedIncoming]
+  );
+
+  // Outgoing alarm requests sent by me
+  const sentRequests = useMemo(
+    () => mine.filter((n) => Boolean(n.sharedWithUserId)),
+    [mine]
+  );
+  const sentPendingCount = useMemo(
+    () =>
+      sentRequests.filter(
+        (n) => n.shareStatus === 'pending' && !isNoteReminderExpired(n.reminderAt)
+      ).length,
+    [sentRequests]
+  );
+  const sentAcceptedCount = useMemo(
+    () => sentRequests.filter((n) => n.shareStatus === 'approved').length,
+    [sentRequests]
+  );
+  const sentRejectedCount = useMemo(
+    () => sentRequests.filter((n) => n.shareStatus === 'declined').length,
+    [sentRequests]
+  );
+
   useEffect(() => {
-    onPendingCountChange?.(pendingCount);
-  }, [pendingCount, onPendingCountChange]);
+    onPendingCountChange?.(receivedPendingCount);
+  }, [receivedPendingCount, onPendingCountChange]);
+
+  useEffect(() => {
+    if (!visible) return;
+    if (initialTab) setTab(initialTab);
+    if (initialNotifSubTab) setNotifSubTab(initialNotifSubTab);
+  }, [visible, initialTab, initialNotifSubTab]);
 
   const stopPreview = useCallback(async () => {
     setPlayingPreviewKey(null);
@@ -681,13 +734,20 @@ export function NotesRemindersModal({
         await notesApi.respondToInvite(note.id, action);
         showToast(
           action === 'approve'
-            ? tr('Alarm approved! It will ring on your phone too.', 'अलार्म मंज़ूर हो गया! अब यह आपके फ़ोन पर भी बजेगा।')
-            : tr('Alarm invite declined', 'अलार्म रिक्वेस्ट मना कर दी गई'),
+            ? tr('Reminder set! It will ring on your phone too.', 'रिमाइंडर सेट हो गया! अब यह आपके फ़ोन पर भी बजेगा।')
+            : tr('Alarm request rejected.', 'अलार्म रिक्वेस्ट रिजेक्ट कर दी गई।'),
           'ok'
         );
         await loadData();
-      } catch {
-        showToast(tr('Failed to respond', 'जवाब भेजा नहीं जा सका'), 'err');
+      } catch (err: any) {
+        const msg = err?.response?.data?.message;
+        if (err?.response?.status === 409) {
+          await loadData();
+        }
+        showToast(
+          msg || tr('Failed to respond', 'जवाब भेजा नहीं जा सका'),
+          'err'
+        );
       }
     },
     [loadData, showToast, tr]
@@ -744,7 +804,7 @@ export function NotesRemindersModal({
 
         {!editorOpen ? (
           <>
-            {/* Tabs */}
+            {/* 3 Primary Tabs: My Notes | Shared Notes | Notifications */}
             <View style={[styles.tabsRow, { borderBottomColor: colors.border }]}>
               <Pressable
                 onPress={() => setTab('mine')}
@@ -758,8 +818,9 @@ export function NotesRemindersModal({
                     styles.tabText,
                     { color: tab === 'mine' ? colors.brand : colors.muted },
                   ]}
+                  numberOfLines={1}
                 >
-                  {tr(`My Notes (${mine.length})`, `मेरे नोट्स (${mine.length})`)}
+                  {tr(`My Notes`, `मेरे नोट्स`)} ({mine.length})
                 </Text>
               </Pressable>
               <Pressable
@@ -769,23 +830,110 @@ export function NotesRemindersModal({
                   tab === 'shared' && { borderBottomColor: colors.brand, borderBottomWidth: 2.5 },
                 ]}
               >
+                <Text
+                  style={[
+                    styles.tabText,
+                    { color: tab === 'shared' ? colors.brand : colors.muted },
+                  ]}
+                  numberOfLines={1}
+                >
+                  {tr('Shared Notes', 'शेयर्ड')} ({approvedSharedNotes.length})
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setTab('notifications')}
+                style={[
+                  styles.tabBtn,
+                  tab === 'notifications' && { borderBottomColor: colors.brand, borderBottomWidth: 2.5 },
+                ]}
+              >
                 <View style={styles.tabInner}>
                   <Text
                     style={[
                       styles.tabText,
-                      { color: tab === 'shared' ? colors.brand : colors.muted },
+                      { color: tab === 'notifications' ? colors.brand : colors.muted },
                     ]}
+                    numberOfLines={1}
                   >
-                    {tr('Shared Alarms', 'शेयर्ड अलार्म')}
+                    {tr('Alerts', 'नोटिफ़िकेशन')}
                   </Text>
-                  {pendingCount > 0 ? (
-                    <View style={[styles.badge, { backgroundColor: colors.brand }]}>
-                      <Text style={styles.badgeText}>{pendingCount}</Text>
+                  {receivedPendingCount > 0 ? (
+                    <View style={[styles.badge, { backgroundColor: '#EF4444' }]}>
+                      <Text style={styles.badgeText}>{receivedPendingCount}</Text>
                     </View>
                   ) : null}
                 </View>
               </Pressable>
             </View>
+
+            {tab === 'notifications' ? (
+              <View
+                style={[
+                  styles.subTabBar,
+                  { backgroundColor: colors.headerBg, borderBottomColor: colors.border },
+                ]}
+              >
+                <Pressable
+                  onPress={() => setNotifSubTab('received')}
+                  style={[
+                    styles.subTabBtn,
+                    {
+                      borderColor: notifSubTab === 'received' ? colors.brand : colors.border,
+                      backgroundColor:
+                        notifSubTab === 'received' ? `${colors.brand}1A` : colors.surface,
+                    },
+                  ]}
+                >
+                  <Inbox
+                    size={14}
+                    color={notifSubTab === 'received' ? colors.brand : colors.muted}
+                  />
+                  <Text
+                    style={[
+                      styles.subTabText,
+                      { color: notifSubTab === 'received' ? colors.brand : colors.text },
+                    ]}
+                  >
+                    {tr('Received', 'मिली हुई')}
+                  </Text>
+                  {receivedPendingCount > 0 ? (
+                    <View style={[styles.badge, { backgroundColor: '#EF4444' }]}>
+                      <Text style={styles.badgeText}>{receivedPendingCount}</Text>
+                    </View>
+                  ) : null}
+                </Pressable>
+
+                <Pressable
+                  onPress={() => setNotifSubTab('sending')}
+                  style={[
+                    styles.subTabBtn,
+                    {
+                      borderColor: notifSubTab === 'sending' ? colors.brand : colors.border,
+                      backgroundColor:
+                        notifSubTab === 'sending' ? `${colors.brand}1A` : colors.surface,
+                    },
+                  ]}
+                >
+                  <Send
+                    size={14}
+                    color={notifSubTab === 'sending' ? colors.brand : colors.muted}
+                  />
+                  <Text
+                    style={[
+                      styles.subTabText,
+                      { color: notifSubTab === 'sending' ? colors.brand : colors.text },
+                    ]}
+                  >
+                    {tr('Sending', 'भेजी गई')}
+                  </Text>
+                  <View style={[styles.countChip, { backgroundColor: isDark ? '#1E2430' : '#E2E8F0' }]}>
+                    <Text style={[styles.countChipText, { color: colors.text }]}>
+                      {sentPendingCount}P • {sentAcceptedCount}A
+                    </Text>
+                  </View>
+                </Pressable>
+              </View>
+            ) : null}
 
             <ScrollView contentContainerStyle={styles.listContent}>
               {loading ? (
@@ -964,144 +1112,397 @@ export function NotesRemindersModal({
                     </View>
                   ))
                 )
-              ) : sharedIncoming.length === 0 ? (
-                <View style={styles.emptyWrap}>
-                  <Users size={42} color={colors.muted} />
-                  <Text style={[styles.emptyTitle, { color: colors.text }]}>
-                    {tr('No shared alarms yet', 'कोई शेयर्ड अलार्म नहीं है')}
-                  </Text>
-                  <Text style={[styles.emptySub, { color: colors.muted }]}>
-                    {tr(
-                      'When a friend invites you to a shared alarm, it appears here for your approval before ringing.',
-                      'जब कोई दोस्त अलार्म शेयर करेगा, वह पहले आपकी मंज़ूरी के लिए यहाँ दिखेगा।'
-                    )}
-                  </Text>
-                </View>
-              ) : (
-                sharedIncoming.map((item) => (
-                  <View
-                    key={item.id}
-                    style={[
-                      styles.noteCard,
-                      {
-                        backgroundColor: colors.surface,
-                        borderColor: colors.border,
-                        borderLeftColor: item.color || colors.brand,
-                      },
-                    ]}
-                  >
-                    <View style={styles.sharedHeaderRow}>
-                      <CachedImage
-                        uri={item.owner?.avatarUrl || ''}
-                        style={styles.smallAvatar}
-                        fallbackText={item.owner?.name || 'F'}
-                      />
-                      <View style={{ flex: 1 }}>
-                        <Text style={[styles.ownerText, { color: colors.muted }]}>
-                          {tr('From', 'द्वारा')} {item.owner?.name || 'Friend'}
-                        </Text>
-                        <Text style={[styles.noteTitle, { color: colors.text }]}>{item.title}</Text>
-                      </View>
+              ) : tab === 'shared' ? (
+                approvedSharedNotes.length === 0 ? (
+                  <View style={styles.emptyWrap}>
+                    <Users size={42} color={colors.muted} />
+                    <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                      {tr('No shared notes yet', 'कोई शेयर्ड नोट नहीं है')}
+                    </Text>
+                    <Text style={[styles.emptySub, { color: colors.muted }]}>
+                      {tr(
+                        'Accepted shared alarms between you and your friends will appear here.',
+                        'दोनों की मंज़ूरी वाले शेयर्ड अलार्म यहाँ दिखाई देंगे।'
+                      )}
+                    </Text>
+                  </View>
+                ) : (
+                  approvedSharedNotes.map((item) => {
+                    const isOwner = item.ownerId === user?.id;
+                    const partner = isOwner ? item.sharedWithUser : item.owner;
+                    const expired = isNoteReminderExpired(item.reminderAt);
+                    return (
                       <View
+                        key={`shared:${item.id}`}
                         style={[
-                          styles.statusTag,
+                          styles.noteCard,
                           {
-                            backgroundColor:
-                              item.shareStatus === 'approved'
-                                ? '#05966920'
-                                : item.shareStatus === 'declined'
-                                  ? '#EF444420'
-                                  : '#D9770620',
+                            backgroundColor: colors.surface,
+                            borderColor: colors.border,
+                            borderLeftColor: item.color || colors.brand,
                           },
                         ]}
                       >
-                        <Text
-                          style={[
-                            styles.statusTagText,
-                            {
-                              color:
-                                item.shareStatus === 'approved'
-                                  ? '#059669'
-                                  : item.shareStatus === 'declined'
-                                    ? '#EF4444'
-                                    : '#D97706',
-                            },
-                          ]}
-                        >
-                          {item.shareStatus === 'approved'
-                            ? tr('Active', 'एक्टिव')
-                            : item.shareStatus === 'declined'
-                              ? tr('Declined', 'मना')
-                              : tr('Needs Approval', 'मंज़ूरी बाकी')}
-                        </Text>
-                      </View>
-                    </View>
-
-                    {item.content ? (
-                      <Text style={[styles.noteBody, { color: colors.muted, marginTop: 6 }]}>
-                        {item.content}
-                      </Text>
-                    ) : null}
-
-                    <View style={styles.pillsRow}>
-                      {item.reminderAt ? (
-                        <View style={[styles.pill, { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' }]}>
-                          <AlarmClock size={12} color={colors.brand} />
-                          <Text style={[styles.pillText, { color: colors.text }]}>
-                            {formatReminderLabel(item.reminderAt)}
-                          </Text>
+                        <View style={styles.sharedHeaderRow}>
+                          <CachedImage
+                            uri={partner?.avatarUrl || ''}
+                            style={styles.smallAvatar}
+                            fallbackText={partner?.name || 'F'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.ownerText, { color: colors.muted }]}>
+                              {isOwner
+                                ? tr(`Shared with ${partner?.name || 'Friend'}`, `${partner?.name || 'दोस्त'} के साथ`)
+                                : tr(`From ${partner?.name || 'Friend'}`, `${partner?.name || 'दोस्त'} द्वारा`)}
+                            </Text>
+                            <Text style={[styles.noteTitle, { color: colors.text }]}>{item.title}</Text>
+                          </View>
+                          <View
+                            style={[
+                              styles.statusTag,
+                              { backgroundColor: expired ? colors.bg : '#05966920' },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                styles.statusTagText,
+                                { color: expired ? colors.muted : '#059669' },
+                              ]}
+                            >
+                              {expired ? tr('Completed', 'पूरा हुआ') : tr('Active', 'एक्टिव')}
+                            </Text>
+                          </View>
                         </View>
-                      ) : null}
-                      <Pressable
-                        onPress={() =>
-                          item.toneType === 'custom' && item.customToneUrl
-                            ? void handlePlayExistingCustom(
-                                `shared:${item.id}`,
-                                item.customToneUrl,
-                                item.customToneDurationSec
-                              )
-                            : void handlePlayDefaultTone(item.defaultToneId)
-                        }
-                        style={[styles.pill, { backgroundColor: `${colors.brand}18` }]}
+                        {item.content ? (
+                          <Text style={[styles.noteBody, { color: colors.muted, marginTop: 4 }]}>
+                            {item.content}
+                          </Text>
+                        ) : null}
+                        <View style={styles.pillsRow}>
+                          {item.reminderAt ? (
+                            <View style={[styles.pill, { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' }]}>
+                              <AlarmClock size={12} color={colors.brand} />
+                              <Text style={[styles.pillText, { color: colors.text }]}>
+                                {formatReminderLabel(item.reminderAt)}
+                              </Text>
+                            </View>
+                          ) : null}
+                          <Pressable
+                            onPress={() =>
+                              item.toneType === 'custom' && item.customToneUrl
+                                ? void handlePlayExistingCustom(
+                                    `shared:${item.id}`,
+                                    item.customToneUrl,
+                                    item.customToneDurationSec
+                                  )
+                                : void handlePlayDefaultTone(item.defaultToneId)
+                            }
+                            style={[styles.pill, { backgroundColor: `${colors.brand}18` }]}
+                          >
+                            {playingPreviewKey === `shared:${item.id}` ? (
+                              <Square size={12} color={colors.brand} />
+                            ) : (
+                              <Play size={12} color={colors.brand} />
+                            )}
+                            <Text style={[styles.pillText, { color: colors.brand }]}>
+                              {tr('Preview tone', 'टोन सुनें')}
+                            </Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    );
+                  })
+                )
+              ) : notifSubTab === 'received' ? (
+                sharedIncoming.length === 0 ? (
+                  <View style={styles.emptyWrap}>
+                    <Inbox size={42} color={colors.muted} />
+                    <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                      {tr('No received requests', 'कोई मिली हुई रिक्वेस्ट नहीं')}
+                    </Text>
+                    <Text style={[styles.emptySub, { color: colors.muted }]}>
+                      {tr(
+                        'Alarm requests sent by friends appear here so you can Set Reminder or Reject.',
+                        'दोस्तों द्वारा भेजी गई अलार्म रिक्वेस्ट यहाँ आएंगी।'
+                      )}
+                    </Text>
+                  </View>
+                ) : (
+                  sharedIncoming.map((item) => {
+                    const expired = isNoteReminderExpired(item.reminderAt);
+                    const isPendingActive = item.shareStatus === 'pending' && !expired;
+                    const statusLabel =
+                      item.shareStatus === 'approved'
+                        ? tr('Reminder Set', 'रिमाइंडर सेट')
+                        : item.shareStatus === 'declined'
+                          ? tr('Rejected', 'रिजेक्ट')
+                          : expired
+                            ? tr('Expired', 'समाप्त')
+                            : tr('Pending', 'लंबित');
+                    const statusColor =
+                      item.shareStatus === 'approved'
+                        ? '#059669'
+                        : item.shareStatus === 'declined'
+                          ? '#EF4444'
+                          : expired
+                            ? colors.muted
+                            : '#D97706';
+                    return (
+                      <View
+                        key={`recv:${item.id}`}
+                        style={[
+                          styles.noteCard,
+                          {
+                            backgroundColor: colors.surface,
+                            borderColor: isPendingActive ? colors.brand : colors.border,
+                            borderLeftColor: item.color || colors.brand,
+                          },
+                        ]}
                       >
-                        {playingPreviewKey === `shared:${item.id}` ? (
-                          <Square size={12} color={colors.brand} />
-                        ) : (
-                          <Play size={12} color={colors.brand} />
-                        )}
-                        <Text style={[styles.pillText, { color: colors.brand }]}>
-                          {tr('Preview tone', 'टोन सुनें')}
-                        </Text>
-                      </Pressable>
+                        <View style={styles.sharedHeaderRow}>
+                          <CachedImage
+                            uri={item.owner?.avatarUrl || ''}
+                            style={styles.smallAvatar}
+                            fallbackText={item.owner?.name || 'F'}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={[styles.ownerText, { color: colors.muted }]}>
+                              {tr('From', 'द्वारा')} {item.owner?.name || 'Friend'}
+                            </Text>
+                            <Text style={[styles.noteTitle, { color: colors.text }]}>
+                              {item.title}
+                            </Text>
+                          </View>
+                          <View
+                            style={[styles.statusTag, { backgroundColor: `${statusColor}20` }]}
+                          >
+                            <Text style={[styles.statusTagText, { color: statusColor }]}>
+                              {statusLabel}
+                            </Text>
+                          </View>
+                        </View>
+                        {item.content ? (
+                          <Text style={[styles.noteBody, { color: colors.muted, marginTop: 4 }]}>
+                            {item.content}
+                          </Text>
+                        ) : null}
+                        <View style={styles.pillsRow}>
+                          {item.reminderAt ? (
+                            <View
+                              style={[
+                                styles.pill,
+                                { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' },
+                              ]}
+                            >
+                              <AlarmClock size={12} color={expired ? colors.muted : colors.brand} />
+                              <Text
+                                style={[
+                                  styles.pillText,
+                                  { color: expired ? colors.muted : colors.text },
+                                ]}
+                              >
+                                {formatReminderLabel(item.reminderAt)}
+                              </Text>
+                            </View>
+                          ) : null}
+                          <Pressable
+                            onPress={() =>
+                              item.toneType === 'custom' && item.customToneUrl
+                                ? void handlePlayExistingCustom(
+                                    `recv:${item.id}`,
+                                    item.customToneUrl,
+                                    item.customToneDurationSec
+                                  )
+                                : void handlePlayDefaultTone(item.defaultToneId)
+                            }
+                            style={[styles.pill, { backgroundColor: `${colors.brand}18` }]}
+                          >
+                            {playingPreviewKey === `recv:${item.id}` ? (
+                              <Square size={12} color={colors.brand} />
+                            ) : (
+                              <Play size={12} color={colors.brand} />
+                            )}
+                            <Text style={[styles.pillText, { color: colors.brand }]}>
+                              {tr('Preview tone', 'टोन सुनें')}
+                            </Text>
+                          </Pressable>
+                        </View>
+                        {isPendingActive ? (
+                          <View style={styles.inviteBtns}>
+                            <Pressable
+                              onPress={() => void handleRespondInvite(item, 'decline')}
+                              style={[
+                                styles.inviteDeclineBtn,
+                                { borderColor: colors.border, backgroundColor: colors.bg },
+                              ]}
+                            >
+                              <XCircle size={15} color="#EF4444" />
+                              <Text style={[styles.inviteBtnText, { color: '#EF4444' }]}>
+                                {tr('Reject', 'रिजेक्ट')}
+                              </Text>
+                            </Pressable>
+                            <Pressable
+                              onPress={() => void handleRespondInvite(item, 'approve')}
+                              style={[styles.inviteApproveBtn, { backgroundColor: colors.brand }]}
+                            >
+                              <AlarmClock size={15} color="#FFFFFF" />
+                              <Text style={[styles.inviteBtnText, { color: '#FFFFFF' }]}>
+                                {tr('Set Reminder', 'रिमाइंडर सेट करें')}
+                              </Text>
+                            </Pressable>
+                          </View>
+                        ) : null}
+                      </View>
+                    );
+                  })
+                )
+              ) : (
+                <>
+                  {/* Sending summary counters */}
+                  <View style={styles.summaryRow}>
+                    <View
+                      style={[
+                        styles.summaryCard,
+                        { backgroundColor: '#D9770618', borderColor: '#D9770645' },
+                      ]}
+                    >
+                      <Text style={[styles.summaryValue, { color: '#D97706' }]}>
+                        {sentPendingCount}
+                      </Text>
+                      <Text style={[styles.summaryLabel, { color: colors.text }]}>
+                        {tr('Pending', 'लंबित')}
+                      </Text>
                     </View>
-
-                    {item.shareStatus === 'pending' ? (
-                      <View style={styles.inviteBtns}>
-                        <Pressable
-                          onPress={() => void handleRespondInvite(item, 'decline')}
-                          style={[
-                            styles.inviteDeclineBtn,
-                            { borderColor: colors.border, backgroundColor: colors.bg },
-                          ]}
-                        >
-                          <XCircle size={15} color="#EF4444" />
-                          <Text style={[styles.inviteBtnText, { color: '#EF4444' }]}>
-                            {tr('Decline', 'मना करें')}
-                          </Text>
-                        </Pressable>
-                        <Pressable
-                          onPress={() => void handleRespondInvite(item, 'approve')}
-                          style={[styles.inviteApproveBtn, { backgroundColor: '#059669' }]}
-                        >
-                          <Check size={15} color="#FFFFFF" />
-                          <Text style={[styles.inviteBtnText, { color: '#FFFFFF' }]}>
-                            {tr('Approve Alarm', 'अलार्म मंज़ूर करें')}
-                          </Text>
-                        </Pressable>
+                    <View
+                      style={[
+                        styles.summaryCard,
+                        { backgroundColor: '#05966918', borderColor: '#05966945' },
+                      ]}
+                    >
+                      <Text style={[styles.summaryValue, { color: '#059669' }]}>
+                        {sentAcceptedCount}
+                      </Text>
+                      <Text style={[styles.summaryLabel, { color: colors.text }]}>
+                        {tr('Accepted', 'स्वीकृत')}
+                      </Text>
+                    </View>
+                    {sentRejectedCount > 0 ? (
+                      <View
+                        style={[
+                          styles.summaryCard,
+                          { backgroundColor: '#EF444418', borderColor: '#EF444445' },
+                        ]}
+                      >
+                        <Text style={[styles.summaryValue, { color: '#EF4444' }]}>
+                          {sentRejectedCount}
+                        </Text>
+                        <Text style={[styles.summaryLabel, { color: colors.text }]}>
+                          {tr('Rejected', 'रिजेक्ट')}
+                        </Text>
                       </View>
                     ) : null}
                   </View>
-                ))
+
+                  {sentRequests.length === 0 ? (
+                    <View style={styles.emptyWrap}>
+                      <Send size={40} color={colors.muted} />
+                      <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                        {tr('No sent requests yet', 'अभी कोई रिक्वेस्ट नहीं भेजी')}
+                      </Text>
+                      <Text style={[styles.emptySub, { color: colors.muted }]}>
+                        {tr(
+                          'When you set an alarm with a friend, track pending and accepted status here.',
+                          'दोस्त के साथ अलार्म सेट करने पर उसका स्टेटस यहाँ दिखेगा।'
+                        )}
+                      </Text>
+                    </View>
+                  ) : (
+                    sentRequests.map((item) => {
+                      const expired = isNoteReminderExpired(item.reminderAt);
+                      const statusLabel =
+                        item.shareStatus === 'approved'
+                          ? tr('Accepted', 'स्वीकृत')
+                          : item.shareStatus === 'declined'
+                            ? tr('Rejected', 'रिजेक्ट')
+                            : expired
+                              ? tr('Expired', 'समाप्त')
+                              : tr('Pending', 'लंबित');
+                      const statusColor =
+                        item.shareStatus === 'approved'
+                          ? '#059669'
+                          : item.shareStatus === 'declined'
+                            ? '#EF4444'
+                            : expired
+                              ? colors.muted
+                              : '#D97706';
+                      return (
+                        <View
+                          key={`sent:${item.id}`}
+                          style={[
+                            styles.noteCard,
+                            {
+                              backgroundColor: colors.surface,
+                              borderColor: colors.border,
+                              borderLeftColor: item.color || colors.brand,
+                            },
+                          ]}
+                        >
+                          <View style={styles.sharedHeaderRow}>
+                            <CachedImage
+                              uri={item.sharedWithUser?.avatarUrl || ''}
+                              style={styles.smallAvatar}
+                              fallbackText={item.sharedWithUser?.name || 'F'}
+                            />
+                            <View style={{ flex: 1 }}>
+                              <Text style={[styles.ownerText, { color: colors.muted }]}>
+                                {tr('Sent to', 'भेजा गया')} {item.sharedWithUser?.name || 'Friend'}
+                              </Text>
+                              <Text style={[styles.noteTitle, { color: colors.text }]}>
+                                {item.title}
+                              </Text>
+                            </View>
+                            <View
+                              style={[styles.statusTag, { backgroundColor: `${statusColor}20` }]}
+                            >
+                              <Text style={[styles.statusTagText, { color: statusColor }]}>
+                                {statusLabel}
+                              </Text>
+                            </View>
+                          </View>
+                          <View style={styles.pillsRow}>
+                            {item.reminderAt ? (
+                              <View
+                                style={[
+                                  styles.pill,
+                                  { backgroundColor: isDark ? '#1E2430' : '#F1F5F9' },
+                                ]}
+                              >
+                                <AlarmClock size={12} color={colors.brand} />
+                                <Text style={[styles.pillText, { color: colors.text }]}>
+                                  {formatReminderLabel(item.reminderAt)}
+                                </Text>
+                              </View>
+                            ) : null}
+                          </View>
+                          <View style={styles.cardFooter}>
+                            <Pressable onPress={() => openEditEditor(item)} style={styles.cardActionBtn}>
+                              <Pencil size={13} color={colors.text} />
+                              <Text style={[styles.cardActionText, { color: colors.text }]}>
+                                {tr('Edit', 'एडिट')}
+                              </Text>
+                            </Pressable>
+                            <Pressable onPress={() => setDeleteTarget(item)} style={styles.cardActionBtn}>
+                              <Trash2 size={13} color="#EF4444" />
+                              <Text style={[styles.cardActionText, { color: '#EF4444' }]}>
+                                {tr('Delete', 'डिलीट')}
+                              </Text>
+                            </Pressable>
+                          </View>
+                        </View>
+                      );
+                    })
+                  )}
+                </>
               )}
             </ScrollView>
 
@@ -1115,7 +1516,11 @@ export function NotesRemindersModal({
             </Pressable>
           </>
         ) : (
-          /* Editor Form */
+          /* Editor Form with ALWAYS-VISIBLE sticky Save / Update footer */
+          <KeyboardAvoidingView
+            style={{ flex: 1 }}
+            behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          >
           <ScrollView contentContainerStyle={styles.editorContent} keyboardShouldPersistTaps="handled">
             <View style={styles.editorTopRow}>
               <Text style={[styles.editorHeading, { color: colors.text }]}>
@@ -1767,13 +2172,24 @@ export function NotesRemindersModal({
                 </View>
               ) : null}
             </View>
+          </ScrollView>
 
+          {/* Sticky Footer: Save / Update ALWAYS visible on screen */}
+          <View
+            style={[
+              styles.stickyFooter,
+              {
+                backgroundColor: colors.headerBg,
+                borderTopColor: colors.border,
+              },
+            ]}
+          >
             <Pressable
               disabled={saving}
               onPress={() => void handleSaveNote()}
               style={[
                 styles.saveBtn,
-                { backgroundColor: colors.brand, opacity: saving ? 0.65 : 1 },
+                { backgroundColor: colors.brand, opacity: saving ? 0.65 : 1, marginTop: 0 },
               ]}
             >
               {saving ? (
@@ -1789,7 +2205,8 @@ export function NotesRemindersModal({
                     : tr('Save Note', 'नोट सेव करें')}
               </Text>
             </Pressable>
-          </ScrollView>
+          </View>
+          </KeyboardAvoidingView>
         )}
 
         {/* Delete Confirm Modal */}
@@ -2177,6 +2594,65 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 10,
     paddingVertical: 7,
+  },
+  stickyFooter: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+    paddingBottom: Platform.OS === 'ios' ? 28 : 14,
+    borderTopWidth: 1,
+  },
+  subTabBar: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+  },
+  subTabBtn: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 9,
+    paddingHorizontal: 8,
+  },
+  subTabText: {
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  countChip: {
+    borderRadius: 999,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+  },
+  countChipText: {
+    fontSize: 10.5,
+    fontWeight: '800',
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginBottom: 4,
+  },
+  summaryCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingVertical: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 2,
+  },
+  summaryValue: {
+    fontSize: 18,
+    fontWeight: '800',
+  },
+  summaryLabel: {
+    fontSize: 11.5,
+    fontWeight: '700',
   },
   saveBtn: {
     flexDirection: 'row',

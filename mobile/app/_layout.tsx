@@ -182,15 +182,34 @@ function ThemedAppShell() {
   }, []);
 
   useEffect(() => {
-    const detach = attachNotificationNavigationListeners((targetUrl) => {
-      try {
-        router.push(targetUrl as never);
-      } catch {
-        router.push('/notifications');
+    const detach = attachNotificationNavigationListeners(
+      (targetUrl) => {
+        try {
+          router.push(targetUrl as never);
+        } catch {
+          router.push('/notifications');
+        }
+      },
+      (action, _noteId, ok, msg) => {
+        if (ok) {
+          showToast(
+            action === 'approve'
+              ? tr('Reminder set on your phone!', 'आपके फ़ोन पर रिमाइंडर सेट हो गया!')
+              : tr('Alarm reminder rejected.', 'अलार्म रिमाइंडर मना कर दिया गया।'),
+            'ok',
+            2800
+          );
+        } else {
+          showToast(
+            msg || tr('Unable to update reminder.', 'रिमाइंडर अपडेट नहीं हो सका।'),
+            'err',
+            3000
+          );
+        }
       }
-    });
+    );
     return detach;
-  }, []);
+  }, [showToast, tr]);
 
   useEffect(() => {
     const currentId = user?.id || null;

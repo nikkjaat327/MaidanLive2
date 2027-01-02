@@ -2,6 +2,11 @@ import { Platform } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import Constants from 'expo-constants';
 import { customerApi, getStoredToken } from '../api/client';
+import { type NoteReminderItem, notesApi } from './notesApi';
+
+export const NOTE_REMINDER_CATEGORY_ID = 'note_reminder_invite';
+export const NOTE_ACTION_SET_REMINDER = 'SET_REMINDER';
+export const NOTE_ACTION_REJECT = 'REJECT_REMINDER';
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -52,9 +57,62 @@ export async function ensureAndroidNotificationChannels(): Promise<void> {
         name: 'General Notifications',
         importance: Notifications.AndroidImportance.DEFAULT,
       }),
+      Notifications.setNotificationCategoryAsync(NOTE_REMINDER_CATEGORY_ID, [
+        {
+          identifier: NOTE_ACTION_SET_REMINDER,
+          buttonTitle: 'Set Reminder',
+          options: { opensAppToForeground: false },
+        },
+        {
+          identifier: NOTE_ACTION_REJECT,
+          buttonTitle: 'Reject',
+          options: { isDestructive: true, opensAppToForeground: false },
+        },
+      ]).catch(() => {}),
     ]);
   } catch {
     // Non-fatal on restricted OEM ROMs or Expo Go
+  }
+}
+
+export async function presentNoteInviteLocalNotification(
+  note: NoteReminderItem
+): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    await ensureAndroidNotificationChannels();
+    const perm = await Notifications.getPermissionsAsync();
+    if (perm.status !== 'granted') return;
+
+    const whenText = note.reminderAt
+      ? new Date(note.reminderAt).toLocaleString('en-IN', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+          hour12: true,
+        })
+      : '';
+    const sender = note.owner?.name || 'A friend';
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: `${sender} sent an alarm reminder`,
+        body: `"${note.title}"${whenText ? ` • ${whenText}` : ''}`,
+        sound: true,
+        categoryIdentifier: NOTE_REMINDER_CATEGORY_ID,
+        priority: Notifications.AndroidNotificationPriority.HIGH,
+        data: {
+          kind: 'note_reminder_invite',
+          noteId: note.id,
+          reminderAt: note.reminderAt || '',
+          url: '/messages?openNotes=1&notesTab=notifications&notesSub=received',
+        },
+      },
+      trigger: null,
+    });
+  } catch {
+    // Non-fatal
   }
 }
 
@@ -145,11 +203,47 @@ export async function unregisterExpoPushToken(token?: string): Promise<void> {
 }
 
 export function attachNotificationNavigationListeners(
-  onNavigate: (url: string) => void
+  onNavigate: (url: string) => void,
+  onNoteAction?: (action: 'approve' | 'decline', noteId: string, ok: boolean, message?: string) => void
 ): () => void {
   if (Platform.OS === 'web') return () => {};
   const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+    const actionId = response?.actionIdentifier;
     const data = (response?.notification?.request?.content?.data || {}) as Record<string, unknown>;
+    const noteId = String(data.noteId || data.entityId || '').trim();
+
+    if (
+      noteId &&
+      (actionId === NOTE_ACTION_SET_REMINDER || actionId === NOTE_ACTION_REJECT)
+    ) {
+      const apiAction: 'approve' | 'decline' =
+        actionId === NOTE_ACTION_SET_REMINDER ? 'approve' : 'decline';
+      void notesApi
+        .respondToInvite(noteId, apiAction)
+        .then(() => {
+          onNoteAction?.(apiAction, noteId, true);
+        })
+        .catch((err: any) => {
+          const msg =
+            err?.response?.data?.message ||
+            (apiAction === 'approve'
+              ? 'Could not set reminder.'
+              : 'Could not reject reminder.');
+          onNoteAction?.(apiAction, noteId, false, msg);
+        });
+      return;
+    }
+
+    const kind = String(data.kind || data.type || '').toUpperCase();
+    if (kind === 'NOTE_REMINDER_INVITE' || kind === 'NOTE_ALARM') {
+      onNavigate('/messages?openNotes=1&notesTab=notifications&notesSub=received');
+      return;
+    }
+    if (kind === 'NOTE_REMINDER_APPROVED' || kind === 'NOTE_REMINDER_DECLINED') {
+      onNavigate('/messages?openNotes=1&notesTab=notifications&notesSub=sending');
+      return;
+    }
+
     const rawUrl = String(data.url || data.link || '').trim();
     if (rawUrl && rawUrl.startsWith('/') && !rawUrl.startsWith('//')) {
       onNavigate(rawUrl);

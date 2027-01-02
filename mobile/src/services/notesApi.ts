@@ -107,33 +107,75 @@ export interface NotePayload {
   customToneStartSec?: number;
   customToneDurationSec?: number;
   sharedWithUserId?: string | null;
+  timeZone?: string;
+}
+
+export function getDeviceTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
+  } catch {
+    return 'Asia/Kolkata';
+  }
+}
+
+export function isNoteReminderExpired(iso: string | null | undefined): boolean {
+  if (!iso) return false;
+  const ms = new Date(iso).getTime();
+  return !Number.isNaN(ms) && ms <= Date.now();
+}
+
+export interface NotesListResponse {
+  mine: NoteReminderItem[];
+  sharedIncoming: NoteReminderItem[];
+  pendingCount: number;
+  sentPendingCount: number;
+  sentApprovedCount: number;
+  sentDeclinedCount: number;
 }
 
 export const notesApi = {
-  async listNotes(): Promise<{
-    mine: NoteReminderItem[];
-    sharedIncoming: NoteReminderItem[];
-    pendingCount: number;
-  }> {
-    const res = await customerApi.get<{
-      mine: NoteReminderItem[];
-      sharedIncoming: NoteReminderItem[];
-      pendingCount: number;
-    }>('/notes');
+  async listNotes(): Promise<NotesListResponse> {
+    const res = await customerApi.get<Partial<NotesListResponse>>('/notes');
+    const mine = Array.isArray(res.data?.mine) ? res.data.mine : [];
+    const sharedIncoming = Array.isArray(res.data?.sharedIncoming) ? res.data.sharedIncoming : [];
+    const pendingCount = sharedIncoming.filter(
+      (n) => n.shareStatus === 'pending' && !isNoteReminderExpired(n.reminderAt)
+    ).length;
+    const sentItems = mine.filter((n) => Boolean(n.sharedWithUserId));
     return {
-      mine: Array.isArray(res.data?.mine) ? res.data.mine : [],
-      sharedIncoming: Array.isArray(res.data?.sharedIncoming) ? res.data.sharedIncoming : [],
-      pendingCount: Number(res.data?.pendingCount || 0),
+      mine,
+      sharedIncoming,
+      pendingCount,
+      sentPendingCount:
+        typeof res.data?.sentPendingCount === 'number'
+          ? res.data.sentPendingCount
+          : sentItems.filter(
+              (n) => n.shareStatus === 'pending' && !isNoteReminderExpired(n.reminderAt)
+            ).length,
+      sentApprovedCount:
+        typeof res.data?.sentApprovedCount === 'number'
+          ? res.data.sentApprovedCount
+          : sentItems.filter((n) => n.shareStatus === 'approved').length,
+      sentDeclinedCount:
+        typeof res.data?.sentDeclinedCount === 'number'
+          ? res.data.sentDeclinedCount
+          : sentItems.filter((n) => n.shareStatus === 'declined').length,
     };
   },
 
   async createNote(payload: NotePayload): Promise<NoteReminderItem> {
-    const res = await customerApi.post<{ note: NoteReminderItem }>('/notes', payload);
+    const res = await customerApi.post<{ note: NoteReminderItem }>('/notes', {
+      ...payload,
+      timeZone: payload.timeZone || getDeviceTimeZone(),
+    });
     return res.data.note;
   },
 
   async updateNote(id: string, payload: Partial<NotePayload>): Promise<NoteReminderItem> {
-    const res = await customerApi.patch<{ note: NoteReminderItem }>(`/notes/${id}`, payload);
+    const res = await customerApi.patch<{ note: NoteReminderItem }>(`/notes/${id}`, {
+      ...payload,
+      timeZone: payload.timeZone || getDeviceTimeZone(),
+    });
     return res.data.note;
   },
 
@@ -147,6 +189,7 @@ export const notesApi = {
   ): Promise<NoteReminderItem> {
     const res = await customerApi.post<{ note: NoteReminderItem }>(`/notes/${id}/respond`, {
       action,
+      timeZone: getDeviceTimeZone(),
     });
     return res.data.note;
   },

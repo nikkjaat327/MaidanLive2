@@ -172,6 +172,18 @@ export function resolveNotificationMobileRoute(n: NotificationData): string {
   const meta = n.metadata || {};
   const link = (n.link || '').trim();
 
+  if (n.type === 'NOTE_REMINDER_INVITE') {
+    return '/messages?openNotes=1&notesTab=notifications&notesSub=received';
+  }
+
+  if (n.type === 'NOTE_REMINDER_APPROVED' || n.type === 'NOTE_REMINDER_DECLINED') {
+    return '/messages?openNotes=1&notesTab=notifications&notesSub=sending';
+  }
+
+  if (n.entityType === 'note_reminder') {
+    return '/messages?openNotes=1&notesTab=notifications&notesSub=received';
+  }
+
   if (n.type === 'STORY_MENTION') {
     const huddleId = meta.huddleId || meta.originalStoryId || n.entityId || '';
     if (huddleId) {

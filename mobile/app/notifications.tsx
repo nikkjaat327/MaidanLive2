@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { router, Stack } from 'expo-router';
 import {
+  AlarmClock,
   AtSign,
   BadgeCheck,
   Bell,
@@ -59,6 +60,7 @@ import {
   unregisterExpoPushToken,
 } from '../src/services/pushService';
 import { communityApi } from '../src/services/communityApi';
+import { isNoteReminderExpired, notesApi } from '../src/services/notesApi';
 
 const DEFAULT_PREFS: NotificationPreferences = {
   matchStart: true,
@@ -286,6 +288,14 @@ function getNotificationVisual(
     };
   }
 
+  if (type.startsWith('NOTE_REMINDER_')) {
+    return {
+      icon: AlarmClock,
+      bg: isDark ? 'rgba(255,107,0,0.20)' : '#FFF0E3',
+      tint: colors.brand,
+    };
+  }
+
   if (type.includes('LIKE') || title.includes('liked')) {
     return {
       icon: Heart,
@@ -390,6 +400,41 @@ function getFollowRequestStatus(n: NotificationData): FollowReqState {
 
 function getFollowRequestRequesterId(n: NotificationData): string {
   return String(n.metadata?.requesterId || n.entityId || '').trim();
+}
+
+type NoteInviteState = 'PENDING' | 'APPROVED' | 'DECLINED' | 'CANCELLED' | 'EXPIRED';
+
+function isNoteReminderInviteNotification(n: NotificationData): boolean {
+  return String(n.type || '').toUpperCase() === 'NOTE_REMINDER_INVITE';
+}
+
+function getNoteReminderId(n: NotificationData): string {
+  return String(n.metadata?.noteId || n.entityId || '').trim();
+}
+
+function getNoteInviteStatus(n: NotificationData): NoteInviteState {
+  const raw = String(n.metadata?.requestStatus || 'PENDING').toUpperCase();
+  if (raw === 'APPROVED' || raw === 'DECLINED' || raw === 'CANCELLED' || raw === 'EXPIRED') {
+    return raw;
+  }
+  if (isNoteReminderExpired(n.metadata?.reminderAt)) {
+    return 'EXPIRED';
+  }
+  return 'PENDING';
+}
+
+function formatAccurateReminderLocal(iso?: string): string {
+  if (!iso) return '';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '';
+  return d.toLocaleString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  });
 }
 
 interface PrefAccordionProps {
@@ -554,6 +599,9 @@ export default function NotificationsScreen() {
   const [followActionBusy, setFollowActionBusy] = useState<
     Record<string, 'ACCEPT' | 'REJECT' | undefined>
   >({});
+  const [noteActionBusy, setNoteActionBusy] = useState<
+    Record<string, 'approve' | 'decline' | undefined>
+  >({});
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [openPrefCategory, setOpenPrefCategory] = useState<PrefCategoryId | null>('matches');
   const [prefs, setPrefs] = useState<NotificationPreferences>({
@@ -660,6 +708,8 @@ export default function NotificationsScreen() {
     const onNotificationUpdated = (payload: {
       notificationId?: string;
       requesterId?: string;
+      entityType?: string;
+      entityId?: string;
       metadata?: Record<string, string>;
       isRead?: boolean;
       message?: string;
@@ -667,6 +717,10 @@ export default function NotificationsScreen() {
       if (!payload) return;
       const targetId = String(payload.notificationId || '');
       const reqId = String(payload.requesterId || '');
+      const noteId =
+        payload.entityType === 'note_reminder'
+          ? String(payload.entityId || payload.metadata?.noteId || '')
+          : '';
       setNotifications((prev) =>
         prev.map((item) => {
           const sameId = targetId && getNotificationId(item) === targetId;
@@ -674,7 +728,11 @@ export default function NotificationsScreen() {
             reqId &&
             isFollowRequestNotification(item) &&
             getFollowRequestRequesterId(item) === reqId;
-          if (!sameId && !sameReq) return item;
+          const sameNote =
+            noteId &&
+            isNoteReminderInviteNotification(item) &&
+            getNoteReminderId(item) === noteId;
+          if (!sameId && !sameReq && !sameNote) return item;
           return {
             ...item,
             isRead: typeof payload.isRead === 'boolean' ? payload.isRead : item.isRead,
@@ -973,6 +1031,77 @@ export default function NotificationsScreen() {
     [followActionBusy, toast, tr]
   );
 
+  const handleRespondNoteInvite = useCallback(
+    async (item: NotificationData, action: 'approve' | 'decline') => {
+      const notifId = getNotificationId(item);
+      const noteId = getNoteReminderId(item);
+      if (!noteId || noteActionBusy[notifId]) return;
+
+      setNoteActionBusy((prev) => ({ ...prev, [notifId]: action }));
+      try {
+        await notesApi.respondToInvite(noteId, action);
+        const nextStatus: NoteInviteState = action === 'approve' ? 'APPROVED' : 'DECLINED';
+        const reminderLabel = formatAccurateReminderLocal(item.metadata?.reminderAt);
+        const noteTitle = item.metadata?.noteTitle || '';
+        const nextMsg =
+          nextStatus === 'APPROVED'
+            ? `${noteTitle ? `"${noteTitle}" • ` : ''}${reminderLabel ? `${reminderLabel} — ` : ''}${tr('Reminder set on your phone.', 'आपके फ़ोन पर रिमाइंडर सेट हो गया।')}`
+            : `${noteTitle ? `"${noteTitle}" — ` : ''}${tr('Reminder rejected.', 'रिमाइंडर अस्वीकार किया गया।')}`;
+        setNotifications((prev) =>
+          prev.map((n) =>
+            getNotificationId(n) === notifId ||
+            (isNoteReminderInviteNotification(n) && getNoteReminderId(n) === noteId)
+              ? {
+                  ...n,
+                  isRead: true,
+                  message: nextMsg,
+                  metadata: {
+                    ...(n.metadata || {}),
+                    requestStatus: nextStatus,
+                    respondedAt: new Date().toISOString(),
+                  },
+                }
+              : n
+          )
+        );
+        toast.showToast(
+          nextStatus === 'APPROVED'
+            ? tr('Reminder set! It will ring at the scheduled time.', 'रिमाइंडर सेट हो गया! तय समय पर बजेगा।')
+            : tr('Alarm reminder rejected.', 'अलार्म रिमाइंडर मना कर दिया गया।'),
+          'ok',
+          2800
+        );
+      } catch (err: any) {
+        const resp = err?.response;
+        if (resp?.status === 409 && resp?.data?.expired) {
+          setNotifications((prev) =>
+            prev.map((n) =>
+              getNotificationId(n) === notifId
+                ? {
+                    ...n,
+                    isRead: true,
+                    metadata: { ...(n.metadata || {}), requestStatus: 'EXPIRED' },
+                  }
+                : n
+            )
+          );
+        }
+        toast.showToast(
+          extractApiError(err, tr('Unable to update reminder.', 'रिमाइंडर अपडेट नहीं हो सका।')),
+          'err',
+          3200
+        );
+      } finally {
+        setNoteActionBusy((prev) => {
+          const next = { ...prev };
+          delete next[notifId];
+          return next;
+        });
+      }
+    },
+    [noteActionBusy, toast, tr]
+  );
+
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.isRead).length,
     [notifications]
@@ -1206,8 +1335,15 @@ export default function NotificationsScreen() {
           const isLast = index === visibleNotifications.length - 1;
           const isFollowReq = isFollowRequestNotification(item);
           const reqStatus = isFollowReq ? getFollowRequestStatus(item) : 'PENDING';
+          const isNoteInvite = isNoteReminderInviteNotification(item);
+          const noteStatus = isNoteInvite ? getNoteInviteStatus(item) : 'PENDING';
+          const noteReminderFormatted =
+            item.metadata?.reminderAt
+              ? formatAccurateReminderLocal(item.metadata.reminderAt)
+              : '';
           const notifId = getNotificationId(item);
           const busyAction = followActionBusy[notifId];
+          const busyNoteAction = noteActionBusy[notifId];
           const reqName = item.metadata?.requesterName || '';
           const reqUsername = item.metadata?.requesterUsername || '';
           const reqVerified = item.metadata?.isVerified === 'true';
@@ -1224,7 +1360,7 @@ export default function NotificationsScreen() {
                       : colors.brandSoft
                     : colors.surface,
                   borderColor: colors.border,
-                  alignItems: isFollowReq ? 'flex-start' : 'center',
+                  alignItems: isFollowReq || isNoteInvite ? 'flex-start' : 'center',
                 },
                 isFirst && styles.notifRowFirst,
                 isLast && styles.notifRowLast,
@@ -1288,14 +1424,134 @@ export default function NotificationsScreen() {
                 <Text style={[styles.notifMsg, { color: colors.textBody }]} numberOfLines={2}>
                   {isFollowReq && reqStatus === 'PENDING' && reqUsername
                     ? `${tr('requested to follow you', 'ने फ़ॉलो अनुरोध भेजा')} · @${reqUsername}`
-                    : item.message}
+                    : isNoteInvite && item.metadata?.noteTitle
+                      ? `"${item.metadata.noteTitle}"`
+                      : item.message}
                 </Text>
+                {noteReminderFormatted ? (
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      alignItems: 'center',
+                      gap: 5,
+                      marginTop: 4,
+                      alignSelf: 'flex-start',
+                      paddingHorizontal: 8,
+                      paddingVertical: 3,
+                      borderRadius: 6,
+                      backgroundColor: isDark ? 'rgba(255,107,0,0.14)' : '#FFF0E3',
+                    }}
+                  >
+                    <AlarmClock size={12} color={colors.brand} />
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: colors.brand }}>
+                      {noteReminderFormatted}
+                    </Text>
+                  </View>
+                ) : null}
                 <View style={styles.timeRow}>
                   <Calendar size={11} color={colors.muted} />
                   <Text style={[styles.timeText, { color: colors.muted }]}>
                     {formatTimestamp(item.createdAt)}
                   </Text>
                 </View>
+
+                {isNoteInvite ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8, flexWrap: 'wrap' }}>
+                    {noteStatus === 'PENDING' ? (
+                      <>
+                        <Pressable
+                          disabled={Boolean(busyNoteAction)}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            void handleRespondNoteInvite(item, 'approve');
+                          }}
+                          style={{
+                            minHeight: 32,
+                            paddingHorizontal: 13,
+                            borderRadius: 9,
+                            backgroundColor: colors.brand,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            opacity: busyNoteAction ? 0.65 : 1,
+                          }}
+                        >
+                          {busyNoteAction === 'approve' ? (
+                            <ActivityIndicator size="small" color="#FFFFFF" />
+                          ) : (
+                            <AlarmClock size={13} color="#FFFFFF" />
+                          )}
+                          <Text style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '800' }}>
+                            {tr('Set Reminder', 'रिमाइंडर सेट करें')}
+                          </Text>
+                        </Pressable>
+                        <Pressable
+                          disabled={Boolean(busyNoteAction)}
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            void handleRespondNoteInvite(item, 'decline');
+                          }}
+                          style={{
+                            minHeight: 32,
+                            paddingHorizontal: 13,
+                            borderRadius: 9,
+                            borderWidth: 1,
+                            borderColor: colors.borderStrong,
+                            backgroundColor: colors.surfaceElevated,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            gap: 5,
+                            opacity: busyNoteAction ? 0.65 : 1,
+                          }}
+                        >
+                          {busyNoteAction === 'decline' ? (
+                            <ActivityIndicator size="small" color={colors.text} />
+                          ) : (
+                            <X size={13} color="#EF4444" />
+                          )}
+                          <Text style={{ color: colors.textBody, fontSize: 12, fontWeight: '700' }}>
+                            {tr('Reject', 'रिजेक्ट')}
+                          </Text>
+                        </Pressable>
+                      </>
+                    ) : (
+                      <View
+                        style={{
+                          paddingHorizontal: 10,
+                          paddingVertical: 4,
+                          borderRadius: 8,
+                          backgroundColor:
+                            noteStatus === 'APPROVED'
+                              ? isDark
+                                ? 'rgba(16,185,129,0.18)'
+                                : '#ECFDF5'
+                              : colors.surfaceMuted,
+                        }}
+                      >
+                        <Text
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: '700',
+                            color:
+                              noteStatus === 'APPROVED'
+                                ? '#059669'
+                                : noteStatus === 'DECLINED'
+                                  ? '#EF4444'
+                                  : colors.muted,
+                          }}
+                        >
+                          {noteStatus === 'APPROVED'
+                            ? tr('Reminder Set', 'रिमाइंडर सेट हो गया')
+                            : noteStatus === 'DECLINED'
+                              ? tr('Rejected', 'रिजेक्ट किया गया')
+                              : noteStatus === 'EXPIRED'
+                                ? tr('Expired', 'समय समाप्त')
+                                : tr('Cancelled', 'रद्द किया गया')}
+                        </Text>
+                      </View>
+                    )}
+                  </View>
+                ) : null}
 
                 {isFollowReq ? (
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 8 }}>

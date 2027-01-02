@@ -16,7 +16,10 @@ import {
 import { User } from '../models/User.ts';
 import { storeCommunityMediaBuffer } from '../services/communityMediaStorage.ts';
 import { emitDirectChatEvent } from '../socket/index.ts';
-import { notifyUser } from '../utils/notifications.ts';
+import {
+  notifyUser,
+  updateNoteReminderInviteNotificationState,
+} from '../utils/notifications.ts';
 import { sanitizeText } from '../utils/sanitize.ts';
 import {
   DEFAULT_REMINDER_TONES,
@@ -121,6 +124,43 @@ function parseReminderDate(raw: unknown): Date | null {
 function parseToneId(raw: unknown): DefaultReminderToneId {
   const val = String(raw || '').trim() as DefaultReminderToneId;
   return DEFAULT_TONE_ID_SET.has(val) ? val : 'classic_whistle';
+}
+
+function resolveSafeTimeZone(raw: unknown): string {
+  const candidate = String(raw || '').trim();
+  if (candidate && candidate.length <= 64) {
+    try {
+      new Intl.DateTimeFormat('en-IN', { timeZone: candidate });
+      return candidate;
+    } catch {
+      // Fallback to IST below
+    }
+  }
+  return 'Asia/Kolkata';
+}
+
+function formatAccurateReminderText(date: Date | null, timeZone?: string): string {
+  if (!date || Number.isNaN(date.getTime())) return '';
+  const tz = resolveSafeTimeZone(timeZone);
+  try {
+    return new Intl.DateTimeFormat('en-IN', {
+      timeZone: tz,
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true,
+    }).format(date);
+  } catch {
+    return date.toISOString();
+  }
+}
+
+function isReminderExpired(isoOrDate: Date | string | null | undefined): boolean {
+  if (!isoOrDate) return false;
+  const ms = new Date(isoOrDate).getTime();
+  return !Number.isNaN(ms) && ms <= Date.now();
 }
 
 function serializeMiniUser(u: any) {
@@ -309,9 +349,25 @@ router.get('/notes', authenticate, async (req: AuthenticatedRequest, res: Respon
     const userMap = await hydrateNoteUsers([...mineDocs, ...sharedDocs]);
     const mine = mineDocs.map((d) => serializeNote(d, userMap));
     const sharedIncoming = sharedDocs.map((d) => serializeNote(d, userMap));
-    const pendingCount = sharedIncoming.filter((n) => n.shareStatus === 'pending').length;
+    // Received pending badge counts only active (non-expired) pending invites
+    const pendingCount = sharedIncoming.filter(
+      (n) => n.shareStatus === 'pending' && !isReminderExpired(n.reminderAt)
+    ).length;
+    const sentItems = mine.filter((n) => Boolean(n.sharedWithUserId));
+    const sentPendingCount = sentItems.filter(
+      (n) => n.shareStatus === 'pending' && !isReminderExpired(n.reminderAt)
+    ).length;
+    const sentApprovedCount = sentItems.filter((n) => n.shareStatus === 'approved').length;
+    const sentDeclinedCount = sentItems.filter((n) => n.shareStatus === 'declined').length;
 
-    res.json({ mine, sharedIncoming, pendingCount });
+    res.json({
+      mine,
+      sharedIncoming,
+      pendingCount,
+      sentPendingCount,
+      sentApprovedCount,
+      sentDeclinedCount,
+    });
   } catch (err) {
     console.error('[Notes] GET /notes error:', err);
     res.status(500).json({ message: 'Failed to load notes.' });
@@ -393,20 +449,28 @@ router.post('/notes', authenticate, async (req: AuthenticatedRequest, res: Respo
     const serialized = serializeNote(created, userMap);
 
     if (sharedWithUserId) {
-      const ownerName = userMap.get(meId)?.name || 'A friend';
-      const whenText = reminderAt ? reminderAt.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }) : '';
+      const ownerMini = userMap.get(meId);
+      const ownerName = ownerMini?.name || 'A friend';
+      const tz = resolveSafeTimeZone(req.body?.timeZone);
+      const whenText = formatAccurateReminderText(reminderAt, tz);
       void notifyUser({
         userId: sharedWithUserId,
         type: 'NOTE_REMINDER_INVITE',
-        title: `${ownerName} sent a shared alarm`,
-        message: `"${title}"${whenText ? ` • ${whenText}` : ''}. Approve it to ring on your phone.`,
+        title: `${ownerName} sent an alarm reminder`,
+        message: `"${title}"${whenText ? ` • ${whenText}` : ''}`,
         entityType: 'note_reminder',
         entityId: serialized.id,
-        link: '/messages?openNotes=1',
+        link: '/messages?openNotes=1&notesTab=notifications&notesSub=received',
         dedupeKey: `note_invite:${serialized.id}:${sharedWithUserId.toString()}`,
         metadata: {
           noteId: serialized.id,
+          noteTitle: title,
           senderId: meId,
+          senderName: ownerName,
+          actorAvatarUrl: ownerMini?.avatarUrl || '',
+          reminderAt: reminderAt ? reminderAt.toISOString() : '',
+          timeZone: tz,
+          requestStatus: 'PENDING',
         },
         respectPreference: true,
       });
@@ -538,26 +602,38 @@ router.patch('/notes/:id', authenticate, async (req: AuthenticatedRequest, res: 
     if (prevFriendId) affectedUsers.add(prevFriendId);
     if (nextFriendStr) affectedUsers.add(nextFriendStr);
 
+    if (prevFriendId && prevFriendId !== nextFriendStr) {
+      void updateNoteReminderInviteNotificationState({
+        recipientUserId: prevFriendId,
+        noteId: serialized.id,
+        requestStatus: 'CANCELLED',
+        noteTitle: serialized.title,
+      });
+    }
+
     if (notifyFriendForApproval && nextFriendStr) {
-      const ownerName = userMap.get(meId)?.name || 'A friend';
-      const whenText = existing.reminderAt
-        ? new Date(existing.reminderAt).toLocaleString('en-IN', {
-            dateStyle: 'medium',
-            timeStyle: 'short',
-          })
-        : '';
+      const ownerMini = userMap.get(meId);
+      const ownerName = ownerMini?.name || 'A friend';
+      const tz = resolveSafeTimeZone(req.body?.timeZone);
+      const whenText = formatAccurateReminderText(existing.reminderAt, tz);
       void notifyUser({
         userId: nextFriendStr,
         type: 'NOTE_REMINDER_INVITE',
-        title: `${ownerName} updated a shared alarm`,
-        message: `"${serialized.title}"${whenText ? ` • ${whenText}` : ''}. Approve it to ring on your phone.`,
+        title: `${ownerName} updated an alarm reminder`,
+        message: `"${serialized.title}"${whenText ? ` • ${whenText}` : ''}`,
         entityType: 'note_reminder',
         entityId: serialized.id,
-        link: '/messages?openNotes=1',
+        link: '/messages?openNotes=1&notesTab=notifications&notesSub=received',
         dedupeKey: `note_invite:${serialized.id}:${nextFriendStr}:${Date.now()}`,
         metadata: {
           noteId: serialized.id,
+          noteTitle: serialized.title,
           senderId: meId,
+          senderName: ownerName,
+          actorAvatarUrl: ownerMini?.avatarUrl || '',
+          reminderAt: existing.reminderAt ? new Date(existing.reminderAt).toISOString() : '',
+          timeZone: tz,
+          requestStatus: 'PENDING',
         },
         respectPreference: true,
       });
@@ -600,7 +676,16 @@ router.delete('/notes/:id', authenticate, async (req: AuthenticatedRequest, res:
     await NoteReminder.deleteOne({ _id: existing._id });
 
     const affectedUsers = [meId];
-    if (existing.sharedWithUserId) affectedUsers.push(String(existing.sharedWithUserId));
+    if (existing.sharedWithUserId) {
+      const friendId = String(existing.sharedWithUserId);
+      affectedUsers.push(friendId);
+      void updateNoteReminderInviteNotificationState({
+        recipientUserId: friendId,
+        noteId: id,
+        requestStatus: 'CANCELLED',
+        noteTitle: existing.title,
+      });
+    }
     emitDirectChatEvent({ userIds: affectedUsers }, 'note:reminder-updated', {
       noteId: id,
       action: 'deleted',
@@ -641,33 +726,62 @@ router.post('/notes/:id/respond', authenticate, async (req: AuthenticatedRequest
       return;
     }
 
+    if (action === 'approve' && isReminderExpired(existing.reminderAt)) {
+      void updateNoteReminderInviteNotificationState({
+        recipientUserId: meId,
+        noteId: String(existing._id),
+        requestStatus: 'EXPIRED',
+        noteTitle: existing.title,
+        reminderAtIso: existing.reminderAt ? new Date(existing.reminderAt).toISOString() : '',
+      });
+      res.status(409).json({
+        message: 'This alarm reminder time has already expired.',
+        expired: true,
+      });
+      return;
+    }
+
     existing.shareStatus = action === 'approve' ? 'approved' : 'declined';
     existing.respondedAt = new Date();
     await existing.save();
 
     const userMap = await hydrateNoteUsers([existing]);
     const serialized = serializeNote(existing, userMap);
-    const friendName = userMap.get(meId)?.name || 'Your friend';
+    const friendMini = userMap.get(meId);
+    const friendName = friendMini?.name || 'Your friend';
     const ownerId = String(existing.ownerId);
+    const reminderIso = existing.reminderAt ? new Date(existing.reminderAt).toISOString() : '';
+    const whenText = formatAccurateReminderText(existing.reminderAt, req.body?.timeZone);
+
+    void updateNoteReminderInviteNotificationState({
+      recipientUserId: meId,
+      noteId: serialized.id,
+      requestStatus: action === 'approve' ? 'APPROVED' : 'DECLINED',
+      noteTitle: serialized.title,
+      reminderAtIso: reminderIso,
+    });
 
     void notifyUser({
       userId: ownerId,
       type: action === 'approve' ? 'NOTE_REMINDER_APPROVED' : 'NOTE_REMINDER_DECLINED',
       title:
         action === 'approve'
-          ? `${friendName} approved your alarm`
-          : `${friendName} declined your alarm`,
+          ? `${friendName} accepted your alarm`
+          : `${friendName} rejected your alarm`,
       message:
         action === 'approve'
-          ? `"${serialized.title}" will ring on both phones at the scheduled time.`
-          : `"${serialized.title}" was declined. It will still ring only for you.`,
+          ? `"${serialized.title}"${whenText ? ` • ${whenText}` : ''} — Active on both phones.`
+          : `"${serialized.title}"${whenText ? ` • ${whenText}` : ''} — Rejected.`,
       entityType: 'note_reminder',
       entityId: serialized.id,
-      link: '/messages?openNotes=1',
+      link: '/messages?openNotes=1&notesTab=notifications&notesSub=sending',
       dedupeKey: `note_resp:${serialized.id}:${action}:${Date.now()}`,
       metadata: {
         noteId: serialized.id,
+        noteTitle: serialized.title,
         responderId: meId,
+        actorAvatarUrl: friendMini?.avatarUrl || '',
+        reminderAt: reminderIso,
         status: existing.shareStatus,
       },
       respectPreference: true,

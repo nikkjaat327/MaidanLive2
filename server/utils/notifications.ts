@@ -222,6 +222,78 @@ export async function updateFollowRequestNotificationState(params: {
   }
 }
 
+export async function updateNoteReminderInviteNotificationState(params: {
+  recipientUserId: string;
+  noteId: string;
+  requestStatus: 'APPROVED' | 'DECLINED' | 'CANCELLED' | 'EXPIRED';
+  noteTitle?: string;
+  reminderAtIso?: string;
+  markRead?: boolean;
+}): Promise<number> {
+  try {
+    const recipientId = String(params.recipientUserId || '').trim();
+    const noteId = String(params.noteId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(recipientId) || !noteId) {
+      return 0;
+    }
+
+    const candidates: any[] = await Notification.find({
+      userId: recipientId,
+      entityType: 'note_reminder',
+      entityId: noteId,
+      type: 'NOTE_REMINDER_INVITE',
+    })
+      .sort({ createdAt: -1 })
+      .limit(10)
+      .lean();
+
+    let updatedCount = 0;
+    for (const doc of candidates) {
+      const nextMeta = {
+        ...(doc.metadata || {}),
+        noteId,
+        requestStatus: params.requestStatus,
+        ...(params.reminderAtIso ? { reminderAt: params.reminderAtIso } : {}),
+        respondedAt: new Date().toISOString(),
+      };
+      const titleLabel = params.noteTitle ? `"${params.noteTitle}"` : 'Shared alarm';
+      const nextMessage =
+        params.requestStatus === 'APPROVED'
+          ? `${titleLabel} — Reminder set! It will ring on your phone.`
+          : params.requestStatus === 'DECLINED'
+            ? `${titleLabel} — Rejected.`
+            : params.requestStatus === 'EXPIRED'
+              ? `${titleLabel} — Reminder time has expired.`
+              : `${titleLabel} — Cancelled by sender.`;
+
+      const updated: any = await Notification.findByIdAndUpdate(
+        doc._id,
+        {
+          $set: {
+            metadata: nextMeta,
+            message: nextMessage,
+            ...(params.markRead !== false ? { isRead: true } : {}),
+          },
+        },
+        { new: true }
+      ).lean();
+
+      if (updated) {
+        updatedCount += 1;
+        emitUserNotificationUpdated(recipientId, {
+          ...updated,
+          id: String(updated._id),
+          notificationId: String(updated._id),
+        });
+      }
+    }
+    return updatedCount;
+  } catch (err) {
+    console.error('[Notifications] updateNoteReminderInviteNotificationState error:', err);
+    return 0;
+  }
+}
+
 export async function notifyTournamentAdminsAndOrganizers(params: {
   tournamentId?: mongoose.Types.ObjectId | string | null;
   type: NotificationType;

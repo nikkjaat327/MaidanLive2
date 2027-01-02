@@ -15,7 +15,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useLanguage } from '../../context/LanguageContext';
 import { getSocketClient } from '../../socket/client';
-import { type NoteReminderItem, notesApi } from '../../services/notesApi';
+import {
+  isNoteReminderExpired,
+  type NoteReminderItem,
+  notesApi,
+} from '../../services/notesApi';
+import { presentNoteInviteLocalNotification } from '../../services/pushService';
 import {
   clearSnooze,
   isNoteActiveAlarmForUser,
@@ -43,6 +48,8 @@ export function ActiveAlarmOverlay() {
   ringingRef.current = ringingNote;
   const userIdRef = useRef<string>('');
   userIdRef.current = user?.id || '';
+  const notifiedInvitesRef = useRef<Set<string>>(new Set());
+  const initialLoadDoneRef = useRef(false);
 
   const triggerAlarm = useCallback(async (note: NoteReminderItem) => {
     if (ringingRef.current?.id === note.id) return;
@@ -107,6 +114,30 @@ export function ActiveAlarmOverlay() {
     try {
       const data = await notesApi.listNotes();
       const combined = [...data.mine, ...data.sharedIncoming];
+
+      // Show interactive OS notification (with Set Reminder / Reject buttons)
+      // when a brand-new incoming pending invite arrives while app is connected
+      if (initialLoadDoneRef.current) {
+        for (const inc of data.sharedIncoming) {
+          const key = `${inc.id}:${inc.reminderAt || ''}`;
+          if (
+            inc.shareStatus === 'pending' &&
+            !isNoteReminderExpired(inc.reminderAt) &&
+            !notifiedInvitesRef.current.has(key)
+          ) {
+            notifiedInvitesRef.current.add(key);
+            void presentNoteInviteLocalNotification(inc);
+          }
+        }
+      } else {
+        for (const inc of data.sharedIncoming) {
+          if (inc.shareStatus === 'pending') {
+            notifiedInvitesRef.current.add(`${inc.id}:${inc.reminderAt || ''}`);
+          }
+        }
+        initialLoadDoneRef.current = true;
+      }
+
       setNotes(combined);
       notesRef.current = combined;
       await syncNoteAlarmNotifications(combined, uid);

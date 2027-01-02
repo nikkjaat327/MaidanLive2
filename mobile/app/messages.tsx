@@ -334,6 +334,8 @@ export function MessagesScreenContent() {
     conversationId?: string;
     userId?: string;
     openNotes?: string;
+    notesTab?: string;
+    notesSub?: string;
   }>();
 
   const [tab, setTab] = useState<MessagesTab>('all');
@@ -1832,7 +1834,7 @@ export function MessagesScreenContent() {
     if (params.openNotes === '1' && user?.id) {
       setNotesModalOpen(true);
     }
-  }, [params.openNotes, user?.id]);
+  }, [params.openNotes, params.notesTab, params.notesSub, user?.id]);
 
   const handleLeaveTeam = async () => {
     if (!activeConv) return;
@@ -4061,6 +4063,20 @@ export function MessagesScreenContent() {
         visible={notesModalOpen}
         onClose={() => setNotesModalOpen(false)}
         onPendingCountChange={setPendingNotesCount}
+        initialTab={
+          params.notesTab === 'shared'
+            ? 'shared'
+            : params.notesTab === 'notifications'
+              ? 'notifications'
+              : undefined
+        }
+        initialNotifSubTab={
+          params.notesSub === 'sending'
+            ? 'sending'
+            : params.notesSub === 'received'
+              ? 'received'
+              : undefined
+        }
       />
     </SafeAreaView>
   );
