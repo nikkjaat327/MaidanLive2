@@ -19,6 +19,13 @@ export interface IMatchHighlight extends Document {
   playerId?: mongoose.Types.ObjectId | null;
   playerName: string;
   publishedPostId?: mongoose.Types.ObjectId | null;
+  mentionedUserIds?: mongoose.Types.ObjectId[];
+  mentionedUsers?: Array<{
+    userId: string;
+    name: string;
+    username: string;
+    avatarUrl?: string;
+  }>;
   createdBy: mongoose.Types.ObjectId;
   updatedBy?: mongoose.Types.ObjectId | null;
   auditTrail: IMatchHighlightAudit[];
@@ -41,6 +48,21 @@ const matchHighlightSchema = new Schema<IMatchHighlight>(
     playerId: { type: Schema.Types.ObjectId, ref: 'Player', default: null },
     playerName: { type: String, trim: true, default: '', maxlength: 120 },
     publishedPostId: { type: Schema.Types.ObjectId, ref: 'SocialPost', default: null },
+    mentionedUserIds: [{ type: Schema.Types.ObjectId, ref: 'User' }],
+    mentionedUsers: {
+      type: [
+        new Schema(
+          {
+            userId: { type: String, required: true, trim: true },
+            name: { type: String, trim: true, default: '', maxlength: 120 },
+            username: { type: String, trim: true, default: '', maxlength: 60 },
+            avatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+          },
+          { _id: false }
+        ),
+      ],
+      default: [],
+    },
     createdBy: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     updatedBy: { type: Schema.Types.ObjectId, ref: 'User', default: null },
     auditTrail: [

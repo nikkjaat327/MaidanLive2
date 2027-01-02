@@ -104,6 +104,11 @@ import {
   retainDmPresenceRoom,
 } from '../src/socket/client';
 import { TeamAvatar } from '../src/components/home/TeamAvatar';
+import { MentionDmCard } from '../src/components/chat/MentionDmCard';
+import {
+  HuddleStudioModal,
+  type HuddleReshareSource,
+} from '../src/components/community/HuddleStudioModal';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '🔥', '🏏', '🙏'];
 const BLUE_TICK = '#38BDF8';
@@ -181,7 +186,16 @@ function getConversationAvatar(conv: DirectConversationItem): string | undefined
 
 function getSharedRoute(msg: DirectMessageItem): string | null {
   const sp = msg.sharedPayload || {};
-  if (msg.messageType === 'shared_post' && typeof sp.postId === 'string') {
+  const status = String(sp.contentStatus || 'available');
+  if (status === 'deleted' || status === 'expired' || status === 'restricted') {
+    return null;
+  }
+  if (
+    (msg.messageType === 'shared_post' ||
+      msg.messageType === 'post_mention' ||
+      msg.messageType === 'post_share') &&
+    typeof sp.postId === 'string'
+  ) {
     return `/updates/${encodeURIComponent(sp.postId)}`;
   }
   if (msg.messageType === 'shared_match' && typeof sp.matchId === 'string') {
@@ -199,7 +213,12 @@ function getSharedRoute(msg: DirectMessageItem): string | null {
   if (msg.messageType === 'group_invite' && typeof sp.inviteToken === 'string') {
     return `/groups/invite/${encodeURIComponent(sp.inviteToken)}`;
   }
-  if (msg.messageType === 'shared_huddle' && typeof sp.huddleId === 'string') {
+  if (
+    (msg.messageType === 'shared_huddle' ||
+      msg.messageType === 'huddle_mention' ||
+      msg.messageType === 'story_reshare') &&
+    typeof sp.huddleId === 'string'
+  ) {
     return `/updates?huddle=${encodeURIComponent(sp.huddleId)}`;
   }
   return null;
@@ -207,7 +226,21 @@ function getSharedRoute(msg: DirectMessageItem): string | null {
 
 function getSharedLabel(msg: DirectMessageItem): string {
   const sp = msg.sharedPayload || {};
-  if (msg.messageType === 'shared_post') return 'Shared Update';
+  const status = String(sp.contentStatus || 'available');
+  if (
+    msg.messageType === 'post_mention' ||
+    msg.messageType === 'shared_post' ||
+    msg.messageType === 'post_share'
+  ) {
+    if (status === 'deleted' || status === 'restricted') {
+      return 'This post is no longer available.';
+    }
+    return msg.messageType === 'post_mention'
+      ? 'Mentioned you in a post'
+      : msg.messageType === 'post_share'
+        ? 'Shared a post to story'
+        : 'Shared Update';
+  }
   if (msg.messageType === 'shared_match') return String(sp.title || 'Shared Match');
   if (msg.messageType === 'shared_tournament') {
     return String(sp.name || 'Shared Tournament');
@@ -219,7 +252,20 @@ function getSharedLabel(msg: DirectMessageItem): string {
   if (msg.messageType === 'group_invite') {
     return String(sp.groupName || 'Team Invite Link');
   }
-  if (msg.messageType === 'shared_huddle') return 'Shared 24h Huddle';
+  if (
+    msg.messageType === 'shared_huddle' ||
+    msg.messageType === 'huddle_mention' ||
+    msg.messageType === 'story_reshare'
+  ) {
+    if (status === 'deleted' || status === 'expired' || status === 'restricted') {
+      return 'This story is no longer available.';
+    }
+    return msg.messageType === 'huddle_mention'
+      ? 'Mentioned you in their story'
+      : msg.messageType === 'story_reshare'
+        ? 'Reshared a story'
+        : 'Shared 24h Huddle';
+  }
   return msg.text || 'Shared file';
 }
 
@@ -282,6 +328,8 @@ export function MessagesScreenContent() {
   const [isRecording, setIsRecording] = useState(false);
   const [recordSecs, setRecordSecs] = useState(0);
   const [voiceSending, setVoiceSending] = useState(false);
+  const [loadingReshareId, setLoadingReshareId] = useState<string | null>(null);
+  const [reshareSource, setReshareSource] = useState<HuddleReshareSource | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -749,6 +797,64 @@ export function MessagesScreenContent() {
       void loadConversations(true);
     };
 
+    const onAvailabilityChanged = (payload: {
+      postId?: string;
+      huddleId?: string;
+      status?: string;
+      removedMentionUserIds?: string[];
+    }) => {
+      if (!payload || !payload.status) return;
+      setMessages((prev) =>
+        prev.map((m) => {
+          const sp = (m.sharedPayload || {}) as Record<string, any>;
+          if (
+            payload.postId &&
+            (m.messageType === 'post_mention' ||
+              m.messageType === 'shared_post' ||
+              m.messageType === 'post_share') &&
+            String(sp.postId || '') === String(payload.postId)
+          ) {
+            const removedForMe =
+              m.messageType === 'post_mention' &&
+              Array.isArray(payload.removedMentionUserIds) &&
+              payload.removedMentionUserIds.includes(user.id);
+            const nextStatus = removedForMe ? 'mention_removed' : payload.status;
+            return {
+              ...m,
+              sharedPayload: {
+                ...sp,
+                contentStatus: nextStatus,
+                ...(nextStatus === 'deleted'
+                  ? { unavailableReason: 'This post is no longer available.' }
+                  : {}),
+              },
+            };
+          }
+          if (
+            payload.huddleId &&
+            (m.messageType === 'huddle_mention' ||
+              m.messageType === 'shared_huddle' ||
+              m.messageType === 'story_reshare') &&
+            String(sp.huddleId || '') === String(payload.huddleId)
+          ) {
+            return {
+              ...m,
+              sharedPayload: {
+                ...sp,
+                contentStatus: payload.status,
+                canReshare: false,
+                unavailableReason:
+                  payload.status === 'expired'
+                    ? 'This story has expired.'
+                    : 'This story is no longer available.',
+              },
+            };
+          }
+          return m;
+        })
+      );
+    };
+
     joinRooms();
     socket.on('connect', joinRooms);
     socket.on('dm:message', onDmMessage);
@@ -761,6 +867,7 @@ export function MessagesScreenContent() {
     socket.on('dm:group-invite', onRefreshOnly);
     socket.on('dm:request', onRefreshOnly);
     socket.on('dm:group-removed', onTeamRemoved);
+    socket.on('content:availability_changed', onAvailabilityChanged);
 
     return () => {
       disposed = true;
@@ -777,8 +884,48 @@ export function MessagesScreenContent() {
       socket.off('dm:group-invite', onRefreshOnly);
       socket.off('dm:request', onRefreshOnly);
       socket.off('dm:group-removed', onTeamRemoved);
+      socket.off('content:availability_changed', onAvailabilityChanged);
     };
   }, [user, chatOpen, activeConv?.id, loadConversations, scrollToLatest, tr]);
+
+  const handleAddStoryFromDm = useCallback(
+    async (huddleId: string) => {
+      if (!huddleId || loadingReshareId) return;
+      setLoadingReshareId(huddleId);
+      try {
+        const res = await communityApi.fetchHuddleReshareInfo(huddleId);
+        const h = res?.huddle;
+        if (!h) {
+          showToast(tr('This story is no longer available.', 'यह स्टोरी उपलब्ध नहीं है।'), 'err');
+          return;
+        }
+        setReshareSource({
+          huddleId: h.id,
+          mediaType: h.mediaType,
+          mediaUrl: h.mediaUrl || '',
+          thumbnailUrl: h.thumbnailUrl || '',
+          durationSeconds: h.durationSeconds ?? null,
+          textCard: h.textCard || null,
+          sportType: h.sportType || '',
+          creatorUserId: h.rootCreator.id,
+          creatorName: h.rootCreator.name,
+          creatorUsername: h.rootCreator.username,
+          creatorAvatarUrl: h.rootCreator.avatarUrl,
+        });
+      } catch (err) {
+        showToast(
+          extractApiError(
+            err,
+            tr('Cannot reshare this story right now.', 'इस स्टोरी को अभी रीशेयर नहीं किया जा सकता।')
+          ),
+          'err'
+        );
+      } finally {
+        setLoadingReshareId(null);
+      }
+    },
+    [loadingReshareId, showToast, tr]
+  );
 
   const emitTyping = (isTyping: boolean) => {
     if (!activeConv) return;
@@ -2108,8 +2255,22 @@ export function MessagesScreenContent() {
                             />
                           ) : null}
 
-                          {/* Shared Card */}
-                          {sharedRoute ? (
+                          {/* Story & Post Mention DM Card */}
+                          {msg.messageType === 'huddle_mention' ||
+                          msg.messageType === 'post_mention' ? (
+                            <MentionDmCard
+                              msg={msg}
+                              isMine={mine}
+                              loadingReshareId={loadingReshareId}
+                              onViewStory={(hid) =>
+                                router.push(`/updates?huddle=${encodeURIComponent(hid)}` as never)
+                              }
+                              onAddToStory={(hid) => void handleAddStoryFromDm(hid)}
+                              onViewPost={(pid) =>
+                                router.push(`/updates/${encodeURIComponent(pid)}` as never)
+                              }
+                            />
+                          ) : sharedRoute ? (
                             <View
                               style={[
                                 styles.sharedCard,
@@ -2135,7 +2296,9 @@ export function MessagesScreenContent() {
                             </View>
                           ) : null}
 
-                          {msg.text ? (
+                          {msg.text &&
+                          msg.messageType !== 'huddle_mention' &&
+                          msg.messageType !== 'post_mention' ? (
                             <Text style={[styles.msgText, { color: textColor }]}>
                               {msg.text}
                             </Text>
@@ -2833,6 +2996,16 @@ export function MessagesScreenContent() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <HuddleStudioModal
+        open={Boolean(reshareSource)}
+        reshareSource={reshareSource}
+        onClose={() => setReshareSource(null)}
+        onCreated={() => {
+          setReshareSource(null);
+          showToast(tr('Shared to your story!', 'आपकी स्टोरी पर शेयर हो गया!'), 'ok');
+        }}
+      />
 
       {/* Create Team Chat Sheet (80% height, slide down + tap outside + back button!) */}
       <CreateTeamChatSheet

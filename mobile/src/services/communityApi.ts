@@ -678,6 +678,45 @@ export const communityApi = {
     return data;
   },
 
+  async fetchHuddleReshareInfo(huddleId: string): Promise<{
+    huddle: {
+      id: string;
+      mediaType: 'image' | 'video' | 'text';
+      mediaUrl: string;
+      thumbnailUrl: string;
+      durationSeconds?: number | null;
+      textCard?: { text: string; bgStyle: string } | null;
+      sportType?: string;
+      rootCreator: { id: string; name: string; username: string; avatarUrl: string };
+    };
+  }> {
+    const { data } = await customerApi.get(
+      `/community/huddles/${encodeURIComponent(huddleId)}/reshare-info`
+    );
+    return data;
+  },
+
+  async fetchPostReshareInfo(postId: string): Promise<{
+    post: {
+      id: string;
+      mediaType: 'image' | 'video' | 'text';
+      mediaUrl: string;
+      thumbnailUrl: string;
+      caption: string;
+      sportType: string;
+      creatorUserId: string;
+      creatorName: string;
+      creatorUsername: string;
+      creatorAvatarUrl: string;
+      createdAt?: string;
+    };
+  }> {
+    const { data } = await customerApi.get(
+      `/community/posts/${encodeURIComponent(postId)}/reshare-info`
+    );
+    return data;
+  },
+
   async createHuddle(payload: {
     mediaType: 'image' | 'video' | 'text';
     mediaUrl?: string;
@@ -693,6 +732,9 @@ export const communityApi = {
     teamId?: string;
     allowReshare?: boolean;
     linkSticker?: { url: string; label?: string; x?: number; y?: number } | null;
+    sharedHuddleId?: string;
+    sharedPostId?: string;
+    reshareTransform?: { scale: number; panX: number; panY: number } | null;
     mentionedUsers?: Array<{
       id: string;
       kind?: 'user' | 'player';

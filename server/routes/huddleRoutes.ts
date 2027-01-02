@@ -9,6 +9,7 @@ import {
 import { Huddle, HuddleView, type HuddlePrivacy, type IHuddleMentionedUser } from '../models/Huddle.ts';
 import { HuddleReaction } from '../models/HuddleEcosystem.ts';
 import { Reel } from '../models/Reel.ts';
+import { SocialPost } from '../models/SocialPost.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { User } from '../models/User.ts';
 import { PlayerProfile } from '../models/PlayerProfile.ts';
@@ -31,6 +32,7 @@ import {
   resolveAndSanitizeInteractiveStickers,
   notifyEntityMentionAdmins,
 } from '../services/huddleEcosystemService.ts';
+import { notifyContentAvailabilityChanged } from '../utils/unifiedMentions.ts';
 
 const router = Router();
 const HUDDLE_TTL_MS = 24 * 60 * 60 * 1000;
@@ -217,6 +219,24 @@ function serializeHuddleItem(
             creatorName: h.sharedFromHuddle.creatorName || '',
             creatorUsername: h.sharedFromHuddle.creatorUsername || '',
             creatorAvatarUrl: h.sharedFromHuddle.creatorAvatarUrl || '',
+          }
+        : null,
+    sharedFromPost:
+      h.sharedFromPost &&
+      (h.sharedFromPost.postId ||
+        h.sharedFromPost.creatorUsername ||
+        h.sharedFromPost.creatorName)
+        ? {
+            postId: h.sharedFromPost.postId ? String(h.sharedFromPost.postId) : null,
+            creatorUserId: h.sharedFromPost.creatorUserId
+              ? String(h.sharedFromPost.creatorUserId)
+              : null,
+            creatorName: h.sharedFromPost.creatorName || '',
+            creatorUsername: h.sharedFromPost.creatorUsername || '',
+            creatorAvatarUrl: h.sharedFromPost.creatorAvatarUrl || '',
+            captionPreview: h.sharedFromPost.captionPreview || '',
+            mediaPreviewUrl: h.sharedFromPost.mediaPreviewUrl || '',
+            mediaType: h.sharedFromPost.mediaType || 'text',
           }
         : null,
     reshareTransform:
@@ -447,7 +467,7 @@ async function sendHuddleMentionChatMessages(params: {
   const authorId = String(author._id);
   const authorUsername = String(author.username || '').trim();
   const handleLabel = authorUsername ? `@${authorUsername}` : author.name || 'Someone';
-  const mentionText = `${handleLabel} mentioned you in their Huddle.`;
+  const mentionText = `${handleLabel} mentioned you in their story.`;
   const recipientUserIds = Array.from(
     new Set(
       mentionedEntries
@@ -538,19 +558,38 @@ async function sendHuddleMentionChatMessages(params: {
       }
 
       const convIdStr = String(conv._id);
-      const createdMsg: any = await DirectMessage.create({
-        conversationId: conv._id,
-        senderUserId: new mongoose.Types.ObjectId(authorId),
-        recipientUserId: new mongoose.Types.ObjectId(targetUserId),
-        messageType: 'huddle_mention',
-        text: mentionText,
-        sharedPayload: perRecipientPayload,
-        reactions: [],
-        deletedForUserIds: [],
-        deliveredByUser: { [authorId]: nowIso },
-        seenByUser: { [authorId]: nowIso },
-        deliveredAt: now,
-      });
+      const idempotencyKey = `huddle-mention:${String(huddle._id)}:${targetUserId}`;
+      const alreadySent = await DirectMessage.findOne({ idempotencyKey }).select('_id').lean();
+      if (alreadySent) {
+        continue;
+      }
+
+      let createdMsg: any = null;
+      try {
+        createdMsg = await DirectMessage.create({
+          conversationId: conv._id,
+          senderUserId: new mongoose.Types.ObjectId(authorId),
+          recipientUserId: new mongoose.Types.ObjectId(targetUserId),
+          messageType: 'huddle_mention',
+          text: mentionText,
+          sharedPayload: {
+            ...perRecipientPayload,
+            originalStoryId: String(huddle._id),
+            originalCreatorId: authorId,
+            contentStatus: 'available',
+            canReshare: huddle.allowReshare !== false,
+          },
+          reactions: [],
+          deletedForUserIds: [],
+          deliveredByUser: { [authorId]: nowIso },
+          seenByUser: { [authorId]: nowIso },
+          deliveredAt: now,
+          idempotencyKey,
+        });
+      } catch (dupErr: any) {
+        if (dupErr?.code === 11000) continue;
+        throw dupErr;
+      }
 
       const nextUnread = {
         ...(conv.unreadByUser || {}),
@@ -622,14 +661,25 @@ async function sendHuddleMentionChatMessages(params: {
 
       notifyUser({
         userId: targetUserId,
-        type: 'USER_MENTION',
+        type: 'STORY_MENTION',
         title: `${handleLabel} mentioned you`,
         message: mentionText,
         entityType: 'Huddle',
         entityId: String(huddle._id),
-        link: `/messages/${convIdStr}`,
+        link: `/updates?huddle=${encodeURIComponent(String(huddle._id))}&author=${encodeURIComponent(authorId)}`,
         dedupeKey: `huddle-mention-${String(huddle._id)}-${targetUserId}`,
-        metadata: { conversationId: convIdStr, huddleId: String(huddle._id) },
+        respectPreference: true,
+        metadata: {
+          contentType: 'STORY_MENTION',
+          referenceId: String(huddle._id),
+          huddleId: String(huddle._id),
+          conversationId: convIdStr,
+          actorUserId: authorId,
+          actorName: String(author.name || 'Athlete'),
+          actorUsername: authorUsername,
+          actorAvatarUrl: String(author.avatarUrl || ''),
+          thumbnailUrl: String(sharedPayload.thumbnailUrl || sharedPayload.mediaUrl || ''),
+        },
       }).catch(() => {});
 
       if (!targetInConv) {
@@ -1349,6 +1399,7 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
 
     const rawSharedReelId = String(req.body.sharedReelId || '').trim();
     const rawSharedHuddleId = String(req.body.sharedHuddleId || '').trim();
+    const rawSharedPostId = String(req.body.sharedPostId || '').trim();
     const showMentionedPeople = req.body.showMentionedPeople !== false;
     const authorBlockedIds = Array.isArray((user as any).blockedUserIds)
       ? (user as any).blockedUserIds.map(String)
@@ -1363,9 +1414,10 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       req.body.interactiveStickers,
       String(user._id)
     );
-    const reshareTransform = rawSharedHuddleId
-      ? sanitizeReshareTransform(req.body.reshareTransform)
-      : null;
+    const reshareTransform =
+      rawSharedHuddleId || rawSharedPostId
+        ? sanitizeReshareTransform(req.body.reshareTransform)
+        : null;
 
     let sharedFromReel: {
       reelId: any;
@@ -1380,6 +1432,16 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
       creatorName: string;
       creatorUsername: string;
       creatorAvatarUrl: string;
+    } | null = null;
+    let sharedFromPost: {
+      postId: any;
+      creatorUserId: any;
+      creatorName: string;
+      creatorUsername: string;
+      creatorAvatarUrl: string;
+      captionPreview: string;
+      mediaPreviewUrl: string;
+      mediaType: 'image' | 'video' | 'text';
     } | null = null;
     let resolvedMediaType: 'image' | 'video' | 'text' = mediaType;
 
@@ -1503,6 +1565,110 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
         } else if (!mediaUrl) {
           res.status(404).json({ message: 'Original Huddle media is unavailable.', expired: true });
           return;
+        }
+      }
+    } else if (rawSharedPostId) {
+      if (!mongoose.Types.ObjectId.isValid(rawSharedPostId)) {
+        res.status(400).json({ message: 'Invalid Post ID for story share.' });
+        return;
+      }
+      const sourcePost: any = await SocialPost.findById(rawSharedPostId).lean();
+      if (
+        !sourcePost ||
+        sourcePost.isDeleted ||
+        sourcePost.isHidden ||
+        sourcePost.approvalStatus === 'REJECTED'
+      ) {
+        res.status(404).json({
+          message: 'This post is no longer available to share.',
+          deleted: true,
+        });
+        return;
+      }
+      const meId = String(user._id);
+      const sourceAuthorId = String(sourcePost.authorUserId);
+      const sourceAuthor: any = await User.findById(sourceAuthorId)
+        .select('name username avatarUrl isActive isPrivateProfile blockedUserIds suspendedUntil')
+        .lean();
+      if (
+        !sourceAuthor ||
+        !sourceAuthor.isActive ||
+        (sourceAuthor.suspendedUntil && new Date(sourceAuthor.suspendedUntil).getTime() > Date.now())
+      ) {
+        res.status(404).json({ message: 'Original post author is unavailable.' });
+        return;
+      }
+      if (meId !== sourceAuthorId) {
+        if (sourcePost.allowShareToStory === false) {
+          res.status(403).json({ message: 'The creator has turned off story sharing for this post.' });
+          return;
+        }
+        const blocked =
+          (sourceAuthor.blockedUserIds || []).some((id: any) => String(id) === meId) ||
+          authorBlockedIds.includes(sourceAuthorId);
+        if (blocked) {
+          res.status(403).json({ message: 'You cannot share this post to your story.' });
+          return;
+        }
+        if (sourceAuthor.isPrivateProfile) {
+          const follow = await UserFollow.findOne({
+            followerUserId: meId,
+            followingUserId: sourceAuthorId,
+            status: 'ACCEPTED',
+          }).lean();
+          if (!follow) {
+            res.status(403).json({ message: 'Cannot share a private post to your story.' });
+            return;
+          }
+        }
+      }
+
+      const firstItem =
+        Array.isArray(sourcePost.mediaItems) && sourcePost.mediaItems.length > 0
+          ? sourcePost.mediaItems[0]
+          : null;
+      const postMediaType: 'image' | 'video' | 'text' = firstItem
+        ? firstItem.type === 'video'
+          ? 'video'
+          : 'image'
+        : 'text';
+      const postPreviewUrl = firstItem
+        ? firstItem.thumbnailUrl ||
+          (firstItem.type === 'video' ? deriveServerVideoThumbnailUrl(firstItem.url) : firstItem.url) ||
+          ''
+        : '';
+
+      sharedFromPost = {
+        postId: sourcePost._id,
+        creatorUserId: sourceAuthor._id,
+        creatorName: sanitizeText(sourceAuthor.name || 'Athlete', 120),
+        creatorUsername: sanitizeText(sourceAuthor.username || '', 60),
+        creatorAvatarUrl: sourceAuthor.avatarUrl ? sanitizeImageUrl(sourceAuthor.avatarUrl) : '',
+        captionPreview: sanitizeText(sourcePost.caption || '', 260),
+        mediaPreviewUrl: postPreviewUrl ? sanitizeImageUrl(postPreviewUrl) : '',
+        mediaType: postMediaType,
+      };
+
+      const suppliedEditedUrl = req.body.mediaUrl ? sanitizeImageUrl(req.body.mediaUrl) : '';
+      if (suppliedEditedUrl) {
+        mediaUrl = suppliedEditedUrl;
+        mediaPublicId = sanitizeText(req.body.mediaPublicId, 200);
+        resolvedMediaType = mediaType;
+        mediaResourceType = mediaType === 'video' ? 'video' : 'image';
+        thumbnailUrl = req.body.thumbnailUrl ? sanitizeImageUrl(req.body.thumbnailUrl) : '';
+      } else {
+        // Reuse original post media reference without duplicating files
+        resolvedMediaType = postMediaType;
+        mediaUrl = firstItem?.url ? sanitizeImageUrl(firstItem.url) : '';
+        mediaPublicId = ''; // Never let 24h cleanup delete original post asset
+        mediaResourceType =
+          postMediaType === 'video' ? 'video' : postMediaType === 'image' ? 'image' : '';
+        thumbnailUrl = postPreviewUrl ? sanitizeImageUrl(postPreviewUrl) : '';
+        if (postMediaType === 'text') {
+          textCard = {
+            text: sanitizeText(sourcePost.caption || caption || 'Shared post', 260),
+            bgStyle: sanitizeText(req.body.textCard?.bgStyle || 'ember', 40) || 'ember',
+          };
         }
       }
     } else if (mediaType === 'text') {
@@ -1681,6 +1847,7 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
         : {}),
       ...(sharedFromReel ? { sharedFromReel } : {}),
       ...(sharedFromHuddle ? { sharedFromHuddle } : {}),
+      ...(sharedFromPost ? { sharedFromPost } : {}),
       ...(reshareTransform ? { reshareTransform } : {}),
       expiresAt,
       cleanupStatus: 'active',
@@ -1707,6 +1874,63 @@ router.post('/community/huddles', authenticate, async (req: AuthenticatedRequest
         huddle: createdPlain,
         author: user,
         entityMentions: verifiedEntityMentions,
+      });
+    }
+    // Notify original creator when a Huddle or Post is reshared to Story
+    if (
+      sharedFromHuddle?.creatorUserId &&
+      String(sharedFromHuddle.creatorUserId) !== String(user._id)
+    ) {
+      const resharerHandle = user.username ? `@${user.username}` : user.name || 'Someone';
+      void notifyUser({
+        userId: String(sharedFromHuddle.creatorUserId),
+        type: 'STORY_MENTION',
+        title: `${resharerHandle} reshared your story`,
+        message: `${resharerHandle} added your story to their story.`,
+        entityType: 'Huddle',
+        entityId: String(created._id),
+        link: `/updates?huddle=${encodeURIComponent(String(created._id))}&author=${encodeURIComponent(String(user._id))}`,
+        dedupeKey: `story-reshare-${String(created._id)}-${String(sharedFromHuddle.creatorUserId)}`,
+        respectPreference: true,
+        metadata: {
+          contentType: 'STORY_MENTION',
+          reshareType: 'story_reshare',
+          referenceId: String(created._id),
+          originalStoryId: String(sharedFromHuddle.huddleId || ''),
+          actorUserId: String(user._id),
+          actorName: String(user.name || 'Athlete'),
+          actorUsername: String(user.username || ''),
+          actorAvatarUrl: String(user.avatarUrl || ''),
+          thumbnailUrl: String(thumbnailUrl || mediaUrl || ''),
+        },
+      });
+    }
+    if (
+      sharedFromPost?.creatorUserId &&
+      String(sharedFromPost.creatorUserId) !== String(user._id)
+    ) {
+      const resharerHandle = user.username ? `@${user.username}` : user.name || 'Someone';
+      void notifyUser({
+        userId: String(sharedFromPost.creatorUserId),
+        type: 'POST_MENTION',
+        title: `${resharerHandle} shared your post`,
+        message: `${resharerHandle} shared your post to their story.`,
+        entityType: 'Huddle',
+        entityId: String(created._id),
+        link: `/updates?huddle=${encodeURIComponent(String(created._id))}&author=${encodeURIComponent(String(user._id))}`,
+        dedupeKey: `post-to-story-${String(created._id)}-${String(sharedFromPost.creatorUserId)}`,
+        respectPreference: true,
+        metadata: {
+          contentType: 'POST_MENTION',
+          reshareType: 'post_share',
+          referenceId: String(created._id),
+          originalPostId: String(sharedFromPost.postId || ''),
+          actorUserId: String(user._id),
+          actorName: String(user.name || 'Athlete'),
+          actorUsername: String(user.username || ''),
+          actorAvatarUrl: String(user.avatarUrl || ''),
+          thumbnailUrl: String(sharedFromPost.mediaPreviewUrl || thumbnailUrl || ''),
+        },
       });
     }
 
@@ -1998,6 +2222,11 @@ router.delete('/community/huddles/:id', authenticate, async (req: AuthenticatedR
     emitCommunityEvent('community:huddle:deleted', {
       huddleId,
       authorUserId: String(huddle.authorUserId),
+    });
+    void notifyContentAvailabilityChanged({
+      contentType: 'story',
+      contentId: huddleId,
+      status: 'deleted',
     });
     res.json({ ok: true, mediaDeleted: result.mediaDeleted });
   } catch (err) {

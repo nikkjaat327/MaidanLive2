@@ -111,7 +111,7 @@ export default function StorySettingsScreen() {
       try {
         await updateSettings(patch);
       } catch (err) {
-        showToast(extractApiError(err, tr('Could not save setting.', 'सेटिंग सेव नहीं हो सकी।')), 'error');
+        showToast(extractApiError(err, tr('Could not save setting.', 'सेटिंग सेव नहीं हो सकी।')), 'err');
       }
     },
     [updateSettings, showToast, tr]
@@ -137,7 +137,7 @@ export default function StorySettingsScreen() {
       await updateSettings({ [field]: next });
       await refresh();
     } catch (err) {
-      showToast(extractApiError(err, tr('Could not update list.', 'सूची अपडेट नहीं हो सकी।')), 'error');
+      showToast(extractApiError(err, tr('Could not update list.', 'सूची अपडेट नहीं हो सकी।')), 'err');
     }
   };
 
@@ -145,9 +145,9 @@ export default function StorySettingsScreen() {
     try {
       await communityApi.toggleMuteStoryAuthor(authorId, false);
       await refresh();
-      showToast(tr('Creator unmuted', 'क्रिएटर अनम्यूट किया गया'), 'success');
+      showToast(tr('Creator unmuted', 'क्रिएटर अनम्यूट किया गया'), 'ok');
     } catch (err) {
-      showToast(extractApiError(err, tr('Could not unmute creator.', 'अनम्यूट नहीं हो सका।')), 'error');
+      showToast(extractApiError(err, tr('Could not unmute creator.', 'अनम्यूट नहीं हो सका।')), 'err');
     }
   };
 
@@ -158,7 +158,7 @@ export default function StorySettingsScreen() {
       const items = await communityApi.listHuddleArchive();
       setArchiveItems(items);
     } catch (err) {
-      showToast(extractApiError(err, tr('Could not load archive.', 'आर्काइव लोड नहीं हो सका।')), 'error');
+      showToast(extractApiError(err, tr('Could not load archive.', 'आर्काइव लोड नहीं हो सका।')), 'err');
     } finally {
       setArchiveLoading(false);
     }
@@ -579,9 +579,7 @@ export default function StorySettingsScreen() {
                       <Pressable
                         key={`sr-${u.id}`}
                         onPress={() =>
-                          listModal &&
-                          listModal !== 'mutedAuthors' &&
-                          void toggleUserInList(listModal, u.id)
+                          listModal && void toggleUserInList(listModal, u.id)
                         }
                         style={[
                           styles.userRow,

@@ -11,6 +11,9 @@ export type DirectMessageType =
   | 'audio'
   | 'shared_huddle'
   | 'huddle_mention'
+  | 'post_mention'
+  | 'story_reshare'
+  | 'post_share'
   | 'shared_post'
   | 'shared_reel'
   | 'shared_match'
@@ -141,6 +144,9 @@ const directConversationSchema = new Schema<IDirectConversation>(
         'audio',
         'shared_huddle',
         'huddle_mention',
+        'post_mention',
+        'story_reshare',
+        'post_share',
         'shared_post',
         'shared_reel',
         'shared_match',
@@ -203,6 +209,7 @@ export interface IDirectMessage extends Document {
   seenByUser?: Record<string, string>;
   deliveredAt?: Date | null;
   seenAt?: Date | null;
+  idempotencyKey?: string;
   isDeleted: boolean;
   createdAt: Date;
   updatedAt: Date;
@@ -246,6 +253,9 @@ const directMessageSchema = new Schema<IDirectMessage>(
         'audio',
         'shared_huddle',
         'huddle_mention',
+        'post_mention',
+        'story_reshare',
+        'post_share',
         'shared_post',
         'shared_reel',
         'shared_match',
@@ -275,6 +285,7 @@ const directMessageSchema = new Schema<IDirectMessage>(
     seenByUser: { type: Schema.Types.Mixed, default: {} },
     deliveredAt: { type: Date, default: null },
     seenAt: { type: Date, default: null },
+    idempotencyKey: { type: String, trim: true, maxlength: 180, default: undefined },
     isDeleted: { type: Boolean, default: false },
   },
   { timestamps: true }
@@ -285,6 +296,7 @@ directConversationSchema.index({ status: 1, participantIds: 1 });
 
 directMessageSchema.index({ conversationId: 1, createdAt: 1 });
 directMessageSchema.index({ conversationId: 1, isDeleted: 1, createdAt: -1 });
+directMessageSchema.index({ idempotencyKey: 1 }, { unique: true, sparse: true });
 
 const MongooseDirectConversation = mongoose.model<IDirectConversation>(
   'DirectConversation',

@@ -87,6 +87,7 @@ export interface ISocialPost extends Document {
   captionMentions: ISocialCaptionMention[];
   mediaTags: ISocialMediaTag[];
   showMediaTags: boolean;
+  allowShareToStory?: boolean;
   hashtags: string[];
   likesCount: number;
   commentsCount: number;
@@ -210,6 +211,7 @@ const socialPostSchema = new Schema<ISocialPost>(
       default: [],
     },
     showMediaTags: { type: Boolean, default: true },
+    allowShareToStory: { type: Boolean, default: true },
     hashtags: [{ type: String, trim: true, lowercase: true }],
     likesCount: { type: Number, default: 0, min: 0 },
     commentsCount: { type: Number, default: 0, min: 0 },

@@ -1785,7 +1785,6 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       borderRadius: 22,
       padding: 19,
       gap: 8,
-      borderColor: COLORS.borderStrong,
     },
     eyebrow: {
       color: COLORS.brand,

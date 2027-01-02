@@ -579,14 +579,32 @@ function DraggableTextLayer({
 /* ═══════════════════════════════════════════════════════════════
  * MAIN COMPONENT
  * ═══════════════════════════════════════════════════════════════ */
+export interface HuddleReshareSource {
+  huddleId?: string;
+  postId?: string;
+  mediaType: "image" | "video" | "text";
+  mediaUrl: string;
+  thumbnailUrl?: string;
+  durationSeconds?: number | null;
+  textCard?: { text: string; bgStyle: string } | null;
+  caption?: string;
+  sportType?: string;
+  creatorUserId: string;
+  creatorName: string;
+  creatorUsername: string;
+  creatorAvatarUrl?: string;
+}
+
 export function HuddleStudioModal({
   open,
   initialMode = "pick",
+  reshareSource = null,
   onClose,
   onCreated,
 }: {
   open: boolean;
   initialMode?: "pick" | "text";
+  reshareSource?: HuddleReshareSource | null;
   onClose: () => void;
   onCreated: (huddle: HuddleItem) => void;
 }) {
@@ -766,7 +784,28 @@ export function HuddleStudioModal({
   useEffect(() => {
     if (open) {
       resetAll();
-      if (initialMode === "text") {
+      if (reshareSource) {
+        if (reshareSource.sportType) setSport(reshareSource.sportType);
+        if (reshareSource.mediaType === "text") {
+          setMode("text");
+          setTextCardBody(
+            reshareSource.textCard?.text || reshareSource.caption || "",
+          );
+          setTextBgKey(reshareSource.textCard?.bgStyle || "ember");
+          setPhase("compose");
+        } else {
+          setMode("media");
+          setPicked({
+            uri: reshareSource.mediaUrl,
+            mediaType: reshareSource.mediaType,
+            name: `reshare.${reshareSource.mediaType === "video" ? "mp4" : "jpg"}`,
+            mimeType:
+              reshareSource.mediaType === "video" ? "video/mp4" : "image/jpeg",
+            durationSeconds: reshareSource.durationSeconds ?? null,
+          });
+          setPhase("compose");
+        }
+      } else if (initialMode === "text") {
         setMode("text");
         setPhase("compose");
         setTimeout(() => {
@@ -1316,6 +1355,63 @@ export function HuddleStudioModal({
           ...m,
           isVisible: m.isVisible !== false,
         }));
+
+      const resharePayload = reshareSource
+        ? {
+            ...(reshareSource.postId
+              ? { sharedPostId: reshareSource.postId }
+              : reshareSource.huddleId
+                ? { sharedHuddleId: reshareSource.huddleId }
+                : {}),
+            reshareTransform: {
+              scale: zoomScale,
+              panX: panOffset.x,
+              panY: panOffset.y,
+            },
+          }
+        : {};
+
+      if (reshareSource) {
+        const created = await communityApi.createHuddle({
+          mediaType: reshareSource.mediaType,
+          mediaUrl:
+            reshareSource.mediaType === "text"
+              ? undefined
+              : reshareSource.mediaUrl,
+          thumbnailUrl: reshareSource.thumbnailUrl || undefined,
+          durationSeconds: reshareSource.durationSeconds ?? undefined,
+          textCard:
+            reshareSource.mediaType === "text"
+              ? {
+                  text:
+                    textCardBody.trim() ||
+                    reshareSource.textCard?.text ||
+                    reshareSource.caption ||
+                    "",
+                  bgStyle: textBgKey || reshareSource.textCard?.bgStyle || "ember",
+                }
+              : undefined,
+          caption: combinedCaption,
+          sportType: sport,
+          privacy,
+          teamId: privacy === "team_only" ? selectedTeamId : undefined,
+          linkSticker: linkStickerPayload,
+          mentionedUsers: mentionedUsersPayload.length
+            ? mentionedUsersPayload
+            : undefined,
+          entityMentions: entityMentionsPayload.length
+            ? entityMentionsPayload
+            : undefined,
+          interactiveStickers: interactiveStickers.length
+            ? interactiveStickers
+            : undefined,
+          showMentionedPeople: !hideMentionsForOthers,
+          ...resharePayload,
+        });
+        onCreated(created);
+        onClose();
+        return;
+      }
 
       if (mode === "text") {
         const created = await communityApi.createHuddle({
@@ -1939,6 +2035,48 @@ export function HuddleStudioModal({
                         />
                       )}
                     </View>
+                    {reshareSource ? (
+                      <View
+                        pointerEvents="none"
+                        style={{
+                          position: "absolute",
+                          top: 16,
+                          left: 14,
+                          flexDirection: "row",
+                          alignItems: "center",
+                          gap: 6,
+                          paddingHorizontal: 10,
+                          paddingVertical: 6,
+                          borderRadius: 999,
+                          backgroundColor: "rgba(2,6,23,0.72)",
+                          borderWidth: 1,
+                          borderColor: "rgba(255,255,255,0.22)",
+                        }}
+                      >
+                        <AtSign size={12} color="#FF6B00" />
+                        <Text
+                          style={{
+                            color: "#FFFFFF",
+                            fontSize: 12,
+                            fontWeight: "800",
+                          }}
+                          numberOfLines={1}
+                        >
+                          {reshareSource.creatorUsername
+                            ? `@${reshareSource.creatorUsername.replace(/^@/, "")}`
+                            : reshareSource.creatorName || "Original creator"}
+                        </Text>
+                        <Text
+                          style={{
+                            color: "rgba(255,255,255,0.72)",
+                            fontSize: 10.5,
+                            fontWeight: "600",
+                          }}
+                        >
+                          {reshareSource.postId ? "· Post" : "· Story"}
+                        </Text>
+                      </View>
+                    ) : null}
 
                     <View
                       pointerEvents="none"

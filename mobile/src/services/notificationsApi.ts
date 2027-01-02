@@ -52,6 +52,16 @@ export function classifyNotificationCategory(
   }
 
   if (
+    type === 'STORY_MENTION' ||
+    type === 'POST_MENTION' ||
+    type === 'MATCH_HIGHLIGHT_MENTION' ||
+    type === 'TEAM_UPDATE_MENTION' ||
+    type === 'TOURNAMENT_UPDATE_MENTION'
+  ) {
+    return 'social';
+  }
+
+  if (
     type.includes('TEAM') ||
     type.includes('SQUAD') ||
     type.includes('GROUP_INVITE') ||
@@ -161,6 +171,38 @@ function mapWebLinkToMobileRoute(rawLink: string): string {
 export function resolveNotificationMobileRoute(n: NotificationData): string {
   const meta = n.metadata || {};
   const link = (n.link || '').trim();
+
+  if (n.type === 'STORY_MENTION') {
+    const huddleId = meta.huddleId || meta.originalStoryId || n.entityId || '';
+    if (huddleId) {
+      return `/updates?huddle=${encodeURIComponent(huddleId)}`;
+    }
+    if (meta.conversationId) {
+      return `/messages?conversationId=${encodeURIComponent(meta.conversationId)}`;
+    }
+    return '/updates';
+  }
+
+  if (
+    n.type === 'POST_MENTION' ||
+    n.type === 'TEAM_UPDATE_MENTION' ||
+    n.type === 'TOURNAMENT_UPDATE_MENTION'
+  ) {
+    const postId = meta.postId || meta.originalPostId || n.entityId || '';
+    return postId ? `/updates/${encodeURIComponent(postId)}` : '/updates';
+  }
+
+  if (n.type === 'MATCH_HIGHLIGHT_MENTION') {
+    const streamId = meta.streamId || meta.liveStreamId || meta.matchId || '';
+    const highlightId = meta.highlightId || n.entityId || '';
+    if (streamId) {
+      const params: string[] = [];
+      if (highlightId) params.push(`highlight=${encodeURIComponent(highlightId)}`);
+      if (meta.timestampSeconds) params.push(`t=${encodeURIComponent(meta.timestampSeconds)}`);
+      return `/match/${encodeURIComponent(streamId)}${params.length ? `?${params.join('&')}` : ''}`;
+    }
+    return '/(tabs)/live';
+  }
 
   if (
     n.type === 'TOURNAMENT_APPLICATION_REJECTED' ||

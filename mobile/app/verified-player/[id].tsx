@@ -1270,12 +1270,12 @@ export default function VerifiedPlayerProfileScreen() {
                                 });
                                 showToast(
                                   tr('Milestone shared to your Story!', 'माइलस्टोन आपकी स्टोरी पर शेयर हुआ!'),
-                                  'success'
+                                  'ok'
                                 );
                               } catch (err) {
                                 showToast(
                                   extractApiError(err, tr('Could not share milestone.', 'शेयर नहीं हो सका।')),
-                                  'error'
+                                  'err'
                                 );
                               }
                             }}

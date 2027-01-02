@@ -475,7 +475,7 @@ export function MatchChatTab({
                   fontSize: 11,
                   fontWeight: '600',
                   color:
-                    poll.myVoteOptionId === poll.correctOptionId ? '#047857' : colors.textMuted,
+                    poll.myVoteOptionId === poll.correctOptionId ? '#047857' : colors.muted,
                 }}
               >
                 {poll.myVoteOptionId === poll.correctOptionId

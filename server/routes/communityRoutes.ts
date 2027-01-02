@@ -35,6 +35,11 @@ import { MAX_SHORT_VIDEO_TOLERANCE_SECONDS } from '../utils/videoDuration.ts';
 import { promotePostVideosToSkills } from '../utils/skillPromotion.ts';
 import { Reel } from '../models/Reel.ts';
 import { hydrateReels } from './reelRoutes.ts';
+import {
+  dispatchPostMentionDmAndNotify,
+  notifyContentAvailabilityChanged,
+  resolveEligibleMentionUsers,
+} from '../utils/unifiedMentions.ts';
 
 const router = Router();
 
@@ -1014,6 +1019,97 @@ router.get('/community/posts/:id', optionalAuthenticate, async (req: Authenticat
 });
 
 // Create Post (+ notify followers & mentioned users in real time)
+// Validate & return reshare info for "Share Post to Story"
+router.get(
+  '/community/posts/:id/reshare-info',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const postId = String(req.params.id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(postId)) {
+        res.status(404).json({ message: 'This post is no longer available.', deleted: true });
+        return;
+      }
+      const post: any = await SocialPost.findById(postId).lean();
+      if (!post || post.isDeleted || post.isHidden || post.approvalStatus === 'REJECTED') {
+        res.status(404).json({ message: 'This post is no longer available.', deleted: true });
+        return;
+      }
+      const viewerId = String(req.user!._id);
+      const authorId = String(post.authorUserId);
+      const author: any = await User.findById(authorId)
+        .select('name username avatarUrl isActive isPrivateProfile blockedUserIds suspendedUntil')
+        .lean();
+      if (
+        !author ||
+        !author.isActive ||
+        (author.suspendedUntil && new Date(author.suspendedUntil).getTime() > Date.now())
+      ) {
+        res.status(404).json({ message: 'This post is no longer available.', deleted: true });
+        return;
+      }
+      if (viewerId !== authorId) {
+        if (post.allowShareToStory === false) {
+          res.status(403).json({
+            message: 'The creator has turned off story sharing for this post.',
+            restricted: true,
+          });
+          return;
+        }
+        const viewerDoc: any = await User.findById(viewerId).select('blockedUserIds').lean();
+        const blocked =
+          (author.blockedUserIds || []).some((id: any) => String(id) === viewerId) ||
+          (viewerDoc?.blockedUserIds || []).some((id: any) => String(id) === authorId);
+        if (blocked) {
+          res.status(403).json({ message: 'You cannot share this post.', restricted: true });
+          return;
+        }
+        if (author.isPrivateProfile) {
+          const follow = await UserFollow.findOne({
+            followerUserId: viewerId,
+            followingUserId: authorId,
+            status: 'ACCEPTED',
+          }).lean();
+          if (!follow) {
+            res.status(403).json({
+              message: 'Cannot share a private post you do not follow.',
+              restricted: true,
+            });
+            return;
+          }
+        }
+      }
+      const firstMedia =
+        Array.isArray(post.mediaItems) && post.mediaItems.length > 0 ? post.mediaItems[0] : null;
+      const mediaType: 'image' | 'video' | 'text' = firstMedia
+        ? firstMedia.type === 'video'
+          ? 'video'
+          : 'image'
+        : 'text';
+      res.json({
+        post: {
+          id: String(post._id),
+          mediaType,
+          mediaUrl: firstMedia?.url || '',
+          thumbnailUrl:
+            firstMedia?.thumbnailUrl ||
+            (firstMedia?.type === 'video' ? deriveServerVideoThumbnailUrl(firstMedia.url) : firstMedia?.url || ''),
+          caption: String(post.caption || ''),
+          sportType: String(post.sportType || ''),
+          creatorUserId: authorId,
+          creatorName: String(author.name || 'Athlete'),
+          creatorUsername: String(author.username || ''),
+          creatorAvatarUrl: String(author.avatarUrl || ''),
+          createdAt: post.createdAt,
+        },
+      });
+    } catch (err) {
+      console.error('[Community] Post reshare-info error:', err);
+      res.status(500).json({ message: 'Failed to load post sharing info.' });
+    }
+  }
+);
+
 router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
     const user = req.user!;
@@ -1122,18 +1218,27 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
       Math.max(0, promoted.mediaItems.length - 1)
     );
     const showMediaTags = req.body.showMediaTags !== false;
+    const allowShareToStory = req.body.allowShareToStory !== false;
 
-    const taggedUserIdSet = new Set<string>(mentionUsers.map((m) => String(m._id)));
+    const rawUnionUserIds = new Set<string>(explicitTagIds);
     for (const cm of captionMentions) {
       if (cm.entityType === 'user' && mongoose.Types.ObjectId.isValid(cm.entityId) && cm.entityId !== String(user._id)) {
-        taggedUserIdSet.add(cm.entityId);
+        rawUnionUserIds.add(cm.entityId);
       }
     }
     for (const mt of mediaTags) {
       if (mt.entityType === 'user' && mongoose.Types.ObjectId.isValid(mt.entityId) && mt.entityId !== String(user._id)) {
-        taggedUserIdSet.add(mt.entityId);
+        rawUnionUserIds.add(mt.entityId);
       }
     }
+
+    const eligibleMentions = await resolveEligibleMentionUsers({
+      authorUserId: String(user._id),
+      handles: mentionedHandles,
+      explicitUserIds: Array.from(rawUnionUserIds),
+      limit: 20,
+    });
+    const taggedUserIdSet = new Set<string>(eligibleMentions.map((m) => String(m._id)));
 
     const created: any = await SocialPost.create({
       authorUserId: user._id,
@@ -1152,6 +1257,7 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
       captionMentions,
       mediaTags,
       showMediaTags,
+      allowShareToStory,
       hashtags,
       approvalStatus: 'APPROVED',
     });
@@ -1201,21 +1307,18 @@ router.post('/community/posts', authenticate, async (req: AuthenticatedRequest, 
               .replace(/_/g, ' ')
               .toLowerCase()}`;
 
-        const mentionedIds = new Set<string>();
-        for (const m of mentionUsers) {
-          const mid = String(m._id);
-          if (!mid || mid === authorId) continue;
-          mentionedIds.add(mid);
-          await notifyUser({
-            userId: mid,
-            type: 'USER_MENTION',
-            title: `${authorHandle} mentioned you`,
-            message: preview,
-            entityType: 'SocialPost',
-            entityId: postId,
-            link: `/updates/${postId}`,
-            dedupeKey: `mention-post-${postId}-${mid}`,
-            respectPreference: true,
+        const mentionedIds = new Set<string>(eligibleMentions.map((m) => String(m._id)));
+        if (eligibleMentions.length > 0) {
+          await dispatchPostMentionDmAndNotify({
+            post: plain,
+            author: {
+              _id: authorId,
+              name: authorDoc.name,
+              username: authorDoc.username,
+              avatarUrl: (user as any).avatarUrl || '',
+              isPrivateProfile: isPrivateAuthor,
+            },
+            mentionedUsers: eligibleMentions,
           });
         }
 
@@ -1338,34 +1441,56 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
         city: sanitizeText(req.body.tournamentMeta.city, 100),
       };
     }
-    if (req.body.taggedUserIds !== undefined || req.body.caption !== undefined) {
+    const prevTaggedIds = new Set<string>(
+      (Array.isArray(post.taggedUserIds) ? post.taggedUserIds : []).map((id: any) => String(id))
+    );
+    let newlyAddedMentions: Array<{ _id: any; name: string; username: string; avatarUrl: string }> = [];
+    let removedMentionIds: string[] = [];
+
+    if (
+      req.body.taggedUserIds !== undefined ||
+      req.body.caption !== undefined ||
+      req.body.captionMentions !== undefined ||
+      req.body.mediaTags !== undefined
+    ) {
       const captionHandles = extractMentions(post.caption || '');
-      const baseIds = Array.isArray(req.body.taggedUserIds)
-        ? req.body.taggedUserIds
-            .map((id: any) => String(id || '').trim())
-            .filter((id: string) => mongoose.Types.ObjectId.isValid(id) && id !== String(post.authorUserId))
-        : (Array.isArray(post.taggedUserIds) ? post.taggedUserIds.map(String) : []).filter(
-            (id: string) => mongoose.Types.ObjectId.isValid(id) && id !== String(post.authorUserId)
-          );
-      const uniqueBaseIds = Array.from(new Set(baseIds)).slice(0, 20);
-      const patchOrClauses: any[] = [];
-      if (captionHandles.length > 0) {
-        patchOrClauses.push({ usernameNormalized: { $in: captionHandles } });
+      const baseIds = new Set<string>(
+        Array.isArray(req.body.taggedUserIds)
+          ? req.body.taggedUserIds
+              .map((id: any) => String(id || '').trim())
+              .filter((id: string) => mongoose.Types.ObjectId.isValid(id) && id !== String(post.authorUserId))
+          : (Array.isArray(post.taggedUserIds) ? post.taggedUserIds.map(String) : []).filter(
+              (id: string) => mongoose.Types.ObjectId.isValid(id) && id !== String(post.authorUserId)
+            )
+      );
+      if (Array.isArray(req.body.captionMentions)) {
+        for (const cm of sanitizeCaptionMentions(req.body.captionMentions)) {
+          if (cm.entityType === 'user' && mongoose.Types.ObjectId.isValid(cm.entityId)) {
+            baseIds.add(cm.entityId);
+          }
+        }
       }
-      if (uniqueBaseIds.length > 0) {
-        patchOrClauses.push({ _id: { $in: uniqueBaseIds } });
+      if (Array.isArray(req.body.mediaTags)) {
+        for (const mt of sanitizeMediaTags(
+          req.body.mediaTags,
+          req.user!._id,
+          Math.max(0, (Array.isArray(post.mediaItems) ? post.mediaItems.length : 1) - 1)
+        )) {
+          if (mt.entityType === 'user' && mongoose.Types.ObjectId.isValid(mt.entityId)) {
+            baseIds.add(mt.entityId);
+          }
+        }
       }
-      const nextTagged = patchOrClauses.length
-        ? await User.find({
-            $or: patchOrClauses,
-            isActive: true,
-            _id: { $ne: post.authorUserId },
-          })
-            .select('_id')
-            .limit(20)
-            .lean()
-        : [];
-      post.taggedUserIds = nextTagged.map((u: any) => u._id);
+      const nextEligible = await resolveEligibleMentionUsers({
+        authorUserId: String(post.authorUserId),
+        handles: captionHandles,
+        explicitUserIds: Array.from(baseIds),
+        limit: 20,
+      });
+      const nextSet = new Set<string>(nextEligible.map((u) => String(u._id)));
+      newlyAddedMentions = nextEligible.filter((u) => !prevTaggedIds.has(String(u._id)));
+      removedMentionIds = Array.from(prevTaggedIds).filter((id) => !nextSet.has(id));
+      post.taggedUserIds = nextEligible.map((u) => u._id);
     }
     if (req.body.captionMentions !== undefined) {
       post.captionMentions = sanitizeCaptionMentions(req.body.captionMentions);
@@ -1381,6 +1506,9 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
     if (typeof req.body.showMediaTags === 'boolean') {
       post.showMediaTags = req.body.showMediaTags;
     }
+    if (typeof req.body.allowShareToStory === 'boolean') {
+      post.allowShareToStory = req.body.allowShareToStory;
+    }
 
     await post.save();
     if (req.body.mediaItems !== undefined) {
@@ -1389,7 +1517,29 @@ router.patch('/community/posts/:id', authenticate, async (req: AuthenticatedRequ
       );
     }
     const plain = post.toObject ? post.toObject() : post;
+    if (newlyAddedMentions.length > 0) {
+      void dispatchPostMentionDmAndNotify({
+        post: plain,
+        author: {
+          _id: req.user!._id,
+          name: req.user!.name,
+          username: (req.user as any).username || '',
+          avatarUrl: (req.user as any).avatarUrl || '',
+          isPrivateProfile: Boolean((req.user as any).isPrivateProfile),
+        },
+        mentionedUsers: newlyAddedMentions,
+      });
+    }
+    if (removedMentionIds.length > 0) {
+      void notifyContentAvailabilityChanged({
+        contentType: 'post',
+        contentId: postId,
+        status: 'mention_removed',
+        removedMentionUserIds: removedMentionIds,
+      });
+    }
     const [hydrated] = await hydratePosts([plain], String(req.user!._id));
+    emitCommunityEvent('community:post:updated', { postId, post: hydrated });
     res.json({ post: hydrated });
   } catch (err) {
     console.error('[Community] Update post error:', err);
@@ -1507,6 +1657,11 @@ router.delete('/community/posts/:id', authenticate, async (req: AuthenticatedReq
     }
 
     emitCommunityEvent('community:post:deleted', { postId });
+    void notifyContentAvailabilityChanged({
+      contentType: 'post',
+      contentId: postId,
+      status: 'deleted',
+    });
     res.json({ ok: true, id: postId });
   } catch (err) {
     console.error('[Community] Delete post error:', err);

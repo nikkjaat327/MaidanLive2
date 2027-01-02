@@ -81,7 +81,10 @@ import {
   CommunityPostCard,
   formatRelativeTime,
 } from '../../src/components/community/CommunityPostCard';
-import { HuddleStudioModal } from '../../src/components/community/HuddleStudioModal';
+import {
+  HuddleStudioModal,
+  type HuddleReshareSource,
+} from '../../src/components/community/HuddleStudioModal';
 import { PostStudioModal } from '../../src/components/community/PostStudioModal';
 import {
   ShareToChatModal,
@@ -143,6 +146,7 @@ export function UpdatesScreenContent() {
   const [viewerItemIdx, setViewerItemIdx] = useState(0);
   const [standaloneGroup, setStandaloneGroup] = useState<HuddleGroup | null>(null);
   const [createHuddleOpen, setCreateHuddleOpen] = useState(false);
+  const [postReshareSource, setPostReshareSource] = useState<HuddleReshareSource | null>(null);
   const [huddleMode, setHuddleMode] = useState<'text' | 'image' | 'video'>('text');
   const [huddleText, setHuddleText] = useState('');
   const [huddleBg, setHuddleBg] = useState('orange');
@@ -1560,6 +1564,40 @@ export function UpdatesScreenContent() {
               onToggleBookmark={(id) => void handleToggleBookmark(id)}
               onOpenComments={(p) => void openComments(p)}
               onShare={(p) => void handleShare(p)}
+              onShareToStory={(p) => {
+                if (!user) {
+                  showNotice('err', 'Please sign in to share posts to your story.');
+                  return;
+                }
+                void (async () => {
+                  try {
+                    const res = await communityApi.fetchPostReshareInfo(p.id);
+                    const src = res?.post;
+                    if (!src) {
+                      showNotice('err', 'This post is no longer available.');
+                      return;
+                    }
+                    setPostReshareSource({
+                      postId: src.id,
+                      mediaType: src.mediaType,
+                      mediaUrl: src.mediaUrl || '',
+                      thumbnailUrl: src.thumbnailUrl || '',
+                      caption: src.caption || '',
+                      sportType: src.sportType || '',
+                      creatorUserId: src.creatorUserId,
+                      creatorName: src.creatorName,
+                      creatorUsername: src.creatorUsername,
+                      creatorAvatarUrl: src.creatorAvatarUrl,
+                    });
+                    setCreateHuddleOpen(true);
+                  } catch (err) {
+                    showNotice(
+                      'err',
+                      extractApiError(err, 'Cannot share this post to your story.')
+                    );
+                  }
+                })();
+              }}
               onEdit={openEditPost}
               onDelete={(p) => setDeleteTarget(p)}
               onHide={(p) => {
@@ -1799,8 +1837,13 @@ export function UpdatesScreenContent() {
       {/* Multi-Step Huddle Studio (Select -> Edit -> Share) */}
       <HuddleStudioModal
         open={createHuddleOpen}
-        onClose={() => setCreateHuddleOpen(false)}
+        reshareSource={postReshareSource}
+        onClose={() => {
+          setCreateHuddleOpen(false);
+          setPostReshareSource(null);
+        }}
         onCreated={() => {
+          setPostReshareSource(null);
           void huddlesQuery.refetch();
           showNotice('ok', 'Huddle shared!');
         }}

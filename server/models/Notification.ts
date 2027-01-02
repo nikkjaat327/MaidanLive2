@@ -48,6 +48,11 @@ export type NotificationType =
   | 'POST_COMMENT'
   | 'COMMENT_REPLY'
   | 'USER_MENTION'
+  | 'STORY_MENTION'
+  | 'POST_MENTION'
+  | 'MATCH_HIGHLIGHT_MENTION'
+  | 'TEAM_UPDATE_MENTION'
+  | 'TOURNAMENT_UPDATE_MENTION'
   | 'FOLLOWED_USER_POST'
   | 'DIRECT_MESSAGE'
   | 'GROUP_INVITE'
@@ -139,6 +144,11 @@ const notificationSchema = new Schema<INotification>(
         'POST_COMMENT',
         'COMMENT_REPLY',
         'USER_MENTION',
+        'STORY_MENTION',
+        'POST_MENTION',
+        'MATCH_HIGHLIGHT_MENTION',
+        'TEAM_UPDATE_MENTION',
+        'TOURNAMENT_UPDATE_MENTION',
         'FOLLOWED_USER_POST',
         'DIRECT_MESSAGE',
         'GROUP_INVITE',

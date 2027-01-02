@@ -145,6 +145,16 @@ export interface IHuddle extends Document {
     creatorUsername?: string;
     creatorAvatarUrl?: string;
   } | null;
+  sharedFromPost?: {
+    postId?: mongoose.Types.ObjectId | null;
+    creatorUserId?: mongoose.Types.ObjectId | null;
+    creatorName?: string;
+    creatorUsername?: string;
+    creatorAvatarUrl?: string;
+    captionPreview?: string;
+    mediaPreviewUrl?: string;
+    mediaType?: 'image' | 'video' | 'text';
+  } | null;
   reshareTransform?: {
     scale: number;
     panX: number;
@@ -296,6 +306,16 @@ const huddleSchema = new Schema<IHuddle>(
       creatorName: { type: String, trim: true, default: '', maxlength: 120 },
       creatorUsername: { type: String, trim: true, default: '', maxlength: 60 },
       creatorAvatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+    },
+    sharedFromPost: {
+      postId: { type: Schema.Types.ObjectId, ref: 'SocialPost', default: null },
+      creatorUserId: { type: Schema.Types.ObjectId, ref: 'User', default: null },
+      creatorName: { type: String, trim: true, default: '', maxlength: 120 },
+      creatorUsername: { type: String, trim: true, default: '', maxlength: 60 },
+      creatorAvatarUrl: { type: String, trim: true, default: '', maxlength: 500 },
+      captionPreview: { type: String, trim: true, default: '', maxlength: 300 },
+      mediaPreviewUrl: { type: String, trim: true, default: '', maxlength: 500 },
+      mediaType: { type: String, enum: ['image', 'video', 'text'], default: 'text' },
     },
     reshareTransform: {
       scale: { type: Number, default: 1 },

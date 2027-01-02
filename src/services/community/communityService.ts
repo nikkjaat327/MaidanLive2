@@ -476,6 +476,27 @@ export const communityService = {
     return data;
   },
 
+  async fetchPostReshareInfo(postId: string): Promise<{
+    post: {
+      id: string;
+      mediaType: 'image' | 'video' | 'text';
+      mediaUrl: string;
+      thumbnailUrl: string;
+      caption: string;
+      sportType: string;
+      creatorUserId: string;
+      creatorName: string;
+      creatorUsername: string;
+      creatorAvatarUrl: string;
+      createdAt?: string;
+    };
+  }> {
+    const { data } = await customerApi.get(
+      `/community/posts/${encodeURIComponent(postId)}/reshare-info`
+    );
+    return data;
+  },
+
   async createHuddle(payload: {
     mediaType: 'image' | 'video' | 'text';
     mediaUrl?: string;
@@ -496,6 +517,7 @@ export const communityService = {
     linkedAcademyId?: string | null;
     sharedReelId?: string;
     sharedHuddleId?: string;
+    sharedPostId?: string;
     reshareTransform?: { scale: number; panX: number; panY: number } | null;
     mentionedUsers?: Array<{ id: string; kind?: 'user' | 'player'; isVisible?: boolean }>;
     showMentionedPeople?: boolean;
@@ -1810,6 +1832,9 @@ export type DirectMessageType =
   | 'audio'
   | 'shared_huddle'
   | 'huddle_mention'
+  | 'post_mention'
+  | 'story_reshare'
+  | 'post_share'
   | 'shared_post'
   | 'shared_reel'
   | 'shared_match'
@@ -1882,6 +1907,9 @@ export interface SharedHuddlePayload {
   mediaHeight?: number | null;
   aspectRatio?: string;
   expiresAt: string;
+  contentStatus?: 'available' | 'expired' | 'deleted' | 'mention_removed' | 'restricted';
+  canReshare?: boolean;
+  unavailableReason?: string;
 }
 
 export interface HuddleMentionPayload {
@@ -1905,6 +1933,33 @@ export interface HuddleMentionPayload {
   mentionedUserId?: string;
   mentionedUsername?: string;
   mentionedName?: string;
+  contentStatus?: 'available' | 'expired' | 'deleted' | 'mention_removed' | 'restricted';
+  canReshare?: boolean;
+  unavailableReason?: string;
+}
+
+export interface PostMentionPayload {
+  kind: 'post_mention';
+  postId: string;
+  originalPostId?: string;
+  originalCreatorId?: string;
+  authorUserId: string;
+  authorName: string;
+  authorUsername: string;
+  authorAvatarUrl: string;
+  mentionedUserId?: string;
+  mentionedUsername?: string;
+  mentionedName?: string;
+  category?: string;
+  caption: string;
+  mediaItems: Array<{ type: 'image' | 'video'; url: string; thumbnailUrl?: string }>;
+  mediaCount?: number;
+  thumbnailUrl?: string;
+  allowShareToStory?: boolean;
+  contentStatus?: 'available' | 'expired' | 'deleted' | 'mention_removed' | 'restricted';
+  canReshare?: boolean;
+  unavailableReason?: string;
+  createdAt?: string;
 }
 
 export interface SharedPostPayload {
@@ -1923,6 +1978,9 @@ export interface SharedPostPayload {
   likesCount: number;
   commentsCount: number;
   createdAt: string;
+  contentStatus?: 'available' | 'expired' | 'deleted' | 'mention_removed' | 'restricted';
+  canReshare?: boolean;
+  unavailableReason?: string;
 }
 
 export interface SharedReelPayload {

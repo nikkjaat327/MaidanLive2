@@ -1110,8 +1110,8 @@ export default function TeamDetailScreen() {
       <LineupEditorModal
         visible={lineupEditorOpen}
         teamId={teamId}
-        initialFormation={team.startingLineup?.formationLabel}
-        initialSlots={team.startingLineup?.slots || []}
+        initialFormation={team?.startingLineup?.formationLabel}
+        initialSlots={team?.startingLineup?.slots || []}
         squad={players}
         onClose={() => setLineupEditorOpen(false)}
         onSaved={() => {

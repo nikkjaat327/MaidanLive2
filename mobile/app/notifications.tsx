@@ -16,6 +16,7 @@ import {
 import { router, Stack } from 'expo-router';
 import {
   ArrowRight,
+  AtSign,
   BadgeCheck,
   Bell,
   BellRing,
@@ -41,7 +42,8 @@ import { useAuth } from '../src/context/AuthContext';
 import { useTheme, type ThemePalette } from '../src/context/ThemeContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { useToast } from '../src/context/ToastContext';
-import { extractApiError, getStoredToken } from '../src/api/client';
+import { extractApiError, getStoredToken, resolveApiMediaUrl } from '../src/api/client';
+import { CachedImage } from '../src/components/common/CachedImage';
 import { getSocketClient } from '../src/socket/client';
 import {
   classifyNotificationCategory,
@@ -327,11 +329,18 @@ function getNotificationVisual(
     };
   }
 
+  if (type.includes('MENTION')) {
+    return {
+      icon: AtSign,
+      bg: colors.brandSoft,
+      tint: colors.brand,
+    };
+  }
+
   if (
     cat === 'social' ||
     type.includes('COMMENT') ||
-    type.includes('REPLY') ||
-    type.includes('MENTION')
+    type.includes('REPLY')
   ) {
     return {
       icon: MessageCircle,
@@ -1228,9 +1237,44 @@ export default function NotificationsScreen() {
                 },
               ]}
             >
-              <View style={[styles.iconBadge, { backgroundColor: visual.bg }]}>
-                <Icon size={20} color={visual.tint} />
-              </View>
+              {(() => {
+                const actorAvatar = item.metadata?.actorAvatarUrl
+                  ? resolveApiMediaUrl(item.metadata.actorAvatarUrl)
+                  : '';
+                if (actorAvatar) {
+                  return (
+                    <View style={{ position: 'relative' }}>
+                      <CachedImage
+                        uri={actorAvatar}
+                        style={{ width: 42, height: 42, borderRadius: 21 }}
+                        contentFit="cover"
+                      />
+                      <View
+                        style={{
+                          position: 'absolute',
+                          right: -2,
+                          bottom: -2,
+                          width: 18,
+                          height: 18,
+                          borderRadius: 9,
+                          backgroundColor: colors.brand,
+                          borderWidth: 2,
+                          borderColor: colors.surface,
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Icon size={10} color={colors.white} />
+                      </View>
+                    </View>
+                  );
+                }
+                return (
+                  <View style={[styles.iconBadge, { backgroundColor: visual.bg }]}>
+                    <Icon size={20} color={visual.tint} />
+                  </View>
+                );
+              })()}
 
               <View style={styles.notifBody}>
                 <View style={styles.titleRow}>
@@ -1352,7 +1396,19 @@ export default function NotificationsScreen() {
               </View>
 
               <View style={styles.rowActions}>
-                {!isFollowReq ? (
+                {item.metadata?.thumbnailUrl ? (
+                  <CachedImage
+                    uri={resolveApiMediaUrl(item.metadata.thumbnailUrl)}
+                    style={{
+                      width: 44,
+                      height: 44,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                    }}
+                    contentFit="cover"
+                  />
+                ) : !isFollowReq ? (
                   <Pressable
                     onPress={(e) => {
                       e.stopPropagation();

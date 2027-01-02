@@ -35,6 +35,11 @@ function preferenceKeyForType(type: NotificationType): string {
     case 'COMMENT_REPLY':
       return 'socialComments';
     case 'USER_MENTION':
+    case 'STORY_MENTION':
+    case 'POST_MENTION':
+    case 'MATCH_HIGHLIGHT_MENTION':
+    case 'TEAM_UPDATE_MENTION':
+    case 'TOURNAMENT_UPDATE_MENTION':
       return 'socialMentions';
     case 'FOLLOWED_USER_POST':
       return 'followedUserPosts';

@@ -49,7 +49,7 @@ export interface AcademyReportCardItem {
 
 export const academyGrowthApi = {
   async getTrialSlots(academyId: string): Promise<{ slots: AcademyTrialSlotItem[]; canManage: boolean }> {
-    const client = getViewerApi();
+    const client = await getViewerApi();
     const { data } = await client.get<{ slots: AcademyTrialSlotItem[]; canManage: boolean }>(
       `/academies/${encodeURIComponent(academyId)}/trial-slots`
     );

@@ -113,6 +113,7 @@ import {
 
 export interface HuddleReshareSource {
   huddleId: string;
+  postId?: string;
   mediaType: 'image' | 'video' | 'text';
   mediaUrl: string;
   thumbnailUrl?: string;
@@ -2367,7 +2368,9 @@ export function CreateHuddleModal({
           : {}),
         ...(reshareSource
           ? {
-              sharedHuddleId: reshareSource.huddleId,
+              ...(reshareSource.postId
+                ? { sharedPostId: reshareSource.postId }
+                : { sharedHuddleId: reshareSource.huddleId }),
               reshareTransform: shouldReuseReshareMedia
                 ? { scale: baseTransform.scale, panX: baseTransform.panX, panY: baseTransform.panY }
                 : null,

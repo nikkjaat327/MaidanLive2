@@ -812,6 +812,21 @@ export function ShareContentModal({
         </div>
 
         {/* Bottom Platform Share Navbar */}
+        {payload.mode === 'post' && (
+          <div className="shrink-0 border-t border-slate-200 bg-white px-3 pt-2.5 pb-1">
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                window.location.href = `/updates?sharePost=${encodeURIComponent(payload.post.id)}`;
+              }}
+              className="w-full min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF6B00] to-[#EA580C] hover:brightness-105 text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-sm transition"
+            >
+              <Share2 className="w-3.5 h-3.5 shrink-0" />
+              <span>Share Post to Your Story</span>
+            </button>
+          </div>
+        )}
         <div className="shrink-0 border-t border-slate-200 bg-slate-50 px-3 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom,0px))] grid grid-cols-3 gap-2">
           <a
             href={`https://wa.me/?text=${encodeURIComponent(shareTextWithUrl)}`}

@@ -23,6 +23,11 @@ import { sanitizeText } from '../utils/sanitize.ts';
 import { recordActivity } from '../utils/audit.ts';
 import { emitCommunityEvent, emitStreamEvent } from '../socket/index.ts';
 import { hydratePosts } from './communityRoutes.ts';
+import {
+  dispatchMatchHighlightMentions,
+  extractMentionHandles,
+  resolveEligibleMentionUsers,
+} from '../utils/unifiedMentions.ts';
 import { isStreamVisibleToPublic } from '../utils/streamVisibility.ts';
 
 const router = Router();
@@ -98,17 +103,35 @@ router.post(
         return;
       }
 
+      const descClean = sanitizeText(req.body.description, 300);
+      const explicitMentionIds = Array.isArray(req.body.mentionedUserIds)
+        ? req.body.mentionedUserIds.map((m: any) => String(m || '').trim())
+        : [];
+      const resolvedMentions = await resolveEligibleMentionUsers({
+        authorUserId: String(req.user!._id),
+        handles: extractMentionHandles(descClean),
+        explicitUserIds: explicitMentionIds,
+        limit: 15,
+      });
+
       const highlight = await MatchHighlight.create({
         liveStreamId: stream._id,
         eventType,
         videoTimestampSeconds: Math.floor(seconds),
-        description: sanitizeText(req.body.description, 300),
+        description: descClean,
         teamSide: req.body.teamSide === 'A' || req.body.teamSide === 'B' ? req.body.teamSide : '',
         playerId:
           req.body.playerId && mongoose.Types.ObjectId.isValid(req.body.playerId)
             ? req.body.playerId
             : null,
         playerName: sanitizeText(req.body.playerName, 120),
+        mentionedUserIds: resolvedMentions.map((m) => m._id),
+        mentionedUsers: resolvedMentions.map((m) => ({
+          userId: String(m._id),
+          name: m.name,
+          username: m.username,
+          avatarUrl: m.avatarUrl,
+        })),
         createdBy: req.user!._id,
         updatedBy: req.user!._id,
         auditTrail: [
@@ -121,6 +144,15 @@ router.post(
           },
         ],
       });
+
+      if (resolvedMentions.length > 0) {
+        void dispatchMatchHighlightMentions({
+          highlight,
+          stream,
+          actor: req.user!,
+          mentionedUsers: resolvedMentions,
+        });
+      }
 
       const payload = { ...highlight.toObject(), id: highlight._id.toString() };
       await recordActivity(
@@ -183,6 +215,32 @@ router.patch(
         highlight.teamSide = req.body.teamSide;
       }
 
+      const prevMentionIds = new Set<string>(
+        Array.isArray(highlight.mentionedUserIds)
+          ? highlight.mentionedUserIds.map((id: any) => String(id))
+          : []
+      );
+      let newHighlightMentions: Array<{ _id: any; name: string; username: string; avatarUrl: string }> = [];
+      if (req.body.description !== undefined || req.body.mentionedUserIds !== undefined) {
+        const nextExplicit = Array.isArray(req.body.mentionedUserIds)
+          ? req.body.mentionedUserIds.map((m: any) => String(m || '').trim())
+          : Array.from(prevMentionIds);
+        const resolvedNext = await resolveEligibleMentionUsers({
+          authorUserId: String(req.user!._id),
+          handles: extractMentionHandles(highlight.description || ''),
+          explicitUserIds: nextExplicit,
+          limit: 15,
+        });
+        newHighlightMentions = resolvedNext.filter((u) => !prevMentionIds.has(String(u._id)));
+        highlight.mentionedUserIds = resolvedNext.map((u) => u._id);
+        highlight.mentionedUsers = resolvedNext.map((u) => ({
+          userId: String(u._id),
+          name: u.name,
+          username: u.username,
+          avatarUrl: u.avatarUrl,
+        }));
+      }
+
       highlight.updatedBy = req.user!._id as mongoose.Types.ObjectId;
       highlight.auditTrail.push({
         action: 'UPDATED',
@@ -192,6 +250,18 @@ router.patch(
         note: `${highlight.eventType} @ ${highlight.videoTimestampSeconds}s`,
       });
       await highlight.save();
+
+      if (newHighlightMentions.length > 0) {
+        const streamDoc: any = await LiveStream.findById(streamId)
+          .select('thumbnailUrl bannerUrl')
+          .lean();
+        void dispatchMatchHighlightMentions({
+          highlight,
+          stream: streamDoc || { _id: streamId },
+          actor: req.user!,
+          mentionedUsers: newHighlightMentions,
+        });
+      }
 
       const payload = { ...highlight.toObject(), id: highlight._id.toString() };
       await recordActivity(

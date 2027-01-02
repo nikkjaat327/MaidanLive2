@@ -61,6 +61,7 @@ export interface LiveStreamData {
   replayInput?: string;
   thumbnailUrl?: string;
   replayThumbnailUrl?: string;
+  dataSaverUrl?: string;
   replayAvailable?: boolean;
   replayPublished?: boolean;
   chatEnabled?: boolean;

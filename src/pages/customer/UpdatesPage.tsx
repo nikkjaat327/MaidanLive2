@@ -27,7 +27,10 @@ import {
   retainCommunityRoom,
 } from "../../services/socket/socketClient.ts";
 import { HuddleStrip } from "../../components/community/HuddleStrip.tsx";
-import { CreateHuddleModal } from "../../components/community/CreateHuddleModal.tsx";
+import {
+  CreateHuddleModal,
+  type HuddleReshareSource,
+} from "../../components/community/CreateHuddleModal.tsx";
 import { HuddleViewerModal } from "../../components/community/HuddleViewerModal.tsx";
 import { PostCard } from "../../components/community/PostCard.tsx";
 import { CreatePostModal } from "../../components/community/CreatePostModal.tsx";
@@ -505,6 +508,51 @@ export function UpdatesPage() {
     searchParams,
     setSearchParams,
   ]);
+
+  const [postReshareSource, setPostReshareSource] =
+    useState<HuddleReshareSource | null>(null);
+  const deepLinkSharePostId = searchParams.get("sharePost");
+  useEffect(() => {
+    if (!deepLinkSharePostId || !isLoggedIn) return;
+    let cancelled = false;
+    const next = new URLSearchParams(searchParams);
+    next.delete("sharePost");
+    setSearchParams(next, { replace: true });
+    communityService
+      .fetchPostReshareInfo(deepLinkSharePostId)
+      .then((res) => {
+        if (cancelled || !res?.post) return;
+        const p = res.post;
+        setPostReshareSource({
+          huddleId: `post:${p.id}`,
+          postId: p.id,
+          mediaType: p.mediaType,
+          mediaUrl: p.mediaUrl || p.thumbnailUrl || "",
+          thumbnailUrl: p.thumbnailUrl || "",
+          textCard:
+            p.mediaType === "text"
+              ? { text: p.caption || "Shared post", bgStyle: "ember" }
+              : null,
+          sportType: p.sportType || "",
+          creatorUserId: p.creatorUserId,
+          creatorName: p.creatorName,
+          creatorUsername: p.creatorUsername,
+          creatorAvatarUrl: p.creatorAvatarUrl,
+        });
+        setCreateHuddleOpen(true);
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          showToast(
+            err?.response?.data?.message ||
+              "This post cannot be shared to your story.",
+          );
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [deepLinkSharePostId, isLoggedIn, searchParams, setSearchParams]);
 
   // Listen for + composer chooser events from mobile bottom bar
   useEffect(() => {
@@ -1556,7 +1604,11 @@ export function UpdatesPage() {
 
       <CreateHuddleModal
         open={createHuddleOpen}
-        onClose={() => setCreateHuddleOpen(false)}
+        reshareSource={postReshareSource}
+        onClose={() => {
+          setCreateHuddleOpen(false);
+          setPostReshareSource(null);
+        }}
         onCreated={handleHuddleCreated}
       />
 

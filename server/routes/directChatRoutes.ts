@@ -40,6 +40,7 @@ import {
   deleteStoredCommunityMedia,
   deriveServerVideoThumbnailUrl,
 } from '../services/communityMediaStorage.ts';
+import { hydrateDmMessagesAvailability } from '../utils/unifiedMentions.ts';
 
 const router = Router();
 
@@ -181,9 +182,15 @@ function messageSummaryLabel(msg: { messageType?: string; text?: string }, forRe
     case 'audio':
       return forReply ? 'Voice note' : 'Sent a voice note';
     case 'shared_huddle':
-      return 'Shared a Huddle';
+      return 'Shared a story';
     case 'huddle_mention':
-      return 'Mentioned you in their Huddle';
+      return 'Mentioned you in their story';
+    case 'post_mention':
+      return 'Mentioned you in a post';
+    case 'story_reshare':
+      return 'Reshared a story';
+    case 'post_share':
+      return 'Shared a post';
     case 'shared_post':
       return 'Shared a post';
     case 'shared_reel':
@@ -2229,21 +2236,24 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
       );
     }
 
+    const serializedMessages = messages.map((m) => {
+      if (String(m.senderUserId) !== meId && (!m.deliveredAt || !m.deliveredByUser?.[meId])) {
+        return serializeMessage(
+          {
+            ...m,
+            deliveredAt: m.deliveredAt || now,
+            deliveredByUser: { ...(m.deliveredByUser || {}), [meId]: m.deliveredByUser?.[meId] || nowIso },
+          },
+          convUserMap
+        );
+      }
+      return serializeMessage(m, convUserMap);
+    });
+    const hydratedMessages = await hydrateDmMessagesAvailability(serializedMessages, meId);
+
     res.json({
       conversation: serializeConversation(conv, meId, convUserMap, true),
-      messages: messages.map((m) => {
-        if (String(m.senderUserId) !== meId && (!m.deliveredAt || !m.deliveredByUser?.[meId])) {
-          return serializeMessage(
-            {
-              ...m,
-              deliveredAt: m.deliveredAt || now,
-              deliveredByUser: { ...(m.deliveredByUser || {}), [meId]: m.deliveredByUser?.[meId] || nowIso },
-            },
-            convUserMap
-          );
-        }
-        return serializeMessage(m, convUserMap);
-      }),
+      messages: hydratedMessages,
     });
   } catch (err) {
     console.error('[DirectChat] Messages list error:', err);
@@ -2253,7 +2263,9 @@ router.get('/messages/conversations/:id/messages', authenticate, async (req: Aut
 
 type ShareableCardMessageType =
   | 'shared_huddle'
+  | 'story_reshare'
   | 'shared_post'
+  | 'post_share'
   | 'shared_reel'
   | 'shared_match'
   | 'shared_tournament'
@@ -2270,7 +2282,7 @@ async function buildVerifiedSharedPayload(
     return { ok: false, status: 400, message: 'Shared content reference is required.' };
   }
 
-  if (messageType === 'shared_huddle') {
+  if (messageType === 'shared_huddle' || messageType === 'story_reshare') {
     const huddleId = String(rawPayload.huddleId || '').trim();
     if (!mongoose.Types.ObjectId.isValid(huddleId)) {
       return { ok: false, status: 400, message: 'Valid Huddle ID is required.' };
@@ -2337,7 +2349,7 @@ async function buildVerifiedSharedPayload(
     };
   }
 
-  if (messageType === 'shared_post') {
+  if (messageType === 'shared_post' || messageType === 'post_share') {
     const postId = String(rawPayload.postId || '').trim();
     if (!mongoose.Types.ObjectId.isValid(postId)) {
       return { ok: false, status: 400, message: 'Valid post ID is required.' };
@@ -2689,7 +2701,9 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       'video',
       'audio',
       'shared_huddle',
+      'story_reshare',
       'shared_post',
+      'post_share',
       'shared_reel',
       'shared_match',
       'shared_tournament',
@@ -2712,7 +2726,9 @@ router.post('/messages/conversations/:id/messages', authenticate, async (req: Au
       messageType === 'image' || messageType === 'video' || messageType === 'audio';
     const isSharedType =
       messageType === 'shared_huddle' ||
+      messageType === 'story_reshare' ||
       messageType === 'shared_post' ||
+      messageType === 'post_share' ||
       messageType === 'shared_reel' ||
       messageType === 'shared_match' ||
       messageType === 'shared_tournament' ||

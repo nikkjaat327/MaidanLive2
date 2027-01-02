@@ -1227,6 +1227,77 @@ export function MessagesPage() {
       loadConversations();
     };
 
+    const onAvailabilityChanged = (payload: {
+      contentType?: 'story' | 'post';
+      contentId?: string;
+      status?: 'available' | 'expired' | 'deleted' | 'mention_removed' | 'restricted';
+      removedMentionUserIds?: string[];
+    }) => {
+      if (!payload?.contentId || !payload?.status) return;
+      const myId = customerUser?.id || '';
+      setMessages((prev) =>
+        prev.map((msg) => {
+          const sp = msg.sharedPayload as Record<string, any> | null | undefined;
+          if (!sp) return msg;
+          if (
+            payload.contentType === 'post' &&
+            String(sp.postId || '') === payload.contentId &&
+            (msg.messageType === 'post_mention' ||
+              msg.messageType === 'shared_post' ||
+              msg.messageType === 'post_share')
+          ) {
+            if (
+              payload.status === 'mention_removed' &&
+              msg.messageType === 'post_mention' &&
+              Array.isArray(payload.removedMentionUserIds) &&
+              !payload.removedMentionUserIds.includes(myId)
+            ) {
+              return msg;
+            }
+            const hideMedia = payload.status === 'deleted' || payload.status === 'restricted';
+            return {
+              ...msg,
+              sharedPayload: {
+                ...sp,
+                contentStatus: payload.status,
+                canReshare: false,
+                unavailableReason:
+                  payload.status === 'deleted'
+                    ? 'This post is no longer available.'
+                    : payload.status === 'mention_removed'
+                      ? 'Mention was removed from this post.'
+                      : 'This post is unavailable.',
+                ...(hideMedia ? { mediaItems: [], thumbnailUrl: '', caption: '' } : {}),
+              },
+            };
+          }
+          if (
+            payload.contentType === 'story' &&
+            String(sp.huddleId || '') === payload.contentId &&
+            (msg.messageType === 'huddle_mention' ||
+              msg.messageType === 'shared_huddle' ||
+              msg.messageType === 'story_reshare')
+          ) {
+            return {
+              ...msg,
+              sharedPayload: {
+                ...sp,
+                contentStatus: payload.status,
+                canReshare: false,
+                mediaUrl: '',
+                thumbnailUrl: '',
+                unavailableReason:
+                  payload.status === 'expired'
+                    ? 'This story has expired.'
+                    : 'This story is no longer available.',
+              },
+            };
+          }
+          return msg;
+        })
+      );
+    };
+
     socket.on('dm:message', onDmMessage);
     socket.on('dm:message-deleted', onDmDeleted);
     socket.on('dm:message-reacted', onDmReacted);
@@ -1237,6 +1308,7 @@ export function MessagesPage() {
     socket.on('dm:group-invite', onGroupInvite);
     socket.on('dm:request', onDmRequest);
     socket.on('dm:group-removed', onGroupRemoved);
+    socket.on('content:availability_changed', onAvailabilityChanged);
 
     return () => {
       document.removeEventListener('visibilitychange', onVisibilityForPresence);
@@ -1253,6 +1325,7 @@ export function MessagesPage() {
       socket.off('dm:typing', onDmTyping);
       socket.off('dm:seen', onDmSeen);
       socket.off('dm:presence', onPresence);
+      socket.off('content:availability_changed', onAvailabilityChanged);
       socket.off('dm:group-updated', onGroupUpdated);
       socket.off('dm:group-invite', onGroupInvite);
       socket.off('dm:request', onDmRequest);
@@ -3784,15 +3857,21 @@ export function MessagesPage() {
                       const reactions = m.reactions || [];
                       const swipeDx = swipeReplyOffset?.id === m.id ? swipeReplyOffset.dx : 0;
                       const huddlePayload =
-                        m.messageType === 'shared_huddle' && m.sharedPayload
+                        (m.messageType === 'shared_huddle' || m.messageType === 'story_reshare') &&
+                        m.sharedPayload
                           ? (m.sharedPayload as SharedHuddlePayload)
                           : null;
                       const huddleMentionPayload =
                         m.messageType === 'huddle_mention' && m.sharedPayload
                           ? (m.sharedPayload as HuddleMentionPayload)
                           : null;
+                      const postMentionPayload =
+                        m.messageType === 'post_mention' && m.sharedPayload
+                          ? (m.sharedPayload as Record<string, any>)
+                          : null;
                       const postPayload =
-                        m.messageType === 'shared_post' && m.sharedPayload
+                        (m.messageType === 'shared_post' || m.messageType === 'post_share') &&
+                        m.sharedPayload
                           ? (m.sharedPayload as SharedPostPayload)
                           : null;
                       const reelPayload =
@@ -4167,10 +4246,17 @@ export function MessagesPage() {
                               ? targetMentionHandle
                               : `@${targetMentionHandle}`;
                             const isLoadingReshare = loadingReshareHuddleId === huddleMentionPayload.huddleId;
+                            const mentionUnavailable =
+                              isExpiredMention ||
+                              huddleMentionPayload.contentStatus === 'deleted' ||
+                              huddleMentionPayload.contentStatus === 'expired' ||
+                              huddleMentionPayload.contentStatus === 'restricted';
+                            const canReshareStory =
+                              !mentionUnavailable && huddleMentionPayload.canReshare !== false;
                             return (
-                              <div className="p-3 w-[236px] sm:w-[260px] space-y-2.5">
+                              <div className="p-3 w-[236px] sm:w-[260px] space-y-2.5 border-l-[3px] border-[#FF6B00] rounded-l-sm">
                                 <div className="flex items-start gap-2.5">
-                                  <span className="w-7 h-7 rounded-full bg-[#FF6B00] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                                  <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
                                     <AtSign className="w-4 h-4 stroke-[2.6]" />
                                   </span>
                                   <p
@@ -4184,14 +4270,14 @@ export function MessagesPage() {
                                         <span className="font-extrabold text-[#FF6B00]">
                                           {formattedTargetHandle}
                                         </span>{' '}
-                                        in your Huddle
+                                        in your story
                                       </>
                                     ) : (
                                       <>
                                         <span className="font-extrabold text-[#FF6B00]">
                                           {formattedMentionHandle}
                                         </span>{' '}
-                                        mentioned you in their Huddle
+                                        mentioned you in their story
                                       </>
                                     )}
                                   </p>
@@ -4200,14 +4286,26 @@ export function MessagesPage() {
                                 <div className="flex justify-center">
                                   <button
                                     type="button"
+                                    disabled={mentionUnavailable}
                                     onClick={() => {
-                                      if (suppressNextClickRef.current) return;
+                                      if (mentionUnavailable || suppressNextClickRef.current) return;
                                       openSharedHuddle(huddleMentionPayload.huddleId);
                                     }}
-                                    aria-label="Preview mentioned Huddle"
-                                    className={`relative block overflow-hidden rounded-2xl bg-slate-950 text-left group shadow-md ring-1 ring-white/15 cursor-pointer ${mentionSizeClass}`}
+                                    aria-label="Preview mentioned story"
+                                    className={`relative block overflow-hidden rounded-2xl bg-slate-950 text-left group shadow-md ring-1 ring-white/15 ${
+                                      mentionUnavailable ? 'opacity-80 cursor-not-allowed' : 'cursor-pointer'
+                                    } ${mentionSizeClass}`}
                                   >
-                                    {huddleMentionPayload.mediaType === 'text' ? (
+                                    {mentionUnavailable ? (
+                                      <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-slate-900 text-slate-300 gap-1.5">
+                                        <span className="text-[11px] font-bold text-white/90">
+                                          {huddleMentionPayload.unavailableReason ||
+                                            (isExpiredMention
+                                              ? 'This story has expired.'
+                                              : 'This story is no longer available.')}
+                                        </span>
+                                      </div>
+                                    ) : huddleMentionPayload.mediaType === 'text' ? (
                                       <div
                                         className={`w-full h-full flex items-center justify-center p-4 text-center text-white ${
                                           HUDDLE_CARD_BG_MAP[huddleMentionPayload.textCard?.bgStyle || 'ember'] ||
@@ -4215,7 +4313,7 @@ export function MessagesPage() {
                                         }`}
                                       >
                                         <p className="font-display text-sm font-bold leading-snug line-clamp-5 break-words">
-                                          {huddleMentionPayload.textCard?.text || huddleMentionPayload.caption || 'Huddle'}
+                                          {huddleMentionPayload.textCard?.text || huddleMentionPayload.caption || 'Story'}
                                         </p>
                                       </div>
                                     ) : huddleMentionPayload.mediaType === 'video' ? (
@@ -4223,7 +4321,7 @@ export function MessagesPage() {
                                         <VideoThumbnail
                                           videoUrl={huddleMentionPayload.mediaUrl}
                                           thumbnailUrl={huddleMentionPayload.thumbnailUrl}
-                                          alt={huddleMentionPayload.authorName || 'Huddle video'}
+                                          alt={huddleMentionPayload.authorName || 'Story video'}
                                           maxWidth={480}
                                           className="w-full h-full"
                                           imgClassName="w-full h-full object-cover group-hover:scale-[1.02] transition-transform"
@@ -4237,7 +4335,7 @@ export function MessagesPage() {
                                     ) : (
                                       <AppImage
                                         src={huddleMentionPayload.mediaUrl || huddleMentionPayload.thumbnailUrl}
-                                        alt={huddleMentionPayload.authorName || 'Mentioned Huddle'}
+                                        alt={huddleMentionPayload.authorName || 'Mentioned story'}
                                         variant="post"
                                         maxWidth={540}
                                         showRetryButton
@@ -4249,29 +4347,31 @@ export function MessagesPage() {
                                       />
                                     )}
 
-                                    <div className="absolute top-0 inset-x-0 p-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center gap-1.5 text-white">
-                                      <AppImage
-                                        src={huddleMentionPayload.authorAvatarUrl}
-                                        alt={huddleMentionPayload.authorName || 'User'}
-                                        name={huddleMentionPayload.authorName || 'User'}
-                                        variant="avatar"
-                                        maxWidth={80}
-                                        className="w-5 h-5 rounded-full border border-white/40 text-[9px] font-bold shrink-0"
-                                      />
-                                      <span className="text-[10px] font-bold truncate">
-                                        {huddleMentionPayload.authorUsername || huddleMentionPayload.authorName}
-                                      </span>
-                                      {mentionTimeLabel && (
-                                        <span className="text-[10px] text-white/75 font-medium shrink-0">
-                                          {mentionTimeLabel}
+                                    {!mentionUnavailable && (
+                                      <div className="absolute top-0 inset-x-0 p-2 bg-gradient-to-b from-black/75 via-black/35 to-transparent flex items-center gap-1.5 text-white">
+                                        <AppImage
+                                          src={huddleMentionPayload.authorAvatarUrl}
+                                          alt={huddleMentionPayload.authorName || 'User'}
+                                          name={huddleMentionPayload.authorName || 'User'}
+                                          variant="avatar"
+                                          maxWidth={80}
+                                          className="w-5 h-5 rounded-full border border-white/40 text-[9px] font-bold shrink-0"
+                                        />
+                                        <span className="text-[10px] font-bold truncate">
+                                          {huddleMentionPayload.authorUsername || huddleMentionPayload.authorName}
                                         </span>
-                                      )}
-                                    </div>
+                                        {mentionTimeLabel && (
+                                          <span className="text-[10px] text-white/75 font-medium shrink-0">
+                                            {mentionTimeLabel}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
 
-                                    {isExpiredMention && (
-                                      <div className="absolute inset-0 bg-black/60 flex items-center justify-center p-2 text-center">
-                                        <span className="text-[11px] font-bold text-white/90">
-                                          Huddle expired
+                                    {!mentionUnavailable && !isMentionSender && (
+                                      <div className="absolute inset-x-0 bottom-7 flex justify-center pointer-events-none px-2">
+                                        <span className="px-2.5 py-1 rounded-full bg-black/70 backdrop-blur-xs text-white text-[10px] font-bold truncate max-w-full">
+                                          {formattedTargetHandle}
                                         </span>
                                       </div>
                                     )}
@@ -4287,28 +4387,206 @@ export function MessagesPage() {
                                 {!isMentionSender && (
                                   <button
                                     type="button"
-                                    disabled={isLoadingReshare}
+                                    disabled={isLoadingReshare || !canReshareStory}
                                     onClick={(e) => {
                                       e.stopPropagation();
-                                      if (suppressNextClickRef.current) return;
+                                      if (!canReshareStory || suppressNextClickRef.current) return;
                                       handleAddMentionToHuddle(huddleMentionPayload.huddleId);
                                     }}
-                                    className="w-full py-2.5 px-4 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] active:scale-[0.98] disabled:opacity-65 text-white text-[12.5px] font-extrabold shadow-[0_6px_18px_rgba(255,107,0,0.34)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
+                                    className="w-full py-2.5 px-4 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] active:scale-[0.98] disabled:bg-slate-700 disabled:text-slate-300 disabled:opacity-75 disabled:cursor-not-allowed text-white text-[12.5px] font-extrabold shadow-[0_6px_18px_rgba(255,107,0,0.28)] inline-flex items-center justify-center gap-2 transition cursor-pointer"
                                   >
                                     {isLoadingReshare ? (
                                       <Loader2 className="w-4 h-4 animate-spin" />
                                     ) : (
                                       <CopyPlus className="w-4 h-4" />
                                     )}
-                                    <span>Add to your Huddle</span>
+                                    <span>
+                                      {canReshareStory
+                                        ? 'Add to your story'
+                                        : mentionUnavailable
+                                          ? 'Story unavailable'
+                                          : 'Resharing disabled'}
+                                    </span>
                                   </button>
                                 )}
                               </div>
                             );
                           })()}
 
-                          {/* Interactive Shared Post Card (Instagram DM style, NO link below) */}
+                          {/* Interactive Post Mention Card (Instagram DM style, MAXVIU dark navy + orange) */}
+                          {postMentionPayload && (() => {
+                            const pmStatus = String(postMentionPayload.contentStatus || 'available');
+                            const pmUnavailable =
+                              pmStatus === 'deleted' || pmStatus === 'restricted';
+                            const pmMentionRemoved = pmStatus === 'mention_removed';
+                            const pmHandle = postMentionPayload.authorUsername
+                              ? `@${postMentionPayload.authorUsername}`
+                              : postMentionPayload.authorName || 'Someone';
+                            const pmTargetHandle =
+                              postMentionPayload.mentionedUsername ||
+                              postMentionPayload.mentionedName ||
+                              activeConv?.peer?.username ||
+                              activeConv?.peer?.name ||
+                              'you';
+                            const pmLead =
+                              Array.isArray(postMentionPayload.mediaItems) &&
+                              postMentionPayload.mediaItems.length > 0
+                                ? postMentionPayload.mediaItems[0]
+                                : null;
+                            const pmIsSender =
+                              isMine || postMentionPayload.authorUserId === customerUser?.id;
+                            const pmMediaCount =
+                              Number(postMentionPayload.mediaCount || 0) ||
+                              (Array.isArray(postMentionPayload.mediaItems)
+                                ? postMentionPayload.mediaItems.length
+                                : 0);
+
+                            return (
+                              <div className="p-3 w-[238px] sm:w-[264px] space-y-2.5 border-l-[3px] border-[#FF6B00] rounded-l-sm">
+                                <div className="flex items-start gap-2.5">
+                                  <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#FF8A1F] to-[#EA580C] text-white flex items-center justify-center shrink-0 mt-0.5 shadow-sm">
+                                    <AtSign className="w-4 h-4 stroke-[2.6]" />
+                                  </span>
+                                  <p
+                                    className={`text-[12.5px] leading-snug font-semibold ${
+                                      isMine || isDarkArena ? 'text-slate-100' : 'text-slate-800'
+                                    }`}
+                                  >
+                                    {pmIsSender ? (
+                                      <>
+                                        You mentioned{' '}
+                                        <span className="font-extrabold text-[#FF6B00]">
+                                          @{String(pmTargetHandle).replace(/^@/, '')}
+                                        </span>{' '}
+                                        in a post
+                                      </>
+                                    ) : (
+                                      <>
+                                        <span className="font-extrabold text-[#FF6B00]">
+                                          {pmHandle}
+                                        </span>{' '}
+                                        mentioned you in a post
+                                      </>
+                                    )}
+                                  </p>
+                                </div>
+
+                                {pmUnavailable ? (
+                                  <div className="rounded-xl bg-slate-900/90 border border-white/10 p-4 text-center space-y-1">
+                                    <p className="text-xs font-bold text-white">
+                                      {postMentionPayload.unavailableReason ||
+                                        'This post is no longer available.'}
+                                    </p>
+                                    <p className="text-[11px] text-slate-400">
+                                      Message history preserved.
+                                    </p>
+                                  </div>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      if (suppressNextClickRef.current) return;
+                                      if (postMentionPayload.postId) {
+                                        setViewingPostId(postMentionPayload.postId);
+                                      }
+                                    }}
+                                    className={`w-full text-left overflow-hidden rounded-2xl border transition ${
+                                      isMine || isDarkArena
+                                        ? 'bg-slate-900/90 border-white/10 text-white'
+                                        : 'bg-slate-50 border-slate-200 text-slate-900'
+                                    }`}
+                                  >
+                                    <div className="px-2.5 py-2 flex items-center gap-2 border-b border-white/10">
+                                      <AppImage
+                                        src={postMentionPayload.authorAvatarUrl}
+                                        alt={postMentionPayload.authorName || 'Athlete'}
+                                        name={postMentionPayload.authorName || 'Athlete'}
+                                        variant="avatar"
+                                        maxWidth={80}
+                                        className="w-6 h-6 rounded-full text-[10px] font-bold shrink-0"
+                                      />
+                                      <span className="text-xs font-bold truncate">
+                                        {pmHandle}
+                                      </span>
+                                    </div>
+
+                                    {pmLead && (
+                                      <div className="relative w-full aspect-[4/3] bg-slate-950 overflow-hidden">
+                                        {pmLead.type === 'video' ? (
+                                          <VideoThumbnail
+                                            videoUrl={pmLead.url}
+                                            thumbnailUrl={pmLead.thumbnailUrl}
+                                            alt="Mentioned post video"
+                                            maxWidth={480}
+                                            className="w-full h-full"
+                                            imgClassName="w-full h-full object-cover"
+                                          />
+                                        ) : (
+                                          <AppImage
+                                            src={pmLead.url || postMentionPayload.thumbnailUrl}
+                                            alt="Mentioned post"
+                                            variant="post"
+                                            maxWidth={480}
+                                            className="w-full h-full"
+                                            imgClassName="w-full h-full object-cover"
+                                          />
+                                        )}
+                                        {pmMediaCount > 1 && (
+                                          <span className="absolute top-2 right-2 px-1.5 py-0.5 rounded bg-black/65 text-white text-[10px] font-bold">
+                                            1/{pmMediaCount}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
+
+                                    <div className="px-2.5 py-2 space-y-1">
+                                      {postMentionPayload.caption && (
+                                        <p className="text-xs leading-snug line-clamp-2">
+                                          <span className="font-bold mr-1">
+                                            {postMentionPayload.authorUsername || postMentionPayload.authorName}
+                                          </span>
+                                          {postMentionPayload.caption}
+                                        </p>
+                                      )}
+                                      <p className="text-[11px] text-slate-400">
+                                        {pmMentionRemoved
+                                          ? 'Mention was removed from this post'
+                                          : `With @${String(pmTargetHandle).replace(/^@/, '')}`}
+                                      </p>
+                                    </div>
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  disabled={pmUnavailable}
+                                  onClick={() => {
+                                    if (pmUnavailable || suppressNextClickRef.current) return;
+                                    if (postMentionPayload.postId) {
+                                      navigate(`/updates/${encodeURIComponent(postMentionPayload.postId)}`);
+                                    }
+                                  }}
+                                  className="w-full py-2 px-4 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] disabled:bg-slate-700 disabled:text-slate-300 disabled:opacity-75 disabled:cursor-not-allowed text-white text-[12px] font-extrabold inline-flex items-center justify-center gap-1.5 transition cursor-pointer"
+                                >
+                                  <span>{pmUnavailable ? 'Unavailable' : 'View Post'}</span>
+                                </button>
+                              </div>
+                            );
+                          })()}
+
+                          {/* Interactive Shared Post Card (Instagram DM style, live unavailable fallback) */}
                           {postPayload && (
+                            postPayload.contentStatus === 'deleted' ||
+                            postPayload.contentStatus === 'restricted' ? (
+                              <div className="w-[228px] sm:w-[254px] p-4 rounded-xl bg-slate-900/90 border border-white/10 text-center space-y-1">
+                                <p className="text-xs font-bold text-white">
+                                  {postPayload.unavailableReason || 'This post is no longer available.'}
+                                </p>
+                                <p className="text-[11px] text-slate-400">
+                                  Message history preserved.
+                                </p>
+                              </div>
+                            ) : (
                             <button
                               type="button"
                               onClick={() => {
@@ -4408,6 +4686,7 @@ export function MessagesPage() {
                                 </div>
                               </div>
                             </button>
+                            )
                           )}
 
                           {/* Interactive Shared Skill Card (9:16 Thumbnail Preview) */}
@@ -4868,7 +5147,7 @@ export function MessagesPage() {
                                 )}
                             </div>
                           )}
-                          {m.text && !huddleMentionPayload && (
+                          {m.text && !huddleMentionPayload && !postMentionPayload && (
                             <p className={`px-3.5 ${isGroupMsg && !isMine && isFirstInGroup ? 'pt-1 pb-1' : 'pt-2.5 pb-1'} text-[15px] leading-snug font-medium whitespace-pre-wrap break-words`}>
                               {m.text}
                             </p>

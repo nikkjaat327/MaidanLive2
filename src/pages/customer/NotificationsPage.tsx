@@ -62,6 +62,10 @@ function classifyNotificationCategory(n: NotificationData): Exclude<Notification
   const entity = String(n.entityType || '').toUpperCase();
   const text = `${n.title || ''} ${n.message || ''}`.toLowerCase();
 
+  if (type.includes('MENTION')) {
+    return 'social';
+  }
+
   if (
     type.includes('TOURNAMENT') ||
     type.includes('ROSTER_') ||
@@ -1022,10 +1026,14 @@ export function NotificationsPage() {
               const followReqStatus = isFollowReq ? getFollowRequestStatus(n) : 'PENDING';
               const notifId = getNotificationId(n);
               const busyAction = followActionBusy[notifId];
-              const requesterAvatar = n.metadata?.requesterAvatarUrl || '';
-              const requesterName = n.metadata?.requesterName || '';
-              const requesterUsername = n.metadata?.requesterUsername || '';
+              const requesterAvatar =
+                n.metadata?.requesterAvatarUrl || n.metadata?.actorAvatarUrl || '';
+              const requesterName = n.metadata?.requesterName || n.metadata?.actorName || '';
+              const requesterUsername =
+                n.metadata?.requesterUsername || n.metadata?.actorUsername || '';
               const requesterIsVerified = n.metadata?.isVerified === 'true';
+              const isMentionNotif = String(n.type || '').toUpperCase().includes('MENTION');
+              const mentionThumb = n.metadata?.thumbnailUrl || '';
 
               return (
                 <div
@@ -1051,9 +1059,9 @@ export function NotificationsPage() {
                         : 'bg-white hover:bg-slate-50/70'
                   } ${isFirst ? '' : ''}`}
                 >
-                  {/* Left Category Icon Badge or Requester Avatar */}
+                  {/* Left Category Icon Badge or Requester/Mention Avatar */}
                   <div className="flex items-start gap-3 min-w-0 flex-1">
-                    {isFollowReq ? (
+                    {(isFollowReq || (isMentionNotif && requesterAvatar)) ? (
                       <AppImage
                         src={requesterAvatar || null}
                         name={requesterName || n.title}
@@ -1119,6 +1127,18 @@ export function NotificationsPage() {
                         <Calendar className="w-3 h-3 shrink-0" />
                         <span>{formatNotifTimestamp(n.createdAt)}</span>
                       </div>
+                      {isMentionNotif && mentionThumb && (
+                        <div className="mt-2 w-14 h-14 rounded-xl overflow-hidden bg-slate-900 border border-white/10">
+                          <AppImage
+                            src={mentionThumb}
+                            alt="Content preview"
+                            variant="post"
+                            maxWidth={112}
+                            showSkeleton={false}
+                            className="w-full h-full object-cover"
+                          />
+                        </div>
+                      )}
 
                       {isFollowReq && (
                         <div

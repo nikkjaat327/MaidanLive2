@@ -53,6 +53,7 @@ import {
 } from "../../src/components/common/IndependentHorizontalScroll";
 import { scrollTabIntoSmartView } from "../../src/utils/smartTabScroll";
 import { useIsInsidePagerSlot } from "../../src/context/PrimaryPagerContext";
+import { triggerLightHaptic } from "../../src/utils/haptics";
 import {
   HeroMatchCard,
   MatchListRow,

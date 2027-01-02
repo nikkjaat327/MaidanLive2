@@ -216,7 +216,7 @@ export function FloatingMiniPlayer() {
     : null;
 
   const scrimColor = "rgba(2,6,23,0.68)";
-  const cardBg = isDark ? colors.card || "#0F172A" : colors.card || "#FFFFFF";
+  const cardBg = colors.surface;
 
   return (
     <Animated.View

@@ -22,6 +22,7 @@ import {
   BadgeCheck,
   Bookmark,
   Building2,
+  CopyPlus,
   EyeOff,
   Flag,
   Globe,
@@ -445,6 +446,7 @@ export function CommunityPostCard({
   onToggleBookmark,
   onOpenComments,
   onShare,
+  onShareToStory,
   onEdit,
   onDelete,
   onHide,
@@ -462,6 +464,7 @@ export function CommunityPostCard({
   onToggleBookmark: (postId: string) => void;
   onOpenComments: (post: SocialPostData) => void;
   onShare: (post: SocialPostData) => void;
+  onShareToStory?: (post: SocialPostData) => void;
   onEdit?: (post: SocialPostData) => void;
   onDelete?: (post: SocialPostData) => void;
   onHide?: (post: SocialPostData) => void;
@@ -930,10 +933,20 @@ export function CommunityPostCard({
             onPress={() => onShare(post)}
             style={styles.actionItem}
             hitSlop={8}
-            accessibilityLabel="Share post"
+            accessibilityLabel="Send post"
           >
             <Send size={21} color={colors.text} strokeWidth={1.9} />
           </Pressable>
+          {onShareToStory ? (
+            <Pressable
+              onPress={() => onShareToStory(post)}
+              style={styles.actionItem}
+              hitSlop={8}
+              accessibilityLabel="Share to story"
+            >
+              <CopyPlus size={20} color={colors.brand} strokeWidth={2} />
+            </Pressable>
+          ) : null}
         </View>
 
         <Pressable

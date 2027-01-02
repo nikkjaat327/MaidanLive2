@@ -48,7 +48,7 @@ export const groundsApi = {
     floodlights?: boolean;
     mine?: boolean;
   }): Promise<GroundChallengeItem[]> {
-    const client = params?.mine ? customerApi : getViewerApi();
+    const client = params?.mine ? customerApi : await getViewerApi();
     const { data } = await client.get<{ challenges: GroundChallengeItem[] }>(
       '/grounds/challenges',
       {
