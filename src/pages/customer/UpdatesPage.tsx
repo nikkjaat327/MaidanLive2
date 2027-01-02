@@ -40,6 +40,12 @@ import {
   ReportContentModal,
   type ReportTargetSpec,
 } from "../../components/community/ReportContentModal.tsx";
+import { UploadRetryBanner } from "../../components/community/UploadRetryBanner.tsx";
+import {
+  loadFailedUploads,
+  removeFailedUpload,
+  type FailedUploadItem,
+} from "../../utils/uploadRetryQueue.ts";
 import { EmptyState } from "../../components/common/EmptyState.tsx";
 import { ErrorState } from "../../components/common/ErrorState.tsx";
 import { OfflineState } from "../../components/common/OfflineState.tsx";
@@ -130,6 +136,9 @@ export function UpdatesPage() {
   const [sportFilter, setSportFilter] = useState("");
   const [sort, setSort] = useState<"recent" | "popular">("recent");
   const [filterOpen, setFilterOpen] = useState(false);
+  const [failedUploads, setFailedUploads] = useState<FailedUploadItem[]>(() =>
+    typeof window !== "undefined" ? loadFailedUploads() : []
+  );
 
   const activeFilterCount =
     (tab !== "all" ? 1 : 0) +
@@ -1009,6 +1018,23 @@ export function UpdatesPage() {
           setCreateHuddleOpen(true);
         }}
       />
+
+      {failedUploads.length > 0 && (
+        <div className="px-3.5 sm:px-0 mt-2">
+          <UploadRetryBanner
+            items={failedUploads}
+            onRetry={(item) => {
+              setFailedUploads(removeFailedUpload(item.id));
+              if (item.kind === "story") {
+                setCreateHuddleOpen(true);
+              } else {
+                setCreatePostOpen(true);
+              }
+            }}
+            onDismiss={(id) => setFailedUploads(removeFailedUpload(id))}
+          />
+        </div>
+      )}
 
       {/* Inline Huddle retry banner when stories fail without cached groups */}
       {huddlesQuery.isError && huddleGroups.length === 0 && (

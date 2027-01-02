@@ -488,14 +488,16 @@ export const communityService = {
     caption?: string;
     textCard?: { text: string; bgStyle: string };
     sportType?: string;
-    privacy?: 'public' | 'followers' | 'team_only';
+    privacy?: StoryAudienceSetting;
     teamId?: string | null;
+    allowReshare?: boolean;
+    linkSticker?: { url: string; label?: string; x?: number; y?: number } | null;
     linkedTournamentId?: string | null;
     linkedAcademyId?: string | null;
     sharedReelId?: string;
     sharedHuddleId?: string;
     reshareTransform?: { scale: number; panX: number; panY: number } | null;
-    mentionedUsers?: Array<{ id: string; kind?: 'user' | 'player' }>;
+    mentionedUsers?: Array<{ id: string; kind?: 'user' | 'player'; isVisible?: boolean }>;
     showMentionedPeople?: boolean;
     entityMentions?: Array<{
       entityType: 'team' | 'academy' | 'tournament';
@@ -741,6 +743,100 @@ export const communityService = {
 
   async deleteHuddle(huddleId: string): Promise<void> {
     await customerApi.delete(`/community/huddles/${huddleId}`);
+  },
+
+  async getStorySettings(): Promise<{
+    settings: StorySettings;
+    users: {
+      closeFriends: StoryUserSummary[];
+      hideStoryFrom: StoryUserSummary[];
+      customAllowed: StoryUserSummary[];
+      mutedAuthors: StoryUserSummary[];
+    };
+  }> {
+    const { data } = await customerApi.get('/community/huddles/settings');
+    return data;
+  },
+
+  async updateStorySettings(patch: Partial<StorySettings>): Promise<StorySettings> {
+    const { data } = await customerApi.put<{ ok: boolean; settings: StorySettings }>(
+      '/community/huddles/settings',
+      patch
+    );
+    return data.settings;
+  },
+
+  async toggleMuteStoryAuthor(
+    authorId: string,
+    muted?: boolean
+  ): Promise<{ muted: boolean; authorId: string }> {
+    const { data } = await customerApi.post<{ ok: boolean; muted: boolean; authorId: string }>(
+      `/community/huddles/authors/${encodeURIComponent(authorId)}/mute`,
+      typeof muted === 'boolean' ? { muted } : {}
+    );
+    return { muted: Boolean(data?.muted), authorId: data?.authorId || authorId };
+  },
+
+  async listHuddleArchive(): Promise<HuddleArchiveItem[]> {
+    const { data } = await customerApi.get<{ items?: HuddleArchiveItem[] }>(
+      '/community/huddles/archive'
+    );
+    return Array.isArray(data?.items) ? data.items : [];
+  },
+
+  async reactToHuddle(
+    huddleId: string,
+    emoji: string,
+    keepIfExists = false
+  ): Promise<{ reactedByMe: boolean; reactions: HuddleReactionSummary[] }> {
+    const { data } = await customerApi.post<{
+      ok: boolean;
+      reactedByMe: boolean;
+      reactions: HuddleReactionSummary[];
+    }>(`/community/huddles/${encodeURIComponent(huddleId)}/react`, { emoji, keepIfExists });
+    return {
+      reactedByMe: Boolean(data?.reactedByMe),
+      reactions: Array.isArray(data?.reactions) ? data.reactions : [],
+    };
+  },
+
+  async replyToHuddle(huddleId: string, text: string): Promise<{ replyId: string }> {
+    const { data } = await customerApi.post<{ ok: boolean; replyId: string }>(
+      `/community/huddles/${encodeURIComponent(huddleId)}/reply`,
+      { text }
+    );
+    return { replyId: String(data?.replyId || '') };
+  },
+
+  async getHuddleActivity(huddleId: string): Promise<HuddleActivityResponse> {
+    const { data } = await customerApi.get<HuddleActivityResponse>(
+      `/community/huddles/${encodeURIComponent(huddleId)}/activity`
+    );
+    return data;
+  },
+
+  async listStoryHighlights(userId: string, isLoggedIn = false): Promise<StoryHighlightItem[]> {
+    const client = authClientOrPublic(isLoggedIn);
+    const { data } = await client.get<{ highlights?: StoryHighlightItem[] }>(
+      `/community/huddles/highlights/${encodeURIComponent(userId)}`
+    );
+    return Array.isArray(data?.highlights) ? data.highlights : [];
+  },
+
+  async createStoryHighlight(payload: {
+    title: string;
+    huddleIds: string[];
+    coverUrl?: string;
+  }): Promise<StoryHighlightItem> {
+    const { data } = await customerApi.post<{ ok: boolean; highlight: StoryHighlightItem }>(
+      '/community/huddles/highlights',
+      payload
+    );
+    return data.highlight;
+  },
+
+  async deleteStoryHighlight(highlightId: string): Promise<void> {
+    await customerApi.delete(`/community/huddles/highlights/${encodeURIComponent(highlightId)}`);
   },
 
   async getPublicProfile(identifier: string, isLoggedIn: boolean): Promise<PublicUserProfile> {
@@ -2187,7 +2283,13 @@ export interface HuddleItem {
   caption: string;
   textCard?: { text: string; bgStyle: string } | null;
   sportType: string;
-  privacy: 'public' | 'followers' | 'team_only';
+  privacy: StoryAudienceSetting;
+  isCloseFriends?: boolean;
+  allowReshare?: boolean;
+  linkSticker?: { url: string; label?: string; x?: number; y?: number } | null;
+  reactions?: HuddleReactionSummary[];
+  canReply?: boolean;
+  canShare?: boolean;
   teamId?: string | null;
   linkedTournamentId?: string | null;
   linkedAcademyId?: string | null;
@@ -2402,9 +2504,107 @@ export interface HuddleGroup {
   };
   isOwn: boolean;
   isFollowedByMe?: boolean;
+  isMuted?: boolean;
+  hasCloseFriends?: boolean;
   hasUnseen: boolean;
   latestAt: string;
   items: HuddleItem[];
+}
+
+export type StoryAudienceSetting = 'public' | 'followers' | 'team_only' | 'close_friends' | 'custom';
+export type StoryReplyPrivacySetting = 'everyone' | 'followers' | 'off';
+export type StoryMentionPrivacySetting = 'everyone' | 'following' | 'nobody';
+
+export interface StorySettings {
+  defaultAudience: StoryAudienceSetting;
+  whoCanReply: StoryReplyPrivacySetting;
+  whoCanMention: StoryMentionPrivacySetting;
+  allowResharing: boolean;
+  archiveEnabled: boolean;
+  autoPlayNextSlide: boolean;
+  defaultMuted: boolean;
+  showProgressBars: boolean;
+  showProfileHeader: boolean;
+  enableEmojiReactions: boolean;
+  enableReplies: boolean;
+  enableSharing: boolean;
+  closeFriendsIds: string[];
+  hideStoryFromUserIds: string[];
+  customAllowedUserIds: string[];
+  mutedStoryAuthorIds: string[];
+}
+
+export interface StoryUserSummary {
+  id: string;
+  name: string;
+  username: string;
+  avatarUrl?: string;
+}
+
+export interface HuddleReactionSummary {
+  emoji: string;
+  count: number;
+  reactedByMe: boolean;
+}
+
+export interface HuddleArchiveItem {
+  id: string;
+  mediaType: 'image' | 'video' | 'text';
+  mediaUrl: string;
+  thumbnailUrl: string;
+  caption: string;
+  textCard?: { text: string; bgStyle: string } | null;
+  sportType: string;
+  privacy: StoryAudienceSetting;
+  viewsCount: number;
+  createdAt: string;
+  expiresAt: string;
+  isExpired: boolean;
+}
+
+export interface HuddleActivityResponse {
+  huddleId: string;
+  totalReactions: number;
+  totalReplies: number;
+  emojiSummary: Array<{ emoji: string; count: number }>;
+  reactions: Array<{
+    id: string;
+    emoji: string;
+    userId: string;
+    name: string;
+    username: string;
+    avatarUrl?: string;
+    createdAt: string;
+  }>;
+  replies: Array<{
+    id: string;
+    stickerId: string;
+    text: string;
+    userId: string;
+    name: string;
+    username: string;
+    avatarUrl?: string;
+    createdAt: string;
+  }>;
+}
+
+export interface StoryHighlightItem {
+  id: string;
+  ownerUserId: string;
+  title: string;
+  coverUrl: string;
+  items?: Array<{
+    id: string;
+    mediaType: 'image' | 'video' | 'text';
+    mediaUrl: string;
+    thumbnailUrl: string;
+    caption: string;
+    textCard?: { text: string; bgStyle: string } | null;
+    sportType: string;
+    createdAt: string;
+  }>;
+  itemsCount: number;
+  createdAt: string;
 }
 
 export interface HuddleViewer {

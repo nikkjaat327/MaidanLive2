@@ -1471,4 +1471,161 @@ router.get('/customer/following', authenticate, async (req: AuthenticatedRequest
   }
 });
 
+// ─── Prediction Leaderboard (Weekly / Monthly / All-Time) ───────────────────
+router.get(
+  '/polls/prediction-leaderboard',
+  optionalAuthenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const rawPeriod = typeof req.query.period === 'string' ? req.query.period.toLowerCase() : 'weekly';
+      const period = rawPeriod === 'monthly' ? 'monthly' : rawPeriod === 'all' ? 'all' : 'weekly';
+      const filter: Record<string, any> = { correctOptionId: { $ne: '' } };
+      if (period === 'weekly') {
+        filter.resolvedAt = { $gte: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000) };
+      } else if (period === 'monthly') {
+        filter.resolvedAt = { $gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) };
+      }
+
+      const resolved = await Poll.find(filter)
+        .select('correctOptionId voters resolvedAt')
+        .sort({ resolvedAt: -1 })
+        .limit(400)
+        .lean();
+
+      const stats = new Map<string, { correctPicks: number; totalPicks: number }>();
+      for (const p of resolved as any[]) {
+        const winId = String(p.correctOptionId || '');
+        if (!winId) continue;
+        for (const v of Array.isArray(p.voters) ? p.voters : []) {
+          const uid = String(v?.userId || '');
+          if (!uid) continue;
+          const entry = stats.get(uid) || { correctPicks: 0, totalPicks: 0 };
+          entry.totalPicks += 1;
+          if (String(v.optionId) === winId) entry.correctPicks += 1;
+          stats.set(uid, entry);
+        }
+      }
+
+      const sortedIds = Array.from(stats.entries())
+        .sort((a, b) => {
+          if (b[1].correctPicks !== a[1].correctPicks) return b[1].correctPicks - a[1].correctPicks;
+          const accA = a[1].totalPicks ? a[1].correctPicks / a[1].totalPicks : 0;
+          const accB = b[1].totalPicks ? b[1].correctPicks / b[1].totalPicks : 0;
+          return accB - accA;
+        });
+
+      const topIds = sortedIds.slice(0, 25).map(([uid]) => uid);
+      const viewerId = req.user?._id ? String(req.user._id) : '';
+      const fetchIds = viewerId && !topIds.includes(viewerId) ? [...topIds, viewerId] : topIds;
+      const userDocs: any[] = fetchIds.length
+        ? await User.find({ _id: { $in: fetchIds }, isActive: { $ne: false } })
+            .select('name username avatarUrl')
+            .lean()
+        : [];
+      const userMap = new Map<string, any>();
+      for (const u of userDocs) userMap.set(String(u._id), u);
+
+      const leaders = sortedIds.slice(0, 25).map(([uid, st], idx) => {
+        const u = userMap.get(uid);
+        return {
+          rank: idx + 1,
+          userId: uid,
+          name: u?.name || 'Fan',
+          username: u?.username || '',
+          avatarUrl: u?.avatarUrl || '',
+          correctPicks: st.correctPicks,
+          totalPicks: st.totalPicks,
+          accuracy: st.totalPicks > 0 ? Math.round((st.correctPicks / st.totalPicks) * 100) : 0,
+        };
+      });
+
+      let me: any = null;
+      if (viewerId && stats.has(viewerId)) {
+        const rankIdx = sortedIds.findIndex(([uid]) => uid === viewerId);
+        const st = stats.get(viewerId)!;
+        const u = userMap.get(viewerId);
+        me = {
+          rank: rankIdx >= 0 ? rankIdx + 1 : 0,
+          userId: viewerId,
+          name: u?.name || req.user?.name || 'You',
+          username: u?.username || '',
+          avatarUrl: u?.avatarUrl || '',
+          correctPicks: st.correctPicks,
+          totalPicks: st.totalPicks,
+          accuracy: st.totalPicks > 0 ? Math.round((st.correctPicks / st.totalPicks) * 100) : 0,
+        };
+      }
+
+      res.json({ period, leaders, me, totalPolls: resolved.length });
+    } catch (err) {
+      console.error('[Polls] Leaderboard error:', err);
+      res.status(500).json({ message: 'Failed to load prediction leaderboard.' });
+    }
+  }
+);
+
+// ─── Match & Tournament Reminders ────────────────────────────────────────────
+router.get('/reminders', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user: any = await User.findById(req.user!._id)
+      .select('remindedStreamIds remindedTournamentIds')
+      .lean();
+    res.json({
+      streamIds: (user?.remindedStreamIds || []).map((id: any) => String(id)),
+      tournamentIds: (user?.remindedTournamentIds || []).map((id: any) => String(id)),
+    });
+  } catch (err) {
+    console.error('[Reminders] GET error:', err);
+    res.status(500).json({ message: 'Failed to load reminders.' });
+  }
+});
+
+router.post('/reminders/toggle', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const targetType = req.body?.targetType === 'tournament' ? 'tournament' : req.body?.targetType === 'match' ? 'match' : null;
+    const targetId = typeof req.body?.targetId === 'string' ? req.body.targetId.trim() : '';
+    if (!targetType || !mongoose.Types.ObjectId.isValid(targetId)) {
+      res.status(400).json({ message: 'Valid targetType (match|tournament) and targetId are required.' });
+      return;
+    }
+    const field = targetType === 'tournament' ? 'remindedTournamentIds' : 'remindedStreamIds';
+    if (targetType === 'match') {
+      const exists = await LiveStream.findById(targetId).select('_id').lean();
+      if (!exists) {
+        res.status(404).json({ message: 'Match not found.' });
+        return;
+      }
+    } else {
+      const exists = await Tournament.findById(targetId).select('_id').lean();
+      if (!exists) {
+        res.status(404).json({ message: 'Tournament not found.' });
+        return;
+      }
+    }
+
+    const user: any = await User.findById(req.user!._id).select(field);
+    if (!user) {
+      res.status(404).json({ message: 'User not found.' });
+      return;
+    }
+    const list: mongoose.Types.ObjectId[] = Array.isArray(user[field]) ? user[field] : [];
+    const idx = list.findIndex((id) => String(id) === targetId);
+    let reminded = false;
+    if (idx >= 0) {
+      list.splice(idx, 1);
+      reminded = false;
+    } else {
+      list.push(new mongoose.Types.ObjectId(targetId));
+      reminded = true;
+    }
+    user[field] = list;
+    await user.save();
+    res.json({ ok: true, targetType, targetId, reminded });
+  } catch (err) {
+    console.error('[Reminders] Toggle error:', err);
+    res.status(500).json({ message: 'Failed to update reminder.' });
+  }
+});
+
 export default router;
+

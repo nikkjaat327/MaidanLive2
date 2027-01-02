@@ -27,6 +27,10 @@ export interface IGroundChallenge extends Document {
   matchDate: Date;
   timeWindow: string;
   skillLevel: 'OPEN' | 'CASUAL' | 'INTERMEDIATE' | 'COMPETITIVE';
+  surfaceType?: 'TURF' | 'MAT' | 'GRASS' | 'CONCRETE' | 'INDOOR' | 'OTHER';
+  hasFloodlights?: boolean;
+  feePerPlayer?: number;
+  availabilityTag?: 'AVAILABLE_NOW' | 'FILLING_FAST' | 'BOOKED';
   spotsNeeded: number;
   acceptedCount: number;
   notes: string;
@@ -73,6 +77,18 @@ const groundChallengeSchema = new Schema<IGroundChallenge>(
       type: String,
       enum: ['OPEN', 'CASUAL', 'INTERMEDIATE', 'COMPETITIVE'],
       default: 'OPEN',
+    },
+    surfaceType: {
+      type: String,
+      enum: ['TURF', 'MAT', 'GRASS', 'CONCRETE', 'INDOOR', 'OTHER'],
+      default: 'TURF',
+    },
+    hasFloodlights: { type: Boolean, default: false },
+    feePerPlayer: { type: Number, default: 0, min: 0, max: 50000 },
+    availabilityTag: {
+      type: String,
+      enum: ['AVAILABLE_NOW', 'FILLING_FAST', 'BOOKED'],
+      default: 'AVAILABLE_NOW',
     },
     spotsNeeded: { type: Number, required: true, min: 1, max: 30, default: 1 },
     acceptedCount: { type: Number, default: 0, min: 0 },

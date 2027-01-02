@@ -233,6 +233,40 @@ export interface HuddleArchiveItem {
   isExpired: boolean;
 }
 
+export interface HuddleActivityResponse {
+  totalReactions: number;
+  totalReplies: number;
+  emojiSummary: Array<{ emoji: string; count: number }>;
+  reactions: Array<{
+    emoji: string;
+    createdAt: string;
+    user: StoryUserSummary;
+  }>;
+  replies: Array<{
+    id: string;
+    text: string;
+    createdAt: string;
+    user: StoryUserSummary;
+  }>;
+}
+
+export interface StoryHighlightItem {
+  id: string;
+  ownerUserId: string;
+  title: string;
+  coverUrl: string;
+  order: number;
+  items: Array<{
+    id: string;
+    mediaType: 'image' | 'video' | 'text';
+    mediaUrl: string;
+    thumbnailUrl?: string;
+    caption?: string;
+    textCard?: { text: string; bgStyle: string } | null;
+    createdAt: string;
+  }>;
+}
+
 export interface HuddleMentionEntity {
   entityType: 'user' | 'player' | 'team' | 'academy' | 'tournament';
   entityId: string;
@@ -841,6 +875,43 @@ export const communityApi = {
       { text }
     );
     return { replyId: String(data?.replyId || '') };
+  },
+
+  async getHuddleActivity(huddleId: string): Promise<HuddleActivityResponse> {
+    const { data } = await customerApi.get<HuddleActivityResponse>(
+      `/community/huddles/${encodeURIComponent(huddleId)}/activity`
+    );
+    return {
+      totalReactions: Number(data?.totalReactions || 0),
+      totalReplies: Number(data?.totalReplies || 0),
+      emojiSummary: Array.isArray(data?.emojiSummary) ? data.emojiSummary : [],
+      reactions: Array.isArray(data?.reactions) ? data.reactions : [],
+      replies: Array.isArray(data?.replies) ? data.replies : [],
+    };
+  },
+
+  async listStoryHighlights(userId: string): Promise<StoryHighlightItem[]> {
+    const api = await getViewerApi();
+    const { data } = await api.get<{ highlights?: StoryHighlightItem[] }>(
+      `/community/huddles/highlights/${encodeURIComponent(userId)}`
+    );
+    return Array.isArray(data?.highlights) ? data.highlights : [];
+  },
+
+  async createStoryHighlight(payload: {
+    title: string;
+    huddleIds: string[];
+    coverUrl?: string;
+  }): Promise<StoryHighlightItem> {
+    const { data } = await customerApi.post<{ highlight: StoryHighlightItem }>(
+      '/community/huddles/highlights',
+      payload
+    );
+    return data.highlight;
+  },
+
+  async deleteStoryHighlight(highlightId: string): Promise<void> {
+    await customerApi.delete(`/community/huddles/highlights/${encodeURIComponent(highlightId)}`);
   },
 
   async uploadMedia(payload: {

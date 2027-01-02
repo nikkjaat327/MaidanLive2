@@ -31,6 +31,10 @@ export interface GroundChallengeItem {
   isOwner: boolean;
   myRequestStatus: 'PENDING' | 'ACCEPTED' | 'DECLINED' | null;
   pendingCount: number;
+  surfaceType?: 'TURF' | 'MAT' | 'GRASS' | 'CONCRETE' | 'INDOOR' | 'OTHER';
+  hasFloodlights?: boolean;
+  feePerPlayer?: number;
+  availabilityTag?: 'AVAILABLE_NOW' | 'FILLING_FAST' | 'BOOKED';
   requests?: GroundChallengeRequestItem[];
   createdAt: string;
 }
@@ -40,6 +44,8 @@ export const groundsApi = {
     type?: ChallengePostType | 'ALL';
     sport?: string;
     city?: string;
+    surface?: string;
+    floodlights?: boolean;
     mine?: boolean;
   }): Promise<GroundChallengeItem[]> {
     const client = params?.mine ? customerApi : getViewerApi();
@@ -50,6 +56,8 @@ export const groundsApi = {
           type: params?.type && params.type !== 'ALL' ? params.type : undefined,
           sport: params?.sport && params.sport !== 'All' ? params.sport : undefined,
           city: params?.city?.trim() || undefined,
+          surface: params?.surface && params.surface !== 'ALL' ? params.surface : undefined,
+          floodlights: params?.floodlights ? 'true' : undefined,
           mine: params?.mine ? 'true' : undefined,
         },
       }
@@ -68,6 +76,9 @@ export const groundsApi = {
     skillLevel?: string;
     spotsNeeded?: number;
     notes?: string;
+    surfaceType?: string;
+    hasFloodlights?: boolean;
+    feePerPlayer?: number;
   }): Promise<GroundChallengeItem> {
     const { data } = await customerApi.post<{ challenge: GroundChallengeItem }>(
       '/grounds/challenges',

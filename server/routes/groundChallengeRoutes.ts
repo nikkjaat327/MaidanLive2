@@ -18,6 +18,7 @@ const router = Router();
 
 const VALID_POST_TYPES = new Set<ChallengePostType>(['OPPONENT_WANTED', 'NEED_PLAYERS']);
 const VALID_SKILLS = new Set(['OPEN', 'CASUAL', 'INTERMEDIATE', 'COMPETITIVE']);
+const VALID_SURFACES = new Set(['TURF', 'MAT', 'GRASS', 'CONCRETE', 'INDOOR', 'OTHER']);
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -42,9 +43,18 @@ function serializeChallenge(doc: any, viewerId: string | null) {
     matchDate: doc.matchDate ? new Date(doc.matchDate).toISOString() : new Date().toISOString(),
     timeWindow: String(doc.timeWindow || ''),
     skillLevel: String(doc.skillLevel || 'OPEN'),
+    surfaceType: String(doc.surfaceType || 'TURF'),
+    hasFloodlights: Boolean(doc.hasFloodlights),
+    feePerPlayer: Number(doc.feePerPlayer || 0),
     spotsNeeded: Number(doc.spotsNeeded || 1),
     acceptedCount: Number(doc.acceptedCount || 0),
     spotsLeft: Math.max(0, Number(doc.spotsNeeded || 1) - Number(doc.acceptedCount || 0)),
+    availabilityTag:
+      doc.status === 'FULL' || doc.status === 'CLOSED'
+        ? 'BOOKED'
+        : Math.max(0, Number(doc.spotsNeeded || 1) - Number(doc.acceptedCount || 0)) <= 2
+          ? 'FILLING_FAST'
+          : 'AVAILABLE_NOW',
     notes: String(doc.notes || ''),
     status: String(doc.status || 'OPEN'),
     isOwner,
@@ -87,6 +97,13 @@ router.get(
       const cityParam = typeof req.query.city === 'string' ? sanitizeText(req.query.city, 80) : '';
       if (cityParam && cityParam.toLowerCase() !== 'all') {
         filter.city = new RegExp(escapeRegex(cityParam), 'i');
+      }
+      const surfaceParam = typeof req.query.surface === 'string' ? req.query.surface.toUpperCase() : '';
+      if (VALID_SURFACES.has(surfaceParam)) {
+        filter.surfaceType = surfaceParam;
+      }
+      if (req.query.floodlights === 'true') {
+        filter.hasFloodlights = true;
       }
       const mine = req.query.mine === 'true' && Boolean(viewerId);
       if (mine && viewerId) {
@@ -146,6 +163,11 @@ router.post(
 
       const rawSkill = typeof req.body?.skillLevel === 'string' ? req.body.skillLevel.toUpperCase() : 'OPEN';
       const skillLevel = VALID_SKILLS.has(rawSkill) ? rawSkill : 'OPEN';
+      const rawSurface = typeof req.body?.surfaceType === 'string' ? req.body.surfaceType.toUpperCase() : 'TURF';
+      const surfaceType = VALID_SURFACES.has(rawSurface) ? rawSurface : 'TURF';
+      const hasFloodlights = Boolean(req.body?.hasFloodlights);
+      const rawFee = Number(req.body?.feePerPlayer || 0);
+      const feePerPlayer = Number.isFinite(rawFee) ? Math.min(50000, Math.max(0, Math.round(rawFee))) : 0;
       const rawSpots = rawType === 'OPPONENT_WANTED' ? 1 : Math.round(Number(req.body?.spotsNeeded || 2));
       const spotsNeeded = Math.min(30, Math.max(1, Number.isFinite(rawSpots) ? rawSpots : 1));
 
@@ -169,6 +191,10 @@ router.post(
         matchDate,
         timeWindow,
         skillLevel: skillLevel as any,
+        surfaceType: surfaceType as any,
+        hasFloodlights,
+        feePerPlayer,
+        availabilityTag: spotsNeeded <= 2 ? 'FILLING_FAST' : 'AVAILABLE_NOW',
         spotsNeeded,
         acceptedCount: 0,
         notes,

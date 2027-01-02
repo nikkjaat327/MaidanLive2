@@ -44,6 +44,7 @@ import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { extractApiError, customerApi, resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
+import { enqueueFailedUpload } from '../../utils/uploadRetryQueue.ts';
 import { scrollTabIntoSmartView } from '../../utils/smartTabScroll.ts';
 import { computeReshareLayerLayout } from '../../utils/huddleReshareLayout.ts';
 import {
@@ -374,7 +375,9 @@ export function CreateHuddleModal({
   const [cardText, setCardText] = useState('');
   const [bgStyle, setBgStyle] = useState('ember');
   const [sportType, setSportType] = useState('');
-  const [privacy, setPrivacy] = useState<'public' | 'followers' | 'team_only'>('public');
+  const [privacy, setPrivacy] = useState<'public' | 'followers' | 'team_only' | 'close_friends' | 'custom'>('public');
+  const [linkUrl, setLinkUrl] = useState('');
+  const [linkLabel, setLinkLabel] = useState('');
   const [teamId, setTeamId] = useState('');
   const [myTeams, setMyTeams] = useState<Array<{ id: string; name: string }>>([]);
 
@@ -2328,6 +2331,14 @@ export function CreateHuddleModal({
         sportType,
         privacy,
         teamId: privacy === 'team_only' ? teamId : null,
+        ...(/^https?:\/\//i.test(linkUrl.trim())
+          ? {
+              linkSticker: {
+                url: linkUrl.trim(),
+                label: linkLabel.trim().slice(0, 48) || 'Open Link',
+              },
+            }
+          : {}),
         mentionedUsers: mentionedUsers.map((m) => ({ id: m.id, kind: m.kind })),
         showMentionedPeople: !hideMentionsForOthers,
         entityMentions: entityMentionsPayload,
@@ -2372,7 +2383,13 @@ export function CreateHuddleModal({
       onCreated(created);
       onClose();
     } catch (err) {
-      setError(extractApiError(err, 'Failed to publish Huddle.'));
+      const msg = extractApiError(err, 'Failed to publish Huddle.');
+      setError(msg);
+      enqueueFailedUpload({
+        kind: 'story',
+        label: caption.trim() || cardText.trim() || 'Huddle story',
+        errorMessage: msg,
+      });
     } finally {
       setSubmitting(false);
       setUploadProgress(null);
@@ -3329,11 +3346,17 @@ export function CreateHuddleModal({
                 </select>
                 <select
                   value={privacy}
-                  onChange={(e) => setPrivacy(e.target.value as 'public' | 'followers' | 'team_only')}
+                  onChange={(e) =>
+                    setPrivacy(
+                      e.target.value as 'public' | 'followers' | 'team_only' | 'close_friends' | 'custom'
+                    )
+                  }
                   className="w-full px-2.5 py-1.5 rounded-lg text-xs border bg-[#1B2130] border-white/15 text-white"
                 >
                   <option value="public">Public (All Users)</option>
                   <option value="followers">Followers Only</option>
+                  <option value="close_friends">Close Friends</option>
+                  <option value="custom">Custom List</option>
                   <option value="team_only">My Team Squad Only</option>
                 </select>
                 {privacy === 'team_only' && (
@@ -3348,6 +3371,28 @@ export function CreateHuddleModal({
                     ))}
                   </select>
                 )}
+                <div className="pt-1 border-t border-white/10 space-y-1.5">
+                  <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                    Link Sticker (Optional)
+                  </p>
+                  <input
+                    type="url"
+                    value={linkUrl}
+                    onChange={(e) => setLinkUrl(e.target.value)}
+                    placeholder="https://example.com"
+                    className="w-full px-2.5 py-1.5 rounded-lg text-xs border bg-[#1B2130] border-white/15 text-white placeholder:text-slate-500"
+                  />
+                  {linkUrl.trim() && (
+                    <input
+                      type="text"
+                      value={linkLabel}
+                      onChange={(e) => setLinkLabel(e.target.value)}
+                      maxLength={48}
+                      placeholder="Button label (e.g. Watch Match)"
+                      className="w-full px-2.5 py-1.5 rounded-lg text-xs border bg-[#1B2130] border-white/15 text-white placeholder:text-slate-500"
+                    />
+                  )}
+                </div>
               </div>
             )}
 

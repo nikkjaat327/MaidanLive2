@@ -7,16 +7,20 @@ import {
   BadgeCheck,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   Eye,
   EyeOff,
   Film,
   GraduationCap,
+  Link2,
   Loader2,
+  MessageCircle,
   Pause,
   Play,
   RotateCcw,
   Send,
   Shield,
+  Star,
   Trash2,
   Trophy,
   Users,
@@ -26,11 +30,13 @@ import {
 } from 'lucide-react';
 import {
   communityService,
+  type HuddleActivityResponse,
   type HuddleGroup,
   type HuddleViewer,
 } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
+import { useLanguage } from '../../context/LanguageContext.tsx';
 import { resolveApiMediaUrl } from '../../services/api/httpClient.ts';
 import { resolveVideoPosterUrl } from '../../utils/mediaProcessing.ts';
 import { computeReshareLayerLayout } from '../../utils/huddleReshareLayout.ts';
@@ -76,6 +82,9 @@ export function HuddleViewerModal({
 }: HuddleViewerModalProps) {
   const { customerUser } = useAuth();
   const { isDarkArena } = useCustomerTheme();
+  const { language } = useLanguage();
+  const isHi = language === 'hi';
+  const tr = (en: string, hi: string) => (isHi ? hi : en);
   const navigate = useNavigate();
   const [sessionGroups, setSessionGroups] = useState<HuddleGroup[]>([]);
   const [groupIdx, setGroupIdx] = useState(initialGroupIndex);
@@ -89,11 +98,21 @@ export function HuddleViewerModal({
   const [videoMuted, setVideoMuted] = useState(false);
   const [isPageHidden, setIsPageHidden] = useState(false);
   const [viewersOpen, setViewersOpen] = useState(false);
+  const [viewersTab, setViewersTab] = useState<'viewers' | 'activity'>('viewers');
+  const [activityData, setActivityData] = useState<HuddleActivityResponse | null>(null);
+  const [loadingActivity, setLoadingActivity] = useState(false);
   const [mentionsOpen, setMentionsOpen] = useState(false);
   const [updatingVisibilityKey, setUpdatingVisibilityKey] = useState<string | null>(null);
   const [heartBursts, setHeartBursts] = useState<Array<{ id: number; x: number; y: number }>>([]);
   const [viewers, setViewers] = useState<HuddleViewer[]>([]);
   const [loadingViewers, setLoadingViewers] = useState(false);
+  const [replyText, setReplyText] = useState('');
+  const [replySending, setReplySending] = useState(false);
+  const [replyNotice, setReplyNotice] = useState<string | null>(null);
+  const [reactingEmoji, setReactingEmoji] = useState<string | null>(null);
+  const [myReactionMap, setMyReactionMap] = useState<Record<string, string | null>>({});
+  const [reactionCountMap, setReactionCountMap] = useState<Record<string, number>>({});
+  const [mutedAuthorIds, setMutedAuthorIds] = useState<Record<string, boolean>>({});
   const [shareOpen, setShareOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [isDraggingY, setIsDraggingY] = useState(false);
@@ -425,6 +444,10 @@ export function HuddleViewerModal({
     lastFrameTsRef.current = null;
     setTimerStoppedByButton(false);
     setMentionsOpen(false);
+    setReplyText('');
+    setReplyNotice(null);
+    setActivityData(null);
+    setViewersTab('viewers');
     setVideoBuffering(false);
     setMediaError(false);
     if (currentItem.mediaType === 'text' || !currentItem.mediaUrl) {
@@ -860,11 +883,24 @@ export function HuddleViewerModal({
     }
   }
 
-  async function openViewersDrawer() {
+  async function loadActivityInbox(huddleId: string) {
+    setLoadingActivity(true);
+    try {
+      const data = await communityService.getHuddleActivity(huddleId);
+      setActivityData(data);
+    } catch {
+      setActivityData(null);
+    } finally {
+      setLoadingActivity(false);
+    }
+  }
+
+  async function openViewersDrawer(initialTab: 'viewers' | 'activity' = 'viewers') {
     if (!currentItem) return;
     setTimerStoppedByButton(true);
     setShareOpen(false);
     setMentionsOpen(false);
+    setViewersTab(initialTab);
     setViewersOpen(true);
     setLoadingViewers(true);
     try {
@@ -874,6 +910,58 @@ export function HuddleViewerModal({
       setViewers([]);
     } finally {
       setLoadingViewers(false);
+    }
+    if (initialTab === 'activity') {
+      void loadActivityInbox(currentItem.id);
+    }
+  }
+
+  async function handleReactEmoji(emoji: string) {
+    if (!currentItem || !customerUser || reactingEmoji) return;
+    setReactingEmoji(emoji);
+    try {
+      const res = await communityService.reactToHuddle(currentItem.id, emoji);
+      setMyReactionMap((prev) => ({ ...prev, [currentItem.id]: res.myReaction }));
+      setReactionCountMap((prev) => ({ ...prev, [currentItem.id]: res.totalReactions }));
+    } catch {
+      // keep previous reaction state
+    } finally {
+      setReactingEmoji(null);
+    }
+  }
+
+  async function handleSendReply() {
+    if (!currentItem || !customerUser || replySending) return;
+    const body = replyText.trim();
+    if (!body) return;
+    setReplySending(true);
+    setReplyNotice(null);
+    try {
+      await communityService.replyToHuddle(currentItem.id, body);
+      setReplyText('');
+      setReplyNotice(tr('Reply sent!', 'जवाब भेजा गया!'));
+      window.setTimeout(() => setReplyNotice(null), 2200);
+    } catch {
+      setReplyNotice(tr('Could not send reply.', 'जवाब नहीं भेजा जा सका।'));
+    } finally {
+      setReplySending(false);
+    }
+  }
+
+  async function handleToggleMuteCreator() {
+    if (!currentGroup || currentGroup.isOwn || !customerUser) return;
+    const authorId = currentGroup.author.id;
+    try {
+      const res = await communityService.toggleMuteStoryAuthor(authorId);
+      setMutedAuthorIds((prev) => ({ ...prev, [authorId]: res.muted }));
+      setReplyNotice(
+        res.muted
+          ? tr('Muted stories from this creator', 'इस क्रिएटर की स्टोरी म्यूट की गईं')
+          : tr('Unmuted stories from this creator', 'इस क्रिएटर की स्टोरी अनम्यूट की गईं')
+      );
+      window.setTimeout(() => setReplyNotice(null), 2200);
+    } catch {
+      // ignore toggle error
     }
   }
 
@@ -1130,15 +1218,23 @@ export function HuddleViewerModal({
                 fallbackClassName="bg-slate-800 text-white"
               />
               <div className="min-w-0 text-white">
-                <p className="text-xs font-bold truncate">
-                  {currentGroup.author.username
-                    ? `@${currentGroup.author.username}`
-                    : currentGroup.author.name}
+                <p className="text-xs font-bold truncate flex items-center gap-1.5">
+                  <span className="truncate">
+                    {currentGroup.author.username
+                      ? `@${currentGroup.author.username}`
+                      : currentGroup.author.name}
+                  </span>
+                  {currentItem.privacy === 'close_friends' && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-emerald-500 text-white text-[9px] font-extrabold shrink-0">
+                      <Star className="w-2.5 h-2.5 fill-white" />
+                      <span>{tr('CF', 'करीबी')}</span>
+                    </span>
+                  )}
                 </p>
                 <p className="text-[11px] text-white/70">
                   {formatHuddleTime(currentItem.createdAt)}
                   {currentItem.sportType ? ` · ${currentItem.sportType}` : ''}
-                  {timerStoppedByButton || paused ? ' · Paused' : ''}
+                  {timerStoppedByButton || paused ? ` · ${tr('Paused', 'रुका हुआ')}` : ''}
                 </p>
               </div>
             </Link>
@@ -1174,6 +1270,32 @@ export function HuddleViewerModal({
                   <Pause className="w-4 h-4" />
                 )}
               </button>
+              {!currentGroup.isOwn && customerUser && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    void handleToggleMuteCreator();
+                  }}
+                  aria-label={
+                    (mutedAuthorIds[currentGroup.author.id] ?? currentGroup.isMutedAuthor)
+                      ? tr('Unmute creator stories', 'क्रिएटर स्टोरी अनम्यूट करें')
+                      : tr('Mute creator stories', 'क्रिएटर स्टोरी म्यूट करें')
+                  }
+                  title={
+                    (mutedAuthorIds[currentGroup.author.id] ?? currentGroup.isMutedAuthor)
+                      ? tr('Unmute stories', 'स्टोरी अनम्यूट')
+                      : tr('Mute stories', 'स्टोरी म्यूट')
+                  }
+                  className={`min-h-[36px] min-w-[36px] rounded-full flex items-center justify-center ${
+                    (mutedAuthorIds[currentGroup.author.id] ?? currentGroup.isMutedAuthor)
+                      ? 'bg-[#FF6B00] text-white'
+                      : 'bg-black/50 text-white hover:bg-white/20'
+                  }`}
+                >
+                  <EyeOff className="w-4 h-4" />
+                </button>
+              )}
               {currentGroup.isOwn && (
                 <button
                   type="button"
@@ -1614,20 +1736,106 @@ export function HuddleViewerModal({
           {currentItem.caption && currentItem.mediaType !== 'text' && (
             <p className="text-sm text-white/95 leading-snug">{currentItem.caption}</p>
           )}
-          <div className="flex items-center justify-between gap-3">
-            <div>
-              {currentGroup.isOwn && (
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    openViewersDrawer();
+          {currentItem.linkSticker?.url && /^https?:\/\//i.test(currentItem.linkSticker.url) && (
+            <a
+              href={currentItem.linkSticker.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white text-slate-900 hover:bg-slate-100 text-xs font-extrabold shadow-lg max-w-full"
+            >
+              <Link2 className="w-3.5 h-3.5 text-[#FF6B00] shrink-0" />
+              <span className="truncate">{currentItem.linkSticker.label || tr('Open Link', 'लिंक खोलें')}</span>
+              <ExternalLink className="w-3 h-3 text-slate-500 shrink-0" />
+            </a>
+          )}
+          {replyNotice && (
+            <p className="text-[11px] font-bold text-emerald-300">{replyNotice}</p>
+          )}
+          {!currentGroup.isOwn && customerUser && (
+            <div className="space-y-2" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+                {['🔥', '👏', '❤️', '😂', '😮', '🏆'].map((emoji) => {
+                  const selected =
+                    (myReactionMap[currentItem.id] ?? currentItem.myReaction) === emoji;
+                  return (
+                    <button
+                      key={emoji}
+                      type="button"
+                      disabled={Boolean(reactingEmoji)}
+                      onClick={() => void handleReactEmoji(emoji)}
+                      className={`h-8 px-2.5 rounded-full text-sm flex items-center justify-center border transition active:scale-90 cursor-pointer ${
+                        selected
+                          ? 'bg-[#FF6B00] border-white/80 scale-105'
+                          : 'bg-black/45 border-white/20 hover:bg-white/20'
+                      }`}
+                    >
+                      <span>{emoji}</span>
+                    </button>
+                  );
+                })}
+                {(reactionCountMap[currentItem.id] ?? currentItem.reactionsCount ?? 0) > 0 && (
+                  <span className="text-[11px] font-bold text-white/80 pl-1">
+                    {reactionCountMap[currentItem.id] ?? currentItem.reactionsCount ?? 0}
+                  </span>
+                )}
+              </div>
+              {currentItem.canReply !== false && (
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSendReply();
                   }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold text-white"
+                  className="flex items-center gap-2"
                 >
-                  <Eye className="w-3.5 h-3.5" />
-                  <span>{currentItem.viewsCount} {currentItem.viewsCount === 1 ? 'view' : 'views'}</span>
-                </button>
+                  <input
+                    type="text"
+                    value={replyText}
+                    onFocus={() => setTimerStoppedByButton(true)}
+                    onChange={(e) => setReplyText(e.target.value)}
+                    placeholder={tr('Reply to story...', 'स्टोरी पर जवाब दें...')}
+                    maxLength={500}
+                    className="flex-1 h-9 px-3.5 rounded-full bg-black/50 border border-white/25 text-xs text-white placeholder:text-white/60 focus:outline-none focus:border-[#FF6B00]"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!replyText.trim() || replySending}
+                    aria-label={tr('Send reply', 'जवाब भेजें')}
+                    className="h-9 w-9 rounded-full bg-[#FF6B00] hover:bg-[#EA580C] disabled:opacity-40 text-white flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    {replySending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+                  </button>
+                </form>
+              )}
+            </div>
+          )}
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              {currentGroup.isOwn && (
+                <>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void openViewersDrawer('viewers');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                    <span>{currentItem.viewsCount} {tr(currentItem.viewsCount === 1 ? 'view' : 'views', 'व्यू')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      void openViewersDrawer('activity');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/15 hover:bg-white/25 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <MessageCircle className="w-3.5 h-3.5 text-[#FF6B00]" />
+                    <span>{tr('Replies', 'जवाब')}</span>
+                  </button>
+                </>
               )}
             </div>
             <button
@@ -1637,15 +1845,15 @@ export function HuddleViewerModal({
                 openShareSheet();
               }}
               aria-label="Share Huddle"
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xs text-xs font-bold text-white border border-white/20"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xs text-xs font-bold text-white border border-white/20 cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />
-              <span>Share</span>
+              <span>{tr('Share', 'शेयर')}</span>
             </button>
           </div>
         </div>
 
-        {/* Owner Viewer List Drawer */}
+        {/* Owner Viewer & Activity Inbox Drawer */}
         {viewersOpen && (
           <div
             onPointerDown={(e) => e.stopPropagation()}
@@ -1659,59 +1867,189 @@ export function HuddleViewerModal({
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full bg-white text-slate-900 rounded-t-2xl max-h-[60%] flex flex-col"
+              className={`w-full rounded-t-2xl max-h-[66%] flex flex-col border-t ${
+                isDarkArena
+                  ? 'bg-[#0F1623] text-white border-white/10'
+                  : 'bg-white text-slate-900 border-slate-200'
+              }`}
             >
-              <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between">
-                <span className="font-display font-bold text-sm flex items-center gap-2">
-                  <Users className="w-4 h-4 text-[#EA580C]" />
-                  <span>Huddle Viewers ({viewers.length})</span>
-                </span>
+              <div className={`px-4 py-3 border-b flex items-center justify-between ${isDarkArena ? 'border-white/10' : 'border-slate-200'}`}>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setViewersTab('viewers')}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                      viewersTab === 'viewers'
+                        ? 'bg-[#FF6B00] text-white'
+                        : isDarkArena ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <Users className="w-3.5 h-3.5" />
+                      {tr('Viewers', 'दर्शक')} ({viewers.length})
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewersTab('activity');
+                      if (currentItem && !activityData) void loadActivityInbox(currentItem.id);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-xs font-bold cursor-pointer ${
+                      viewersTab === 'activity'
+                        ? 'bg-[#FF6B00] text-white'
+                        : isDarkArena ? 'text-slate-300 hover:bg-white/10' : 'text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {tr('Replies & Reactions', 'जवाब और रिएक्शन')}
+                  </button>
+                </div>
                 <button
                   type="button"
                   onClick={() => setViewersOpen(false)}
-                  className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+                  className={`p-1.5 rounded-lg cursor-pointer ${isDarkArena ? 'hover:bg-white/10 text-slate-300' : 'hover:bg-slate-100 text-slate-500'}`}
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
               <div className="flex-1 overflow-y-auto p-3 space-y-2">
-                {loadingViewers ? (
+                {viewersTab === 'viewers' ? (
+                  loadingViewers ? (
+                    <div className="flex justify-center py-6">
+                      <Loader2 className="w-5 h-5 animate-spin text-[#EA580C]" />
+                    </div>
+                  ) : viewers.length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-6">{tr('No viewers yet.', 'अभी कोई दर्शक नहीं।')}</p>
+                  ) : (
+                    viewers.map((v) => (
+                      <Link
+                        key={v.id}
+                        to={v.username ? `/u/${encodeURIComponent(v.username)}` : `/users/${v.id}`}
+                        onClick={onClose}
+                        className={`flex items-center justify-between gap-2 p-2 rounded-xl ${isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'}`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <AppImage
+                            src={v.avatarUrl}
+                            name={v.name}
+                            alt={v.name}
+                            variant="avatar"
+                            maxWidth={96}
+                            showSkeleton={false}
+                            className="w-8 h-8 rounded-full shrink-0 text-xs font-bold"
+                            fallbackClassName="bg-slate-900 text-white"
+                          />
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold truncate">{v.name}</p>
+                            {v.username && (
+                              <p className="text-[11px] font-mono text-slate-500 truncate">@{v.username}</p>
+                            )}
+                          </div>
+                        </div>
+                        <span className="text-[11px] text-slate-400 shrink-0">
+                          {formatHuddleTime(v.viewedAt)}
+                        </span>
+                      </Link>
+                    ))
+                  )
+                ) : loadingActivity ? (
                   <div className="flex justify-center py-6">
                     <Loader2 className="w-5 h-5 animate-spin text-[#EA580C]" />
                   </div>
-                ) : viewers.length === 0 ? (
-                  <p className="text-xs text-slate-500 text-center py-6">No viewers yet.</p>
+                ) : !activityData || (activityData.totalReactions === 0 && activityData.totalReplies === 0) ? (
+                  <p className="text-xs text-slate-500 text-center py-6">
+                    {tr('No reactions or replies yet.', 'अभी कोई रिएक्शन या जवाब नहीं।')}
+                  </p>
                 ) : (
-                  viewers.map((v) => (
-                    <Link
-                      key={v.id}
-                      to={v.username ? `/u/${encodeURIComponent(v.username)}` : `/users/${v.id}`}
-                      onClick={onClose}
-                      className="flex items-center justify-between gap-2 p-2 rounded-xl hover:bg-slate-50"
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <AppImage
-                          src={v.avatarUrl}
-                          name={v.name}
-                          alt={v.name}
-                          variant="avatar"
-                          maxWidth={96}
-                          showSkeleton={false}
-                          className="w-8 h-8 rounded-full shrink-0 text-xs font-bold"
-                          fallbackClassName="bg-slate-900 text-white"
-                        />
-                        <div className="min-w-0">
-                          <p className="text-xs font-bold text-slate-900 truncate">{v.name}</p>
-                          {v.username && (
-                            <p className="text-[11px] font-mono text-slate-500 truncate">@{v.username}</p>
-                          )}
-                        </div>
+                  <div className="space-y-3">
+                    {activityData.emojiSummary.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5">
+                        {activityData.emojiSummary.map((es) => (
+                          <span
+                            key={es.emoji}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold ${
+                              isDarkArena ? 'bg-white/10 text-white' : 'bg-slate-100 text-slate-800'
+                            }`}
+                          >
+                            <span>{es.emoji}</span>
+                            <span>{es.count}</span>
+                          </span>
+                        ))}
                       </div>
-                      <span className="text-[11px] text-slate-400 shrink-0">
-                        {formatHuddleTime(v.viewedAt)}
-                      </span>
-                    </Link>
-                  ))
+                    )}
+                    {activityData.replies.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          {tr('Replies', 'जवाब')} ({activityData.replies.length})
+                        </p>
+                        {activityData.replies.map((rep) => (
+                          <div
+                            key={rep.id}
+                            className={`flex items-start justify-between gap-2 p-2.5 rounded-xl border ${
+                              isDarkArena ? 'border-white/10 bg-white/5' : 'border-slate-100 bg-slate-50'
+                            }`}
+                          >
+                            <div className="flex items-start gap-2.5 min-w-0">
+                              <AppImage
+                                src={rep.user.avatarUrl}
+                                name={rep.user.name}
+                                alt={rep.user.name}
+                                variant="avatar"
+                                maxWidth={96}
+                                showSkeleton={false}
+                                className="w-8 h-8 rounded-full shrink-0 text-xs font-bold"
+                                fallbackClassName="bg-slate-900 text-white"
+                              />
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold truncate">{rep.user.name}</p>
+                                <p className={`text-xs break-words ${isDarkArena ? 'text-slate-200' : 'text-slate-700'}`}>
+                                  {rep.text}
+                                </p>
+                                <p className="text-[10px] text-slate-400 mt-0.5">{formatHuddleTime(rep.createdAt)}</p>
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => navigateFromViewer(`/messages?userId=${encodeURIComponent(rep.user.id)}`)}
+                              className="px-2 py-1 rounded-lg bg-[#FF6B00] hover:bg-[#EA580C] text-white text-[10px] font-bold shrink-0 cursor-pointer"
+                            >
+                              {tr('Reply DM', 'DM')}
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {activityData.reactions.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+                          {tr('Reactions', 'रिएक्शन')} ({activityData.reactions.length})
+                        </p>
+                        {activityData.reactions.map((rx) => (
+                          <Link
+                            key={`${rx.user.id}-${rx.emoji}`}
+                            to={rx.user.username ? `/u/${encodeURIComponent(rx.user.username)}` : `/users/${rx.user.id}`}
+                            onClick={onClose}
+                            className={`flex items-center justify-between gap-2 p-2 rounded-xl ${isDarkArena ? 'hover:bg-white/5' : 'hover:bg-slate-50'}`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <AppImage
+                                src={rx.user.avatarUrl}
+                                name={rx.user.name}
+                                alt={rx.user.name}
+                                variant="avatar"
+                                maxWidth={96}
+                                showSkeleton={false}
+                                className="w-7 h-7 rounded-full shrink-0 text-xs font-bold"
+                                fallbackClassName="bg-slate-900 text-white"
+                              />
+                              <span className="text-xs font-bold truncate">{rx.user.name}</span>
+                            </div>
+                            <span className="text-base shrink-0">{rx.emoji}</span>
+                          </Link>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 )}
               </div>
             </div>

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Plus } from 'lucide-react';
+import { Plus, Settings, Star } from 'lucide-react';
 import type { HuddleGroup } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
 import { useLanguage } from '../../context/LanguageContext.tsx';
 import { hasUnseenInOwnHuddleGroup } from '../../utils/huddleSeen.ts';
 import { AppImage } from '../common/AppImage.tsx';
+import { StorySettingsModal } from './StorySettingsModal.tsx';
 
 interface HuddleStripProps {
   groups: HuddleGroup[];
@@ -13,6 +14,7 @@ interface HuddleStripProps {
   showAddControl?: boolean;
   onOpenGroup: (groupIndex: number) => void;
   onAddHuddle?: () => void;
+  onSettingsChanged?: () => void;
 }
 
 export function HuddleStrip({
@@ -21,12 +23,14 @@ export function HuddleStrip({
   showAddControl = true,
   onOpenGroup,
   onAddHuddle,
+  onSettingsChanged,
 }: HuddleStripProps) {
   const { customerUser } = useAuth();
   const { isDarkArena } = useCustomerTheme();
   const { language } = useLanguage();
   const isHi = language === 'hi';
   const [, setSeenTick] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     const onSeenChanged = () => setSeenTick((n) => n + 1);
@@ -147,38 +151,55 @@ export function HuddleStrip({
             group.author.name?.trim().split(/\s+/)[0] ||
             group.author.username ||
             'Player';
-          const ringClass = group.hasUnseen
-            ? 'bg-gradient-to-tr from-[#FF8A00] via-[#F43F5E] to-[#C026D3]'
-            : isDarkArena
-              ? 'bg-white/25'
-              : 'bg-slate-300';
+          const isMuted = Boolean(group.isMuted);
+          const isCloseFriends = Boolean(group.hasCloseFriends);
+          const ringClass = isMuted
+            ? isDarkArena
+              ? 'bg-white/15'
+              : 'bg-slate-200'
+            : isCloseFriends && group.hasUnseen
+              ? 'bg-gradient-to-tr from-emerald-500 to-green-400'
+              : group.hasUnseen
+                ? 'bg-gradient-to-tr from-[#FF8A00] via-[#F43F5E] to-[#C026D3]'
+                : isDarkArena
+                  ? 'bg-white/25'
+                  : 'bg-slate-300';
 
           return (
             <button
               key={group.author.id}
               type="button"
               onClick={() => onOpenGroup(originalIndex)}
-              className="flex flex-col items-center shrink-0 w-[68px] group focus:outline-none cursor-pointer"
+              className={`flex flex-col items-center shrink-0 w-[68px] group focus:outline-none cursor-pointer ${
+                isMuted ? 'opacity-55' : ''
+              }`}
             >
-              <div
-                className={`w-[66px] h-[66px] rounded-full p-[2.5px] transition group-active:scale-95 ${ringClass}`}
-              >
-                <div className={`w-full h-full rounded-full ${ringInnerBg} p-[2px]`}>
-                  <AppImage
-                    src={group.author.avatarUrl}
-                    name={group.author.name || 'M'}
-                    alt={group.author.name}
-                    variant="avatar"
-                    maxWidth={144}
-                    showSkeleton={false}
-                    className="w-full h-full rounded-full font-bold text-base"
-                    fallbackClassName="bg-gradient-to-br from-[#FF7A00] to-[#FF5500] text-white"
-                  />
+              <div className="relative">
+                <div
+                  className={`w-[66px] h-[66px] rounded-full p-[2.5px] transition group-active:scale-95 ${ringClass}`}
+                >
+                  <div className={`w-full h-full rounded-full ${ringInnerBg} p-[2px]`}>
+                    <AppImage
+                      src={group.author.avatarUrl}
+                      name={group.author.name || 'M'}
+                      alt={group.author.name}
+                      variant="avatar"
+                      maxWidth={144}
+                      showSkeleton={false}
+                      className="w-full h-full rounded-full font-bold text-base"
+                      fallbackClassName="bg-gradient-to-br from-[#FF7A00] to-[#FF5500] text-white"
+                    />
+                  </div>
                 </div>
+                {isCloseFriends && !isMuted && (
+                  <span className={`absolute bottom-0 right-0 w-5 h-5 rounded-full bg-emerald-500 border-2 ${badgeBorderClass} flex items-center justify-center`}>
+                    <Star className="w-2.5 h-2.5 text-white fill-white" />
+                  </span>
+                )}
               </div>
               <span
                 className={`mt-1.5 text-[11.5px] truncate w-full text-center ${
-                  group.hasUnseen
+                  group.hasUnseen && !isMuted
                     ? isDarkArena
                       ? 'font-semibold text-white'
                       : 'font-semibold text-[#0B162B]'
@@ -192,7 +213,31 @@ export function HuddleStrip({
             </button>
           );
         })}
+
+        {customerUser?.id && (
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            aria-label={isHi ? 'स्टोरी सेटिंग्स' : 'Story Settings'}
+            className="flex flex-col items-center shrink-0 w-[68px] group focus:outline-none cursor-pointer"
+          >
+            <div className={`w-[66px] h-[66px] rounded-full border-2 flex items-center justify-center transition group-active:scale-95 ${
+              isDarkArena ? 'border-white/15 bg-white/5 text-slate-300 hover:border-[#FF6B00]' : 'border-slate-200 bg-slate-50 text-slate-500 hover:border-[#FF6B00]'
+            }`}>
+              <Settings className="w-5 h-5" />
+            </div>
+            <span className={`mt-1.5 text-[11.5px] font-medium truncate w-full text-center ${isDarkArena ? 'text-slate-400' : 'text-slate-500'}`}>
+              {isHi ? 'सेटिंग्स' : 'Settings'}
+            </span>
+          </button>
+        )}
       </div>
+
+      <StorySettingsModal
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        onChanged={onSettingsChanged}
+      />
     </section>
   );
 }

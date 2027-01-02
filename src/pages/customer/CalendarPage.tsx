@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Calendar as CalendarIcon, Filter, RefreshCw } from 'lucide-react';
+import { Bell, BellRing, Calendar as CalendarIcon, Filter, RefreshCw } from 'lucide-react';
 import type { LiveStreamData, TournamentData } from '../../types/index.ts';
 import { SPORT_OPTIONS } from '../../constants/sports.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
+import { engagementService } from '../../services/engagement/engagementService.ts';
+import { useAuth } from '../../hooks/useAuth.ts';
 import { getSocketClient, retainFeedRoom } from '../../services/socket/socketClient.ts';
 import { usePullToRefresh } from '../../context/PullToRefreshContext.tsx';
 import { useCustomerTheme } from '../../context/CustomerThemeContext.tsx';
@@ -34,7 +36,9 @@ function toLocalDateKey(d: Date): string {
 export function CalendarPage() {
   const isOnline = useOnlineStatus();
   const { isDarkArena } = useCustomerTheme();
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
+  const isHi = language === 'hi';
+  const { customerUser } = useAuth();
 
   const [dateTab, setDateTab] = useState<DateRangeTab>('all');
   const [customDate, setCustomDate] = useState(() => toLocalDateKey(new Date()));
@@ -43,6 +47,53 @@ export function CalendarPage() {
   const [statusFilter, setStatusFilter] = useState<StandardMatchStatus | ''>('');
 
   const [errorDismissed, setErrorDismissed] = useState(false);
+  const [remindedIds, setRemindedIds] = useState<string[]>(() => {
+    try {
+      const raw = window.localStorage.getItem('maidanlive_reminders_v1');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed.filter((x) => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    if (!customerUser) return;
+    engagementService
+      .getReminders()
+      .then((res) => {
+        setRemindedIds(res.remindedStreamIds);
+        try {
+          window.localStorage.setItem('maidanlive_reminders_v1', JSON.stringify(res.remindedStreamIds));
+        } catch {
+          // ignore
+        }
+      })
+      .catch(() => {});
+  }, [customerUser]);
+
+  const handleToggleReminder = useCallback(
+    async (streamId: string) => {
+      hapticLight();
+      const has = remindedIds.includes(streamId);
+      const next = has ? remindedIds.filter((x) => x !== streamId) : [streamId, ...remindedIds];
+      setRemindedIds(next);
+      try {
+        window.localStorage.setItem('maidanlive_reminders_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      if (customerUser) {
+        try {
+          const res = await engagementService.toggleReminder('match', streamId);
+          setRemindedIds(res.remindedStreamIds);
+        } catch {
+          // keep optimistic local state
+        }
+      }
+    },
+    [customerUser, remindedIds]
+  );
 
   const cachedStreams = useMemo(
     () =>
@@ -359,9 +410,31 @@ export function CalendarPage() {
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5">
-          {filteredStreams.map((s) => (
-            <StreamCard key={s.id} stream={s} to={`/live/${s.id}`} />
-          ))}
+          {filteredStreams.map((s) => {
+            const isReminded = remindedIds.includes(s.id);
+            return (
+              <div key={s.id} className="relative">
+                <StreamCard stream={s} to={`/live/${s.id}`} />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    void handleToggleReminder(s.id);
+                  }}
+                  aria-label={isReminded ? (isHi ? 'रिमाइंडर हटाएँ' : 'Remove reminder') : (isHi ? 'रिमाइंडर सेट करें' : 'Remind me')}
+                  title={isReminded ? (isHi ? 'रिमाइंडर चालू है' : 'Reminder set') : (isHi ? 'मुझे याद दिलाएँ' : 'Remind me')}
+                  className={`absolute top-2.5 right-2.5 z-10 w-8 h-8 rounded-full flex items-center justify-center border backdrop-blur-md transition cursor-pointer ${
+                    isReminded
+                      ? 'bg-[#FF6B00] border-white/80 text-white shadow-md'
+                      : 'bg-black/55 border-white/25 text-white hover:bg-black/75'
+                  }`}
+                >
+                  {isReminded ? <BellRing className="w-3.5 h-3.5" /> : <Bell className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

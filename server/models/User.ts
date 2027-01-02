@@ -134,6 +134,8 @@ export interface IUser extends Document {
   followedTeamIds: mongoose.Types.ObjectId[];
   followedPlayerIds: mongoose.Types.ObjectId[];
   followedTournamentIds: mongoose.Types.ObjectId[];
+  remindedStreamIds?: mongoose.Types.ObjectId[];
+  remindedTournamentIds?: mongoose.Types.ObjectId[];
   notificationPreferences: INotificationPreferences;
   avatarUrl?: string;
   coverPhotoUrl?: string;
@@ -234,6 +236,8 @@ const userSchema = new Schema<IUser>(
     followedTeamIds: [{ type: Schema.Types.ObjectId, ref: 'Team', index: true }],
     followedPlayerIds: [{ type: Schema.Types.ObjectId, ref: 'Player', index: true }],
     followedTournamentIds: [{ type: Schema.Types.ObjectId, ref: 'Tournament', index: true }],
+    remindedStreamIds: [{ type: Schema.Types.ObjectId, ref: 'LiveStream', index: true }],
+    remindedTournamentIds: [{ type: Schema.Types.ObjectId, ref: 'Tournament', index: true }],
     notificationPreferences: {
       matchStart: { type: Boolean, default: true },
       matchLive: { type: Boolean, default: true },

@@ -65,6 +65,8 @@ import { useThemedColors, type LegacyThemedColors } from '../../src/theme/themed
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { InvitePlayerToTeamModal } from '../../src/components/players/InvitePlayerToTeamModal';
 import { PlayerQrCardModal } from '../../src/components/common/PlayerQrCardModal';
+import { StoryHighlightsRow } from '../../src/components/community/StoryHighlightsRow';
+import { communityApi } from '../../src/services/communityApi';
 import { openLocationInMaps } from '../../src/utils/mapLink';
 
 type CardTabId =
@@ -787,6 +789,14 @@ export default function VerifiedPlayerProfileScreen() {
           ) : null}
         </View>
 
+        {player.userId ? (
+          <StoryHighlightsRow
+            userId={player.userId}
+            isOwner={isOwnCard}
+            onAddNew={isOwnCard ? () => router.push('/story-settings' as never) : undefined}
+          />
+        ) : null}
+
         {/* Tabs with smooth auto-scroll */}
         <ScrollView
           ref={tabScrollRef}
@@ -1244,6 +1254,45 @@ export default function VerifiedPlayerProfileScreen() {
                         <Text style={{ color: '#94A3B8', fontSize: 10, marginTop: 2 }}>
                           {b.detail}
                         </Text>
+                        {isOwnCard ? (
+                          <Pressable
+                            onPress={async () => {
+                              triggerLightHaptic();
+                              try {
+                                await communityApi.createHuddle({
+                                  mediaType: 'text',
+                                  textCard: {
+                                    text: `🏆 ${b.label}\n${b.detail}\n— ${player.fullName}`,
+                                    bgStyle: 'ember',
+                                  },
+                                  caption: `${player.fullName} unlocked ${b.label}!`,
+                                  privacy: 'public',
+                                });
+                                showToast(
+                                  tr('Milestone shared to your Story!', 'माइलस्टोन आपकी स्टोरी पर शेयर हुआ!'),
+                                  'success'
+                                );
+                              } catch (err) {
+                                showToast(
+                                  extractApiError(err, tr('Could not share milestone.', 'शेयर नहीं हो सका।')),
+                                  'error'
+                                );
+                              }
+                            }}
+                            style={{
+                              marginTop: 6,
+                              alignSelf: 'flex-start',
+                              paddingHorizontal: 8,
+                              paddingVertical: 3,
+                              borderRadius: 6,
+                              backgroundColor: '#FF6B00',
+                            }}
+                          >
+                            <Text style={{ color: '#FFFFFF', fontSize: 10, fontWeight: '800' }}>
+                              + {tr('Add to Story', 'स्टोरी में जोड़ें')}
+                            </Text>
+                          </Pressable>
+                        ) : null}
                       </View>
                     ))}
                   </View>

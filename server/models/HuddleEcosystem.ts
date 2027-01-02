@@ -299,3 +299,31 @@ export const HuddleReaction = createDualModel<IHuddleReaction>(
   mongoose.model<IHuddleReaction>('HuddleReaction', huddleReactionSchema)
 );
 
+export interface IStoryHighlight extends Document {
+  ownerUserId: mongoose.Types.ObjectId;
+  title: string;
+  coverUrl: string;
+  huddleIds: mongoose.Types.ObjectId[];
+  order: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const storyHighlightSchema = new Schema<IStoryHighlight>(
+  {
+    ownerUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    title: { type: String, required: true, trim: true, maxlength: 40 },
+    coverUrl: { type: String, trim: true, default: '', maxlength: 800 },
+    huddleIds: [{ type: Schema.Types.ObjectId, ref: 'Huddle' }],
+    order: { type: Number, default: 0 },
+  },
+  { timestamps: true }
+);
+storyHighlightSchema.index({ ownerUserId: 1, order: 1, createdAt: -1 });
+
+export const StoryHighlight = createDualModel<IStoryHighlight>(
+  'storyhighlights',
+  mongoose.model<IStoryHighlight>('StoryHighlight', storyHighlightSchema)
+);
+
+

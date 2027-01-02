@@ -15,6 +15,7 @@ import {
   AlertCircle,
   ChevronRight,
   Eye,
+  MessageCircle,
   RefreshCw,
   Users,
   X,
@@ -25,6 +26,7 @@ import { useLanguage } from "../../context/LanguageContext";
 import { extractApiError } from "../../api/client";
 import {
   communityApi,
+  type HuddleActivityResponse,
   type HuddleViewerItem,
 } from "../../services/communityApi";
 import { TeamAvatar } from "../home/TeamAvatar";
@@ -56,6 +58,9 @@ export function HuddleViewersModal({
   const [viewers, setViewers] = useState<HuddleViewerItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [tab, setTab] = useState<"viewers" | "activity">("viewers");
+  const [activity, setActivity] = useState<HuddleActivityResponse | null>(null);
+  const [activityLoading, setActivityLoading] = useState(false);
 
   // Animation + drag
   const sheetH = Math.round(Dimensions.get("window").height * 0.62);
@@ -126,8 +131,20 @@ export function HuddleViewersModal({
     };
   };
 
+  const loadActivity = () => {
+    if (!huddleId) return;
+    setActivityLoading(true);
+    communityApi
+      .getHuddleActivity(huddleId)
+      .then((res) => setActivity(res))
+      .catch(() => setActivity(null))
+      .finally(() => setActivityLoading(false));
+  };
+
   useEffect(() => {
     if (!visible || !huddleId) return;
+    setTab("viewers");
+    setActivity(null);
     return loadViewers();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, huddleId]);
@@ -136,6 +153,12 @@ export function HuddleViewersModal({
     triggerLightHaptic();
     onClose();
     router.push(`/users/${encodeURIComponent(id)}` as never);
+  };
+
+  const handleReplyInDm = (userId: string) => {
+    triggerLightHaptic();
+    onClose();
+    router.push(`/messages?userId=${encodeURIComponent(userId)}` as never);
   };
 
   const totalCount = Math.max(viewsCount, viewers.length);
@@ -219,10 +242,137 @@ export function HuddleViewersModal({
                 <X size={18} color={colors.muted} />
               </Pressable>
             </View>
+            <View style={[styles.tabBar, { borderBottomColor: colors.border }]}>
+              <Pressable
+                onPress={() => setTab("viewers")}
+                style={[
+                  styles.tabBtn,
+                  tab === "viewers" && { backgroundColor: colors.brand },
+                ]}
+              >
+                <Users size={13} color={tab === "viewers" ? "#FFFFFF" : colors.muted} />
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    { color: tab === "viewers" ? "#FFFFFF" : colors.text },
+                  ]}
+                >
+                  {tr("Viewers", "दर्शक")} ({totalCount})
+                </Text>
+              </Pressable>
+              <Pressable
+                onPress={() => {
+                  setTab("activity");
+                  if (!activity && !activityLoading) loadActivity();
+                }}
+                style={[
+                  styles.tabBtn,
+                  tab === "activity" && { backgroundColor: colors.brand },
+                ]}
+              >
+                <MessageCircle size={13} color={tab === "activity" ? "#FFFFFF" : colors.muted} />
+                <Text
+                  style={[
+                    styles.tabBtnText,
+                    { color: tab === "activity" ? "#FFFFFF" : colors.text },
+                  ]}
+                >
+                  {tr("Replies & Reactions", "जवाब और रिएक्शन")}
+                </Text>
+              </Pressable>
+            </View>
           </View>
 
           {/* Body */}
-          {loading ? (
+          {tab === "activity" ? (
+            activityLoading ? (
+              <View style={styles.center}>
+                <ActivityIndicator size="small" color={colors.brand} />
+              </View>
+            ) : !activity || (activity.totalReactions === 0 && activity.totalReplies === 0) ? (
+              <View style={styles.center}>
+                <View style={[styles.emptyIcon, { backgroundColor: colors.surfaceMuted }]}>
+                  <MessageCircle size={26} color={colors.muted} />
+                </View>
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                  {tr("No replies or reactions yet", "अभी कोई जवाब या रिएक्शन नहीं")}
+                </Text>
+              </View>
+            ) : (
+              <ScrollView contentContainerStyle={styles.list} showsVerticalScrollIndicator={false}>
+                {activity.emojiSummary.length > 0 ? (
+                  <View style={styles.emojiSummaryRow}>
+                    {activity.emojiSummary.map((es) => (
+                      <View
+                        key={es.emoji}
+                        style={[
+                          styles.emojiPill,
+                          { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                        ]}
+                      >
+                        <Text style={styles.emojiChar}>{es.emoji}</Text>
+                        <Text style={[styles.emojiCount, { color: colors.text }]}>{es.count}</Text>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
+
+                {activity.replies.length > 0 ? (
+                  <Text style={[styles.sectionHead, { color: colors.muted }]}>
+                    {tr("REPLIES", "जवाब")} ({activity.replies.length})
+                  </Text>
+                ) : null}
+                {activity.replies.map((rep) => (
+                  <View
+                    key={rep.id}
+                    style={[
+                      styles.row,
+                      { backgroundColor: colors.bg, borderColor: colors.border },
+                    ]}
+                  >
+                    <TeamAvatar name={rep.user.name} logoUrl={rep.user.avatarUrl} size={40} />
+                    <View style={{ flex: 1, minWidth: 0 }}>
+                      <Text style={[styles.name, { color: colors.text }]} numberOfLines={1}>
+                        {rep.user.name}
+                      </Text>
+                      <Text style={[styles.rowSub, { color: colors.text }]}>{rep.text}</Text>
+                      <Text style={[styles.rowTime, { color: colors.muted }]}>
+                        {formatAgo(rep.createdAt)}
+                      </Text>
+                    </View>
+                    <Pressable
+                      onPress={() => handleReplyInDm(rep.user.id)}
+                      style={[styles.dmBtn, { backgroundColor: colors.brand }]}
+                    >
+                      <Text style={styles.dmBtnText}>{tr("DM", "DM")}</Text>
+                    </Pressable>
+                  </View>
+                ))}
+
+                {activity.reactions.length > 0 ? (
+                  <Text style={[styles.sectionHead, { color: colors.muted }]}>
+                    {tr("REACTIONS", "रिएक्शन")} ({activity.reactions.length})
+                  </Text>
+                ) : null}
+                {activity.reactions.map((rx) => (
+                  <Pressable
+                    key={`${rx.user.id}-${rx.emoji}`}
+                    onPress={() => handleOpenProfile(rx.user.id)}
+                    style={[
+                      styles.row,
+                      { backgroundColor: colors.bg, borderColor: colors.border },
+                    ]}
+                  >
+                    <TeamAvatar name={rx.user.name} logoUrl={rx.user.avatarUrl} size={36} />
+                    <Text style={[styles.name, { color: colors.text, flex: 1 }]} numberOfLines={1}>
+                      {rx.user.name}
+                    </Text>
+                    <Text style={{ fontSize: 18 }}>{rx.emoji}</Text>
+                  </Pressable>
+                ))}
+              </ScrollView>
+            )
+          ) : loading ? (
             <View style={styles.center}>
               <ActivityIndicator size="small" color={colors.brand} />
               <Text style={[styles.emptyText, { color: colors.muted }]}>
@@ -451,5 +601,67 @@ const styles = StyleSheet.create({
   rowSub: {
     fontSize: 12,
     marginTop: 2,
+  },
+  rowTime: {
+    fontSize: 10.5,
+    marginTop: 2,
+  },
+  tabBar: {
+    flexDirection: "row",
+    gap: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  tabBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  tabBtnText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  emojiSummaryRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+    marginBottom: 4,
+  },
+  emojiPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  emojiChar: {
+    fontSize: 14,
+  },
+  emojiCount: {
+    fontSize: 12,
+    fontWeight: "800",
+  },
+  sectionHead: {
+    fontSize: 10.5,
+    fontWeight: "800",
+    letterSpacing: 0.6,
+    marginTop: 6,
+    marginHorizontal: 2,
+  },
+  dmBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 10,
+  },
+  dmBtnText: {
+    color: "#FFFFFF",
+    fontSize: 11.5,
+    fontWeight: "800",
   },
 });

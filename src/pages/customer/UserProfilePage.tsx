@@ -52,6 +52,8 @@ import { getSocketClient, retainCommunityRoom } from '../../services/socket/sock
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import { ShareContentModal } from '../../components/community/ShareContentModal.tsx';
+import { StoryHighlightsRow } from '../../components/community/StoryHighlightsRow.tsx';
+import { StorySettingsModal } from '../../components/community/StorySettingsModal.tsx';
 import { shareNativeOrWeb } from '../../services/native/fileAndShareService.ts';
 import { pickNativeImageAsFile } from '../../services/native/cameraMediaService.ts';
 import { buildUserProfileUrl } from '../../utils/shareUrl.ts';
@@ -216,6 +218,8 @@ export function UserProfilePage() {
   const [sharingPost, setSharingPost] = useState<SocialPostData | null>(null);
   const [reportTarget, setReportTarget] = useState<ReportTargetSpec | null>(null);
   const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [storySettingsOpen, setStorySettingsOpen] = useState(false);
+  const [highlightsRefreshKey, setHighlightsRefreshKey] = useState(0);
 
   useEffect(() => {
     setProfileTab('posts');
@@ -1483,6 +1487,17 @@ export function UserProfilePage() {
               </div>
             </div>
           )}
+
+          {/* Story Highlights Strip */}
+          {!profile.hasBlockedMe && !profile.isBlockedByMe && profile.canViewContent && (
+            <StoryHighlightsRow
+              userId={profile.id}
+              isOwner={Boolean(profile.isSelf)}
+              isLoggedIn={Boolean(customerUser)}
+              refreshKey={highlightsRefreshKey}
+              onAddNew={() => setStorySettingsOpen(true)}
+            />
+          )}
         </div>
       </div>
 
@@ -2512,6 +2527,11 @@ export function UserProfilePage() {
           const picked = files[0];
           if (picked) setPendingCoverFile(picked);
         }}
+      />
+      <StorySettingsModal
+        open={storySettingsOpen}
+        onClose={() => setStorySettingsOpen(false)}
+        onChanged={() => setHighlightsRefreshKey((k) => k + 1)}
       />
     </div>
   );

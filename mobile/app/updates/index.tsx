@@ -57,6 +57,12 @@ import { HuddleViewersModal } from '../../src/components/community/HuddleViewers
 import { SportsEcosystemModal } from '../../src/components/community/SportsEcosystemModal';
 import { triggerLightHaptic } from '../../src/utils/haptics';
 import {
+  enqueueFailedUpload,
+  loadUploadQueue,
+  removeFailedUpload,
+  type QueuedFailedUpload,
+} from '../../src/utils/uploadRetryQueue';
+import {
   COMMUNITY_SPORT_OPTIONS,
   POST_CATEGORY_OPTIONS,
   REPORT_REASONS,
@@ -143,6 +149,11 @@ export function UpdatesScreenContent() {
   const [huddleUploadedMedia, setHuddleUploadedMedia] = useState<SocialMediaItem | null>(null);
   const [huddleUploading, setHuddleUploading] = useState(false);
   const [huddleUploadError, setHuddleUploadError] = useState<string | null>(null);
+  const [failedUploads, setFailedUploads] = useState<QueuedFailedUpload[]>([]);
+
+  useEffect(() => {
+    void loadUploadQueue().then(setFailedUploads);
+  }, []);
   const [huddleCaption, setHuddleCaption] = useState('');
   const [huddleSport, setHuddleSport] = useState('Cricket');
   const [huddlePrivacy, setHuddlePrivacy] = useState<'public' | 'followers'>('public');
@@ -807,7 +818,14 @@ export function UpdatesScreenContent() {
       void queryClient.invalidateQueries({ queryKey: huddlesKey });
       showNotice('ok', '24h Huddle published!');
     } catch (err) {
-      showNotice('err', extractApiError(err, 'Unable to publish huddle.'));
+      const msg = extractApiError(err, 'Unable to publish huddle.');
+      showNotice('err', msg);
+      const next = await enqueueFailedUpload({
+        kind: 'story',
+        label: huddleCaption.trim() || huddleText.trim() || 'Huddle',
+        errorMessage: msg,
+      });
+      setFailedUploads(next);
     } finally {
       setHuddleBusy(false);
     }
@@ -1395,6 +1413,62 @@ export function UpdatesScreenContent() {
               );
             })()}
           </IndependentHorizontalScroll>
+
+          {failedUploads.length > 0 ? (
+            <View style={{ paddingHorizontal: 14, paddingTop: 8, gap: 6 }}>
+              {failedUploads.map((item) => (
+                <View
+                  key={item.id}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    paddingHorizontal: 12,
+                    paddingVertical: 9,
+                    borderRadius: 12,
+                    borderWidth: 1,
+                    borderColor: 'rgba(244,63,94,0.35)',
+                    backgroundColor: 'rgba(244,63,94,0.08)',
+                  }}
+                >
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <Text
+                      style={{ color: colors.text, fontSize: 12, fontWeight: '700' }}
+                      numberOfLines={1}
+                    >
+                      {tr('Upload failed:', 'अपलोड विफल:')} {item.label}
+                    </Text>
+                    <Text style={{ color: colors.muted, fontSize: 11 }} numberOfLines={1}>
+                      {item.errorMessage}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={async () => {
+                      setFailedUploads(await removeFailedUpload(item.id));
+                      setCreateHuddleOpen(true);
+                    }}
+                    style={{
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 8,
+                      backgroundColor: colors.brand,
+                    }}
+                  >
+                    <Text style={{ color: '#FFFFFF', fontSize: 11, fontWeight: '800' }}>
+                      {tr('Retry', 'पुनः प्रयास')}
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={async () => setFailedUploads(await removeFailedUpload(item.id))}
+                    hitSlop={8}
+                  >
+                    <X size={15} color={colors.muted} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          ) : null}
 
         {postsQuery.isLoading ? (
           <FeedSkeletonList count={3} />

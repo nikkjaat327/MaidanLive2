@@ -16,6 +16,7 @@ import {
   SportsChallenge,
   ChallengeResponse,
   HuddleReaction,
+  StoryHighlight,
 } from '../models/HuddleEcosystem.ts';
 import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
@@ -1633,10 +1634,14 @@ router.post('/community/huddles/:id/react', authenticate, async (req: Authentica
     } else if (!existing) {
       await HuddleReaction.create({ huddleId: hOid, userId: uOid, emoji });
       if (viewerId !== String(huddle.authorUserId)) {
-        void notifyUser(String(huddle.authorUserId), {
+        void notifyUser({
+          userId: String(huddle.authorUserId),
           type: 'SOCIAL_LIKE',
           title: `${req.user!.name} reacted ${emoji} to your Huddle`,
-          body: huddle.caption || 'Tap to view your Huddle.',
+          message: huddle.caption || 'Tap to view your Huddle activity.',
+          entityType: 'huddle',
+          entityId: huddleId,
+          link: '/updates',
           dedupeKey: `huddle-react:${huddleId}:${viewerId}:${emoji}`,
         });
       }
@@ -1727,10 +1732,14 @@ router.post('/community/huddles/:id/reply', authenticate, async (req: Authentica
       text,
     });
 
-    void notifyUser(authorId, {
+    void notifyUser({
+      userId: authorId,
       type: 'SOCIAL_COMMENT',
       title: `${req.user!.name} replied to your Huddle`,
-      body: text,
+      message: text,
+      entityType: 'huddle',
+      entityId: huddleId,
+      link: '/updates',
       dedupeKey: `huddle-reply:${String(reply._id)}`,
     });
 
@@ -1741,5 +1750,281 @@ router.post('/community/huddles/:id/reply', authenticate, async (req: Authentica
   }
 });
 
+// ═══════════════════════════════════════════════════════════════════════════
+// Section 10: Owner Story Activity / Replies Inbox & Profile Story Highlights
+// ═══════════════════════════════════════════════════════════════════════════
+
+router.get('/community/huddles/:id/activity', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const huddleId = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(huddleId)) {
+      res.status(400).json({ message: 'Invalid story ID.' });
+      return;
+    }
+    const huddle: any = await Huddle.findById(huddleId).lean();
+    if (!huddle || huddle.isDeleted) {
+      res.status(404).json({ message: 'Story not found.' });
+      return;
+    }
+    const viewerId = String(req.user!._id);
+    if (String(huddle.authorUserId) !== viewerId) {
+      res.status(403).json({ message: 'Only the story owner can view replies and activity.' });
+      return;
+    }
+    const hOid = new mongoose.Types.ObjectId(huddleId);
+    const [reactionsRaw, repliesRaw] = await Promise.all([
+      HuddleReaction.find({ huddleId: hOid }).sort({ createdAt: -1 }).lean(),
+      HuddleQuestionReply.find({ huddleId: hOid }).sort({ createdAt: -1 }).limit(100).lean(),
+    ]);
+
+    const userIdSet = new Set<string>();
+    for (const r of reactionsRaw as any[]) userIdSet.add(String(r.userId));
+    for (const rep of repliesRaw as any[]) userIdSet.add(String(rep.senderUserId));
+    const userDocs: any[] = userIdSet.size
+      ? await User.find({ _id: { $in: Array.from(userIdSet) } })
+          .select('name username avatarUrl')
+          .lean()
+      : [];
+    const userMap = new Map<string, any>();
+    for (const u of userDocs) userMap.set(String(u._id), u);
+
+    const emojiCounts = new Map<string, number>();
+    const reactionItems = (reactionsRaw as any[]).map((r) => {
+      const uid = String(r.userId);
+      const u = userMap.get(uid);
+      emojiCounts.set(r.emoji, (emojiCounts.get(r.emoji) || 0) + 1);
+      return {
+        id: String(r._id),
+        emoji: r.emoji,
+        userId: uid,
+        name: u?.name || 'Player',
+        username: u?.username || '',
+        avatarUrl: u?.avatarUrl || '',
+        createdAt: r.createdAt,
+      };
+    });
+
+    const replies = (repliesRaw as any[]).map((rep) => {
+      const uid = String(rep.senderUserId);
+      const u = userMap.get(uid);
+      return {
+        id: String(rep._id),
+        stickerId: rep.stickerId || 'direct_reply',
+        text: rep.text || '',
+        userId: uid,
+        name: u?.name || 'Player',
+        username: u?.username || '',
+        avatarUrl: u?.avatarUrl || '',
+        createdAt: rep.createdAt,
+      };
+    });
+
+    res.json({
+      huddleId,
+      totalReactions: reactionItems.length,
+      totalReplies: replies.length,
+      emojiSummary: Array.from(emojiCounts.entries()).map(([emoji, count]) => ({ emoji, count })),
+      reactions: reactionItems,
+      replies,
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] activity GET error:', err);
+    res.status(500).json({ message: 'Failed to load story activity.' });
+  }
+});
+
+router.get('/community/huddles/highlights/:userId', optionalAuthenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const ownerId = String(req.params.userId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(ownerId)) {
+      res.status(400).json({ message: 'Invalid user ID.' });
+      return;
+    }
+    const list: any[] = await StoryHighlight.find({ ownerUserId: new mongoose.Types.ObjectId(ownerId) })
+      .sort({ order: 1, createdAt: -1 })
+      .limit(20)
+      .lean();
+    const allHuddleIds = list.flatMap((h) => (Array.isArray(h.huddleIds) ? h.huddleIds : []));
+    const huddlesRaw: any[] = allHuddleIds.length
+      ? await Huddle.find({ _id: { $in: allHuddleIds }, isDeleted: { $ne: true } })
+          .select('mediaType mediaUrl thumbnailUrl caption textCard sportType createdAt')
+          .lean()
+      : [];
+    const huddleMap = new Map<string, any>();
+    for (const h of huddlesRaw) huddleMap.set(String(h._id), h);
+
+    res.json({
+      highlights: list.map((hl) => {
+        const items = (Array.isArray(hl.huddleIds) ? hl.huddleIds : [])
+          .map((id: any) => huddleMap.get(String(id)))
+          .filter(Boolean)
+          .map((h: any) => ({
+            id: String(h._id),
+            mediaType: h.mediaType,
+            mediaUrl: h.mediaUrl || '',
+            thumbnailUrl: h.thumbnailUrl || '',
+            caption: h.caption || '',
+            textCard: h.textCard || null,
+            sportType: h.sportType || '',
+            createdAt: h.createdAt,
+          }));
+        const fallbackCover =
+          hl.coverUrl || items[0]?.thumbnailUrl || (items[0]?.mediaType === 'image' ? items[0]?.mediaUrl : '');
+        return {
+          id: String(hl._id),
+          ownerUserId: String(hl.ownerUserId),
+          title: hl.title,
+          coverUrl: fallbackCover || '',
+          items,
+          itemsCount: items.length,
+          createdAt: hl.createdAt,
+        };
+      }),
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] highlights GET error:', err);
+    res.status(500).json({ message: 'Failed to load story highlights.' });
+  }
+});
+
+router.post('/community/huddles/highlights', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const ownerId = String(req.user!._id);
+    const title = sanitizeText(req.body?.title, 40);
+    if (!title) {
+      res.status(400).json({ message: 'Highlight title is required.' });
+      return;
+    }
+    const rawIds = Array.isArray(req.body?.huddleIds) ? req.body.huddleIds : [];
+    const validIds = Array.from(
+      new Set(
+        rawIds
+          .map((x: any) => String(x || '').trim())
+          .filter((x: string) => mongoose.Types.ObjectId.isValid(x))
+      )
+    ).slice(0, 20) as string[];
+    if (validIds.length === 0) {
+      res.status(400).json({ message: 'Select at least one story for this highlight.' });
+      return;
+    }
+    const ownedHuddles: any[] = await Huddle.find({
+      _id: { $in: validIds.map((id) => new mongoose.Types.ObjectId(id)) },
+      authorUserId: new mongoose.Types.ObjectId(ownerId),
+      isDeleted: { $ne: true },
+    })
+      .select('_id thumbnailUrl mediaUrl mediaType')
+      .lean();
+    if (ownedHuddles.length === 0) {
+      res.status(400).json({ message: 'No valid stories found from your account.' });
+      return;
+    }
+    const coverInput = sanitizeImageUrl(req.body?.coverUrl || '');
+    const autoCover =
+      coverInput ||
+      ownedHuddles[0].thumbnailUrl ||
+      (ownedHuddles[0].mediaType === 'image' ? ownedHuddles[0].mediaUrl : '') ||
+      '';
+    const created = await StoryHighlight.create({
+      ownerUserId: new mongoose.Types.ObjectId(ownerId),
+      title,
+      coverUrl: autoCover,
+      huddleIds: ownedHuddles.map((h) => h._id),
+      order: 0,
+    });
+    res.status(201).json({
+      ok: true,
+      highlight: {
+        id: String(created._id),
+        ownerUserId: ownerId,
+        title: created.title,
+        coverUrl: created.coverUrl,
+        itemsCount: ownedHuddles.length,
+        createdAt: created.createdAt,
+      },
+    });
+  } catch (err) {
+    console.error('[HuddleEcosystem] highlights POST error:', err);
+    res.status(500).json({ message: 'Failed to create story highlight.' });
+  }
+});
+
+router.patch('/community/huddles/highlights/:highlightId', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const ownerId = String(req.user!._id);
+    const hlId = String(req.params.highlightId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(hlId)) {
+      res.status(400).json({ message: 'Invalid highlight ID.' });
+      return;
+    }
+    const existing: any = await StoryHighlight.findOne({
+      _id: new mongoose.Types.ObjectId(hlId),
+      ownerUserId: new mongoose.Types.ObjectId(ownerId),
+    });
+    if (!existing) {
+      res.status(404).json({ message: 'Highlight not found.' });
+      return;
+    }
+    if (typeof req.body?.title === 'string') {
+      const nextTitle = sanitizeText(req.body.title, 40);
+      if (nextTitle) existing.title = nextTitle;
+    }
+    if (typeof req.body?.coverUrl === 'string') {
+      existing.coverUrl = sanitizeImageUrl(req.body.coverUrl);
+    }
+    if (Array.isArray(req.body?.huddleIds)) {
+      const validIds = Array.from(
+        new Set(
+          req.body.huddleIds
+            .map((x: any) => String(x || '').trim())
+            .filter((x: string) => mongoose.Types.ObjectId.isValid(x))
+        )
+      ).slice(0, 20) as string[];
+      if (validIds.length > 0) {
+        const owned: any[] = await Huddle.find({
+          _id: { $in: validIds.map((id) => new mongoose.Types.ObjectId(id)) },
+          authorUserId: new mongoose.Types.ObjectId(ownerId),
+          isDeleted: { $ne: true },
+        })
+          .select('_id')
+          .lean();
+        if (owned.length > 0) existing.huddleIds = owned.map((h) => h._id);
+      }
+    }
+    await existing.save();
+    res.json({ ok: true, id: String(existing._id), title: existing.title, coverUrl: existing.coverUrl });
+  } catch (err) {
+    console.error('[HuddleEcosystem] highlights PATCH error:', err);
+    res.status(500).json({ message: 'Failed to update story highlight.' });
+  }
+});
+
+router.delete('/community/huddles/highlights/:highlightId', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  setNoStore(res);
+  try {
+    const ownerId = String(req.user!._id);
+    const hlId = String(req.params.highlightId || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(hlId)) {
+      res.status(400).json({ message: 'Invalid highlight ID.' });
+      return;
+    }
+    const deleted = await StoryHighlight.findOneAndDelete({
+      _id: new mongoose.Types.ObjectId(hlId),
+      ownerUserId: new mongoose.Types.ObjectId(ownerId),
+    });
+    if (!deleted) {
+      res.status(404).json({ message: 'Highlight not found.' });
+      return;
+    }
+    res.json({ ok: true, deletedId: hlId });
+  } catch (err) {
+    console.error('[HuddleEcosystem] highlights DELETE error:', err);
+    res.status(500).json({ message: 'Failed to delete story highlight.' });
+  }
+});
+
 export default router;
+
 

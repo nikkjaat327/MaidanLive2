@@ -558,4 +558,127 @@ describe('Advanced Sports Huddle Ecosystem', () => {
     assert.equal(ach.status, 200);
     assert.ok(ach.json.suggestions.length >= 1, 'should detect verified milestone from real PlayerMatchStat');
   });
+
+  it('enforces Story Settings privacy, creator mute, reactions/replies, owner activity inbox, and Highlights CRUD', async () => {
+    // Configure Close Friends (teammate only), hideStoryFrom (none initially), reply privacy
+    const setRes = await apiJson('PUT', '/community/huddles/settings', captainToken, {
+      defaultAudience: 'public',
+      whoCanReply: 'everyone',
+      closeFriendsIds: [teammateId],
+      customAllowedUserIds: [teammateId],
+      hideStoryFromUserIds: [],
+    });
+    assert.equal(setRes.status, 200);
+    assert.ok(setRes.json.settings.closeFriendsIds.includes(teammateId));
+
+    // Reject unsafe javascript: linkSticker URL
+    const unsafeRes = await apiJson('POST', '/community/huddles', captainToken, {
+      mediaType: 'text',
+      textCard: { text: 'Bad link test', bgStyle: 'ember' },
+      privacy: 'public',
+      linkSticker: { url: 'javascript:alert(1)', label: 'Bad' },
+    });
+    // Server either strips unsafe linkSticker or rejects with 400
+    assert.ok(
+      unsafeRes.status === 400 ||
+        !unsafeRes.json?.huddle?.linkSticker?.url?.toLowerCase().startsWith('javascript:')
+    );
+
+    // Create Close Friends huddle with safe https linkSticker
+    const cfRes = await apiJson('POST', '/community/huddles', captainToken, {
+      mediaType: 'text',
+      textCard: { text: 'Close Friends Only!', bgStyle: 'turf' },
+      privacy: 'close_friends',
+      linkSticker: { url: 'https://maidanlive.example/match', label: 'Watch Live' },
+    });
+    assert.equal(cfRes.status, 201);
+    const cfHuddleId = cfRes.json.huddle.id;
+
+    // Teammate reacts & replies to Close Friends story
+    const reactRes = await apiJson(
+      'POST',
+      `/community/huddles/${cfHuddleId}/react`,
+      teammateToken,
+      { emoji: '🔥', keepIfExists: true }
+    );
+    assert.equal(reactRes.status, 200);
+    assert.equal(reactRes.json.reactedByMe, true);
+
+    const replyRes = await apiJson(
+      'POST',
+      `/community/huddles/${cfHuddleId}/reply`,
+      teammateToken,
+      { text: 'Great match captain!' }
+    );
+    assert.equal(replyRes.status, 201);
+
+    // Outsider cannot read owner-only activity inbox
+    const actForbidden = await apiJson(
+      'GET',
+      `/community/huddles/${cfHuddleId}/activity`,
+      outsiderToken
+    );
+    assert.equal(actForbidden.status, 403);
+
+    // Owner reads activity inbox with hydrated reaction & reply
+    const actOk = await apiJson(
+      'GET',
+      `/community/huddles/${cfHuddleId}/activity`,
+      captainToken
+    );
+    assert.equal(actOk.status, 200);
+    assert.equal(actOk.json.totalReactions, 1);
+    assert.equal(actOk.json.totalReplies, 1);
+    assert.equal(actOk.json.emojiSummary[0].emoji, '🔥');
+    assert.equal(actOk.json.replies[0].text, 'Great match captain!');
+
+    // Toggle creator mute on & off
+    const muteOn = await apiJson(
+      'POST',
+      `/community/huddles/authors/${captainId}/mute`,
+      outsiderToken,
+      {}
+    );
+    assert.equal(muteOn.status, 200);
+    assert.equal(muteOn.json.muted, true);
+
+    const muteOff = await apiJson(
+      'POST',
+      `/community/huddles/authors/${captainId}/mute`,
+      outsiderToken,
+      {}
+    );
+    assert.equal(muteOff.status, 200);
+    assert.equal(muteOff.json.muted, false);
+
+    // Highlights CRUD: owner creates, public lists, outsider cannot delete, owner deletes
+    const hlCreate = await apiJson('POST', '/community/huddles/highlights', captainToken, {
+      title: 'Best Moments',
+      huddleIds: [cfHuddleId],
+    });
+    assert.equal(hlCreate.status, 201);
+    const hlId = hlCreate.json.highlight.id;
+
+    const hlList = await apiJson(
+      'GET',
+      `/community/huddles/highlights/${captainId}`,
+      outsiderToken
+    );
+    assert.equal(hlList.status, 200);
+    assert.ok(hlList.json.highlights.some((h: any) => h.id === hlId));
+
+    const hlDelForbidden = await apiJson(
+      'DELETE',
+      `/community/huddles/highlights/${hlId}`,
+      outsiderToken
+    );
+    assert.equal(hlDelForbidden.status, 403);
+
+    const hlDelOk = await apiJson(
+      'DELETE',
+      `/community/huddles/highlights/${hlId}`,
+      captainToken
+    );
+    assert.equal(hlDelOk.status, 200);
+  });
 });

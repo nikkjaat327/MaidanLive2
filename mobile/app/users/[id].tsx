@@ -42,6 +42,7 @@ import {
   X,
 } from 'lucide-react-native';
 import { useAuth } from '../../src/context/AuthContext';
+import { useLanguage } from '../../src/context/LanguageContext';
 import { extractApiError, resolveApiMediaUrl } from '../../src/api/client';
 import { getSocketClient, retainCommunityRoom } from '../../src/socket/client';
 import {
@@ -55,6 +56,7 @@ import {
 import { reelsApi } from '../../src/services/reelsApi';
 import { type ReelItem } from '../../src/types/models';
 import { CommunityPostCard } from '../../src/components/community/CommunityPostCard';
+import { StoryHighlightsRow } from '../../src/components/community/StoryHighlightsRow';
 import { EditProfileModal } from '../../src/components/profile/EditProfileModal';
 import { TeamAvatar } from '../../src/components/home/TeamAvatar';
 import { COLORS } from '../../src/theme/colors';
@@ -70,6 +72,7 @@ function isSafeHttpUrl(raw?: string | null): boolean {
 
 export default function UserProfileScreen() {
   const { COLORS } = useThemedColors();
+  const { tr } = useLanguage();
   const styles = useScreenStyles();
   const { id } = useLocalSearchParams<{ id?: string }>();
   const identifier = typeof id === 'string' ? id.trim() : '';
@@ -615,7 +618,7 @@ export default function UserProfileScreen() {
         <View style={styles.errorCard}>
           <Text style={styles.errorTitle}>{error || 'Member Not Found'}</Text>
           <Pressable onPress={() => void loadData(false)} style={styles.primaryBtn}>
-            <Text style={styles.primaryBtnText}>Retry</Text>
+            <Text style={styles.primaryBtnText}>{tr('Retry', 'पुनः प्रयास')}</Text>
           </Pressable>
         </View>
       </View>
@@ -838,12 +841,12 @@ export default function UserProfileScreen() {
             <View style={styles.statsRow}>
               <View style={styles.statCell}>
                 <Text style={styles.statVal}>{postsCount}</Text>
-                <Text style={styles.statLbl}>Updates</Text>
+                <Text style={styles.statLbl}>{tr('Updates', 'अपडेट्स')}</Text>
               </View>
               <View style={styles.statDivider} />
               <View style={styles.statCell}>
                 <Text style={styles.statVal}>{skillsCount}</Text>
-                <Text style={styles.statLbl}>Skills</Text>
+                <Text style={styles.statLbl}>{tr('Skills', 'स्किल्स')}</Text>
               </View>
               <View style={styles.statDivider} />
               <Pressable
@@ -852,7 +855,7 @@ export default function UserProfileScreen() {
                 style={styles.statCell}
               >
                 <Text style={styles.statVal}>{profile.followersCount}</Text>
-                <Text style={styles.statLbl}>Followers</Text>
+                <Text style={styles.statLbl}>{tr('Followers', 'फ़ॉलोअर्स')}</Text>
               </Pressable>
               <View style={styles.statDivider} />
               <Pressable
@@ -861,7 +864,7 @@ export default function UserProfileScreen() {
                 style={styles.statCell}
               >
                 <Text style={styles.statVal}>{profile.followingCount}</Text>
-                <Text style={styles.statLbl}>Following</Text>
+                <Text style={styles.statLbl}>{tr('Following', 'फ़ॉलोइंग')}</Text>
               </Pressable>
             </View>
 
@@ -891,7 +894,7 @@ export default function UserProfileScreen() {
             {/* Teams Strip */}
             {profile.teams && profile.teams.length > 0 ? (
               <View style={styles.teamsSection}>
-                <Text style={styles.teamsLabel}>Teams</Text>
+                <Text style={styles.teamsLabel}>{tr('Teams', 'टीमें')}</Text>
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -911,6 +914,14 @@ export default function UserProfileScreen() {
                   ))}
                 </ScrollView>
               </View>
+            ) : null}
+
+            {profile.canViewContent && !profile.hasBlockedMe && !profile.isBlockedByMe ? (
+              <StoryHighlightsRow
+                userId={profile.id}
+                isOwner={Boolean(profile.isSelf)}
+                onAddNew={profile.isSelf ? () => router.push('/story-settings' as never) : undefined}
+              />
             ) : null}
           </View>
         </View>

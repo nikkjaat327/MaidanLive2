@@ -31,8 +31,9 @@ import { useTournamentsListQuery } from "../../hooks/queries/useTournamentsQueri
 import { useTeamsListQuery } from "../../hooks/queries/useTeamsQueries.ts";
 import { useLeaderboardsQuery } from "../../hooks/queries/useEngagementQueries.ts";
 import { useScrollRestoration } from "../../hooks/useScrollRestoration.ts";
+import { PredictionLeaderboardPanel } from "../../components/leaderboards/PredictionLeaderboardPanel.tsx";
 
-type BoardMode = "players" | "teams";
+type BoardMode = "players" | "teams" | "predictions";
 
 type MetricKey =
   | "runs"
@@ -521,7 +522,7 @@ export function LeaderboardsPage() {
 
       {/* SEGMENTED SWITCHER: Player Leaderboard | Team Leaderboard */}
       <div
-        className={`rounded-full border p-1 grid grid-cols-2 gap-1 shadow-xs ${
+        className={`rounded-full border p-1 grid grid-cols-3 gap-1 shadow-xs ${
           isDarkArena
             ? "bg-[#111827] border-white/10"
             : "bg-white border-slate-200/90"
@@ -566,8 +567,31 @@ export function LeaderboardsPage() {
             {isHi ? "टीम रैंकिंग" : "Team Leaderboard"}
           </span>
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            setBoardMode("predictions");
+            setShowAll(false);
+          }}
+          className={`min-h-[42px] px-3 rounded-full text-xs sm:text-sm font-bold inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-all active:scale-[0.99] ${
+            boardMode === "predictions"
+              ? "bg-[#FF6B00] text-white shadow-md shadow-orange-600/25"
+              : isDarkArena
+              ? "text-slate-300 hover:text-white"
+              : "text-slate-700 hover:text-slate-900"
+          }`}
+        >
+          <Zap className="w-4 h-4 shrink-0" />
+          <span className="truncate">
+            {isHi ? "अनुमान" : "Predictions"}
+          </span>
+        </button>
       </div>
 
+      {boardMode === "predictions" ? (
+        <PredictionLeaderboardPanel />
+      ) : (
+        <>
       {/* 2-COLUMN ROUNDED FILTER DROPDOWNS */}
       <div className="grid grid-cols-2 gap-2.5">
         <div
@@ -984,6 +1008,8 @@ export function LeaderboardsPage() {
                 })}
           </div>
         </section>
+      )}
+        </>
       )}
     </div>
   );

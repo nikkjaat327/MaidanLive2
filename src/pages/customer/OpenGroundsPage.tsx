@@ -449,6 +449,41 @@ export function OpenGroundsPage() {
                     {item.groundName}
                   </h2>
 
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                    {item.availabilityTag && (
+                      <span
+                        className={`px-2 py-0.5 rounded-full ${
+                          item.availabilityTag === 'BOOKED'
+                            ? 'bg-slate-200 text-slate-700'
+                            : item.availabilityTag === 'FILLING_FAST'
+                              ? 'bg-amber-100 text-amber-800'
+                              : 'bg-emerald-100 text-emerald-800'
+                        }`}
+                      >
+                        {item.availabilityTag === 'BOOKED'
+                          ? 'Booked'
+                          : item.availabilityTag === 'FILLING_FAST'
+                            ? 'Filling Fast'
+                            : 'Available Now'}
+                      </span>
+                    )}
+                    {item.surfaceType && item.surfaceType !== 'OTHER' && (
+                      <span className="px-2 py-0.5 rounded-full bg-slate-100 text-slate-700">
+                        {item.surfaceType}
+                      </span>
+                    )}
+                    {item.hasFloodlights && (
+                      <span className="px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">
+                        Floodlights
+                      </span>
+                    )}
+                    {typeof item.feePerPlayer === 'number' && item.feePerPlayer > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-orange-100 text-orange-800">
+                        ₹{item.feePerPlayer}/player
+                      </span>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
                     <span className="inline-flex items-center gap-1">
                       <MapPin className="w-3.5 h-3.5 text-[#EA580C]" />

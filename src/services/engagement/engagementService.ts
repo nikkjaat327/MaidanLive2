@@ -196,6 +196,66 @@ export const engagementService = {
     };
   },
 
+  async getPredictionLeaderboard(
+    period: 'weekly' | 'monthly' | 'all' = 'weekly'
+  ): Promise<{
+    period: 'weekly' | 'monthly' | 'all';
+    totalPolls: number;
+    leaders: Array<{
+      rank: number;
+      userId: string;
+      name: string;
+      username: string;
+      avatarUrl: string;
+      correctPicks: number;
+      totalResolved: number;
+      accuracy: number;
+    }>;
+    me: {
+      rank: number;
+      userId: string;
+      name: string;
+      username: string;
+      avatarUrl: string;
+      correctPicks: number;
+      totalResolved: number;
+      accuracy: number;
+    } | null;
+  }> {
+    const { data } = await getViewerApi().get('/polls/prediction-leaderboard', {
+      params: { period },
+    });
+    return {
+      period: data?.period || period,
+      totalPolls: Number(data?.totalPolls) || 0,
+      leaders: Array.isArray(data?.leaders) ? data.leaders : [],
+      me: data?.me || null,
+    };
+  },
+
+  async getReminders(): Promise<{
+    remindedStreamIds: string[];
+    remindedTournamentIds: string[];
+  }> {
+    const { data } = await customerApi.get('/reminders');
+    return {
+      remindedStreamIds: Array.isArray(data?.remindedStreamIds) ? data.remindedStreamIds : [],
+      remindedTournamentIds: Array.isArray(data?.remindedTournamentIds) ? data.remindedTournamentIds : [],
+    };
+  },
+
+  async toggleReminder(
+    targetType: 'match' | 'tournament',
+    targetId: string
+  ): Promise<{ reminded: boolean; remindedStreamIds: string[]; remindedTournamentIds: string[] }> {
+    const { data } = await customerApi.post('/reminders/toggle', { targetType, targetId });
+    return {
+      reminded: Boolean(data?.reminded),
+      remindedStreamIds: Array.isArray(data?.remindedStreamIds) ? data.remindedStreamIds : [],
+      remindedTournamentIds: Array.isArray(data?.remindedTournamentIds) ? data.remindedTournamentIds : [],
+    };
+  },
+
   // Team Following
   async followTeam(
     teamId: string
