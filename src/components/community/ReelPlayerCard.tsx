@@ -6,23 +6,30 @@ import {
   BadgeCheck,
   Bookmark,
   Download,
+  FastForward,
+  Flag,
   Gauge,
   Heart,
   Loader2,
   Maximize2,
   MessageCircle,
   Minimize2,
+  MoreHorizontal,
   Pause,
   Play,
   RefreshCw,
+  Rewind,
   RotateCcw,
-  Share2,
+  Send,
   SkipBack,
   SkipForward,
+  ThumbsDown,
+  ThumbsUp,
   Trash2,
   UserPlus,
   Volume2,
   VolumeX,
+  X,
 } from 'lucide-react';
 import type { ReelItem } from '../../services/community/reelService.ts';
 import {
@@ -37,7 +44,7 @@ import { AppImage } from '../common/AppImage.tsx';
 
 export type ReelLifecycleState = 'active' | 'preload' | 'idle';
 
-const PLAYBACK_SPEEDS = [1, 0.5, 0.75, 1.5] as const;
+const PLAYBACK_SPEEDS = [0.5, 0.75, 1, 2] as const;
 
 interface ReelsMetricsStore {
   activeReelId: string | null;
@@ -92,6 +99,12 @@ interface ReelPlayerCardProps {
   onFollowAuthor?: (authorId: string) => void;
   onInviteAuthor?: (reel: ReelItem) => void;
   onDeleteReel?: (reel: ReelItem) => void;
+  onReportReel?: (reel: ReelItem) => void;
+  onFeedback?: (reel: ReelItem, value: 'INTERESTED' | 'NOT_INTERESTED') => void;
+  feedbackValue?: 'INTERESTED' | 'NOT_INTERESTED' | null;
+  autoScroll?: boolean;
+  onToggleAutoScroll?: () => void;
+  onAutoAdvance?: () => void;
   onViewed?: (reelId: string) => void;
 }
 
@@ -113,6 +126,12 @@ export function ReelPlayerCard({
   onFollowAuthor,
   onInviteAuthor,
   onDeleteReel,
+  onReportReel,
+  onFeedback,
+  feedbackValue = null,
+  autoScroll = false,
+  onToggleAutoScroll,
+  onAutoAdvance,
   onViewed,
 }: ReelPlayerCardProps) {
   const { isDarkArena } = useCustomerTheme();
@@ -139,10 +158,15 @@ export function ReelPlayerCard({
   const [posterError, setPosterError] = useState(false);
   const [downloading, setDownloading] = useState(false);
   const [downloadNotice, setDownloadNotice] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [holdIndicator, setHoldIndicator] = useState<null | 'forward-2x' | 'rewind-2x'>(null);
 
   const lastTapAtRef = useRef(0);
   const singleTapTimerRef = useRef<number | null>(null);
   const bufferingTimerRef = useRef<number | null>(null);
+  const holdTimerRef = useRef<number | null>(null);
+  const rewindIntervalRef = useRef<number | null>(null);
+  const holdTriggeredRef = useRef(false);
   const activeStartTsRef = useRef<number | null>(null);
   const viewedSentRef = useRef(false);
   const prevSrcRef = useRef<string>('');
@@ -178,8 +202,24 @@ export function ReelPlayerCard({
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
-    vid.playbackRate = playbackSpeed;
-  }, [playbackSpeed, lifecycle, reel.id]);
+    vid.playbackRate = holdIndicator === 'forward-2x' ? 2 : playbackSpeed;
+  }, [playbackSpeed, holdIndicator, lifecycle, reel.id]);
+
+  useEffect(() => {
+    if (lifecycle !== 'active') {
+      setPlaybackSpeed(1);
+      setMenuOpen(false);
+      setHoldIndicator(null);
+      if (holdTimerRef.current) {
+        window.clearTimeout(holdTimerRef.current);
+        holdTimerRef.current = null;
+      }
+      if (rewindIntervalRef.current) {
+        window.clearInterval(rewindIntervalRef.current);
+        rewindIntervalRef.current = null;
+      }
+    }
+  }, [lifecycle]);
 
   // Enforce strict video lifecycle & buffer release for idle cards
   useEffect(() => {
@@ -338,7 +378,59 @@ export function ReelPlayerCard({
     window.setTimeout(() => setTapFeedback(null), 500);
   }
 
+  function stopHoldGesture() {
+    if (holdTimerRef.current) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    if (rewindIntervalRef.current) {
+      window.clearInterval(rewindIntervalRef.current);
+      rewindIntervalRef.current = null;
+    }
+    setHoldIndicator(null);
+  }
+
+  function handleStagePointerDown(e: React.PointerEvent<HTMLDivElement>) {
+    if (e.button !== 0) return;
+    holdTriggeredRef.current = false;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const ratio = rect.width > 0 ? (e.clientX - rect.left) / rect.width : 0.5;
+    if (holdTimerRef.current) window.clearTimeout(holdTimerRef.current);
+    holdTimerRef.current = window.setTimeout(() => {
+      holdTriggeredRef.current = true;
+      if (singleTapTimerRef.current) {
+        window.clearTimeout(singleTapTimerRef.current);
+        singleTapTimerRef.current = null;
+      }
+      if (ratio >= 0.33 && ratio <= 0.66) {
+        setMenuOpen(true);
+        return;
+      }
+      if (ratio > 0.66) {
+        setHoldIndicator('forward-2x');
+        return;
+      }
+      // Left zone: honest 2x backward rewind-seek clamped at 0
+      setHoldIndicator('rewind-2x');
+      if (rewindIntervalRef.current) window.clearInterval(rewindIntervalRef.current);
+      rewindIntervalRef.current = window.setInterval(() => {
+        const vid = videoRef.current;
+        if (!vid) return;
+        const next = Math.max(0, (vid.currentTime || 0) - 0.26);
+        vid.currentTime = next;
+        setCurrentTime(next);
+        if (next <= 0) {
+          stopHoldGesture();
+        }
+      }, 130);
+    }, 260);
+  }
+
   function handleVideoStageTap(e: React.MouseEvent<HTMLDivElement>) {
+    if (holdTriggeredRef.current) {
+      holdTriggeredRef.current = false;
+      return;
+    }
     const now = Date.now();
     const rect = e.currentTarget.getBoundingClientRect();
     const xPct =
@@ -351,7 +443,7 @@ export function ReelPlayerCard({
         : 50;
 
     if (now - lastTapAtRef.current < 275) {
-      // Double tap -> Like / Unlike with heart at exact tap coordinates
+      // Double tap -> Like ONLY (never unlike)
       if (singleTapTimerRef.current) {
         window.clearTimeout(singleTapTimerRef.current);
         singleTapTimerRef.current = null;
@@ -537,9 +629,13 @@ export function ReelPlayerCard({
               setDuration(vid.duration);
             }
           }}
+          loop={!autoScroll}
           onEnded={() => {
             setPlaying(false);
             setEnded(true);
+            if (autoScroll && !menuOpen && onAutoAdvance) {
+              onAutoAdvance();
+            }
           }}
           onError={() => {
             if (lifecycle === 'idle') return;
@@ -557,11 +653,15 @@ export function ReelPlayerCard({
           className="w-full h-full object-cover"
         />
 
-        {/* Interactive Tap Surface (Play/Pause single-tap, Like double-tap) */}
+        {/* Interactive Tap & Hold Surface (Play/Pause single-tap, Like-only double-tap, Hold zones) */}
         <div
           role="button"
           tabIndex={0}
           aria-label={playing ? 'Pause skill video' : 'Play skill video'}
+          onPointerDown={handleStagePointerDown}
+          onPointerUp={stopHoldGesture}
+          onPointerCancel={stopHoldGesture}
+          onPointerLeave={stopHoldGesture}
           onClick={handleVideoStageTap}
           onKeyDown={(e) => {
             if (e.key === ' ' || e.key === 'Enter') {
@@ -776,10 +876,10 @@ export function ReelPlayerCard({
             type="button"
             onClick={() => onOpenShare(reel)}
             aria-label="Share skill"
-            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow cursor-pointer"
           >
             <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
-              <Share2 className="w-5 h-5" />
+              <Send className="w-5 h-5" />
             </span>
             {reel.sharesCount > 0 && (
               <span className="text-[11px] font-bold font-mono tabular-nums leading-none">
@@ -788,14 +888,44 @@ export function ReelPlayerCard({
             )}
           </button>
 
-          {/* Exact Order: 4. Save, 5. Download */}
+          {/* Slow Motion icon-only speed cycle below Share (resets to 1x on next video) */}
+          <button
+            type="button"
+            onClick={() => {
+              const currIdx = PLAYBACK_SPEEDS.indexOf(
+                playbackSpeed as (typeof PLAYBACK_SPEEDS)[number]
+              );
+              const nextSpeed = PLAYBACK_SPEEDS[(currIdx + 1) % PLAYBACK_SPEEDS.length];
+              setPlaybackSpeed(nextSpeed);
+            }}
+            aria-label={`Playback speed ${playbackSpeed}x`}
+            title="Cycle playback speed (0.5x / 0.75x / 1x / 2x)"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow cursor-pointer"
+          >
+            <span
+              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-xs border flex items-center justify-center transition ${
+                playbackSpeed !== 1
+                  ? 'bg-[#EA580C]/90 border-[#EA580C] text-white'
+                  : 'bg-black/45 hover:bg-black/65 border-white/10 text-white'
+              }`}
+            >
+              <Gauge className="w-5 h-5" />
+            </span>
+            {playbackSpeed !== 1 && (
+              <span className="text-[10px] font-bold font-mono tabular-nums leading-none text-[#FB923C]">
+                {playbackSpeed}x
+              </span>
+            )}
+          </button>
+
+          {/* Save (+ real unique backend save count) */}
           {!isPostVideoProxy && onSaveToggle && (
             <button
               type="button"
               onClick={() => onSaveToggle(reel)}
               aria-label={reel.bookmarkedByMe ? 'Remove from saved' : 'Save skill'}
               title={reel.bookmarkedByMe ? 'Saved' : 'Save to collection'}
-              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
+              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow cursor-pointer"
             >
               <span
                 className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-xs border flex items-center justify-center transition ${
@@ -808,62 +938,21 @@ export function ReelPlayerCard({
                   className={`w-5 h-5 ${reel.bookmarkedByMe ? 'fill-white text-white' : 'text-white'}`}
                 />
               </span>
-              <span className="text-[10px] font-bold leading-none">
-                {reel.bookmarkedByMe ? 'Saved' : 'Save'}
+              <span className="text-[10px] font-bold font-mono tabular-nums leading-none">
+                {reel.bookmarksCount || 0}
               </span>
             </button>
           )}
 
-          {!isPostVideoProxy && (
-            <button
-              type="button"
-              onClick={() => void handleDownloadWatermarked()}
-              disabled={downloading || reel.allowDownload === false}
-              aria-label="Download skill video"
-              title={
-                reel.allowDownload === false
-                  ? 'Downloads turned off by creator'
-                  : 'Download with MAXVIU watermark'
-              }
-              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow disabled:opacity-50"
-            >
-              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
-                {downloading ? (
-                  <Loader2 className="w-5 h-5 animate-spin" />
-                ) : (
-                  <Download className="w-5 h-5" />
-                )}
-              </span>
-              <span className="text-[10px] font-bold leading-none [text-shadow:0_1px_4px_rgba(0,0,0,0.85)]">
-                {reel.allowDownload === false ? 'Off' : 'Download'}
-              </span>
-            </button>
-          )}
-
+          {/* Three-Dot Options Menu (replaces standalone Download button) */}
           <button
             type="button"
-            onClick={() => {
-              const currIdx = PLAYBACK_SPEEDS.indexOf(
-                playbackSpeed as (typeof PLAYBACK_SPEEDS)[number]
-              );
-              const nextSpeed = PLAYBACK_SPEEDS[(currIdx + 1) % PLAYBACK_SPEEDS.length];
-              setPlaybackSpeed(nextSpeed);
-            }}
-            aria-label={`Playback speed ${playbackSpeed}x`}
-            title="Cycle slow-motion playback speed (0.5x / 0.75x / 1x / 1.5x)"
-            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow"
+            onClick={() => setMenuOpen(true)}
+            aria-label="More options"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-white drop-shadow cursor-pointer"
           >
-            <span
-              className={`w-10 h-10 sm:w-11 sm:h-11 rounded-full backdrop-blur-xs border flex items-center justify-center transition ${
-                playbackSpeed !== 1
-                  ? 'bg-[#EA580C]/90 border-[#EA580C] text-white'
-                  : 'bg-black/45 hover:bg-black/65 border-white/10 text-white'
-              }`}
-            >
-              <Gauge className="w-5 h-5" />
-            </span>
-            <span className="text-[10px] font-bold font-mono tabular-nums leading-none">
-              {playbackSpeed}x
+            <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
+              <MoreHorizontal className="w-5 h-5" />
             </span>
           </button>
 
@@ -871,7 +960,7 @@ export function ReelPlayerCard({
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute skill' : 'Mute skill'}
-            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow cursor-pointer"
           >
             <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
               {muted ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
@@ -882,7 +971,7 @@ export function ReelPlayerCard({
             type="button"
             onClick={() => void handleToggleFullscreen()}
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
+            className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow cursor-pointer"
           >
             <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-black/45 hover:bg-black/65 backdrop-blur-xs border border-white/10 flex items-center justify-center transition">
               {isFullscreen ? (
@@ -892,20 +981,141 @@ export function ReelPlayerCard({
               )}
             </span>
           </button>
-
-          {canDelete && onDeleteReel && (
-            <button
-              type="button"
-              onClick={() => onDeleteReel(reel)}
-              aria-label="Delete skill"
-              className="min-w-[44px] min-h-[44px] flex flex-col items-center justify-center text-white drop-shadow"
-            >
-              <span className="w-10 h-10 sm:w-11 sm:h-11 rounded-full bg-red-600/90 hover:bg-red-600 border border-red-400/25 flex items-center justify-center transition">
-                <Trash2 className="w-4 h-4 sm:w-4.5 sm:h-4.5" />
-              </span>
-            </button>
-          )}
         </div>
+
+        {/* Hold Speed / Rewind Chip */}
+        {holdIndicator && (
+          <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 px-3 py-1.5 rounded-full bg-black/75 border border-white/20 text-white text-xs font-bold inline-flex items-center gap-1.5 shadow-lg">
+            {holdIndicator === 'forward-2x' ? (
+              <>
+                <FastForward className="w-3.5 h-3.5" />
+                <span>2x Speed</span>
+              </>
+            ) : (
+              <>
+                <Rewind className="w-3.5 h-3.5" />
+                <span>2x Rewind</span>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* Three-Dot Options Sheet */}
+        {menuOpen && (
+          <div
+            onClick={(e) => {
+              e.stopPropagation();
+              if (e.target === e.currentTarget) setMenuOpen(false);
+            }}
+            className="absolute inset-0 z-40 bg-black/55 backdrop-blur-[2px] flex items-end justify-center"
+          >
+            <div className="w-full rounded-t-3xl bg-[#0F1624] border-t border-white/15 p-4 space-y-2 text-white">
+              <div className="flex items-center justify-between pb-1 border-b border-white/10">
+                <span className="text-sm font-bold">Video Options</span>
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(false)}
+                  aria-label="Close options"
+                  className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {onToggleAutoScroll && (
+                <label className="flex items-center justify-between py-2 px-1 text-sm font-semibold cursor-pointer">
+                  <span>Auto-scroll to next video</span>
+                  <input
+                    type="checkbox"
+                    checked={autoScroll}
+                    onChange={onToggleAutoScroll}
+                    className="w-4 h-4 accent-[#EA580C]"
+                  />
+                </label>
+              )}
+
+              {!isPostVideoProxy && (
+                <button
+                  type="button"
+                  disabled={downloading || reel.allowDownload === false}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void handleDownloadWatermarked();
+                  }}
+                  className="w-full flex items-center gap-3 py-2.5 px-2 rounded-xl hover:bg-white/10 text-sm font-semibold disabled:opacity-45 text-left cursor-pointer"
+                >
+                  {downloading ? (
+                    <Loader2 className="w-4 h-4 animate-spin text-[#EA580C]" />
+                  ) : (
+                    <Download className="w-4 h-4" />
+                  )}
+                  <span>
+                    {reel.allowDownload === false
+                      ? 'Download turned off'
+                      : 'Download with watermark'}
+                  </span>
+                </button>
+              )}
+
+              {!isPostVideoProxy && onFeedback && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onFeedback(reel, 'INTERESTED');
+                    }}
+                    className="w-full flex items-center gap-3 py-2.5 px-2 rounded-xl hover:bg-white/10 text-sm font-semibold text-left cursor-pointer"
+                  >
+                    <ThumbsUp
+                      className={`w-4 h-4 ${feedbackValue === 'INTERESTED' ? 'text-[#EA580C]' : ''}`}
+                    />
+                    <span>Interested</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onFeedback(reel, 'NOT_INTERESTED');
+                    }}
+                    className="w-full flex items-center gap-3 py-2.5 px-2 rounded-xl hover:bg-white/10 text-sm font-semibold text-left cursor-pointer"
+                  >
+                    <ThumbsDown className="w-4 h-4" />
+                    <span>Not Interested</span>
+                  </button>
+                </>
+              )}
+
+              {!isPostVideoProxy && onReportReel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onReportReel(reel);
+                  }}
+                  className="w-full flex items-center gap-3 py-2.5 px-2 rounded-xl hover:bg-red-500/15 text-red-400 text-sm font-semibold text-left cursor-pointer"
+                >
+                  <Flag className="w-4 h-4" />
+                  <span>Report video</span>
+                </button>
+              )}
+
+              {canDelete && onDeleteReel && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    onDeleteReel(reel);
+                  }}
+                  className="w-full flex items-center gap-3 py-2.5 px-2 rounded-xl hover:bg-red-500/15 text-red-400 text-sm font-semibold text-left cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4" />
+                  <span>Delete video</span>
+                </button>
+              )}
+            </div>
+          </div>
+        )}
 
         {downloadNotice && (
           <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 max-w-[85%] px-3.5 py-2 rounded-xl bg-black/80 backdrop-blur-xs border border-white/15 text-xs font-semibold text-white text-center shadow-lg">

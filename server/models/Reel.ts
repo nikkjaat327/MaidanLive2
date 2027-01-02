@@ -207,3 +207,32 @@ export const ReelCommentLike = createDualModel<IReelCommentLike>(
   'reelcommentlikes',
   MongooseReelCommentLike
 );
+
+export type ReelFeedbackValue = 'INTERESTED' | 'NOT_INTERESTED';
+
+export interface IReelFeedback extends Document {
+  reelId: mongoose.Types.ObjectId;
+  userId: mongoose.Types.ObjectId;
+  value: ReelFeedbackValue;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const reelFeedbackSchema = new Schema<IReelFeedback>(
+  {
+    reelId: { type: Schema.Types.ObjectId, ref: 'Reel', required: true, index: true },
+    userId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+    value: {
+      type: String,
+      enum: ['INTERESTED', 'NOT_INTERESTED'],
+      required: true,
+    },
+  },
+  { timestamps: true }
+);
+
+reelFeedbackSchema.index({ reelId: 1, userId: 1 }, { unique: true });
+
+const MongooseReelFeedback = mongoose.model<IReelFeedback>('ReelFeedback', reelFeedbackSchema);
+export const ReelFeedback = createDualModel<IReelFeedback>('reelfeedbacks', MongooseReelFeedback);
+

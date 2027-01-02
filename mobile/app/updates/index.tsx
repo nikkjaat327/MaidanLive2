@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
   Image,
   KeyboardAvoidingView,
@@ -76,6 +77,7 @@ import {
   type SocialPostData,
 } from '../../src/services/communityApi';
 import { getSocketClient, retainCommunityRoom } from '../../src/socket/client';
+import { enqueueLatestAction, isInteractionActive } from '../../src/utils/interactionQueue';
 import {
   CommunityPostCard,
   formatRelativeTime,
@@ -182,11 +184,14 @@ export function UpdatesScreenContent() {
   const [commentsLoading, setCommentsLoading] = useState(false);
   const [commentText, setCommentText] = useState('');
   const [commentBusy, setCommentBusy] = useState(false);
+  const [deletingCommentIds, setDeletingCommentIds] = useState<Set<string>>(() => new Set());
+  const deletingCommentsRef = useRef<Set<string>>(new Set());
 
   // Delete / Report modals
   const [deleteTarget, setDeleteTarget] = useState<SocialPostData | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [reportTarget, setReportTarget] = useState<SocialPostData | null>(null);
+  const [reportCommentTarget, setReportCommentTarget] = useState<SocialCommentData | null>(null);
   const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[0]);
   const [reportDetails, setReportDetails] = useState('');
   const [reportBusy, setReportBusy] = useState(false);
@@ -194,6 +199,12 @@ export function UpdatesScreenContent() {
     postId: string;
     payload: ShareToChatPayload;
   } | null>(null);
+
+  const isModViewer = Boolean(
+    user &&
+      (['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(user.role || '') ||
+        Boolean(user.permissions?.moderateChat))
+  );
 
   const showNotice = useCallback(
     (type: 'ok' | 'err', text: string) => {
@@ -391,7 +402,13 @@ export function UpdatesScreenContent() {
     };
 
     const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
-      if (!payload?.postId || typeof payload.likesCount !== 'number') return;
+      if (
+        !payload?.postId ||
+        typeof payload.likesCount !== 'number' ||
+        isInteractionActive(`post-like:${payload.postId}`)
+      ) {
+        return;
+      }
       updatePostsCache((prev) =>
         prev.map((p) =>
           p.id === payload.postId ? { ...p, likesCount: payload.likesCount! } : p
@@ -399,7 +416,28 @@ export function UpdatesScreenContent() {
       );
     };
 
-    const onPostCommented = (payload: { postId?: string; commentsCount?: number }) => {
+    const onPostBookmarked = (payload: { postId?: string; bookmarksCount?: number }) => {
+      if (
+        !payload?.postId ||
+        typeof payload.bookmarksCount !== 'number' ||
+        isInteractionActive(`post-bookmark:${payload.postId}`)
+      ) {
+        return;
+      }
+      updatePostsCache((prev) =>
+        prev.map((p) =>
+          p.id === payload.postId
+            ? { ...p, bookmarksCount: payload.bookmarksCount! }
+            : p
+        )
+      );
+    };
+
+    const onPostCommented = (payload: {
+      postId?: string;
+      commentsCount?: number;
+      deletedCommentIds?: string[];
+    }) => {
       if (!payload?.postId || typeof payload.commentsCount !== 'number') return;
       updatePostsCache((prev) =>
         prev.map((p) =>
@@ -408,6 +446,12 @@ export function UpdatesScreenContent() {
             : p
         )
       );
+      if (Array.isArray(payload.deletedCommentIds) && payload.deletedCommentIds.length > 0) {
+        const removed = new Set(payload.deletedCommentIds);
+        setComments((prev) =>
+          prev.filter((c) => !removed.has(c.id) && !removed.has(c.parentCommentId || ''))
+        );
+      }
     };
 
     const onPostShared = (payload: { postId?: string; sharesCount?: number }) => {
@@ -449,6 +493,7 @@ export function UpdatesScreenContent() {
     socket.on('community:post:approved', onPostApproved);
     socket.on('community:post:deleted', onPostDeleted);
     socket.on('community:post:liked', onPostLiked);
+    socket.on('community:post:bookmarked', onPostBookmarked);
     socket.on('community:post:commented', onPostCommented);
     socket.on('community:post:shared', onPostShared);
     socket.on('community:huddle:new', onHuddleChanged);
@@ -463,6 +508,7 @@ export function UpdatesScreenContent() {
       socket.off('community:post:approved', onPostApproved);
       socket.off('community:post:deleted', onPostDeleted);
       socket.off('community:post:liked', onPostLiked);
+      socket.off('community:post:bookmarked', onPostBookmarked);
       socket.off('community:post:commented', onPostCommented);
       socket.off('community:post:shared', onPostShared);
       socket.off('community:huddle:new', onHuddleChanged);
@@ -850,74 +896,109 @@ export function UpdatesScreenContent() {
     }
   };
 
-  const handleToggleLike = async (postId: string) => {
+  const handleToggleLike = (postId: string) => {
     if (!user) {
       showNotice('err', 'Please sign in to like updates.');
       return;
     }
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const prevLiked = Boolean(target.likedByMe);
+    const prevCount = Number(target.likesCount || 0);
+    const nextLiked = !prevLiked;
     updatePostsCache((prev) =>
       prev.map((p) =>
         p.id === postId
           ? {
               ...p,
-              likedByMe: !p.likedByMe,
-              likesCount: Math.max(0, p.likesCount + (p.likedByMe ? -1 : 1)),
+              likedByMe: nextLiked,
+              likesCount: Math.max(0, prevCount + (nextLiked ? 1 : -1)),
             }
           : p
       )
     );
-    try {
-      const res = await communityApi.toggleLike(postId);
-      updatePostsCache((prev) =>
-        prev.map((p) =>
-          p.id === postId
-            ? { ...p, likedByMe: res.liked, likesCount: res.likesCount }
-            : p
-        )
-      );
-    } catch (err) {
-      showNotice('err', extractApiError(err, 'Could not update like.'));
-      void postsQuery.refetch();
-    }
+    enqueueLatestAction(
+      `post-like:${postId}`,
+      () => communityApi.setLike(postId, nextLiked),
+      {
+        onSuccess: (res) => {
+          updatePostsCache((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? { ...p, likedByMe: res.liked, likesCount: res.likesCount }
+                : p
+            )
+          );
+        },
+        onError: (err) => {
+          updatePostsCache((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? { ...p, likedByMe: prevLiked, likesCount: prevCount }
+                : p
+            )
+          );
+          showNotice('err', extractApiError(err, 'Could not update like.'));
+        },
+      }
+    );
   };
 
-  const handleToggleBookmark = async (postId: string) => {
+  const handleToggleBookmark = (postId: string) => {
     if (!user) {
       showNotice('err', 'Please sign in to save updates.');
       return;
     }
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const prevSaved = Boolean(target.bookmarkedByMe);
+    const prevCount = Number(target.bookmarksCount || 0);
+    const nextSaved = !prevSaved;
     updatePostsCache((prev) =>
       prev.map((p) =>
         p.id === postId
           ? {
               ...p,
-              bookmarkedByMe: !p.bookmarkedByMe,
-              bookmarksCount: Math.max(
-                0,
-                p.bookmarksCount + (p.bookmarkedByMe ? -1 : 1)
-              ),
+              bookmarkedByMe: nextSaved,
+              bookmarksCount: Math.max(0, prevCount + (nextSaved ? 1 : -1)),
             }
           : p
       )
     );
-    try {
-      const res = await communityApi.toggleBookmark(postId);
-      updatePostsCache((prev) =>
-        prev.map((p) =>
-          p.id === postId
-            ? {
-                ...p,
-                bookmarkedByMe: res.bookmarked,
-                bookmarksCount: res.bookmarksCount,
-              }
-            : p
-        )
-      );
-      showNotice('ok', res.bookmarked ? 'Saved to bookmarks.' : 'Removed from saved.');
-    } catch (err) {
-      showNotice('err', extractApiError(err, 'Could not update bookmark.'));
-      void postsQuery.refetch();
-    }
+    enqueueLatestAction(
+      `post-bookmark:${postId}`,
+      () => communityApi.setBookmark(postId, nextSaved),
+      {
+        onSuccess: (res) => {
+          updatePostsCache((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? {
+                    ...p,
+                    bookmarkedByMe: res.bookmarked,
+                    bookmarksCount: res.bookmarksCount,
+                  }
+                : p
+            )
+          );
+          showNotice('ok', res.bookmarked ? 'Saved to bookmarks.' : 'Removed from saved.');
+        },
+        onError: (err) => {
+          updatePostsCache((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? {
+                    ...p,
+                    bookmarkedByMe: prevSaved,
+                    bookmarksCount: prevCount,
+                  }
+                : p
+            )
+          );
+          showNotice('err', extractApiError(err, 'Could not update bookmark.'));
+        },
+      }
+    );
   };
 
   const handleFollowAuthor = async (authorUserId: string) => {
@@ -1003,10 +1084,24 @@ export function UpdatesScreenContent() {
   };
 
   const handleDeleteComment = async (commentId: string) => {
-    if (!commentsPost) return;
+    if (!commentsPost || deletingCommentsRef.current.has(commentId)) return;
+    deletingCommentsRef.current.add(commentId);
+    setDeletingCommentIds(new Set(deletingCommentsRef.current));
     try {
       const res = await communityApi.deleteComment(commentsPost.id, commentId);
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      const removed = new Set<string>(
+        Array.isArray(res.deletedCommentIds) && res.deletedCommentIds.length > 0
+          ? res.deletedCommentIds
+          : [commentId]
+      );
+      setComments((prev) =>
+        prev.filter((c) => !removed.has(c.id) && !removed.has(c.parentCommentId || ''))
+      );
+      setCommentsPost((curr) =>
+        curr && curr.id === commentsPost.id
+          ? { ...curr, commentsCount: res.commentsCount }
+          : curr
+      );
       updatePostsCache((prev) =>
         prev.map((p) =>
           p.id === commentsPost.id
@@ -1014,9 +1109,29 @@ export function UpdatesScreenContent() {
             : p
         )
       );
+      showNotice('ok', 'Comment deleted.');
     } catch (err) {
       showNotice('err', extractApiError(err, 'Unable to delete comment.'));
+    } finally {
+      deletingCommentsRef.current.delete(commentId);
+      setDeletingCommentIds(new Set(deletingCommentsRef.current));
     }
+  };
+
+  const confirmDeleteComment = (commentId: string) => {
+    if (deletingCommentsRef.current.has(commentId)) return;
+    Alert.alert(
+      'Delete comment?',
+      'This comment and any replies under it will be removed.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: () => void handleDeleteComment(commentId),
+        },
+      ]
+    );
   };
 
   const handleConfirmDeletePost = async () => {
@@ -1035,22 +1150,23 @@ export function UpdatesScreenContent() {
   };
 
   const handleSubmitReport = async () => {
-    if (!reportTarget) return;
+    if (!reportTarget && !reportCommentTarget) return;
     if (!user) {
       showNotice('err', 'Please sign in to report content.');
       return;
     }
     setReportBusy(true);
     try {
-      await communityApi.submitContentReport({
-        targetType: 'post',
-        targetId: reportTarget.id,
+      const res = await communityApi.submitContentReport({
+        targetType: reportCommentTarget ? 'comment' : 'post',
+        targetId: reportCommentTarget ? reportCommentTarget.id : reportTarget!.id,
         reason: reportReason,
         details: reportDetails.trim() || undefined,
       });
       setReportTarget(null);
+      setReportCommentTarget(null);
       setReportDetails('');
-      showNotice('ok', 'Report submitted. Thank you for keeping the feed safe.');
+      showNotice('ok', res.message || 'Report submitted. Thank you for keeping the feed safe.');
     } catch (err) {
       showNotice('err', extractApiError(err, 'Unable to submit report.'));
     } finally {
@@ -1895,7 +2011,17 @@ export function UpdatesScreenContent() {
                 </Text>
               ) : (
                 comments.map((c) => {
-                  const mine = Boolean(user && c.userId === user.id);
+                  const canDelete = Boolean(
+                    user &&
+                      (c.userId === user.id ||
+                        (commentsPost?.authorUserId && commentsPost.authorUserId === user.id) ||
+                        isModViewer)
+                  );
+                  const canReport = Boolean(
+                    user &&
+                      (c.userId !== user.id ||
+                        (commentsPost?.authorUserId && commentsPost.authorUserId === user.id))
+                  );
                   return (
                     <View key={c.id} style={[styles.commentRow, { backgroundColor: colors.surface, borderColor: colors.border }]}>
                       <TeamAvatar
@@ -1912,14 +2038,33 @@ export function UpdatesScreenContent() {
                         </Text>
                         <Text style={[styles.commentBody, { color: colors.textBody }]}>{c.text}</Text>
                       </View>
-                      {mine ? (
-                        <Pressable
-                          onPress={() => void handleDeleteComment(c.id)}
-                          hitSlop={8}
-                        >
-                          <Trash2 size={14} color={colors.live} />
-                        </Pressable>
-                      ) : null}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                        {canReport ? (
+                          <Pressable
+                            onPress={() => {
+                              setReportCommentTarget(c);
+                              setReportTarget(null);
+                              setReportReason(REPORT_REASONS[1]);
+                              setReportDetails('');
+                            }}
+                            hitSlop={8}
+                            accessibilityLabel="Report comment"
+                          >
+                            <Flag size={13} color={colors.muted} />
+                          </Pressable>
+                        ) : null}
+                        {canDelete ? (
+                          <Pressable
+                            disabled={deletingCommentIds.has(c.id)}
+                            onPress={() => confirmDeleteComment(c.id)}
+                            hitSlop={8}
+                            accessibilityLabel="Delete comment"
+                            style={deletingCommentIds.has(c.id) ? { opacity: 0.45 } : undefined}
+                          >
+                            <Trash2 size={14} color={colors.live} />
+                          </Pressable>
+                        ) : null}
+                      </View>
                     </View>
                   );
                 })
@@ -2003,16 +2148,26 @@ export function UpdatesScreenContent() {
         </Pressable>
       </Modal>
 
-      {/* Report Post Modal */}
+      {/* Report Post / Comment Modal */}
       <Modal
-        visible={Boolean(reportTarget)}
+        visible={Boolean(reportTarget || reportCommentTarget)}
         transparent
         animationType="fade"
-        onRequestClose={() => { if (!reportBusy) setReportTarget(null); }}
+        onRequestClose={() => {
+          if (!reportBusy) {
+            setReportTarget(null);
+            setReportCommentTarget(null);
+          }
+        }}
       >
         <Pressable
           style={styles.overlay}
-          onPress={() => { if (!reportBusy) setReportTarget(null); }}
+          onPress={() => {
+            if (!reportBusy) {
+              setReportTarget(null);
+              setReportCommentTarget(null);
+            }
+          }}
         >
           <Pressable
             style={[styles.dialogCard, { backgroundColor: colors.surface, borderColor: colors.borderStrong }]}
@@ -2021,9 +2176,19 @@ export function UpdatesScreenContent() {
             <View style={styles.dialogHeader}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <Flag size={16} color={COLORS.live} />
-                <Text style={[styles.dialogTitle, { color: colors.text }]}>{tr('Report Update', 'अपडेट की रिपोर्ट करें')}</Text>
+                <Text style={[styles.dialogTitle, { color: colors.text }]}>
+                  {reportCommentTarget
+                    ? tr('Report Comment', 'कमेंट की रिपोर्ट करें')
+                    : tr('Report Update', 'अपडेट की रिपोर्ट करें')}
+                </Text>
               </View>
-              <Pressable onPress={() => setReportTarget(null)} hitSlop={8}>
+              <Pressable
+                onPress={() => {
+                  setReportTarget(null);
+                  setReportCommentTarget(null);
+                }}
+                hitSlop={8}
+              >
                 <X size={20} color={colors.text} />
               </Pressable>
             </View>

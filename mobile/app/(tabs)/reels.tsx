@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
   ActivityIndicator,
   Animated,
   AppState,
@@ -28,17 +29,28 @@ import { type AVPlaybackStatus, ResizeMode, Video } from "expo-av";
 import { router, usePathname } from "expo-router";
 import {
   AlertCircle,
+  ArrowLeft,
   Bookmark,
+  ChevronLeft,
+  ChevronRight,
   Download,
+  FastForward,
   Film,
+  Flag,
+  Gauge,
   Heart,
   MessageCircle,
+  MoreHorizontal,
   Pause,
   Play,
   RefreshCw,
-  Share2,
+  Rewind,
+  Send,
   ShieldCheck,
   SlidersHorizontal,
+  ThumbsDown,
+  ThumbsUp,
+  Trash2,
   Volume2,
   VolumeX,
   X,
@@ -79,6 +91,20 @@ import { usePreferences } from "../../src/context/PreferencesContext";
 import { triggerLightHaptic } from "../../src/utils/haptics";
 import { VideoPlayerModal } from "../../src/components/common/InAppVideoPlayer";
 import { CachedImage } from "../../src/components/common/CachedImage";
+import { enqueueLatestAction, isInteractionActive } from "../../src/utils/interactionQueue";
+import { getSocketClient, retainCommunityRoom } from "../../src/socket/client";
+
+const SPEED_STEPS = [0.5, 0.75, 1, 2] as const;
+const REPORT_REASONS: Array<{ key: string; label: string }> = [
+  { key: "SPAM", label: "Spam or misleading" },
+  { key: "HARASSMENT", label: "Harassment or bullying" },
+  { key: "HATE_SPEECH", label: "Hate speech" },
+  { key: "INAPPROPRIATE_MEDIA", label: "Inappropriate content" },
+  { key: "IMPERSONATION", label: "Impersonation" },
+  { key: "SCAM", label: "Scam or fraud" },
+  { key: "OTHER", label: "Other" },
+];
+const FRAME_STEP_SECONDS = 1 / 30;
 
 type FeedMode = "for-you" | "verified" | "following";
 
@@ -135,7 +161,13 @@ interface ReelOverride {
   authorFollowed?: boolean;
 }
 
-export function ReelsScreenContent() {
+export function ReelsScreenContent({
+  initialReelId,
+  standalone = false,
+}: {
+  initialReelId?: string;
+  standalone?: boolean;
+} = {}) {
   const { COLORS } = useThemedColors();
   const styles = useScreenStyles();
   const { width: screenWidth } = useWindowDimensions();
@@ -146,9 +178,11 @@ export function ReelsScreenContent() {
   const inPagerSlot = useIsInsidePagerSlot();
   const pager = usePrimaryPager();
   const pathname = usePathname() || "/";
-  const isReelsFocused = inPagerSlot
-    ? Boolean(pager?.isPagerVisible && pager?.activeIndex === 3)
-    : isPrimaryPathname(pathname) === "skills";
+  const isReelsFocused = standalone
+    ? true
+    : inPagerSlot
+      ? Boolean(pager?.isPagerVisible && pager?.activeIndex === 3)
+      : isPrimaryPathname(pathname) === "skills";
 
   const [feedMode, setFeedMode] = useState<FeedMode>("for-you");
   const [appliedFilters, setAppliedFilters] =
@@ -161,9 +195,18 @@ export function ReelsScreenContent() {
   const [activeIndex, setActiveIndex] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{
+    message: string;
+    undoLabel?: string;
+    onUndo?: () => void;
+  } | null>(null);
   const [commentsReel, setCommentsReel] = useState<ReelItem | null>(null);
   const [shareReel, setShareReel] = useState<ReelItem | null>(null);
+  const [menuReel, setMenuReel] = useState<ReelItem | null>(null);
+  const [reportReel, setReportReel] = useState<ReelItem | null>(null);
+  const [reportReason, setReportReason] = useState("SPAM");
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
   const [huddleSource, setHuddleSource] =
     useState<HuddleReshareSource | null>(null);
   const [activeVideo, setActiveVideo] = useState<{
@@ -173,6 +216,10 @@ export function ReelsScreenContent() {
   } | null>(null);
 
   const [overrides, setOverrides] = useState<Record<string, ReelOverride>>({});
+  const [hiddenReelIds, setHiddenReelIds] = useState<Set<string>>(new Set());
+  const [feedbackMap, setFeedbackMap] = useState<
+    Record<string, "INTERESTED" | "NOT_INTERESTED" | null>
+  >({});
   const [followBusyMap, setFollowBusyMap] = useState<Record<string, boolean>>(
     {},
   );
@@ -183,7 +230,14 @@ export function ReelsScreenContent() {
   const [downloadPct, setDownloadPct] = useState<number>(0);
 
   const [muted, setMuted] = useState(false);
+  const [muteReady, setMuteReady] = useState(false);
   const [appActive, setAppActive] = useState(true);
+  const [autoScroll, setAutoScroll] = useState(false);
+  const [playbackSpeed, setPlaybackSpeed] = useState<number>(1);
+  const [holdIndicator, setHoldIndicator] = useState<
+    null | "forward-2x" | "rewind-2x"
+  >(null);
+  const [frameHintShown, setFrameHintShown] = useState(false);
   const [pausedMap, setPausedMap] = useState<Record<string, boolean>>({});
   const [bufferingMap, setBufferingMap] = useState<Record<string, boolean>>({});
   const [videoErrMap, setVideoErrMap] = useState<Record<string, boolean>>({});
@@ -207,6 +261,14 @@ export function ReelsScreenContent() {
   const lastProgressPushRef = useRef<number>(0);
   const viewedIdsRef = useRef<Set<string>>(new Set());
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const flatListRef = useRef<FlatList<ReelItem> | null>(null);
+  const videoRefsMap = useRef<Record<string, Video | null>>({});
+  const durationMsMap = useRef<Record<string, number>>({});
+  const positionMsMap = useRef<Record<string, number>>({});
+  const rewindTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const holdActiveRef = useRef(false);
+  const seekBarWidthRef = useRef(1);
+  const initialScrollDoneRef = useRef(false);
 
   const activeFilterCount =
     (appliedFilters.sport !== "ALL" ? 1 : 0) +
@@ -255,10 +317,32 @@ export function ReelsScreenContent() {
     [burstScale, burstOpacity, screenWidth, stageHeight],
   );
 
-  const showNotice = useCallback((msg: string) => {
-    if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
-    setNotice(msg);
-    noticeTimerRef.current = setTimeout(() => setNotice(null), 2800);
+  const showNotice = useCallback(
+    (
+      message: string,
+      options?: { undoLabel?: string; onUndo?: () => void; durationMs?: number },
+    ) => {
+      if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
+      setNotice({
+        message,
+        undoLabel: options?.undoLabel,
+        onUndo: options?.onUndo,
+      });
+      noticeTimerRef.current = setTimeout(
+        () => setNotice(null),
+        options?.durationMs ?? 2800,
+      );
+    },
+    [],
+  );
+
+  const stopHoldGesture = useCallback(() => {
+    holdActiveRef.current = false;
+    if (rewindTimerRef.current) {
+      clearInterval(rewindTimerRef.current);
+      rewindTimerRef.current = null;
+    }
+    setHoldIndicator(null);
   }, []);
 
   useEffect(() => {
@@ -267,17 +351,19 @@ export function ReelsScreenContent() {
       .then((raw) => {
         if (raw === "true") setMuted(true);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setMuteReady(true));
     const sub = AppState.addEventListener("change", (next: AppStateStatus) => {
       setAppActive(next === "active");
     });
     return () => {
       sub.remove();
       releasePagerLock();
+      stopHoldGesture();
       if (noticeTimerRef.current) clearTimeout(noticeTimerRef.current);
       if (singleTapTimerRef.current) clearTimeout(singleTapTimerRef.current);
     };
-  }, [releasePagerLock]);
+  }, [releasePagerLock, stopHoldGesture]);
 
   useEffect(() => {
     setSignedIn(Boolean(user));
@@ -328,7 +414,7 @@ export function ReelsScreenContent() {
     const list: ReelItem[] = [];
     for (const page of feedQuery.data?.pages || []) {
       for (const r of page.reels || []) {
-        if (!seen.has(r.id)) {
+        if (!seen.has(r.id) && !hiddenReelIds.has(r.id)) {
           seen.add(r.id);
           const ov = overrides[r.id];
           if (ov) {
@@ -352,7 +438,112 @@ export function ReelsScreenContent() {
       }
     }
     return list;
-  }, [feedQuery.data, overrides]);
+  }, [feedQuery.data, overrides, hiddenReelIds]);
+
+  // Reset speed to 1x whenever switching to another reel
+  useEffect(() => {
+    setPlaybackSpeed(1);
+    stopHoldGesture();
+  }, [activeIndex, stopHoldGesture]);
+
+  // Real-time Socket.IO sync for reel likes, saves, comments, and deletions
+  useEffect(() => {
+    const release = retainCommunityRoom();
+    const socket = getSocketClient();
+
+    const onReelLiked = (payload: { reelId?: string; likesCount?: number }) => {
+      if (
+        !payload?.reelId ||
+        typeof payload.likesCount !== "number" ||
+        isInteractionActive(`reel-like:${payload.reelId}`)
+      ) {
+        return;
+      }
+      setOverrides((prev) => ({
+        ...prev,
+        [payload.reelId!]: {
+          ...prev[payload.reelId!],
+          likesCount: payload.likesCount!,
+        },
+      }));
+    };
+
+    const onReelBookmarked = (payload: {
+      reelId?: string;
+      bookmarksCount?: number;
+    }) => {
+      if (
+        !payload?.reelId ||
+        typeof payload.bookmarksCount !== "number" ||
+        isInteractionActive(`reel-bookmark:${payload.reelId}`)
+      ) {
+        return;
+      }
+      setOverrides((prev) => ({
+        ...prev,
+        [payload.reelId!]: {
+          ...prev[payload.reelId!],
+          bookmarksCount: payload.bookmarksCount!,
+        },
+      }));
+    };
+
+    const onReelCommented = (payload: {
+      reelId?: string;
+      commentsCount?: number;
+    }) => {
+      if (!payload?.reelId || typeof payload.commentsCount !== "number") return;
+      setOverrides((prev) => ({
+        ...prev,
+        [payload.reelId!]: {
+          ...prev[payload.reelId!],
+          commentsCount: payload.commentsCount!,
+        },
+      }));
+    };
+
+    const onReelDeleted = (payload: { reelId?: string }) => {
+      if (!payload?.reelId) return;
+      setHiddenReelIds((prev) => {
+        if (prev.has(payload.reelId!)) return prev;
+        const next = new Set(prev);
+        next.add(payload.reelId!);
+        return next;
+      });
+      setCommentsReel((curr) => (curr?.id === payload.reelId ? null : curr));
+    };
+
+    socket.on("community:reel:liked", onReelLiked);
+    socket.on("community:reel:bookmarked", onReelBookmarked);
+    socket.on("community:reel:commented", onReelCommented);
+    socket.on("community:reel:deleted", onReelDeleted);
+
+    return () => {
+      release();
+      socket.off("community:reel:liked", onReelLiked);
+      socket.off("community:reel:bookmarked", onReelBookmarked);
+      socket.off("community:reel:commented", onReelCommented);
+      socket.off("community:reel:deleted", onReelDeleted);
+    };
+  }, []);
+
+  // Native deep link scroll to requested initialReelId
+  useEffect(() => {
+    if (!initialReelId || initialScrollDoneRef.current || reels.length === 0) {
+      return;
+    }
+    const targetIdx = reels.findIndex((r) => r.id === initialReelId);
+    if (targetIdx >= 0) {
+      initialScrollDoneRef.current = true;
+      setActiveIndex(targetIdx);
+      if (stageHeight > 0) {
+        flatListRef.current?.scrollToIndex({
+          index: targetIdx,
+          animated: false,
+        });
+      }
+    }
+  }, [initialReelId, reels, stageHeight]);
 
   useEffect(() => {
     const current = reels[activeIndex];
@@ -381,49 +572,65 @@ export function ReelsScreenContent() {
     }
   }, [feedQuery]);
 
-  const handleToggleLike = useCallback(
-    async (reel: ReelItem) => {
+  const applyDesiredLike = useCallback(
+    async (reel: ReelItem, desiredLiked: boolean) => {
       const token = await getStoredToken();
       if (!token) {
         showNotice("Sign in from the Profile tab to like reels.");
         return;
       }
-      const nextLiked = !reel.likedByMe;
-      const nextCount = Math.max(
-        0,
-        (reel.likesCount || 0) + (nextLiked ? 1 : -1),
-      );
+      const prevLiked = Boolean(reel.likedByMe);
+      const prevCount = Number(reel.likesCount || 0);
+      const nextCount =
+        desiredLiked === prevLiked
+          ? prevCount
+          : Math.max(0, prevCount + (desiredLiked ? 1 : -1));
+
       setOverrides((prev) => ({
         ...prev,
         [reel.id]: {
           ...prev[reel.id],
-          likedByMe: nextLiked,
+          likedByMe: desiredLiked,
           likesCount: nextCount,
         },
       }));
-      try {
-        const res = await reelsApi.toggleLike(reel.id);
-        setOverrides((prev) => ({
-          ...prev,
-          [reel.id]: {
-            ...prev[reel.id],
-            likedByMe: res.liked,
-            likesCount: res.likesCount,
+
+      enqueueLatestAction(
+        `reel:like:${reel.id}`,
+        () => reelsApi.setLike(reel.id, desiredLiked),
+        {
+          onSuccess: (res) => {
+            setOverrides((prev) => ({
+              ...prev,
+              [reel.id]: {
+                ...prev[reel.id],
+                likedByMe: res.liked,
+                likesCount: res.likesCount,
+              },
+            }));
           },
-        }));
-      } catch (err) {
-        setOverrides((prev) => ({
-          ...prev,
-          [reel.id]: {
-            ...prev[reel.id],
-            likedByMe: reel.likedByMe,
-            likesCount: reel.likesCount,
+          onError: (err) => {
+            setOverrides((prev) => ({
+              ...prev,
+              [reel.id]: {
+                ...prev[reel.id],
+                likedByMe: prevLiked,
+                likesCount: prevCount,
+              },
+            }));
+            showNotice(extractApiError(err, "Could not update like."));
           },
-        }));
-        showNotice(extractApiError(err, "Could not update like."));
-      }
+        },
+      );
     },
     [showNotice],
+  );
+
+  const handleToggleLike = useCallback(
+    (reel: ReelItem) => {
+      void applyDesiredLike(reel, !reel.likedByMe);
+    },
+    [applyDesiredLike],
   );
 
   const handleToggleSave = useCallback(
@@ -436,41 +643,193 @@ export function ReelsScreenContent() {
       triggerLightHaptic();
       const prevSaved = Boolean(reel.bookmarkedByMe);
       const prevCount = Number(reel.bookmarksCount || 0);
+      const nextSaved = !prevSaved;
+      const nextCount = Math.max(0, prevCount + (nextSaved ? 1 : -1));
       setOverrides((prev) => ({
         ...prev,
         [reel.id]: {
           ...prev[reel.id],
-          bookmarkedByMe: !prevSaved,
-          bookmarksCount: Math.max(0, prevCount + (prevSaved ? -1 : 1)),
+          bookmarkedByMe: nextSaved,
+          bookmarksCount: nextCount,
         },
       }));
-      try {
-        const res = await reelsApi.toggleBookmark(reel.id);
-        setOverrides((prev) => ({
-          ...prev,
-          [reel.id]: {
-            ...prev[reel.id],
-            bookmarkedByMe: res.bookmarked,
-            bookmarksCount: res.bookmarksCount,
+      enqueueLatestAction(
+        `reel:bookmark:${reel.id}`,
+        () => reelsApi.setBookmark(reel.id, nextSaved),
+        {
+          onSuccess: (res) => {
+            setOverrides((prev) => ({
+              ...prev,
+              [reel.id]: {
+                ...prev[reel.id],
+                bookmarkedByMe: res.bookmarked,
+                bookmarksCount: res.bookmarksCount,
+              },
+            }));
+            void qc.invalidateQueries({ queryKey: ["savedHub", "reels"] });
+            showNotice(
+              res.bookmarked
+                ? "Saved to your collection."
+                : "Removed from Saved.",
+            );
           },
-        }));
-        void qc.invalidateQueries({ queryKey: ["savedHub", "reels"] });
-        showNotice(
-          res.bookmarked ? "Saved to your collection." : "Removed from Saved.",
-        );
-      } catch (err) {
-        setOverrides((prev) => ({
-          ...prev,
-          [reel.id]: {
-            ...prev[reel.id],
-            bookmarkedByMe: prevSaved,
-            bookmarksCount: prevCount,
+          onError: (err) => {
+            setOverrides((prev) => ({
+              ...prev,
+              [reel.id]: {
+                ...prev[reel.id],
+                bookmarkedByMe: prevSaved,
+                bookmarksCount: prevCount,
+              },
+            }));
+            showNotice(extractApiError(err, "Could not update saved state."));
           },
-        }));
-        showNotice(extractApiError(err, "Could not update saved state."));
-      }
+        },
+      );
     },
     [qc, showNotice],
+  );
+
+  const handleCycleSpeed = useCallback(() => {
+    triggerLightHaptic();
+    setPlaybackSpeed((curr) => {
+      const idx = SPEED_STEPS.indexOf(curr as (typeof SPEED_STEPS)[number]);
+      const next = SPEED_STEPS[(idx + 1) % SPEED_STEPS.length];
+      showNotice(`Speed: ${next}x`, { durationMs: 1200 });
+      return next;
+    });
+  }, [showNotice]);
+
+  const handleFeedback = useCallback(
+    async (reel: ReelItem, value: "INTERESTED" | "NOT_INTERESTED") => {
+      const token = await getStoredToken();
+      if (!token) {
+        showNotice("Sign in from the Profile tab to customize your feed.");
+        return;
+      }
+      setMenuReel(null);
+      setFeedbackMap((prev) => ({ ...prev, [reel.id]: value }));
+      if (value === "NOT_INTERESTED") {
+        setHiddenReelIds((prev) => new Set(prev).add(reel.id));
+        showNotice("We'll show fewer videos like this.", {
+          undoLabel: "Undo",
+          durationMs: 4200,
+          onUndo: () => {
+            setHiddenReelIds((prev) => {
+              const next = new Set(prev);
+              next.delete(reel.id);
+              return next;
+            });
+            setFeedbackMap((prev) => ({ ...prev, [reel.id]: null }));
+            void reelsApi.setFeedback(reel.id, "NONE").catch(() => {});
+          },
+        });
+      } else {
+        showNotice("Got it! We'll show more like this.");
+      }
+      try {
+        await reelsApi.setFeedback(reel.id, value);
+      } catch (err) {
+        showNotice(extractApiError(err, "Could not save preference."));
+      }
+    },
+    [showNotice],
+  );
+
+  const handleSubmitReelReport = useCallback(async () => {
+    if (!reportReel || reportBusy) return;
+    const token = await getStoredToken();
+    if (!token) {
+      showNotice("Sign in to report videos.");
+      return;
+    }
+    setReportBusy(true);
+    try {
+      await communityApi.submitContentReport({
+        targetType: "reel",
+        targetId: reportReel.id,
+        reason: reportReason,
+        details: reportDetails.trim() || undefined,
+      });
+      setReportReel(null);
+      setReportDetails("");
+      setReportReason("SPAM");
+      showNotice("Report submitted. Our team will review it.");
+    } catch (err) {
+      showNotice(extractApiError(err, "Could not submit report."));
+    } finally {
+      setReportBusy(false);
+    }
+  }, [reportBusy, reportDetails, reportReason, reportReel, showNotice]);
+
+  const handleConfirmDeleteReel = useCallback(
+    (reel: ReelItem) => {
+      setMenuReel(null);
+      Alert.alert(
+        "Delete Skill Video",
+        "Are you sure you want to permanently delete this video?",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onPress: () => {
+              void reelsApi
+                .deleteReel(reel.id)
+                .then(() => {
+                  setHiddenReelIds((prev) => new Set(prev).add(reel.id));
+                  showNotice("Skill video deleted.");
+                })
+                .catch((err) => {
+                  showNotice(extractApiError(err, "Could not delete video."));
+                });
+            },
+          },
+        ],
+      );
+    },
+    [showNotice],
+  );
+
+  const handleSeekToFraction = useCallback((reelId: string, frac: number) => {
+    const clamped = Math.max(0, Math.min(1, frac));
+    const dur = durationMsMap.current[reelId] || 0;
+    const vRef = videoRefsMap.current[reelId];
+    setProgressMap((prev) => ({ ...prev, [reelId]: clamped }));
+    if (dur > 0 && vRef) {
+      const targetMs = Math.round(dur * clamped);
+      positionMsMap.current[reelId] = targetMs;
+      void vRef.setPositionAsync(targetMs).catch(() => {});
+    }
+  }, []);
+
+  const handleStepFrame = useCallback(
+    (reelId: string, deltaFrames: number) => {
+      const vRef = videoRefsMap.current[reelId];
+      const dur = durationMsMap.current[reelId] || 0;
+      const cur = positionMsMap.current[reelId] || 0;
+      const nextMs = Math.max(
+        0,
+        Math.min(
+          dur > 0 ? dur : cur + 5000,
+          Math.round(cur + deltaFrames * FRAME_STEP_SECONDS * 1000),
+        ),
+      );
+      positionMsMap.current[reelId] = nextMs;
+      if (dur > 0) {
+        setProgressMap((prev) => ({ ...prev, [reelId]: nextMs / dur }));
+      }
+      if (vRef) {
+        void vRef.setPositionAsync(nextMs).catch(() => {});
+      }
+      if (!frameHintShown) {
+        setFrameHintShown(true);
+        showNotice("Stepping nearest decodable frame (~30fps)", {
+          durationMs: 2200,
+        });
+      }
+    },
+    [frameHintShown, showNotice],
   );
 
   const handleToggleFollow = useCallback(
@@ -721,6 +1080,9 @@ export function ReelsScreenContent() {
       Boolean(videoUrl) &&
       /^https?:\/\//i.test(videoUrl) &&
       !/youtube\.com|youtu\.be/i.test(videoUrl);
+    const isAnyOverlayOpen = Boolean(
+      activeVideo || huddleSource || commentsReel || shareReel || menuReel || reportReel || filterOpen,
+    );
     const isActiveSlide =
       index === activeIndex &&
       !activeVideo &&
@@ -730,9 +1092,6 @@ export function ReelsScreenContent() {
     const isBuffering = Boolean(bufferingMap[item.id]);
     const hasVideoError = Boolean(videoErrMap[item.id]);
     const isSaved = Boolean(item.bookmarkedByMe);
-    const isDownloadingThis = downloadingId === item.id;
-    const downloadDisabled =
-      item.allowDownload === false && item.authorUserId !== user?.id;
     const isOwnReel = Boolean(user?.id && item.authorUserId === user.id);
     const isFollowing = Boolean(item.author?.isFollowedByMe);
     const isFollowBusy = Boolean(followBusyMap[item.authorUserId]);
@@ -742,8 +1101,11 @@ export function ReelsScreenContent() {
     const authorLabel = item.author?.username
       ? `@${item.author.username}`
       : item.author?.name || "Athlete";
+    const effectiveRate =
+      holdIndicator === "forward-2x" ? 2 : playbackSpeed;
 
     const handleStagePress = (e: GestureResponderEvent) => {
+      if (holdActiveRef.current) return;
       const now = Date.now();
       const tapX = e.nativeEvent?.locationX ?? screenWidth / 2;
       const tapY = e.nativeEvent?.locationY ?? cardHeight / 2;
@@ -756,8 +1118,8 @@ export function ReelsScreenContent() {
         lastReelTapRef.current = { id: "", time: 0 };
         triggerLightHaptic();
         triggerHeartBurstAt(item.id, tapX, tapY);
-        // Double tap toggles Like / Unlike
-        void handleToggleLike(item);
+        // Double-tap is LIKE ONLY (never unlikes)
+        void applyDesiredLike(item, true);
         return;
       }
 
@@ -772,16 +1134,61 @@ export function ReelsScreenContent() {
       }, 240);
     };
 
+    const handleStageLongPress = (e: GestureResponderEvent) => {
+      if (!isDirectVideo) return;
+      const x = e.nativeEvent?.locationX ?? screenWidth / 2;
+      const ratio = x / Math.max(1, screenWidth);
+      if (ratio >= 0.33 && ratio <= 0.66) {
+        triggerLightHaptic();
+        setMenuReel(item);
+        return;
+      }
+      holdActiveRef.current = true;
+      triggerLightHaptic();
+      if (ratio > 0.66) {
+        setHoldIndicator("forward-2x");
+        return;
+      }
+      // Left zone: honest 2x backward rewind-seek clamped at 0
+      setHoldIndicator("rewind-2x");
+      if (rewindTimerRef.current) clearInterval(rewindTimerRef.current);
+      rewindTimerRef.current = setInterval(() => {
+        const vRef = videoRefsMap.current[item.id];
+        const dur = durationMsMap.current[item.id] || 0;
+        const cur = positionMsMap.current[item.id] || 0;
+        const nextMs = Math.max(0, cur - 260);
+        positionMsMap.current[item.id] = nextMs;
+        if (dur > 0) {
+          setProgressMap((prev) => ({ ...prev, [item.id]: nextMs / dur }));
+        }
+        if (vRef) {
+          void vRef.setPositionAsync(nextMs).catch(() => {});
+        }
+        if (nextMs <= 0) {
+          stopHoldGesture();
+        }
+      }, 130);
+    };
+
     const handlePlaybackStatus = (status: AVPlaybackStatus) => {
       if (!status.isLoaded || !isActiveSlide) return;
       const dur = status.durationMillis || 0;
       const pos = status.positionMillis || 0;
+      if (dur > 0) durationMsMap.current[item.id] = dur;
+      positionMsMap.current[item.id] = pos;
       if (dur > 0) {
         const now = Date.now();
         if (now - lastProgressPushRef.current >= 120) {
           lastProgressPushRef.current = now;
           const pct = Math.max(0, Math.min(1, pos / dur));
           setProgressMap((prev) => ({ ...prev, [item.id]: pct }));
+        }
+      }
+      if (status.didJustFinish && autoScroll && !isAnyOverlayOpen && appActive) {
+        const nextIdx = index + 1;
+        if (nextIdx < reels.length) {
+          setActiveIndex(nextIdx);
+          flatListRef.current?.scrollToIndex({ index: nextIdx, animated: true });
         }
       }
       if (status.isBuffering && bufferingMap[item.id] !== true) {
@@ -794,15 +1201,20 @@ export function ReelsScreenContent() {
     return (
       <View style={[styles.reelSlide, { height: cardHeight }]}>
         {/* Crisp Full-Screen Video (Zero black cover/scrim!) */}
-        {isDirectVideo && isActiveSlide && !hasVideoError ? (
+        {isDirectVideo && isActiveSlide && muteReady && !hasVideoError ? (
           <Video
+            ref={(ref) => {
+              videoRefsMap.current[item.id] = ref;
+            }}
             source={{ uri: videoUrl }}
             posterSource={thumb ? { uri: thumb } : undefined}
             usePoster={Boolean(thumb)}
             style={StyleSheet.absoluteFill}
             resizeMode={ResizeMode.COVER}
-            isLooping
+            isLooping={!autoScroll}
             isMuted={muted}
+            rate={effectiveRate}
+            shouldCorrectPitch
             shouldPlay={!isPaused && appActive && isReelsFocused}
             progressUpdateIntervalMillis={140}
             onPlaybackStatusUpdate={handlePlaybackStatus}
@@ -855,28 +1267,72 @@ export function ReelsScreenContent() {
             </View>
           </Pressable>
         ) : (
-          /* Single-tap Pause/Play, Double-tap Like/Unlike */
+          /* Single-tap Pause/Play, Double-tap Like-only, Hold Zones (Left rewind, Center menu, Right 2x) */
           <Pressable
             onPress={handleStagePress}
+            onLongPress={handleStageLongPress}
+            delayLongPress={260}
+            onPressOut={stopHoldGesture}
             style={styles.touchStage}
             accessibilityLabel={
               isDirectVideo
-                ? "Toggle playback or double tap to like"
+                ? "Tap to pause, double tap to like, hold left or right to scrub"
                 : "Play reel video"
             }
           >
             {!isDirectVideo || isPaused ? (
-              <View style={styles.playCircle}>
-                <Play
-                  size={28}
-                  color={COLORS.white}
-                  fill={COLORS.white}
-                  style={{ marginLeft: 3 }}
-                />
+              <View style={styles.pausedControlsRow}>
+                {isDirectVideo && isPaused ? (
+                  <Pressable
+                    onPress={() => handleStepFrame(item.id, -1)}
+                    style={styles.frameStepBtn}
+                    hitSlop={8}
+                    accessibilityLabel="Step back one frame"
+                  >
+                    <ChevronLeft size={16} color={COLORS.white} />
+                    <Text style={styles.frameStepText}>-1F</Text>
+                  </Pressable>
+                ) : null}
+                <View style={styles.playCircle}>
+                  <Play
+                    size={28}
+                    color={COLORS.white}
+                    fill={COLORS.white}
+                    style={{ marginLeft: 3 }}
+                  />
+                </View>
+                {isDirectVideo && isPaused ? (
+                  <Pressable
+                    onPress={() => handleStepFrame(item.id, 1)}
+                    style={styles.frameStepBtn}
+                    hitSlop={8}
+                    accessibilityLabel="Step forward one frame"
+                  >
+                    <Text style={styles.frameStepText}>+1F</Text>
+                    <ChevronRight size={16} color={COLORS.white} />
+                  </Pressable>
+                ) : null}
               </View>
             ) : null}
           </Pressable>
         )}
+
+        {/* Temporary Hold Speed / Rewind Chip */}
+        {holdIndicator && isActiveSlide ? (
+          <View pointerEvents="none" style={styles.holdChip}>
+            {holdIndicator === "forward-2x" ? (
+              <>
+                <FastForward size={13} color={COLORS.white} />
+                <Text style={styles.holdChipText}>2x Speed</Text>
+              </>
+            ) : (
+              <>
+                <Rewind size={13} color={COLORS.white} />
+                <Text style={styles.holdChipText}>2x Rewind</Text>
+              </>
+            )}
+          </View>
+        ) : null}
 
         {/* Double-Tap Heart Burst exactly at tap coordinates */}
         {burstState && burstState.reelId === item.id ? (
@@ -924,7 +1380,7 @@ export function ReelsScreenContent() {
           </View>
         ) : null}
 
-        {/* Bottom Creator Info + Right 5-Button Action Rail */}
+        {/* Bottom Creator Info + Right Action Rail */}
         <View style={styles.bottomRow}>
           <View style={styles.authorBlock}>
             <View style={styles.authorLine}>
@@ -1030,7 +1486,7 @@ export function ReelsScreenContent() {
             </Text>
           </View>
 
-          {/* Exact Action Order: 1. Like, 2. Comment, 3. Share, 4. Save, 5. Download */}
+          {/* Exact Action Order: 1. Like, 2. Comment, 3. Share (Post Send icon), 4. Slow Motion (icon-only), 5. Save (+ unique count), 6. Three-Dot Menu */}
           <View style={styles.actionRail}>
             <Pressable
               onPress={() => void handleToggleLike(item)}
@@ -1069,11 +1525,30 @@ export function ReelsScreenContent() {
               hitSlop={6}
               accessibilityLabel="Share reel"
             >
-              <Share2 size={24} color={COLORS.white} />
+              <Send size={24} color={COLORS.white} />
               <Text style={styles.railCount}>
                 {formatCompactCount(item.sharesCount)}
               </Text>
             </Pressable>
+
+            {isDirectVideo ? (
+              <Pressable
+                onPress={handleCycleSpeed}
+                style={styles.railBtn}
+                hitSlop={6}
+                accessibilityLabel="Cycle playback speed"
+              >
+                <Gauge
+                  size={23}
+                  color={playbackSpeed !== 1 ? COLORS.brand : COLORS.white}
+                />
+                {playbackSpeed !== 1 ? (
+                  <Text style={[styles.railCount, { color: COLORS.brand }]}>
+                    {playbackSpeed}x
+                  </Text>
+                ) : null}
+              </Pressable>
+            ) : null}
 
             <Pressable
               onPress={() => void handleToggleSave(item)}
@@ -1087,44 +1562,52 @@ export function ReelsScreenContent() {
                 fill={isSaved ? COLORS.brand : "transparent"}
               />
               <Text style={styles.railCount}>
-                {isSaved ? tr("Saved", "सेव्ड") : tr("Save", "सेव")}
+                {formatCompactCount(item.bookmarksCount || 0)}
               </Text>
             </Pressable>
 
             <Pressable
-              disabled={isDownloadingThis}
-              onPress={() => void handleDownload(item)}
-              style={[styles.railBtn, downloadDisabled && { opacity: 0.45 }]}
+              onPress={() => {
+                triggerLightHaptic();
+                setMenuReel(item);
+              }}
+              style={styles.railBtn}
               hitSlop={6}
-              accessibilityLabel="Download reel with watermark"
+              accessibilityLabel="More options"
             >
-              {isDownloadingThis ? (
-                <ActivityIndicator size="small" color={COLORS.brand} />
-              ) : (
-                <Download size={23} color={COLORS.white} />
-              )}
-              <Text style={styles.railCount}>
-                {isDownloadingThis
-                  ? `${downloadPct}%`
-                  : downloadDisabled
-                    ? tr("Off", "बंद")
-                    : tr("Download", "डाउनलोड")}
-              </Text>
+              <MoreHorizontal size={24} color={COLORS.white} />
             </Pressable>
           </View>
         </View>
 
-        {/* Bottom Playback Progress Indicator */}
-        <View pointerEvents="none" style={styles.progressTrack}>
-          <View
-            style={[
-              styles.progressFill,
-              {
-                width: `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`,
-                backgroundColor: COLORS.brand,
-              },
-            ]}
-          />
+        {/* Interactive Tap/Drag-to-Seek Progress Bar (isolated from video taps) */}
+        <View
+          onLayout={(e) => {
+            seekBarWidthRef.current = Math.max(1, e.nativeEvent.layout.width);
+          }}
+          onStartShouldSetResponder={() => isDirectVideo}
+          onMoveShouldSetResponder={() => isDirectVideo}
+          onResponderGrant={(e) => {
+            const x = e.nativeEvent.locationX || 0;
+            handleSeekToFraction(item.id, x / seekBarWidthRef.current);
+          }}
+          onResponderMove={(e) => {
+            const x = e.nativeEvent.locationX || 0;
+            handleSeekToFraction(item.id, x / seekBarWidthRef.current);
+          }}
+          style={styles.progressTouchWrap}
+        >
+          <View style={styles.progressTrack}>
+            <View
+              style={[
+                styles.progressFill,
+                {
+                  width: `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`,
+                  backgroundColor: COLORS.brand,
+                },
+              ]}
+            />
+          </View>
         </View>
       </View>
     );
@@ -1133,8 +1616,18 @@ export function ReelsScreenContent() {
   return (
     <SafeAreaView style={styles.container} edges={["top"]}>
       <SwipeTabWrapper currentTab="skills">
-        {/* Top Overlay Header — Preserved exact structure */}
+        {/* Top Overlay Header — Preserved exact structure + native back in standalone */}
         <View style={styles.topBar}>
+          {standalone ? (
+            <Pressable
+              onPress={() => router.back()}
+              style={styles.standaloneBackBtn}
+              hitSlop={8}
+              accessibilityLabel="Go back"
+            >
+              <ArrowLeft size={20} color={COLORS.white} />
+            </Pressable>
+          ) : null}
           <View style={styles.modeTabs}>
             {(
               [
@@ -1182,12 +1675,6 @@ export function ReelsScreenContent() {
             />
           </Pressable>
         </View>
-
-        {notice ? (
-          <View style={styles.noticeToast}>
-            <Text style={styles.noticeText}>{notice}</Text>
-          </View>
-        ) : null}
 
         {/* Full-height Paged Stage */}
         <View
@@ -1270,6 +1757,7 @@ export function ReelsScreenContent() {
             </View>
           ) : (
             <FlatList
+              ref={flatListRef}
               data={reels}
               keyExtractor={(item) => item.id}
               renderItem={renderReel}
@@ -1568,6 +2056,227 @@ export function ReelsScreenContent() {
                   </Text>
                 </Pressable>
               </View>
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Floating Bottom-Center Semi-Transparent Toast (Zero layout shift!) */}
+        {notice ? (
+          <View pointerEvents="box-none" style={styles.floatingToastWrap}>
+            <View style={styles.floatingToast}>
+              <Text style={styles.floatingToastText}>{notice.message}</Text>
+              {notice.undoLabel && notice.onUndo ? (
+                <Pressable
+                  onPress={() => {
+                    const fn = notice.onUndo;
+                    setNotice(null);
+                    fn?.();
+                  }}
+                  hitSlop={8}
+                >
+                  <Text style={styles.floatingToastUndo}>
+                    {notice.undoLabel}
+                  </Text>
+                </Pressable>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+
+        {/* Three-Dot Menu Bottom Sheet */}
+        <Modal
+          visible={Boolean(menuReel)}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setMenuReel(null)}
+        >
+          <Pressable
+            style={styles.modalOverlay}
+            onPress={() => setMenuReel(null)}
+          >
+            <Pressable style={styles.modalSheet} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {tr("Video Options", "वीडियो विकल्प")}
+                </Text>
+                <Pressable onPress={() => setMenuReel(null)} hitSlop={8}>
+                  <X size={20} color={COLORS.textSecondary} />
+                </Pressable>
+              </View>
+
+              {menuReel ? (
+                <View style={{ gap: 6 }}>
+                  <View style={styles.menuRow}>
+                    <Text style={styles.menuRowText}>
+                      {tr("Auto-scroll to next video", "ऑटो-स्क्रॉल")}
+                    </Text>
+                    <Switch
+                      value={autoScroll}
+                      onValueChange={setAutoScroll}
+                      trackColor={{
+                        false: COLORS.borderStrong,
+                        true: COLORS.brand,
+                      }}
+                      thumbColor={COLORS.white}
+                    />
+                  </View>
+
+                  <Pressable
+                    disabled={downloadingId === menuReel.id}
+                    onPress={() => {
+                      const target = menuReel;
+                      setMenuReel(null);
+                      void handleDownload(target);
+                    }}
+                    style={[
+                      styles.menuActionRow,
+                      menuReel.allowDownload === false &&
+                        menuReel.authorUserId !== user?.id && { opacity: 0.45 },
+                    ]}
+                  >
+                    {downloadingId === menuReel.id ? (
+                      <ActivityIndicator size="small" color={COLORS.brand} />
+                    ) : (
+                      <Download size={19} color={COLORS.textPrimary} />
+                    )}
+                    <Text style={styles.menuRowText}>
+                      {downloadingId === menuReel.id
+                        ? `Downloading ${downloadPct}%`
+                        : menuReel.allowDownload === false &&
+                            menuReel.authorUserId !== user?.id
+                          ? tr("Download turned off", "डाउनलोड बंद है")
+                          : tr("Download with watermark", "वॉटरमार्क के साथ डाउनलोड")}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => void handleFeedback(menuReel, "INTERESTED")}
+                    style={styles.menuActionRow}
+                  >
+                    <ThumbsUp
+                      size={19}
+                      color={
+                        feedbackMap[menuReel.id] === "INTERESTED"
+                          ? COLORS.brand
+                          : COLORS.textPrimary
+                      }
+                    />
+                    <Text style={styles.menuRowText}>
+                      {tr("Interested", "रुचि है")}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() =>
+                      void handleFeedback(menuReel, "NOT_INTERESTED")
+                    }
+                    style={styles.menuActionRow}
+                  >
+                    <ThumbsDown size={19} color={COLORS.textPrimary} />
+                    <Text style={styles.menuRowText}>
+                      {tr("Not Interested", "रुचि नहीं है")}
+                    </Text>
+                  </Pressable>
+
+                  <Pressable
+                    onPress={() => {
+                      const target = menuReel;
+                      setMenuReel(null);
+                      setReportReel(target);
+                    }}
+                    style={styles.menuActionRow}
+                  >
+                    <Flag size={19} color={COLORS.live} />
+                    <Text style={[styles.menuRowText, { color: COLORS.live }]}>
+                      {tr("Report video", "वीडियो रिपोर्ट करें")}
+                    </Text>
+                  </Pressable>
+
+                  {user?.id &&
+                  (menuReel.authorUserId === user.id ||
+                    ["ADMIN", "SUPER_ADMIN", "MODERATOR"].includes(
+                      user.role || "",
+                    )) ? (
+                    <Pressable
+                      onPress={() => handleConfirmDeleteReel(menuReel)}
+                      style={styles.menuActionRow}
+                    >
+                      <Trash2 size={19} color={COLORS.live} />
+                      <Text
+                        style={[styles.menuRowText, { color: COLORS.live }]}
+                      >
+                        {tr("Delete video", "वीडियो हटाएं")}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              ) : null}
+            </Pressable>
+          </Pressable>
+        </Modal>
+
+        {/* Report Video Sheet (7 reasons + optional note) */}
+        <Modal
+          visible={Boolean(reportReel)}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setReportReel(null)}
+        >
+          <Pressable
+            style={styles.modalOverlay}
+            onPress={() => setReportReel(null)}
+          >
+            <Pressable style={styles.modalSheet} onPress={() => {}}>
+              <View style={styles.modalHeader}>
+                <Text style={styles.modalTitle}>
+                  {tr("Report Video", "वीडियो रिपोर्ट करें")}
+                </Text>
+                <Pressable onPress={() => setReportReel(null)} hitSlop={8}>
+                  <X size={20} color={COLORS.textSecondary} />
+                </Pressable>
+              </View>
+              <View style={styles.chipWrap}>
+                {REPORT_REASONS.map((r) => {
+                  const active = reportReason === r.key;
+                  return (
+                    <Pressable
+                      key={r.key}
+                      onPress={() => setReportReason(r.key)}
+                      style={[
+                        styles.filterChip,
+                        active && styles.filterChipActive,
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          styles.filterChipText,
+                          active && styles.filterChipTextActive,
+                        ]}
+                      >
+                        {r.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <TextInput
+                value={reportDetails}
+                onChangeText={setReportDetails}
+                placeholder={tr("Optional notes...", "वैकल्पिक विवरण...")}
+                placeholderTextColor={COLORS.textMuted}
+                multiline
+                maxLength={600}
+                style={[styles.cityInput, { height: 78, textAlignVertical: "top", paddingTop: 10 }]}
+              />
+              <Pressable
+                disabled={reportBusy}
+                onPress={() => void handleSubmitReelReport()}
+                style={[styles.applyBtn, { flex: 0, height: 46 }]}
+              >
+                <Text style={styles.applyBtnText}>
+                  {reportBusy ? "Submitting..." : tr("Submit Report", "रिपोर्ट भेजें")}
+                </Text>
+              </Pressable>
             </Pressable>
           </Pressable>
         </Modal>
@@ -1902,17 +2611,124 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       textShadowOffset: { width: 0, height: 1 },
       textShadowRadius: 3,
     },
-    progressTrack: {
+    progressTouchWrap: {
       position: "absolute",
       left: 0,
       right: 0,
       bottom: 0,
-      height: 3,
+      height: 22,
+      justifyContent: "flex-end",
+      zIndex: 10,
+    },
+    progressTrack: {
+      width: "100%",
+      height: 3.5,
       backgroundColor: "rgba(255,255,255,0.22)",
-      zIndex: 8,
     },
     progressFill: {
       height: "100%",
+    },
+    standaloneBackBtn: {
+      width: 34,
+      height: 34,
+      borderRadius: 10,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: "rgba(2,6,23,0.6)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.18)",
+      marginRight: 6,
+    },
+    pausedControlsRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 18,
+    },
+    frameStepBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 3,
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 999,
+      backgroundColor: "rgba(2,6,23,0.65)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.24)",
+    },
+    frameStepText: {
+      color: "#FFFFFF",
+      fontSize: 12,
+      fontWeight: "800",
+    },
+    holdChip: {
+      position: "absolute",
+      top: 16,
+      alignSelf: "center",
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 999,
+      backgroundColor: "rgba(2,6,23,0.72)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.2)",
+      zIndex: 12,
+    },
+    holdChipText: {
+      color: "#FFFFFF",
+      fontSize: 12,
+      fontWeight: "800",
+    },
+    floatingToastWrap: {
+      position: "absolute",
+      left: 16,
+      right: 16,
+      bottom: 34,
+      alignItems: "center",
+      zIndex: 40,
+    },
+    floatingToast: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 14,
+      paddingHorizontal: 16,
+      paddingVertical: 10,
+      borderRadius: 999,
+      backgroundColor: "rgba(15,23,42,0.82)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.16)",
+      maxWidth: "94%",
+    },
+    floatingToastText: {
+      color: "#FFFFFF",
+      fontSize: 12.5,
+      fontWeight: "700",
+      flexShrink: 1,
+    },
+    floatingToastUndo: {
+      color: COLORS.brand,
+      fontSize: 12.5,
+      fontWeight: "900",
+    },
+    menuRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingVertical: 10,
+      paddingHorizontal: 4,
+    },
+    menuActionRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 4,
+    },
+    menuRowText: {
+      color: COLORS.textPrimary,
+      fontSize: 14,
+      fontWeight: "700",
     },
     modalOverlay: {
       flex: 1,

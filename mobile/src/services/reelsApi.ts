@@ -63,6 +63,17 @@ export const reelsApi = {
     return data;
   },
 
+  async setLike(
+    reelId: string,
+    liked: boolean
+  ): Promise<{ liked: boolean; likesCount: number }> {
+    const { data } = await customerApi.put<{ liked: boolean; likesCount: number }>(
+      `/reels/${encodeURIComponent(reelId)}/like`,
+      { liked }
+    );
+    return data;
+  },
+
   async toggleBookmark(
     reelId: string
   ): Promise<{ bookmarked: boolean; bookmarksCount: number }> {
@@ -70,6 +81,27 @@ export const reelsApi = {
       bookmarked: boolean;
       bookmarksCount: number;
     }>(`/reels/${encodeURIComponent(reelId)}/bookmark`);
+    return data;
+  },
+
+  async setBookmark(
+    reelId: string,
+    bookmarked: boolean
+  ): Promise<{ bookmarked: boolean; bookmarksCount: number }> {
+    const { data } = await customerApi.put<{
+      bookmarked: boolean;
+      bookmarksCount: number;
+    }>(`/reels/${encodeURIComponent(reelId)}/bookmark`, { bookmarked });
+    return data;
+  },
+
+  async setFeedback(
+    reelId: string,
+    value: 'INTERESTED' | 'NOT_INTERESTED' | 'NONE'
+  ): Promise<{ feedback: 'INTERESTED' | 'NOT_INTERESTED' | null }> {
+    const { data } = await customerApi.put<{
+      feedback: 'INTERESTED' | 'NOT_INTERESTED' | null;
+    }>(`/reels/${encodeURIComponent(reelId)}/feedback`, { value });
     return data;
   },
 
@@ -107,6 +139,31 @@ export const reelsApi = {
     const { data } = await customerApi.post<{ liked: boolean; likesCount: number }>(
       `/reels/${encodeURIComponent(reelId)}/comments/${encodeURIComponent(commentId)}/like`
     );
+    return data;
+  },
+
+  async setCommentLike(
+    reelId: string,
+    commentId: string,
+    liked: boolean
+  ): Promise<{ liked: boolean; likesCount: number }> {
+    const { data } = await customerApi.put<{ liked: boolean; likesCount: number }>(
+      `/reels/${encodeURIComponent(reelId)}/comments/${encodeURIComponent(commentId)}/like`,
+      { liked }
+    );
+    return data;
+  },
+
+  async deleteComment(
+    reelId: string,
+    commentId: string
+  ): Promise<{ ok: boolean; commentId: string; deletedCommentIds?: string[]; commentsCount: number }> {
+    const { data } = await customerApi.delete<{
+      ok: boolean;
+      commentId: string;
+      deletedCommentIds?: string[];
+      commentsCount: number;
+    }>(`/reels/${encodeURIComponent(reelId)}/comments/${encodeURIComponent(commentId)}`);
     return data;
   },
 

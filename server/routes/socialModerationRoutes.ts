@@ -15,6 +15,7 @@ import {
 } from '../models/ContentReport.ts';
 import { SocialPost } from '../models/SocialPost.ts';
 import { PostComment } from '../models/PostComment.ts';
+import { Reel, ReelComment } from '../models/Reel.ts';
 import { Huddle } from '../models/Huddle.ts';
 import { DirectConversation, DirectMessage } from '../models/DirectChat.ts';
 import { TeamInvitation } from '../models/TeamSocial.ts';
@@ -34,6 +35,8 @@ const router = Router();
 const VALID_TARGET_TYPES: ReportTargetType[] = [
   'post',
   'comment',
+  'reel',
+  'reel_comment',
   'huddle',
   'user',
   'direct_message',
@@ -140,6 +143,32 @@ router.post('/community/reports', authenticate, async (req: AuthenticatedRequest
       reportedUserId = comment.userId;
       contextSnapshot.commentPreview = String(comment.text || '').slice(0, 260);
       contextSnapshot.postId = String(comment.postId || '');
+    } else if (targetType === 'reel') {
+      if (!mongoose.Types.ObjectId.isValid(targetId)) {
+        res.status(400).json({ message: 'Invalid Skill ID.' });
+        return;
+      }
+      const reel: any = await Reel.findById(targetId).lean();
+      if (!reel || reel.isDeleted) {
+        res.status(404).json({ message: 'Skill video not found.' });
+        return;
+      }
+      reportedUserId = reel.authorUserId;
+      contextSnapshot.captionPreview = String(reel.caption || '').slice(0, 260);
+      contextSnapshot.sportType = reel.sportType || '';
+    } else if (targetType === 'reel_comment') {
+      if (!mongoose.Types.ObjectId.isValid(targetId)) {
+        res.status(400).json({ message: 'Invalid comment ID.' });
+        return;
+      }
+      const rComment: any = await ReelComment.findById(targetId).lean();
+      if (!rComment || rComment.isDeleted) {
+        res.status(404).json({ message: 'Comment not found.' });
+        return;
+      }
+      reportedUserId = rComment.userId;
+      contextSnapshot.commentPreview = String(rComment.text || '').slice(0, 260);
+      contextSnapshot.reelId = String(rComment.reelId || '');
     } else if (targetType === 'huddle') {
       if (!mongoose.Types.ObjectId.isValid(targetId)) {
         res.status(400).json({ message: 'Invalid Huddle ID.' });
@@ -380,10 +409,87 @@ router.post(
           report.targetType === 'comment' &&
           mongoose.Types.ObjectId.isValid(report.targetId)
         ) {
-          await PostComment.updateOne(
-            { _id: report.targetId },
-            { $set: { isDeleted: true } }
-          );
+          const targetComment: any = await PostComment.findById(report.targetId).lean();
+          if (targetComment) {
+            const postId = String(targetComment.postId || '');
+            const children: any[] = postId
+              ? await PostComment.find({
+                  postId,
+                  parentCommentId: report.targetId,
+                  isDeleted: { $ne: true },
+                })
+                  .select('_id')
+                  .lean()
+              : [];
+            const deletedCommentIds = [report.targetId, ...children.map((c) => String(c._id))];
+            await PostComment.updateMany(
+              { _id: { $in: deletedCommentIds } },
+              { $set: isDelete ? { isDeleted: true } : { isHidden: true } }
+            );
+            if (postId && mongoose.Types.ObjectId.isValid(postId)) {
+              const commentsCount = await PostComment.countDocuments({
+                postId,
+                isDeleted: { $ne: true },
+                isHidden: { $ne: true },
+              });
+              await SocialPost.updateOne({ _id: postId }, { $set: { commentsCount } });
+              emitCommunityEvent('community:post:commented', {
+                postId,
+                commentsCount,
+                deletedCommentIds,
+                version: Date.now(),
+              });
+            }
+          }
+        } else if (
+          report.targetType === 'reel' &&
+          mongoose.Types.ObjectId.isValid(report.targetId)
+        ) {
+          const targetReel: any = await Reel.findById(report.targetId);
+          if (targetReel) {
+            targetReel.isHidden = true;
+            if (isDelete) targetReel.isDeleted = true;
+            await targetReel.save();
+            if (isDelete) {
+              emitCommunityEvent('community:reel:deleted', { reelId: report.targetId });
+            }
+          }
+        } else if (
+          report.targetType === 'reel_comment' &&
+          mongoose.Types.ObjectId.isValid(report.targetId)
+        ) {
+          const targetComment: any = await ReelComment.findById(report.targetId).lean();
+          if (targetComment) {
+            const reelId = String(targetComment.reelId || '');
+            const children: any[] = reelId
+              ? await ReelComment.find({
+                  reelId,
+                  parentCommentId: report.targetId,
+                  isDeleted: { $ne: true },
+                })
+                  .select('_id')
+                  .lean()
+              : [];
+            const deletedCommentIds = [report.targetId, ...children.map((c) => String(c._id))];
+            await ReelComment.updateMany(
+              { _id: { $in: deletedCommentIds } },
+              { $set: isDelete ? { isDeleted: true } : { isHidden: true } }
+            );
+            if (reelId && mongoose.Types.ObjectId.isValid(reelId)) {
+              const commentsCount = await ReelComment.countDocuments({
+                reelId,
+                isDeleted: { $ne: true },
+                isHidden: { $ne: true },
+              });
+              await Reel.updateOne({ _id: reelId }, { $set: { commentsCount } });
+              emitCommunityEvent('community:reel:commented', {
+                reelId,
+                commentsCount,
+                deletedCommentIds,
+                version: Date.now(),
+              });
+            }
+          }
         } else if (
           report.targetType === 'huddle' &&
           mongoose.Types.ObjectId.isValid(report.targetId)

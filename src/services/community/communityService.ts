@@ -394,9 +394,31 @@ export const communityService = {
     return data;
   },
 
+  async setLike(
+    postId: string,
+    liked: boolean
+  ): Promise<{ liked: boolean; likesCount: number }> {
+    const { data } = await customerApi.put<{ liked: boolean; likesCount: number }>(
+      `/community/posts/${postId}/like`,
+      { liked }
+    );
+    return data;
+  },
+
   async toggleBookmark(postId: string): Promise<{ bookmarked: boolean; bookmarksCount: number }> {
     const { data } = await customerApi.post<{ bookmarked: boolean; bookmarksCount: number }>(
       `/community/posts/${postId}/bookmark`
+    );
+    return data;
+  },
+
+  async setBookmark(
+    postId: string,
+    bookmarked: boolean
+  ): Promise<{ bookmarked: boolean; bookmarksCount: number }> {
+    const { data } = await customerApi.put<{ bookmarked: boolean; bookmarksCount: number }>(
+      `/community/posts/${postId}/bookmark`,
+      { bookmarked }
     );
     return data;
   },
@@ -426,11 +448,19 @@ export const communityService = {
     return data;
   },
 
-  async deleteComment(postId: string, commentId: string): Promise<{ commentsCount: number }> {
-    const { data } = await customerApi.delete<{ ok: boolean; commentsCount: number }>(
-      `/community/posts/${postId}/comments/${commentId}`
-    );
-    return { commentsCount: data.commentsCount };
+  async deleteComment(
+    postId: string,
+    commentId: string
+  ): Promise<{ commentsCount: number; deletedCommentIds?: string[] }> {
+    const { data } = await customerApi.delete<{
+      ok: boolean;
+      commentsCount: number;
+      deletedCommentIds?: string[];
+    }>(`/community/posts/${postId}/comments/${commentId}`);
+    return {
+      commentsCount: data.commentsCount,
+      deletedCommentIds: data.deletedCommentIds,
+    };
   },
 
   async listHuddles(isLoggedIn: boolean): Promise<{ groups: HuddleGroup[]; totalHuddles: number }> {
@@ -1755,7 +1785,15 @@ export const communityService = {
   },
 
   async submitContentReport(payload: {
-    targetType: 'post' | 'comment' | 'huddle' | 'user' | 'direct_message' | 'team_invite';
+    targetType:
+      | 'post'
+      | 'comment'
+      | 'reel'
+      | 'reel_comment'
+      | 'huddle'
+      | 'user'
+      | 'direct_message'
+      | 'team_invite';
     targetId: string;
     reason: string;
     details?: string;

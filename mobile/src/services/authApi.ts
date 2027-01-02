@@ -14,6 +14,9 @@ export interface CustomerUser {
   email: string;
   phone?: string;
   role?: string;
+  permissions?: {
+    moderateChat?: boolean;
+  };
   avatarUrl?: string;
   coverPhotoUrl?: string;
   bio?: string;

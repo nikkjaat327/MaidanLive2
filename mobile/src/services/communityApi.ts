@@ -612,6 +612,17 @@ export const communityApi = {
     return data;
   },
 
+  async setLike(
+    postId: string,
+    liked: boolean
+  ): Promise<{ liked: boolean; likesCount: number }> {
+    const { data } = await customerApi.put<{ liked: boolean; likesCount: number }>(
+      `/community/posts/${encodeURIComponent(postId)}/like`,
+      { liked }
+    );
+    return data;
+  },
+
   async toggleBookmark(
     postId: string
   ): Promise<{ bookmarked: boolean; bookmarksCount: number }> {
@@ -619,6 +630,17 @@ export const communityApi = {
       bookmarked: boolean;
       bookmarksCount: number;
     }>(`/community/posts/${encodeURIComponent(postId)}/bookmark`);
+    return data;
+  },
+
+  async setBookmark(
+    postId: string,
+    bookmarked: boolean
+  ): Promise<{ bookmarked: boolean; bookmarksCount: number }> {
+    const { data } = await customerApi.put<{
+      bookmarked: boolean;
+      bookmarksCount: number;
+    }>(`/community/posts/${encodeURIComponent(postId)}/bookmark`, { bookmarked });
     return data;
   },
 
@@ -650,11 +672,18 @@ export const communityApi = {
   async deleteComment(
     postId: string,
     commentId: string
-  ): Promise<{ commentsCount: number }> {
-    const { data } = await customerApi.delete<{ ok: boolean; commentsCount: number }>(
+  ): Promise<{ commentsCount: number; deletedCommentIds?: string[] }> {
+    const { data } = await customerApi.delete<{
+      ok: boolean;
+      commentsCount: number;
+      deletedCommentIds?: string[];
+    }>(
       `/community/posts/${encodeURIComponent(postId)}/comments/${encodeURIComponent(commentId)}`
     );
-    return { commentsCount: Number(data?.commentsCount || 0) };
+    return {
+      commentsCount: Number(data?.commentsCount || 0),
+      deletedCommentIds: data?.deletedCommentIds,
+    };
   },
 
   async listHuddles(): Promise<{ groups: HuddleGroup[]; totalHuddles: number }> {
@@ -1037,15 +1066,36 @@ export const communityApi = {
   },
 
   async submitContentReport(payload: {
-    targetType: 'post' | 'comment' | 'huddle' | 'user';
+    targetType: 'post' | 'comment' | 'reel' | 'reel_comment' | 'huddle' | 'user';
     targetId: string;
     reason: string;
     details?: string;
   }): Promise<{ report: { id: string; status: string }; message: string }> {
+    const rawReason = String(payload.reason || 'OTHER').trim();
+    const upper = rawReason.toUpperCase();
+    const REASON_MAP: Record<string, string> = {
+      'SPAM OR MISLEADING': 'SPAM',
+      'HARASSMENT OR HATE SPEECH': 'HARASSMENT',
+      'HARASSMENT OR BULLYING': 'HARASSMENT',
+      'HATE SPEECH': 'HATE_SPEECH',
+      'INAPPROPRIATE CONTENT': 'INAPPROPRIATE_MEDIA',
+      'FALSE MATCH INFORMATION': 'SCAM',
+      'SCAM OR FRAUD': 'SCAM',
+      'IMPERSONATION': 'IMPERSONATION',
+      'OTHER': 'OTHER',
+      'SPAM': 'SPAM',
+      'HARASSMENT': 'HARASSMENT',
+      'INAPPROPRIATE_MEDIA': 'INAPPROPRIATE_MEDIA',
+      'SCAM': 'SCAM',
+    };
+    const normalizedReason = REASON_MAP[upper] || 'OTHER';
     const { data } = await customerApi.post<{
       report: { id: string; status: string };
       message: string;
-    }>('/community/reports', payload);
+    }>('/community/reports', {
+      ...payload,
+      reason: normalizedReason,
+    });
     return data;
   },
 

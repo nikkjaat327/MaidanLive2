@@ -15,6 +15,7 @@ import {
 } from '../models/SocialPost.ts';
 import { PostBookmark, PostLike } from '../models/PostEngagement.ts';
 import { PostComment } from '../models/PostComment.ts';
+import { Notification } from '../models/Notification.ts';
 import { UserFollow } from '../models/UserFollow.ts';
 import { User } from '../models/User.ts';
 import { Tournament } from '../models/Tournament.ts';
@@ -1727,6 +1728,74 @@ router.post('/community/posts/:id/like', authenticate, async (req: Authenticated
   }
 });
 
+// Idempotent desired-state post like
+router.put('/community/posts/:id/like', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const postId = String(req.params.id || '').trim();
+    const userId = String(req.user!._id);
+    if (typeof req.body?.liked !== 'boolean') {
+      res.status(400).json({ message: 'liked boolean is required.' });
+      return;
+    }
+    const desiredLiked = req.body.liked;
+    const post: any = mongoose.Types.ObjectId.isValid(postId)
+      ? await SocialPost.findById(postId).select('_id authorUserId caption isDeleted isHidden').lean()
+      : null;
+    if (!post || post.isDeleted || post.isHidden) {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    const access = await checkAuthorPostAccess(String(post.authorUserId), userId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
+      return;
+    }
+
+    let inserted = false;
+    if (desiredLiked) {
+      try {
+        const upserted: any = await PostLike.updateOne(
+          { postId, userId },
+          { $setOnInsert: { postId, userId } },
+          { upsert: true }
+        );
+        inserted = Boolean(upserted?.upsertedCount || upserted?.upsertedId);
+      } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+      }
+    } else {
+      await PostLike.deleteOne({ postId, userId });
+    }
+
+    const likesCount = await PostLike.countDocuments({ postId });
+    await SocialPost.updateOne({ _id: postId }, { $set: { likesCount } });
+    emitCommunityEvent('community:post:liked', { postId, likesCount, version: Date.now() });
+
+    if (inserted && String(post.authorUserId) !== userId) {
+      notifyUser({
+        userId: String(post.authorUserId),
+        type: 'POST_LIKE',
+        title: `${req.user!.name} liked your post`,
+        message: post.caption ? post.caption.slice(0, 80) : 'Liked your sports update',
+        entityType: 'SocialPost',
+        entityId: postId,
+        link: `/updates/${postId}`,
+        dedupeKey: `post-like-${postId}-${userId}`,
+        respectPreference: true,
+      }).catch(() => {});
+    }
+
+    res.json({ liked: desiredLiked, likesCount });
+  } catch (err) {
+    console.error('[Community] Like post desired-state error:', err);
+    res.status(500).json({ message: 'Failed to update like state.' });
+  }
+});
+
 // Bookmark / Unbookmark post
 router.post('/community/posts/:id/bookmark', authenticate, async (req: AuthenticatedRequest, res: Response) => {
   try {
@@ -1762,10 +1831,63 @@ router.post('/community/posts/:id/bookmark', authenticate, async (req: Authentic
     const bookmarksCount = await PostBookmark.countDocuments({ postId });
     post.bookmarksCount = bookmarksCount;
     await post.save();
+    emitCommunityEvent('community:post:bookmarked', { postId, bookmarksCount, version: Date.now() });
 
     res.json({ bookmarked, bookmarksCount });
   } catch (err) {
     console.error('[Community] Bookmark post error:', err);
+    res.status(500).json({ message: 'Failed to update saved state.' });
+  }
+});
+
+// Idempotent desired-state post bookmark
+router.put('/community/posts/:id/bookmark', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const postId = String(req.params.id || '').trim();
+    const userId = String(req.user!._id);
+    if (typeof req.body?.bookmarked !== 'boolean') {
+      res.status(400).json({ message: 'bookmarked boolean is required.' });
+      return;
+    }
+    const desiredBookmarked = req.body.bookmarked;
+    const post: any = mongoose.Types.ObjectId.isValid(postId)
+      ? await SocialPost.findById(postId).select('_id authorUserId isDeleted isHidden').lean()
+      : null;
+    if (!post || post.isDeleted || post.isHidden) {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    const access = await checkAuthorPostAccess(String(post.authorUserId), userId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Post not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
+      return;
+    }
+
+    if (desiredBookmarked) {
+      try {
+        await PostBookmark.updateOne(
+          { postId, userId },
+          { $setOnInsert: { postId, userId } },
+          { upsert: true }
+        );
+      } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+      }
+    } else {
+      await PostBookmark.deleteOne({ postId, userId });
+    }
+
+    const bookmarksCount = await PostBookmark.countDocuments({ postId });
+    await SocialPost.updateOne({ _id: postId }, { $set: { bookmarksCount } });
+    emitCommunityEvent('community:post:bookmarked', { postId, bookmarksCount, version: Date.now() });
+
+    res.json({ bookmarked: desiredBookmarked, bookmarksCount });
+  } catch (err) {
+    console.error('[Community] Bookmark post desired-state error:', err);
     res.status(500).json({ message: 'Failed to update saved state.' });
   }
 });
@@ -2040,26 +2162,54 @@ router.delete(
       const actorId = String(req.user!._id);
       const isCommentOwner = String(comment.userId) === actorId;
       const isPostOwner = String(post.authorUserId) === actorId;
-      const isMod = ['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(req.user!.role);
+      const isMod =
+        ['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(req.user!.role) ||
+        Boolean((req.user as any)?.permissions?.moderateChat);
 
       if (!isCommentOwner && !isPostOwner && !isMod) {
         res.status(403).json({ message: 'Forbidden: cannot delete this comment.' });
         return;
       }
 
-      comment.isDeleted = true;
-      await comment.save();
+      const childReplies: any[] = await PostComment.find({
+        postId,
+        parentCommentId: commentId,
+        isDeleted: { $ne: true },
+      })
+        .select('_id')
+        .lean();
+      const deletedCommentIds = [commentId, ...childReplies.map((r) => String(r._id))];
+
+      await PostComment.updateMany(
+        { _id: { $in: deletedCommentIds } },
+        { $set: { isDeleted: true } }
+      );
+
+      // Remove stale comment/reply/mention notifications tied to deleted comment(s)
+      const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const keyRegex = new RegExp(
+        `^(post-comment|comment-reply|comment-mention)-(${deletedCommentIds.map(escapeRe).join('|')})-`
+      );
+      await Notification.deleteMany({
+        entityType: 'SocialPost',
+        entityId: postId,
+        dedupeKey: { $regex: keyRegex },
+      }).catch(() => {});
 
       const commentsCount = await PostComment.countDocuments({
         postId,
         isDeleted: { $ne: true },
         isHidden: { $ne: true },
       });
-      post.commentsCount = commentsCount;
-      await post.save();
-      emitCommunityEvent('community:post:commented', { postId, commentsCount });
+      await SocialPost.updateOne({ _id: postId }, { $set: { commentsCount } });
+      emitCommunityEvent('community:post:commented', {
+        postId,
+        commentsCount,
+        deletedCommentIds,
+        version: Date.now(),
+      });
 
-      res.json({ ok: true, commentsCount });
+      res.json({ ok: true, commentId, deletedCommentIds, commentsCount });
     } catch (err) {
       console.error('[Community] Delete comment error:', err);
       res.status(500).json({ message: 'Failed to delete comment.' });

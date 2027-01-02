@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Animated,
   Dimensions,
   FlatList,
@@ -14,10 +15,12 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { CornerDownRight, Heart, MessageCircle, Send, X } from "lucide-react-native";
+import { CornerDownRight, Flag, Heart, MessageCircle, Send, Trash2, X } from "lucide-react-native";
 import { reelsApi } from "../../services/reelsApi";
-import { communityApi } from "../../services/communityApi";
+import { REPORT_REASONS, communityApi } from "../../services/communityApi";
+import { useAuth } from "../../context/AuthContext";
 import { extractApiError, getStoredToken } from "../../api/client";
+import { enqueueLatestAction } from "../../utils/interactionQueue";
 import { ReelCommentItem, ReelItem } from "../../types/models";
 import {
   useThemedColors,
@@ -62,18 +65,32 @@ export function ReelCommentsSheet({
 }: ReelCommentsSheetProps) {
   const { COLORS, colors } = useThemedColors();
   const styles = useScreenStyles();
+  const { user } = useAuth();
 
   const [comments, setComments] = useState<ReelCommentItem[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [replyTo, setReplyTo] = useState<ReelCommentItem | null>(null);
   const [expandedThreads, setExpandedThreads] = useState<Record<string, boolean>>({});
   const [submitting, setSubmitting] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const deletingRef = useRef<Set<string>>(new Set());
+  const [reportTarget, setReportTarget] = useState<ReelCommentItem | null>(null);
+  const [reportReason, setReportReason] = useState<string>(REPORT_REASONS[1]);
+  const [reportDetails, setReportDetails] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
   const [mentionSuggestions, setMentionSuggestions] = useState<MentionUserSuggestion[]>([]);
   const [mentionBusy, setMentionBusy] = useState(false);
   const inputRef = useRef<TextInput>(null);
+
+  const isModViewer = Boolean(
+    user &&
+      (["SUPER_ADMIN", "ADMIN", "MODERATOR"].includes(user.role || "") ||
+        Boolean(user.permissions?.moderateChat)),
+  );
 
   const sheetH = Math.round(Dimensions.get("window").height * 0.78);
   const translateY = useRef(new Animated.Value(0)).current;
@@ -131,11 +148,14 @@ export function ReelCommentsSheet({
     if (!reel) return;
     setLoading(true);
     setError(null);
+    setNotice(null);
     setDraft("");
     setReplyTo(null);
     setExpandedThreads({});
     setMentionSuggestions([]);
-    void getStoredToken().then((tok) => setSignedIn(Boolean(tok)));
+    setReportTarget(null);
+    setReportDetails("");
+    void getStoredToken().then((tok) => setSignedIn(Boolean(tok) || Boolean(user)));
     reelsApi
       .listComments(reel.id)
       .then((list) => setComments(list))
@@ -143,7 +163,7 @@ export function ReelCommentsSheet({
         setError(extractApiError(err, "Could not load comments.")),
       )
       .finally(() => setLoading(false));
-  }, [reel]);
+  }, [reel, user]);
 
   // Live @mention suggestions
   useEffect(() => {
@@ -210,7 +230,7 @@ export function ReelCommentsSheet({
   };
 
   const handleToggleCommentLike = useCallback(
-    async (comment: ReelCommentItem) => {
+    (comment: ReelCommentItem) => {
       if (!reel) return;
       if (!signedIn) {
         setError("Sign in from the Profile tab to like comments.");
@@ -219,38 +239,114 @@ export function ReelCommentsSheet({
       triggerLightHaptic();
       const prevLiked = Boolean(comment.likedByMe);
       const prevCount = Number(comment.likesCount || 0);
+      const nextLiked = !prevLiked;
       setComments((prev) =>
         prev.map((c) =>
           c.id === comment.id
             ? {
                 ...c,
-                likedByMe: !prevLiked,
-                likesCount: Math.max(0, prevCount + (prevLiked ? -1 : 1)),
+                likedByMe: nextLiked,
+                likesCount: Math.max(0, prevCount + (nextLiked ? 1 : -1)),
               }
             : c,
         ),
       );
-      try {
-        const res = await reelsApi.toggleCommentLike(reel.id, comment.id);
-        setComments((prev) =>
-          prev.map((c) =>
-            c.id === comment.id
-              ? { ...c, likedByMe: res.liked, likesCount: res.likesCount }
-              : c,
-          ),
-        );
-      } catch {
-        setComments((prev) =>
-          prev.map((c) =>
-            c.id === comment.id
-              ? { ...c, likedByMe: prevLiked, likesCount: prevCount }
-              : c,
-          ),
-        );
-      }
+      enqueueLatestAction(
+        `reel-comment-like:${reel.id}:${comment.id}`,
+        () => reelsApi.setCommentLike(reel.id, comment.id, nextLiked),
+        {
+          onSuccess: (res) => {
+            setComments((prev) =>
+              prev.map((c) =>
+                c.id === comment.id
+                  ? { ...c, likedByMe: res.liked, likesCount: res.likesCount }
+                  : c,
+              ),
+            );
+          },
+          onError: () => {
+            setComments((prev) =>
+              prev.map((c) =>
+                c.id === comment.id
+                  ? { ...c, likedByMe: prevLiked, likesCount: prevCount }
+                  : c,
+              ),
+            );
+          },
+        },
+      );
     },
     [reel, signedIn],
   );
+
+  const performDeleteComment = useCallback(
+    async (commentId: string) => {
+      if (!reel || deletingRef.current.has(commentId)) return;
+      deletingRef.current.add(commentId);
+      setDeletingIds(new Set(deletingRef.current));
+      setError(null);
+      try {
+        const res = await reelsApi.deleteComment(reel.id, commentId);
+        const removed = new Set<string>(
+          Array.isArray(res.deletedCommentIds) && res.deletedCommentIds.length > 0
+            ? res.deletedCommentIds
+            : [res.commentId || commentId],
+        );
+        setComments((prev) =>
+          prev.filter((c) => !removed.has(c.id) && !removed.has(c.parentCommentId || "")),
+        );
+        setReplyTo((curr) => (curr && removed.has(curr.id) ? null : curr));
+        onCommentsCountChange(reel.id, res.commentsCount);
+        setNotice("Comment deleted.");
+      } catch (err) {
+        setError(extractApiError(err, "Could not delete comment."));
+      } finally {
+        deletingRef.current.delete(commentId);
+        setDeletingIds(new Set(deletingRef.current));
+      }
+    },
+    [reel, onCommentsCountChange],
+  );
+
+  const confirmDeleteComment = useCallback(
+    (comment: ReelCommentItem) => {
+      if (deletingRef.current.has(comment.id)) return;
+      Alert.alert(
+        "Delete comment?",
+        "This comment and any replies under it will be removed.",
+        [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Delete",
+            style: "destructive",
+            onPress: () => void performDeleteComment(comment.id),
+          },
+        ],
+      );
+    },
+    [performDeleteComment],
+  );
+
+  const handleSubmitCommentReport = useCallback(async () => {
+    if (!reportTarget || reportBusy) return;
+    setReportBusy(true);
+    setError(null);
+    try {
+      const res = await communityApi.submitContentReport({
+        targetType: "reel_comment",
+        targetId: reportTarget.id,
+        reason: reportReason,
+        details: reportDetails.trim() || undefined,
+      });
+      setNotice(res.message || "Comment reported for review.");
+      setReportTarget(null);
+      setReportDetails("");
+    } catch (err) {
+      setError(extractApiError(err, "Could not report comment."));
+    } finally {
+      setReportBusy(false);
+    }
+  }, [reportTarget, reportBusy, reportReason, reportDetails]);
 
   const handleSubmit = async () => {
     if (!reel || !draft.trim() || submitting) return;
@@ -303,6 +399,17 @@ export function ReelCommentsSheet({
       : item.user?.name || "Member";
     const liked = Boolean(item.likedByMe);
     const likesCount = Number(item.likesCount || 0);
+    const canDelete = Boolean(
+      user &&
+        (user.id === item.userId ||
+          (reel?.authorUserId && user.id === reel.authorUserId) ||
+          isModViewer),
+    );
+    const canReport = Boolean(
+      user &&
+        (user.id !== item.userId ||
+          (reel?.authorUserId && user.id === reel.authorUserId)),
+    );
 
     return (
       <View
@@ -344,6 +451,38 @@ export function ReelCommentsSheet({
             >
               <Text style={styles.replyActionText}>Reply</Text>
             </Pressable>
+            {canReport ? (
+              <Pressable
+                onPress={() => {
+                  setReportTarget(item);
+                  setReportReason(REPORT_REASONS[1]);
+                  setReportDetails("");
+                }}
+                hitSlop={8}
+                style={styles.inlineIconAction}
+                accessibilityLabel="Report comment"
+              >
+                <Flag size={11} color={COLORS.textMuted} />
+                <Text style={styles.replyActionText}>Report</Text>
+              </Pressable>
+            ) : null}
+            {canDelete ? (
+              <Pressable
+                disabled={deletingIds.has(item.id)}
+                onPress={() => confirmDeleteComment(item)}
+                hitSlop={8}
+                style={[
+                  styles.inlineIconAction,
+                  deletingIds.has(item.id) && { opacity: 0.45 },
+                ]}
+                accessibilityLabel="Delete comment"
+              >
+                <Trash2 size={11} color={COLORS.live} />
+                <Text style={[styles.replyActionText, { color: COLORS.live }]}>
+                  {deletingIds.has(item.id) ? "Deleting..." : "Delete"}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </View>
         <Pressable
@@ -460,6 +599,29 @@ export function ReelCommentsSheet({
                   <Text style={styles.errorBannerText} numberOfLines={2}>
                     {error}
                   </Text>
+                </View>
+              ) : notice ? (
+                <View
+                  style={[
+                    styles.errorBanner,
+                    {
+                      backgroundColor: COLORS.emeraldSoft,
+                      borderColor: COLORS.emerald,
+                      flexDirection: "row",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[styles.errorBannerText, { color: COLORS.emerald, flex: 1 }]}
+                    numberOfLines={2}
+                  >
+                    {notice}
+                  </Text>
+                  <Pressable onPress={() => setNotice(null)} hitSlop={8}>
+                    <X size={14} color={COLORS.emerald} />
+                  </Pressable>
                 </View>
               ) : null}
 
@@ -666,6 +828,123 @@ export function ReelCommentsSheet({
           </Pressable>
         </KeyboardAvoidingView>
       </Pressable>
+
+      {/* Report comment dialog */}
+      <Modal
+        visible={Boolean(reportTarget)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => {
+          if (!reportBusy) setReportTarget(null);
+        }}
+      >
+        <Pressable
+          style={styles.reportOverlay}
+          onPress={() => {
+            if (!reportBusy) setReportTarget(null);
+          }}
+        >
+          <Pressable
+            style={[
+              styles.reportCard,
+              {
+                backgroundColor: COLORS.surface,
+                borderColor: COLORS.borderStrong,
+              },
+            ]}
+            onPress={() => {}}
+          >
+            <View style={styles.reportHeader}>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Flag size={16} color={COLORS.live} />
+                <Text style={styles.title}>Report Comment</Text>
+              </View>
+              <Pressable
+                disabled={reportBusy}
+                onPress={() => setReportTarget(null)}
+                hitSlop={8}
+              >
+                <X size={18} color={COLORS.textSecondary} />
+              </Pressable>
+            </View>
+            <View style={styles.reportChipRow}>
+              {REPORT_REASONS.map((r) => (
+                <Pressable
+                  key={r}
+                  onPress={() => setReportReason(r)}
+                  style={[
+                    styles.reportChip,
+                    {
+                      backgroundColor:
+                        reportReason === r ? COLORS.brand : COLORS.surfaceMuted,
+                      borderColor:
+                        reportReason === r ? COLORS.brand : COLORS.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.reportChipText,
+                      {
+                        color:
+                          reportReason === r ? "#FFFFFF" : COLORS.textSecondary,
+                      },
+                    ]}
+                  >
+                    {r}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+            <TextInput
+              value={reportDetails}
+              onChangeText={setReportDetails}
+              placeholder="Optional note for moderators..."
+              placeholderTextColor={COLORS.textMuted}
+              style={[
+                styles.reportInput,
+                {
+                  color: COLORS.textPrimary,
+                  backgroundColor: COLORS.surfaceElevated,
+                  borderColor: COLORS.borderStrong,
+                },
+              ]}
+              multiline
+              maxLength={350}
+            />
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Pressable
+                disabled={reportBusy}
+                onPress={() => setReportTarget(null)}
+                style={[
+                  styles.reportActionBtn,
+                  {
+                    backgroundColor: COLORS.surfaceMuted,
+                    borderWidth: 1,
+                    borderColor: COLORS.borderStrong,
+                  },
+                ]}
+              >
+                <Text style={[styles.reportActionText, { color: COLORS.textPrimary }]}>
+                  Cancel
+                </Text>
+              </Pressable>
+              <Pressable
+                disabled={reportBusy}
+                onPress={() => void handleSubmitCommentReport()}
+                style={[
+                  styles.reportActionBtn,
+                  { backgroundColor: COLORS.live, opacity: reportBusy ? 0.6 : 1 },
+                ]}
+              >
+                <Text style={[styles.reportActionText, { color: "#FFFFFF" }]}>
+                  {reportBusy ? "Submitting..." : "Submit Report"}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </Modal>
   );
 }
@@ -871,6 +1150,12 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     replyActionBtn: {
       paddingVertical: 2,
     },
+    inlineIconAction: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingVertical: 2,
+    },
     replyActionText: {
       color: COLORS.textMuted,
       fontSize: 12,
@@ -965,5 +1250,57 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       borderRadius: 14,
       alignItems: "center",
       justifyContent: "center",
+    },
+    reportOverlay: {
+      flex: 1,
+      backgroundColor: "rgba(0,0,0,0.72)",
+      justifyContent: "center",
+      padding: 18,
+    },
+    reportCard: {
+      borderRadius: 16,
+      borderWidth: 1,
+      padding: 16,
+      gap: 12,
+    },
+    reportHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    reportChipRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: 7,
+    },
+    reportChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 6,
+      borderRadius: 9,
+      borderWidth: 1,
+    },
+    reportChipText: {
+      fontSize: 11.5,
+      fontWeight: "700",
+    },
+    reportInput: {
+      borderWidth: 1,
+      borderRadius: 10,
+      minHeight: 72,
+      paddingHorizontal: 11,
+      paddingVertical: 9,
+      textAlignVertical: "top",
+      fontSize: 13,
+    },
+    reportActionBtn: {
+      flex: 1,
+      height: 42,
+      borderRadius: 11,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    reportActionText: {
+      fontSize: 13,
+      fontWeight: "800",
     },
   });

@@ -26,6 +26,10 @@ import {
   getSocketClient,
   retainCommunityRoom,
 } from "../../services/socket/socketClient.ts";
+import {
+  enqueueLatestAction,
+  isInteractionActive,
+} from "../../utils/interactionQueue.ts";
 import { HuddleStrip } from "../../components/community/HuddleStrip.tsx";
 import {
   CreateHuddleModal,
@@ -647,11 +651,37 @@ export function UpdatesPage() {
     };
 
     const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
-      if (!payload?.postId || typeof payload.likesCount !== "number") return;
+      if (
+        !payload?.postId ||
+        typeof payload.likesCount !== "number" ||
+        isInteractionActive(`post-like:${payload.postId}`)
+      ) {
+        return;
+      }
       updatePostsInCache((prev) =>
         prev.map((p) =>
           p.id === payload.postId
             ? { ...p, likesCount: payload.likesCount! }
+            : p,
+        ),
+      );
+    };
+
+    const onPostBookmarked = (payload: {
+      postId?: string;
+      bookmarksCount?: number;
+    }) => {
+      if (
+        !payload?.postId ||
+        typeof payload.bookmarksCount !== "number" ||
+        isInteractionActive(`post-bookmark:${payload.postId}`)
+      ) {
+        return;
+      }
+      updatePostsInCache((prev) =>
+        prev.map((p) =>
+          p.id === payload.postId
+            ? { ...p, bookmarksCount: payload.bookmarksCount! }
             : p,
         ),
       );
@@ -753,6 +783,7 @@ export function UpdatesPage() {
     socket.on("community:post:approved", onPostApproved);
     socket.on("community:post:deleted", onPostDeleted);
     socket.on("community:post:liked", onPostLiked);
+    socket.on("community:post:bookmarked", onPostBookmarked);
     socket.on("community:post:commented", onPostCommented);
     socket.on("community:post:shared", onPostShared);
     socket.on("community:huddle:new", onHuddleChanged);
@@ -764,6 +795,7 @@ export function UpdatesPage() {
       socket.off("community:post:approved", onPostApproved);
       socket.off("community:post:deleted", onPostDeleted);
       socket.off("community:post:liked", onPostLiked);
+      socket.off("community:post:bookmarked", onPostBookmarked);
       socket.off("community:post:commented", onPostCommented);
       socket.off("community:post:shared", onPostShared);
       socket.off("community:huddle:new", onHuddleChanged);
@@ -812,94 +844,125 @@ export function UpdatesPage() {
     }
   }
 
-  async function handleToggleLike(postId: string) {
+  function handleToggleLike(postId: string) {
     if (!customerUser) {
       showToast("Please sign in to like updates.");
       return;
     }
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const prevLiked = Boolean(target.likedByMe);
+    const prevCount = Number(target.likesCount || 0);
+    const nextLiked = !prevLiked;
     updatePostsInCache((prev) =>
       prev.map((p) =>
         p.id === postId
           ? {
               ...p,
-              likedByMe: !p.likedByMe,
-              likesCount: Math.max(0, p.likesCount + (p.likedByMe ? -1 : 1)),
+              likedByMe: nextLiked,
+              likesCount: Math.max(0, prevCount + (nextLiked ? 1 : -1)),
             }
           : p,
       ),
     );
-    try {
-      const res = await communityService.toggleLike(postId);
-      updatePostsInCache((prev) =>
-        prev.map((p) =>
-          p.id === postId
-            ? { ...p, likedByMe: res.liked, likesCount: res.likesCount }
-            : p,
-        ),
-      );
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.postDetail(postId, customerScope),
-      });
-    } catch (err) {
-      showToast(extractApiError(err, "Could not update like. Please retry."));
-      void reloadPosts();
-    }
+    enqueueLatestAction(
+      `post-like:${postId}`,
+      () => communityService.setLike(postId, nextLiked),
+      {
+        onSuccess: (res) => {
+          updatePostsInCache((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? { ...p, likedByMe: res.liked, likesCount: res.likesCount }
+                : p,
+            ),
+          );
+        },
+        onError: (err) => {
+          updatePostsInCache((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? { ...p, likedByMe: prevLiked, likesCount: prevCount }
+                : p,
+            ),
+          );
+          showToast(extractApiError(err, "Could not update like. Please retry."));
+        },
+      },
+    );
   }
 
-  async function handleToggleBookmark(postId: string) {
+  function handleToggleBookmark(postId: string) {
     if (!customerUser) {
       showToast("Please sign in to save updates.");
       return;
     }
+    const target = posts.find((p) => p.id === postId);
+    if (!target) return;
+    const prevSaved = Boolean(target.bookmarkedByMe);
+    const prevCount = Number(target.bookmarksCount || 0);
+    const nextSaved = !prevSaved;
     updatePostsInCache((prev) =>
       prev.map((p) =>
         p.id === postId
           ? {
               ...p,
-              bookmarkedByMe: !p.bookmarkedByMe,
-              bookmarksCount: Math.max(
-                0,
-                p.bookmarksCount + (p.bookmarkedByMe ? -1 : 1),
-              ),
+              bookmarkedByMe: nextSaved,
+              bookmarksCount: Math.max(0, prevCount + (nextSaved ? 1 : -1)),
             }
           : p,
       ),
     );
-    try {
-      const res = await communityService.toggleBookmark(postId);
-      updatePostsInCache((prev) =>
-        prev.map((p) =>
-          p.id === postId
-            ? {
-                ...p,
-                bookmarkedByMe: res.bookmarked,
-                bookmarksCount: res.bookmarksCount,
-              }
-            : p,
-        ),
-      );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
-      void queryClient.invalidateQueries({ queryKey: ['savedHub'] });
-      if (res.bookmarked) {
-        setLastSavedPostId(postId);
-        window.setTimeout(() => {
-          setLastSavedPostId((curr) => (curr === postId ? null : curr));
-        }, 4200);
-        showToast("Saved to bookmarks.");
-      } else {
-        assignCollection(postId, null);
-        setLastSavedPostId((curr) => (curr === postId ? null : curr));
-        showUndoToast({
-          message: "Removed from bookmarks.",
-          onUndo: async () => {
-            await handleToggleBookmark(postId);
-          },
-        });
-      }
-    } catch (err) {
-      showToast(extractApiError(err, "Could not update saved state. Please retry."));
-      void reloadPosts();
-    }
+    enqueueLatestAction(
+      `post-bookmark:${postId}`,
+      () => communityService.setBookmark(postId, nextSaved),
+      {
+        onSuccess: (res) => {
+          updatePostsInCache((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? {
+                    ...p,
+                    bookmarkedByMe: res.bookmarked,
+                    bookmarksCount: res.bookmarksCount,
+                  }
+                : p,
+            ),
+          );
+          void queryClient.invalidateQueries({ queryKey: ["savedHub"] });
+          if (res.bookmarked) {
+            setLastSavedPostId(postId);
+            window.setTimeout(() => {
+              setLastSavedPostId((curr) => (curr === postId ? null : curr));
+            }, 4200);
+            showToast("Saved to bookmarks.");
+          } else {
+            assignCollection(postId, null);
+            setLastSavedPostId((curr) => (curr === postId ? null : curr));
+            showUndoToast({
+              message: "Removed from bookmarks.",
+              onUndo: () => {
+                handleToggleBookmark(postId);
+              },
+            });
+          }
+        },
+        onError: (err) => {
+          updatePostsInCache((prev) =>
+            prev.map((p) =>
+              p.id === postId
+                ? {
+                    ...p,
+                    bookmarkedByMe: prevSaved,
+                    bookmarksCount: prevCount,
+                  }
+                : p,
+            ),
+          );
+          showToast(extractApiError(err, "Could not update saved state. Please retry."));
+        },
+      },
+    );
   }
 
   function handleHidePost(post: SocialPostData) {

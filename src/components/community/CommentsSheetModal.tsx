@@ -1,12 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { CornerDownRight, Loader2, Send, Trash2, X } from 'lucide-react';
+import { CornerDownRight, Flag, Loader2, Send, Trash2, X } from 'lucide-react';
 import { communityService, type SocialCommentData } from '../../services/community/communityService.ts';
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { hapticLight } from '../../utils/haptics.ts';
 import { AppImage } from '../common/AppImage.tsx';
+
+const COMMENT_REPORT_REASONS: Array<{ key: string; label: string }> = [
+  { key: 'SPAM', label: 'Spam or misleading' },
+  { key: 'HARASSMENT', label: 'Harassment or bullying' },
+  { key: 'HATE_SPEECH', label: 'Hate speech' },
+  { key: 'INAPPROPRIATE_MEDIA', label: 'Inappropriate content' },
+  { key: 'IMPERSONATION', label: 'Impersonation' },
+  { key: 'SCAM', label: 'Scam or fraud' },
+  { key: 'OTHER', label: 'Other' },
+];
 
 interface CommentsSheetModalProps {
   open: boolean;
@@ -39,6 +49,15 @@ export function CommentsSheetModal({
   const [text, setText] = useState('');
   const [replyTo, setReplyTo] = useState<{ id: string; label: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingIds, setDeletingIds] = useState<Set<string>>(() => new Set());
+  const [reportTarget, setReportTarget] = useState<SocialCommentData | null>(null);
+  const [reportReason, setReportReason] = useState<string>('HARASSMENT');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
+  const deletingRef = useRef<Set<string>>(new Set());
   const [dragY, setDragY] = useState(0);
   const [draggingSheet, setDraggingSheet] = useState(false);
   const sheetDragRef = useRef<{
@@ -53,6 +72,10 @@ export function CommentsSheetModal({
     if (!open) {
       setDragY(0);
       setDraggingSheet(false);
+      setConfirmDeleteId(null);
+      setReportTarget(null);
+      setReportDetails('');
+      setNotice(null);
       sheetDragRef.current.active = false;
     }
   }, [open]);
@@ -82,7 +105,7 @@ export function CommentsSheetModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!customerUser || !text.trim()) return;
+    if (!customerUser || !text.trim() || submitting) return;
     const trimmed = text.trim();
     const replySnapshot = replyTo;
     const tempId = `tmp_comment_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
@@ -102,7 +125,9 @@ export function CommentsSheetModal({
       createdAt: new Date().toISOString(),
     };
 
+    setSubmitting(true);
     setError(null);
+    setNotice(null);
     setText('');
     setReplyTo(null);
     hapticLight();
@@ -126,16 +151,57 @@ export function CommentsSheetModal({
       setText(trimmed);
       setReplyTo(replySnapshot);
       setError(extractApiError(err, 'Failed to post comment.'));
+    } finally {
+      setSubmitting(false);
     }
   }
 
   async function handleDelete(commentId: string) {
+    if (deletingRef.current.has(commentId)) return;
+    deletingRef.current.add(commentId);
+    setDeletingIds(new Set(deletingRef.current));
+    setError(null);
     try {
       const res = await communityService.deleteComment(postId, commentId);
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      const removed = new Set<string>(
+        Array.isArray(res.deletedCommentIds) && res.deletedCommentIds.length > 0
+          ? res.deletedCommentIds
+          : [commentId]
+      );
+      setComments((prev) =>
+        prev.filter((c) => !removed.has(c.id) && !removed.has(c.parentCommentId || ''))
+      );
+      setConfirmDeleteId((curr) => (curr && removed.has(curr) ? null : curr));
+      if (replyTo && removed.has(replyTo.id)) setReplyTo(null);
       onCommentsCountChange?.(res.commentsCount);
+      setNotice('Comment deleted.');
     } catch (err) {
       setError(extractApiError(err, 'Unable to delete comment.'));
+    } finally {
+      deletingRef.current.delete(commentId);
+      setDeletingIds(new Set(deletingRef.current));
+    }
+  }
+
+  async function handleSubmitReport(e: React.FormEvent) {
+    e.preventDefault();
+    if (!reportTarget || reportBusy) return;
+    setReportBusy(true);
+    setError(null);
+    try {
+      const res = await communityService.submitContentReport({
+        targetType: 'comment',
+        targetId: reportTarget.id,
+        reason: reportReason,
+        details: reportDetails.trim() || undefined,
+      });
+      setNotice(res.message || 'Comment reported for review.');
+      setReportTarget(null);
+      setReportDetails('');
+    } catch (err) {
+      setError(extractApiError(err, 'Unable to report comment.'));
+    } finally {
+      setReportBusy(false);
     }
   }
 
@@ -154,7 +220,12 @@ export function CommentsSheetModal({
       customerUser &&
       (customerUser.id === c.userId ||
         customerUser.id === postAuthorId ||
-        ['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(customerUser.role));
+        ['SUPER_ADMIN', 'ADMIN', 'MODERATOR'].includes(customerUser.role) ||
+        Boolean(customerUser.permissions?.moderateChat));
+    const canReport =
+      Boolean(customerUser) &&
+      !c.id.startsWith('tmp_comment_') &&
+      (customerUser!.id !== c.userId || customerUser!.id === postAuthorId);
 
     return (
       <div key={c.id} className={isReply ? 'ml-9 mt-2.5 pl-3 border-l-2 border-slate-100' : ''}>
@@ -181,7 +252,7 @@ export function CommentsSheetModal({
               <span className="text-[11px] text-slate-400">{formatTimeAgo(c.createdAt)}</span>
             </div>
             <p className="text-sm text-slate-800 mt-0.5 break-words">{c.text}</p>
-            <div className="flex items-center gap-3 mt-1">
+            <div className="flex items-center gap-3 mt-1 flex-wrap">
               {customerUser && !isReply && (
                 <button
                   type="button"
@@ -197,15 +268,51 @@ export function CommentsSheetModal({
                   Reply
                 </button>
               )}
-              {canDelete && (
+              {canReport && (
                 <button
                   type="button"
-                  onClick={() => handleDelete(c.id)}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-red-500 hover:text-red-700"
+                  onClick={() => {
+                    setReportTarget(c);
+                    setReportReason('HARASSMENT');
+                    setReportDetails('');
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500 hover:text-amber-600"
+                >
+                  <Flag className="w-3 h-3" />
+                  <span>Report</span>
+                </button>
+              )}
+              {canDelete && !c.id.startsWith('tmp_comment_') && confirmDeleteId !== c.id && (
+                <button
+                  type="button"
+                  disabled={deletingIds.has(c.id)}
+                  onClick={() => setConfirmDeleteId(c.id)}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-red-500 hover:text-red-700 disabled:opacity-50"
                 >
                   <Trash2 className="w-3 h-3" />
                   <span>Delete</span>
                 </button>
+              )}
+              {canDelete && confirmDeleteId === c.id && (
+                <span className="inline-flex items-center gap-1.5 bg-red-50 border border-red-200 rounded-md px-1.5 py-0.5">
+                  <span className="text-[10px] font-semibold text-red-700">Delete?</span>
+                  <button
+                    type="button"
+                    disabled={deletingIds.has(c.id)}
+                    onClick={() => void handleDelete(c.id)}
+                    className="text-[10px] font-bold text-red-600 hover:text-red-800 disabled:opacity-50"
+                  >
+                    {deletingIds.has(c.id) ? '...' : 'Yes'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingIds.has(c.id)}
+                    onClick={() => setConfirmDeleteId(null)}
+                    className="text-[10px] font-semibold text-slate-500 hover:text-slate-700"
+                  >
+                    No
+                  </button>
+                </span>
               )}
             </div>
           </div>
@@ -310,6 +417,19 @@ export function CommentsSheetModal({
               {error}
             </p>
           )}
+          {notice && !error && (
+            <div className="text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2 flex items-center justify-between gap-2">
+              <span>{notice}</span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                aria-label="Dismiss message"
+                className="text-emerald-700"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
           {loading ? (
             <div className="flex justify-center py-8">
               <Loader2 className="w-6 h-6 animate-spin text-[#EA580C]" />
@@ -368,6 +488,79 @@ export function CommentsSheetModal({
           )}
         </div>
       </div>
+
+      {reportTarget && (
+        <div
+          onClick={(e) => {
+            e.stopPropagation();
+            if (!reportBusy && e.target === e.currentTarget) setReportTarget(null);
+          }}
+          className="fixed inset-0 z-[95] bg-slate-950/70 flex items-center justify-center p-4"
+        >
+          <form
+            onSubmit={handleSubmitReport}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-sm bg-white text-slate-900 rounded-2xl p-4 shadow-2xl border border-slate-200 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Flag className="w-4 h-4 text-red-500" />
+                <h4 className="font-display font-bold text-sm">Report Comment</h4>
+              </div>
+              <button
+                type="button"
+                disabled={reportBusy}
+                onClick={() => setReportTarget(null)}
+                aria-label="Close report dialog"
+                className="p-1 rounded-lg hover:bg-slate-100 text-slate-500"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {COMMENT_REPORT_REASONS.map((r) => (
+                <button
+                  key={r.key}
+                  type="button"
+                  onClick={() => setReportReason(r.key)}
+                  className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold border transition ${
+                    reportReason === r.key
+                      ? 'bg-[#EA580C] text-white border-[#EA580C]'
+                      : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={reportDetails}
+              onChange={(e) => setReportDetails(e.target.value)}
+              maxLength={400}
+              rows={3}
+              placeholder="Optional note for moderators..."
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-[#EA580C]"
+            />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={reportBusy}
+                onClick={() => setReportTarget(null)}
+                className="min-h-[38px] px-3.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={reportBusy}
+                className="min-h-[38px] px-4 rounded-xl bg-red-600 hover:bg-red-700 disabled:opacity-50 text-white text-xs font-bold"
+              >
+                {reportBusy ? 'Submitting...' : 'Submit Report'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>,
     document.body
   );

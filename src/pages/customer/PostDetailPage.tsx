@@ -9,6 +9,7 @@ import {
 import { useAuth } from '../../hooks/useAuth.ts';
 import { extractApiError } from '../../services/api/httpClient.ts';
 import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
+import { enqueueLatestAction, isInteractionActive } from '../../utils/interactionQueue.ts';
 import { PostCard } from '../../components/community/PostCard.tsx';
 import { CreatePostModal } from '../../components/community/CreatePostModal.tsx';
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
@@ -106,9 +107,24 @@ export function PostDetailPage() {
       );
     };
     const onPostLiked = (payload: { postId?: string; likesCount?: number }) => {
-      if (payload?.postId === postId && typeof payload.likesCount === 'number') {
+      if (
+        payload?.postId === postId &&
+        typeof payload.likesCount === 'number' &&
+        !isInteractionActive(`post-like:${postId}`)
+      ) {
         queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
           curr ? { ...curr, likesCount: payload.likesCount! } : curr
+        );
+      }
+    };
+    const onPostBookmarked = (payload: { postId?: string; bookmarksCount?: number }) => {
+      if (
+        payload?.postId === postId &&
+        typeof payload.bookmarksCount === 'number' &&
+        !isInteractionActive(`post-bookmark:${postId}`)
+      ) {
+        queryClient.setQueryData<SocialPostData>(postKey, (curr) =>
+          curr ? { ...curr, bookmarksCount: payload.bookmarksCount! } : curr
         );
       }
     };
@@ -134,6 +150,7 @@ export function PostDetailPage() {
     };
     socket.on('community:follow-changed', onFollowChanged);
     socket.on('community:post:liked', onPostLiked);
+    socket.on('community:post:bookmarked', onPostBookmarked);
     socket.on('community:post:commented', onPostCommented);
     socket.on('community:post:shared', onPostShared);
     socket.on('community:post:deleted', onPostDeleted);
@@ -141,47 +158,86 @@ export function PostDetailPage() {
       releaseCommunity();
       socket.off('community:follow-changed', onFollowChanged);
       socket.off('community:post:liked', onPostLiked);
+      socket.off('community:post:bookmarked', onPostBookmarked);
       socket.off('community:post:commented', onPostCommented);
       socket.off('community:post:shared', onPostShared);
       socket.off('community:post:deleted', onPostDeleted);
     };
   }, [postId, customerUser?.id, customerScope, queryClient]);
 
-  async function handleToggleLike(id: string) {
+  function handleToggleLike(id: string) {
     if (!customerUser || !post) {
       showToast(isHi ? 'अपडेट पसंद करने के लिए साइन इन करें।' : 'Please sign in to like updates.');
       return;
     }
-    const res = await communityService.toggleLike(id).catch(() => null);
-    if (res) {
-      setPost((p) => (p ? { ...p, likedByMe: res.liked, likesCount: res.likesCount } : p));
-      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
-    }
+    const prevLiked = Boolean(post.likedByMe);
+    const prevCount = Number(post.likesCount || 0);
+    const nextLiked = !prevLiked;
+    setPost((p) =>
+      p
+        ? { ...p, likedByMe: nextLiked, likesCount: Math.max(0, prevCount + (nextLiked ? 1 : -1)) }
+        : p
+    );
+    enqueueLatestAction(
+      `post-like:${id}`,
+      () => communityService.setLike(id, nextLiked),
+      {
+        onSuccess: (res) => {
+          setPost((p) => (p ? { ...p, likedByMe: res.liked, likesCount: res.likesCount } : p));
+        },
+        onError: (err) => {
+          setPost((p) => (p ? { ...p, likedByMe: prevLiked, likesCount: prevCount } : p));
+          showToast(extractApiError(err, isHi ? 'लाइक अपडेट नहीं हो सका।' : 'Could not update like.'));
+        },
+      }
+    );
   }
 
-  async function handleToggleBookmark(id: string) {
+  function handleToggleBookmark(id: string) {
     if (!customerUser || !post) {
       showToast(isHi ? 'अपडेट सेव करने के लिए साइन इन करें।' : 'Please sign in to save updates.');
       return;
     }
-    const res = await communityService.toggleBookmark(id).catch(() => null);
-    if (res) {
-      setPost((p) =>
-        p ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount } : p
-      );
-      void queryClient.invalidateQueries({ queryKey: queryKeys.communityRoot });
-      void queryClient.invalidateQueries({ queryKey: ['savedHub'] });
-      if (res.bookmarked) {
-        showToast(isHi ? 'बुकमार्क में सेव हो गया।' : 'Saved to bookmarks.');
-      } else {
-        showUndoToast({
-          message: isHi ? 'बुकमार्क से हटा दिया गया।' : 'Removed from bookmarks.',
-          onUndo: async () => {
-            await handleToggleBookmark(id);
-          },
-        });
+    const prevSaved = Boolean(post.bookmarkedByMe);
+    const prevCount = Number(post.bookmarksCount || 0);
+    const nextSaved = !prevSaved;
+    setPost((p) =>
+      p
+        ? {
+            ...p,
+            bookmarkedByMe: nextSaved,
+            bookmarksCount: Math.max(0, prevCount + (nextSaved ? 1 : -1)),
+          }
+        : p
+    );
+    enqueueLatestAction(
+      `post-bookmark:${id}`,
+      () => communityService.setBookmark(id, nextSaved),
+      {
+        onSuccess: (res) => {
+          setPost((p) =>
+            p ? { ...p, bookmarkedByMe: res.bookmarked, bookmarksCount: res.bookmarksCount } : p
+          );
+          void queryClient.invalidateQueries({ queryKey: ['savedHub'] });
+          if (res.bookmarked) {
+            showToast(isHi ? 'बुकमार्क में सेव हो गया।' : 'Saved to bookmarks.');
+          } else {
+            showUndoToast({
+              message: isHi ? 'बुकमार्क से हटा दिया गया।' : 'Removed from bookmarks.',
+              onUndo: () => {
+                handleToggleBookmark(id);
+              },
+            });
+          }
+        },
+        onError: (err) => {
+          setPost((p) =>
+            p ? { ...p, bookmarkedByMe: prevSaved, bookmarksCount: prevCount } : p
+          );
+          showToast(extractApiError(err, isHi ? 'बुकमार्क अपडेट नहीं हो सका।' : 'Could not update bookmark.'));
+        },
       }
-    }
+    );
   }
 
   function handleShare(p: SocialPostData) {

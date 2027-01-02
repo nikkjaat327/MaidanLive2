@@ -45,6 +45,18 @@ import { ReelCommentsDrawer } from '../../components/community/ReelCommentsDrawe
 import { CommentsSheetModal } from '../../components/community/CommentsSheetModal.tsx';
 import { ShareContentModal, type ShareModalPayload } from '../../components/community/ShareContentModal.tsx';
 import { CreateHuddleModal, type HuddleReshareSource } from '../../components/community/CreateHuddleModal.tsx';
+import { enqueueLatestAction, isInteractionActive } from '../../utils/interactionQueue.ts';
+import { getSocketClient, retainCommunityRoom } from '../../services/socket/socketClient.ts';
+
+const REPORT_REASONS: Array<{ key: string; label: string }> = [
+  { key: 'SPAM', label: 'Spam or misleading' },
+  { key: 'HARASSMENT', label: 'Harassment or bullying' },
+  { key: 'HATE_SPEECH', label: 'Hate speech' },
+  { key: 'INAPPROPRIATE_MEDIA', label: 'Inappropriate content' },
+  { key: 'IMPERSONATION', label: 'Impersonation' },
+  { key: 'SCAM', label: 'Scam or fraud' },
+  { key: 'OTHER', label: 'Other' },
+];
 import {
   InvitePlayerToTeamModal,
   type InvitePlayerTarget,
@@ -131,7 +143,20 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
   const [nativeFullscreen, setNativeFullscreen] = useState(false);
   const [cssFullscreen, setCssFullscreen] = useState(false);
   const [dataSaverNotice, setDataSaverNotice] = useState<string | null>(null);
-  const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [actionNotice, setActionNotice] = useState<{
+    message: string;
+    undoLabel?: string;
+    onUndo?: () => void;
+  } | null>(null);
+  const [autoScroll, setAutoScroll] = useState(false);
+  const [hiddenReelIds, setHiddenReelIds] = useState<Set<string>>(new Set());
+  const [feedbackMap, setFeedbackMap] = useState<
+    Record<string, 'INTERESTED' | 'NOT_INTERESTED' | null>
+  >({});
+  const [reportReel, setReportReel] = useState<ReelItem | null>(null);
+  const [reportReason, setReportReason] = useState('SPAM');
+  const [reportDetails, setReportDetails] = useState('');
+  const [reportBusy, setReportBusy] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
@@ -139,15 +164,25 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
   const dataSaverNoticeTimerRef = useRef<number | null>(null);
   const actionNoticeTimerRef = useRef<number | null>(null);
 
-  const showActionNotice = useCallback((msg: string) => {
-    if (actionNoticeTimerRef.current) {
-      window.clearTimeout(actionNoticeTimerRef.current);
-    }
-    setActionNotice(msg);
-    actionNoticeTimerRef.current = window.setTimeout(() => {
-      setActionNotice(null);
-    }, 3500);
-  }, []);
+  const showActionNotice = useCallback(
+    (
+      message: string,
+      options?: { undoLabel?: string; onUndo?: () => void; durationMs?: number }
+    ) => {
+      if (actionNoticeTimerRef.current) {
+        window.clearTimeout(actionNoticeTimerRef.current);
+      }
+      setActionNotice({
+        message,
+        undoLabel: options?.undoLabel,
+        onUndo: options?.onUndo,
+      });
+      actionNoticeTimerRef.current = window.setTimeout(() => {
+        setActionNotice(null);
+      }, options?.durationMs ?? 3200);
+    },
+    []
+  );
 
   const isFullscreen = nativeFullscreen || cssFullscreen;
   const activeFilterCount = (sportFilter !== 'ALL' ? 1 : 0) + (skillFilter !== 'ALL' ? 1 : 0);
@@ -304,7 +339,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
         merged.unshift(syntheticReel);
       }
     }
-    return merged;
+    return merged.filter((r) => !hiddenReelIds.has(r.id));
   }, [
     feedQuery.data,
     deepLinkQuery.data,
@@ -316,6 +351,7 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     feedMode,
     sportFilter,
     skillFilter,
+    hiddenReelIds,
   ]);
 
   // Reset to top when feed mode, sport, drill, or deep-link ID changes
@@ -507,6 +543,86 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     }
   }
 
+  useEffect(() => {
+    const release = retainCommunityRoom();
+    const socket = getSocketClient();
+
+    const onReelLiked = (payload: { reelId?: string; likesCount?: number }) => {
+      if (
+        !payload?.reelId ||
+        typeof payload.likesCount !== 'number' ||
+        isInteractionActive(`reel-like:${payload.reelId}`)
+      ) {
+        return;
+      }
+      patchReelInCaches(payload.reelId, (r) => ({ ...r, likesCount: payload.likesCount! }));
+    };
+
+    const onReelBookmarked = (payload: { reelId?: string; bookmarksCount?: number }) => {
+      if (
+        !payload?.reelId ||
+        typeof payload.bookmarksCount !== 'number' ||
+        isInteractionActive(`reel-bookmark:${payload.reelId}`)
+      ) {
+        return;
+      }
+      patchReelInCaches(payload.reelId, (r) => ({
+        ...r,
+        bookmarksCount: payload.bookmarksCount!,
+      }));
+    };
+
+    const onReelCommented = (payload: {
+      reelId?: string;
+      commentsCount?: number;
+      deletedCommentIds?: string[];
+    }) => {
+      if (!payload?.reelId || typeof payload.commentsCount !== 'number') return;
+      patchReelInCaches(payload.reelId, (r) => ({
+        ...r,
+        commentsCount: payload.commentsCount!,
+      }));
+      if (Array.isArray(payload.deletedCommentIds) && payload.deletedCommentIds.length > 0) {
+        const removed = new Set(payload.deletedCommentIds);
+        queryClient.setQueryData<{ comments: Array<{ id: string; parentCommentId?: string | null }> }>(
+          queryKeys.reelComments(payload.reelId),
+          (prev) =>
+            prev
+              ? {
+                  comments: prev.comments.filter(
+                    (c) => !removed.has(c.id) && !removed.has(c.parentCommentId || '')
+                  ),
+                }
+              : prev
+        );
+      }
+    };
+
+    const onReelDeleted = (payload: { reelId?: string }) => {
+      if (!payload?.reelId) return;
+      setHiddenReelIds((prev) => {
+        if (prev.has(payload.reelId!)) return prev;
+        const next = new Set(prev);
+        next.add(payload.reelId!);
+        return next;
+      });
+      setCommentsReel((curr) => (curr?.id === payload.reelId ? null : curr));
+    };
+
+    socket.on('community:reel:liked', onReelLiked);
+    socket.on('community:reel:bookmarked', onReelBookmarked);
+    socket.on('community:reel:commented', onReelCommented);
+    socket.on('community:reel:deleted', onReelDeleted);
+
+    return () => {
+      release();
+      socket.off('community:reel:liked', onReelLiked);
+      socket.off('community:reel:bookmarked', onReelBookmarked);
+      socket.off('community:reel:commented', onReelCommented);
+      socket.off('community:reel:deleted', onReelDeleted);
+    };
+  }, [feedQueryKey, routeReelId, customerScope, queryClient]);
+
   async function handleLike(reel: ReelItem, onlyIfNotLiked = false) {
     if (!customerUser) {
       navigate(
@@ -518,58 +634,69 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     }
     if (onlyIfNotLiked && reel.likedByMe) return;
 
+    const prevLiked = reel.likedByMe;
+    const prevCount = reel.likesCount;
+    const nextLiked = onlyIfNotLiked ? true : !prevLiked;
+    if (onlyIfNotLiked && prevLiked) return;
+
     if (reel.id.startsWith('post-video:')) {
       if (!postIdParam) return;
-      const prevLiked = reel.likedByMe;
-      const prevCount = reel.likesCount;
-      const nextLiked = !prevLiked;
       setPostVideoOverride((prev) => ({
         ...prev,
         likedByMe: nextLiked,
         likesCount: Math.max(0, prevCount + (nextLiked ? 1 : -1)),
       }));
-      try {
-        const res = await communityService.toggleLike(postIdParam);
-        setPostVideoOverride((prev) => ({
-          ...prev,
-          likedByMe: res.liked,
-          likesCount: res.likesCount,
-        }));
-      } catch (err) {
-        setPostVideoOverride((prev) => ({
-          ...prev,
-          likedByMe: prevLiked,
-          likesCount: prevCount,
-        }));
-        showActionNotice(extractApiError(err, 'Could not update like. Please retry.'));
-      }
+      enqueueLatestAction(
+        `post:like:${postIdParam}`,
+        () => communityService.setLike(postIdParam, nextLiked),
+        {
+          onSuccess: (res) => {
+            setPostVideoOverride((prev) => ({
+              ...prev,
+              likedByMe: res.liked,
+              likesCount: res.likesCount,
+            }));
+          },
+          onError: (err) => {
+            setPostVideoOverride((prev) => ({
+              ...prev,
+              likedByMe: prevLiked,
+              likesCount: prevCount,
+            }));
+            showActionNotice(extractApiError(err, 'Could not update like. Please retry.'));
+          },
+        }
+      );
       return;
     }
 
-    const prevLiked = reel.likedByMe;
-    const prevCount = reel.likesCount;
-    const nextLiked = !prevLiked;
     patchReelInCaches(reel.id, (r) => ({
       ...r,
       likedByMe: nextLiked,
       likesCount: Math.max(0, prevCount + (nextLiked ? 1 : -1)),
     }));
 
-    try {
-      const res = await reelService.toggleLike(reel.id);
-      patchReelInCaches(reel.id, (r) => ({
-        ...r,
-        likedByMe: res.liked,
-        likesCount: res.likesCount,
-      }));
-    } catch (err) {
-      patchReelInCaches(reel.id, (r) => ({
-        ...r,
-        likedByMe: prevLiked,
-        likesCount: prevCount,
-      }));
-      showActionNotice(extractApiError(err, 'Could not update like. Please retry.'));
-    }
+    enqueueLatestAction(
+      `reel:like:${reel.id}`,
+      () => reelService.setLike(reel.id, nextLiked),
+      {
+        onSuccess: (res) => {
+          patchReelInCaches(reel.id, (r) => ({
+            ...r,
+            likedByMe: res.liked,
+            likesCount: res.likesCount,
+          }));
+        },
+        onError: (err) => {
+          patchReelInCaches(reel.id, (r) => ({
+            ...r,
+            likedByMe: prevLiked,
+            likesCount: prevCount,
+          }));
+          showActionNotice(extractApiError(err, 'Could not update like. Please retry.'));
+        },
+      }
+    );
   }
 
   async function handleSaveReel(reel: ReelItem) {
@@ -580,27 +707,90 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
     if (reel.id.startsWith('post-video:')) return;
     const prevSaved = Boolean(reel.bookmarkedByMe);
     const prevCount = Number(reel.bookmarksCount || 0);
+    const nextSaved = !prevSaved;
     patchReelInCaches(reel.id, (r) => ({
       ...r,
-      bookmarkedByMe: !prevSaved,
-      bookmarksCount: Math.max(0, prevCount + (prevSaved ? -1 : 1)),
+      bookmarkedByMe: nextSaved,
+      bookmarksCount: Math.max(0, prevCount + (nextSaved ? 1 : -1)),
     }));
+    enqueueLatestAction(
+      `reel:bookmark:${reel.id}`,
+      () => reelService.setBookmark(reel.id, nextSaved),
+      {
+        onSuccess: (res) => {
+          patchReelInCaches(reel.id, (r) => ({
+            ...r,
+            bookmarkedByMe: res.bookmarked,
+            bookmarksCount: res.bookmarksCount,
+          }));
+          void queryClient.invalidateQueries({ queryKey: ['savedHub', 'reels'] });
+          showActionNotice(res.bookmarked ? 'Saved to your collection.' : 'Removed from Saved.');
+        },
+        onError: (err) => {
+          patchReelInCaches(reel.id, (r) => ({
+            ...r,
+            bookmarkedByMe: prevSaved,
+            bookmarksCount: prevCount,
+          }));
+          showActionNotice(extractApiError(err, 'Could not update saved state.'));
+        },
+      }
+    );
+  }
+
+  async function handleReelFeedback(reel: ReelItem, value: 'INTERESTED' | 'NOT_INTERESTED') {
+    if (!customerUser) {
+      navigate('/login?next=/skills');
+      return;
+    }
+    setFeedbackMap((prev) => ({ ...prev, [reel.id]: value }));
+    if (value === 'NOT_INTERESTED') {
+      setHiddenReelIds((prev) => new Set(prev).add(reel.id));
+      showActionNotice("We'll show fewer videos like this.", {
+        undoLabel: 'Undo',
+        durationMs: 4200,
+        onUndo: () => {
+          setHiddenReelIds((prev) => {
+            const next = new Set(prev);
+            next.delete(reel.id);
+            return next;
+          });
+          setFeedbackMap((prev) => ({ ...prev, [reel.id]: null }));
+          void reelService.setFeedback(reel.id, 'NONE').catch(() => {});
+        },
+      });
+    } else {
+      showActionNotice("Got it! We'll show more like this.");
+    }
     try {
-      const res = await reelService.toggleBookmark(reel.id);
-      patchReelInCaches(reel.id, (r) => ({
-        ...r,
-        bookmarkedByMe: res.bookmarked,
-        bookmarksCount: res.bookmarksCount,
-      }));
-      void queryClient.invalidateQueries({ queryKey: ['savedHub', 'reels'] });
-      showActionNotice(res.bookmarked ? 'Saved to your collection.' : 'Removed from Saved.');
+      await reelService.setFeedback(reel.id, value);
     } catch (err) {
-      patchReelInCaches(reel.id, (r) => ({
-        ...r,
-        bookmarkedByMe: prevSaved,
-        bookmarksCount: prevCount,
-      }));
-      showActionNotice(extractApiError(err, 'Could not update saved state.'));
+      showActionNotice(extractApiError(err, 'Could not save preference.'));
+    }
+  }
+
+  async function handleSubmitReelReport() {
+    if (!reportReel || reportBusy) return;
+    if (!customerUser) {
+      navigate('/login?next=/skills');
+      return;
+    }
+    setReportBusy(true);
+    try {
+      await communityService.submitContentReport({
+        targetType: 'reel',
+        targetId: reportReel.id,
+        reason: reportReason,
+        details: reportDetails.trim() || undefined,
+      });
+      setReportReel(null);
+      setReportDetails('');
+      setReportReason('SPAM');
+      showActionNotice('Report submitted. Our team will review it.');
+    } catch (err) {
+      showActionNotice(extractApiError(err, 'Could not submit report.'));
+    } finally {
+      setReportBusy(false);
     }
   }
 
@@ -795,17 +985,22 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
         {actionNotice && (
           <div
             role="status"
-            className="absolute bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] px-4 py-2 rounded-xl bg-red-600 text-white text-xs font-semibold shadow-xl flex items-center gap-2"
+            className="pointer-events-auto absolute bottom-10 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] px-4 py-2 rounded-full bg-slate-950/80 backdrop-blur-sm border border-white/15 text-white text-xs font-semibold shadow-xl flex items-center gap-3"
           >
-            <span className="leading-snug">{actionNotice}</span>
-            <button
-              type="button"
-              aria-label="Dismiss message"
-              onClick={() => setActionNotice(null)}
-              className="p-0.5 text-white/80 hover:text-white cursor-pointer"
-            >
-              <X className="w-3.5 h-3.5" />
-            </button>
+            <span className="leading-snug">{actionNotice.message}</span>
+            {actionNotice.undoLabel && actionNotice.onUndo && (
+              <button
+                type="button"
+                onClick={() => {
+                  const fn = actionNotice.onUndo;
+                  setActionNotice(null);
+                  fn?.();
+                }}
+                className="font-bold text-[#FB923C] hover:text-[#FDBA74] cursor-pointer"
+              >
+                {actionNotice.undoLabel}
+              </button>
+            )}
           </div>
         )}
 
@@ -1056,7 +1251,17 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
                     onToggleMute={() => setMuted((m) => !m)}
                     onLikeToggle={(r) => void handleLike(r, false)}
                     onSaveToggle={(r) => void handleSaveReel(r)}
-                    onDoubleTapLike={(r) => void handleLike(r, false)}
+                    onDoubleTapLike={(r) => void handleLike(r, true)}
+                    onReportReel={(r) => setReportReel(r)}
+                    onFeedback={(r, v) => void handleReelFeedback(r, v)}
+                    feedbackValue={feedbackMap[reel.id] ?? null}
+                    autoScroll={autoScroll}
+                    onToggleAutoScroll={() => setAutoScroll((v) => !v)}
+                    onAutoAdvance={() => {
+                      if (idx + 1 < reels.length && !commentsReel && !sharePayload && !filterOpen && !reportReel) {
+                        scrollToIndex(idx + 1);
+                      }
+                    }}
                     onOpenComments={(r) => {
                       if (r.id.startsWith('post-video:')) {
                         if (postIdParam) {
@@ -1244,6 +1449,73 @@ export function ReelsPage({ isTabActive = true }: ReelsPageProps = {}) {
           showActionNotice('Added to your Huddle!');
         }}
       />
+
+      {reportReel && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReportReel(null);
+          }}
+          className="fixed inset-0 z-[95] bg-black/65 backdrop-blur-xs flex items-end sm:items-center justify-center sm:p-4"
+        >
+          <div
+            className={`w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border shadow-2xl p-4 space-y-3 ${
+              isDarkArena
+                ? 'bg-[#0F1624] border-white/10 text-slate-100'
+                : 'bg-white border-slate-200 text-slate-900'
+            }`}
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="font-display font-bold text-sm">Report Video</h2>
+              <button
+                type="button"
+                onClick={() => setReportReel(null)}
+                aria-label="Close report sheet"
+                className="p-1.5 rounded-full hover:bg-white/10 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              {REPORT_REASONS.map((r) => (
+                <button
+                  key={r.key}
+                  type="button"
+                  onClick={() => setReportReason(r.key)}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-semibold border cursor-pointer ${
+                    reportReason === r.key
+                      ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                      : isDarkArena
+                        ? 'bg-[#121927] border-white/15 text-slate-200'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <textarea
+              value={reportDetails}
+              onChange={(e) => setReportDetails(e.target.value)}
+              placeholder="Optional notes..."
+              maxLength={600}
+              rows={3}
+              className={`w-full rounded-xl border p-2.5 text-sm resize-none focus:outline-none focus:ring-2 focus:ring-[#EA580C] ${
+                isDarkArena
+                  ? 'bg-[#121927] border-white/15 text-white placeholder:text-slate-500'
+                  : 'bg-slate-50 border-slate-200 text-slate-900 placeholder:text-slate-400'
+              }`}
+            />
+            <button
+              type="button"
+              disabled={reportBusy}
+              onClick={() => void handleSubmitReelReport()}
+              className="w-full min-h-[42px] rounded-xl bg-[#EA580C] hover:bg-[#DC4E06] disabled:opacity-50 text-white text-sm font-bold cursor-pointer"
+            >
+              {reportBusy ? 'Submitting...' : 'Submit Report'}
+            </button>
+          </div>
+        </div>
+      )}
 
       {filterOpen && (
         <div

@@ -14,8 +14,10 @@ import {
   ReelBookmark,
   ReelComment,
   ReelCommentLike,
+  ReelFeedback,
   ReelLike,
 } from '../models/Reel.ts';
+import { Notification } from '../models/Notification.ts';
 import { PlayerProfile, PlayerSportProfile } from '../models/PlayerProfile.ts';
 import { User } from '../models/User.ts';
 import { UserFollow } from '../models/UserFollow.ts';
@@ -105,7 +107,12 @@ function isValidLocalMediaUrl(rawUrl: string): boolean {
 }
 
 function isAdminViewer(user: any): boolean {
-  return user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN';
+  return (
+    user?.role === 'ADMIN' ||
+    user?.role === 'SUPER_ADMIN' ||
+    user?.role === 'MODERATOR' ||
+    Boolean(user?.permissions?.moderateChat)
+  );
 }
 
 async function getViewerAccessContext(viewerUserId: string) {
@@ -1335,10 +1342,80 @@ router.post('/reels/:id/like', authenticate, async (req: AuthenticatedRequest, r
       }).catch(() => {});
     }
 
-    res.json({ liked, likesCount });
+      res.json({ liked, likesCount });
+    } catch (err) {
+      console.error('[Reels] Like toggle error:', err);
+      res.status(500).json({ message: 'Failed to toggle like.' });
+    }
+  });
+
+// Idempotent desired-state like endpoint to prevent rapid-tap race flickers
+router.put('/reels/:id/like', authenticate, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const id = String(req.params.id || '').trim();
+    if (!mongoose.Types.ObjectId.isValid(id)) {
+      res.status(400).json({ message: 'Invalid Reel ID.' });
+      return;
+    }
+    if (typeof req.body?.liked !== 'boolean') {
+      res.status(400).json({ message: 'liked boolean is required.' });
+      return;
+    }
+    const desiredLiked = req.body.liked;
+    const reel: any = await Reel.findById(id);
+    if (!reel || reel.isDeleted || reel.isHidden) {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    const userId = String(req.user!._id);
+    const access = await checkReelAuthorAccess(String(reel.authorUserId), userId);
+    if (access === 'not_found') {
+      res.status(404).json({ message: 'Reel not found.' });
+      return;
+    }
+    if (access === 'forbidden') {
+      res.status(403).json({ message: 'This account is private.' });
+      return;
+    }
+
+    let inserted = false;
+    if (desiredLiked) {
+      try {
+        const upserted: any = await ReelLike.updateOne(
+          { reelId: id, userId },
+          { $setOnInsert: { reelId: id, userId } },
+          { upsert: true }
+        );
+        inserted = Boolean(upserted?.upsertedCount || upserted?.upsertedId);
+      } catch (e: any) {
+        if (e?.code !== 11000) throw e;
+      }
+    } else {
+      await ReelLike.deleteOne({ reelId: id, userId });
+    }
+
+    const likesCount = await ReelLike.countDocuments({ reelId: id });
+    await Reel.updateOne({ _id: id }, { $set: { likesCount } });
+    emitCommunityEvent('community:reel:liked', { reelId: id, likesCount, version: Date.now() });
+
+    if (inserted && String(reel.authorUserId) !== userId) {
+      void notifyUser({
+        userId: String(reel.authorUserId),
+        type: 'POST_LIKE',
+        title: `${req.user!.name || 'Someone'} liked your Skill`,
+        message: reel.caption ? reel.caption.slice(0, 80) : 'Tap to watch your Skill.',
+        entityType: 'Reel',
+        entityId: id,
+        link: `/skills/${id}`,
+        dedupeKey: `reel-like-${id}-${userId}`,
+        respectPreference: true,
+      }).catch(() => {});
+    }
+
+    res.json({ liked: desiredLiked, likesCount });
   } catch (err) {
-    console.error('[Reels] Like toggle error:', err);
-    res.status(500).json({ message: 'Failed to toggle like.' });
+    console.error('[Reels] Like desired-state error:', err);
+    res.status(500).json({ message: 'Failed to update like state.' });
   }
 });
 
@@ -1381,11 +1458,116 @@ router.post(
       const bookmarksCount = await ReelBookmark.countDocuments({ reelId: id });
       reel.bookmarksCount = bookmarksCount;
       await reel.save();
+      emitCommunityEvent('community:reel:bookmarked', {
+        reelId: id,
+        bookmarksCount,
+        version: Date.now(),
+      });
 
       res.json({ bookmarked, bookmarksCount });
     } catch (err) {
       console.error('[Reels] Bookmark toggle error:', err);
       res.status(500).json({ message: 'Failed to update saved state.' });
+    }
+  }
+);
+
+router.put(
+  '/reels/:id/bookmark',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid Reel ID.' });
+        return;
+      }
+      if (typeof req.body?.bookmarked !== 'boolean') {
+        res.status(400).json({ message: 'bookmarked boolean is required.' });
+        return;
+      }
+      const desiredBookmarked = req.body.bookmarked;
+      const reel: any = await Reel.findById(id).select('_id authorUserId isDeleted isHidden').lean();
+      if (!reel || reel.isDeleted || reel.isHidden) {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      const viewerId = String(req.user!._id);
+      const access = await checkReelAuthorAccess(String(reel.authorUserId), viewerId);
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'This account is private.' });
+        return;
+      }
+
+      if (desiredBookmarked) {
+        try {
+          await ReelBookmark.updateOne(
+            { reelId: id, userId: viewerId },
+            { $setOnInsert: { reelId: id, userId: viewerId } },
+            { upsert: true }
+          );
+        } catch (e: any) {
+          if (e?.code !== 11000) throw e;
+        }
+      } else {
+        await ReelBookmark.deleteOne({ reelId: id, userId: viewerId });
+      }
+
+      const bookmarksCount = await ReelBookmark.countDocuments({ reelId: id });
+      await Reel.updateOne({ _id: id }, { $set: { bookmarksCount } });
+      emitCommunityEvent('community:reel:bookmarked', {
+        reelId: id,
+        bookmarksCount,
+        version: Date.now(),
+      });
+
+      res.json({ bookmarked: desiredBookmarked, bookmarksCount });
+    } catch (err) {
+      console.error('[Reels] Bookmark desired-state error:', err);
+      res.status(500).json({ message: 'Failed to update saved state.' });
+    }
+  }
+);
+
+router.put(
+  '/reels/:id/feedback',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id)) {
+        res.status(400).json({ message: 'Invalid Reel ID.' });
+        return;
+      }
+      const value = String(req.body?.value || '').trim().toUpperCase();
+      if (!['INTERESTED', 'NOT_INTERESTED', 'NONE'].includes(value)) {
+        res.status(400).json({ message: 'value must be INTERESTED, NOT_INTERESTED, or NONE.' });
+        return;
+      }
+      const reel: any = await Reel.findById(id).select('_id authorUserId isDeleted isHidden').lean();
+      if (!reel || reel.isDeleted || reel.isHidden) {
+        res.status(404).json({ message: 'Reel not found.' });
+        return;
+      }
+      const viewerId = String(req.user!._id);
+      if (value === 'NONE') {
+        await ReelFeedback.deleteOne({ reelId: id, userId: viewerId });
+        res.json({ feedback: null });
+        return;
+      }
+      await ReelFeedback.updateOne(
+        { reelId: id, userId: viewerId },
+        { $set: { value } },
+        { upsert: true }
+      );
+      res.json({ feedback: value });
+    } catch (err) {
+      console.error('[Reels] Feedback update error:', err);
+      res.status(500).json({ message: 'Failed to save feedback.' });
     }
   }
 );
@@ -1651,6 +1833,71 @@ router.post(
   }
 );
 
+router.put(
+  '/reels/:id/comments/:commentId/like',
+  authenticate,
+  async (req: AuthenticatedRequest, res: Response) => {
+    try {
+      const id = String(req.params.id || '').trim();
+      const commentId = String(req.params.commentId || '').trim();
+      if (!mongoose.Types.ObjectId.isValid(id) || !mongoose.Types.ObjectId.isValid(commentId)) {
+        res.status(400).json({ message: 'Invalid ID.' });
+        return;
+      }
+      if (typeof req.body?.liked !== 'boolean') {
+        res.status(400).json({ message: 'liked boolean is required.' });
+        return;
+      }
+      const desiredLiked = req.body.liked;
+      const [reel, comment]: [any, any] = await Promise.all([
+        Reel.findById(id).select('_id authorUserId isDeleted isHidden').lean(),
+        ReelComment.findById(commentId),
+      ]);
+      if (
+        !reel ||
+        reel.isDeleted ||
+        reel.isHidden ||
+        !comment ||
+        String(comment.reelId) !== id ||
+        comment.isDeleted
+      ) {
+        res.status(404).json({ message: 'Comment not found.' });
+        return;
+      }
+      const viewerId = String(req.user!._id);
+      const access = await checkReelAuthorAccess(String(reel.authorUserId), viewerId);
+      if (access === 'not_found') {
+        res.status(404).json({ message: 'Comment not found.' });
+        return;
+      }
+      if (access === 'forbidden') {
+        res.status(403).json({ message: 'This account is private.' });
+        return;
+      }
+
+      if (desiredLiked) {
+        try {
+          await ReelCommentLike.updateOne(
+            { commentId, userId: viewerId },
+            { $setOnInsert: { commentId, reelId: id, userId: viewerId } },
+            { upsert: true }
+          );
+        } catch (e: any) {
+          if (e?.code !== 11000) throw e;
+        }
+      } else {
+        await ReelCommentLike.deleteOne({ commentId, userId: viewerId });
+      }
+      const likesCount = await ReelCommentLike.countDocuments({ commentId });
+      await ReelComment.updateOne({ _id: commentId }, { $set: { likesCount } });
+      res.json({ liked: desiredLiked, likesCount });
+    } catch (err) {
+      console.error('[Reels] Comment like desired-state error:', err);
+      res.status(500).json({ message: 'Failed to update comment like.' });
+    }
+  }
+);
+
 router.delete(
   '/reels/:id/comments/:commentId',
   authenticate,
@@ -1672,28 +1919,50 @@ router.delete(
       }
 
       const viewerId = String(req.user!._id);
-      if (
-        String(comment.userId) !== viewerId &&
-        String(reel.authorUserId) !== viewerId &&
-        !isAdminViewer(req.user)
-      ) {
+      const isCommentOwner = String(comment.userId) === viewerId;
+      const isReelOwner = String(reel.authorUserId) === viewerId;
+      if (!isCommentOwner && !isReelOwner && !isAdminViewer(req.user)) {
         res.status(403).json({ message: 'Not authorized to delete this comment.' });
         return;
       }
 
-      comment.isDeleted = true;
-      await comment.save();
+      // Soft-delete target comment and any nested replies so counts stay exact
+      const childReplies: any[] = await ReelComment.find({
+        reelId: id,
+        parentCommentId: commentId,
+        isDeleted: { $ne: true },
+      })
+        .select('_id')
+        .lean();
+      const deletedCommentIds = [commentId, ...childReplies.map((r) => String(r._id))];
+
+      await ReelComment.updateMany(
+        { _id: { $in: deletedCommentIds } },
+        { $set: { isDeleted: true } }
+      );
+
+      // Remove stale notifications for the deleted comment(s)
+      const dedupeKeys = deletedCommentIds.map((cid) => `reel-comment-${cid}`);
+      await Notification.deleteMany({
+        entityType: 'Reel',
+        entityId: id,
+        dedupeKey: { $in: dedupeKeys },
+      }).catch(() => {});
 
       const commentsCount = await ReelComment.countDocuments({
         reelId: id,
         isDeleted: { $ne: true },
         isHidden: { $ne: true },
       });
-      reel.commentsCount = commentsCount;
-      await reel.save();
+      await Reel.updateOne({ _id: id }, { $set: { commentsCount } });
 
-      emitCommunityEvent('community:reel:commented', { reelId: id, commentsCount });
-      res.json({ ok: true, commentId, commentsCount });
+      emitCommunityEvent('community:reel:commented', {
+        reelId: id,
+        commentsCount,
+        deletedCommentIds,
+        version: Date.now(),
+      });
+      res.json({ ok: true, commentId, deletedCommentIds, commentsCount });
     } catch (err) {
       console.error('[Reels] Comment delete error:', err);
       res.status(500).json({ message: 'Failed to delete comment.' });

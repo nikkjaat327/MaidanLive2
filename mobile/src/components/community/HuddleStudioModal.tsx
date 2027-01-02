@@ -86,7 +86,7 @@ import {
   type SavedHuddleDraft,
   type SavedHuddleDraftTextLayer,
 } from "../../utils/huddleDrafts";
-import { extractApiError } from "../../api/client";
+import { extractApiError, resolveApiMediaUrl } from "../../api/client";
 import { useLanguage } from "../../context/LanguageContext";
 import { useTheme } from "../../context/ThemeContext";
 import { useStorySettings } from "../../context/StorySettingsContext";
@@ -799,9 +799,11 @@ export function HuddleStudioModal({
           setTextBgKey(reshareSource.textCard?.bgStyle || "ember");
           setPhase("compose");
         } else {
+          const resolvedUri =
+            resolveApiMediaUrl(reshareSource.mediaUrl) || reshareSource.mediaUrl;
           setMode("media");
           setPicked({
-            uri: reshareSource.mediaUrl,
+            uri: resolvedUri,
             mediaType: reshareSource.mediaType,
             name: `reshare.${reshareSource.mediaType === "video" ? "mp4" : "jpg"}`,
             mimeType:
@@ -835,7 +837,7 @@ export function HuddleStudioModal({
         })
         .catch(() => setMyTeams([]));
     }
-  }, [open, initialMode, resetAll]);
+  }, [open, initialMode, reshareSource?.postId, reshareSource?.mediaUrl, resetAll]);
 
   const currentSnapshot = useCallback((): EditorSnapshot => {
     return {
@@ -2209,7 +2211,7 @@ export function HuddleStudioModal({
                         pointerEvents="none"
                         style={{
                           position: "absolute",
-                          top: 16,
+                          top: 68,
                           left: 14,
                           flexDirection: "row",
                           alignItems: "center",

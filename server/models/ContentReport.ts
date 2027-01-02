@@ -5,6 +5,8 @@ import { createDualModel } from '../db/dualModel.ts';
 export type ReportTargetType =
   | 'post'
   | 'comment'
+  | 'reel'
+  | 'reel_comment'
   | 'huddle'
   | 'user'
   | 'direct_message'
@@ -43,7 +45,7 @@ const contentReportSchema = new Schema<IContentReport>(
     reporterUserId: { type: Schema.Types.ObjectId, ref: 'User', required: true, index: true },
     targetType: {
       type: String,
-      enum: ['post', 'comment', 'huddle', 'user', 'direct_message', 'team_invite'],
+      enum: ['post', 'comment', 'reel', 'reel_comment', 'huddle', 'user', 'direct_message', 'team_invite'],
       required: true,
       index: true,
     },

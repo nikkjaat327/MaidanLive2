@@ -596,11 +596,11 @@ export default function UserProfileScreen() {
   };
 
   const openSkillVideo = (reel: ReelItem) => {
-    const resolved = resolveApiMediaUrl(reel.playbackUrl || '') || reel.playbackUrl || '';
-    if (isSafeHttpUrl(resolved)) {
-      void Linking.openURL(resolved).catch(() => {});
+    const rid = String(reel?.id || '').trim();
+    if (rid) {
+      router.push(`/skills/${encodeURIComponent(rid)}` as never);
     } else {
-      router.push('/(tabs)/reels');
+      router.push('/(tabs)/reels' as never);
     }
   };
 
