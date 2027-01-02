@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -250,6 +250,24 @@ export function InAppVideoPlayer({
   );
   const isWeb = Platform.OS === "web";
 
+  // Keep refs for NetInfo so it subscribes only once
+  const failedRef = useRef(failed);
+  failedRef.current = failed;
+  const reconnectAttemptRef = useRef(reconnectAttempt);
+  reconnectAttemptRef.current = reconnectAttempt;
+
+  // Reset transient playback state whenever the stream URL changes
+  useEffect(() => {
+    setFailed(false);
+    setReconnecting(false);
+    setReconnectAttempt(0);
+    setLoading(Boolean(effectiveUrl));
+    setPositionMs(0);
+    setDurationMs(0);
+    setPlayableMs(0);
+    setYtSeekSeconds(normalizedStart);
+  }, [effectiveUrl, normalizedStart]);
+
   const showHud = useCallback(
     (type: "brightness" | "volume" | "info", val: number, text = "") => {
       if (hudHideTimerRef.current) clearTimeout(hudHideTimerRef.current);
@@ -313,14 +331,18 @@ export function InAppVideoPlayer({
       .catch(() => {});
   }, [isWeb]);
 
-  // Network state
+  // Network state — subscribe once and read latest state via refs
   useEffect(() => {
     const unsub = NetInfo.addEventListener((state) => {
       const offline =
         state.isConnected === false || state.isInternetReachable === false;
       setIsOffline(Boolean(offline));
       setIsCellular(state.type === "cellular");
-      if (!offline && failed && reconnectAttempt < MAX_RECONNECT_ATTEMPTS) {
+      if (
+        !offline &&
+        failedRef.current &&
+        reconnectAttemptRef.current < MAX_RECONNECT_ATTEMPTS
+      ) {
         setReconnecting(true);
         setFailed(false);
         setLoading(true);
@@ -328,7 +350,7 @@ export function InAppVideoPlayer({
       }
     });
     return () => unsub();
-  }, [failed, reconnectAttempt]);
+  }, []);
 
   const enterFullscreen = useCallback(() => {
     triggerLightHaptic();
@@ -427,12 +449,15 @@ export function InAppVideoPlayer({
       const clamped = Math.max(0, Math.floor(sec));
       if (isYt) {
         if (webViewRef.current && Platform.OS !== "web") {
+          // Smooth IFrame API seek without tearing down / reloading the WebView
           webViewRef.current.injectJavaScript(
-            `try { const f = document.querySelector('iframe') || window; f.contentWindow && f.contentWindow.postMessage(JSON.stringify({event:'command',func:'seekTo',args:[${clamped}, true]}),'*'); } catch(e) {} true;`,
+            `try { var f = document.querySelector('iframe') || window; f.contentWindow && f.contentWindow.postMessage(JSON.stringify({event:'command',func:'seekTo',args:[${clamped}, true]}),'*'); f.postMessage && f.postMessage(JSON.stringify({event:'command',func:'seekTo',args:[${clamped}, true]}),'*'); } catch(e) {} true;`,
           );
+          setYtSeekSeconds(clamped);
+        } else {
+          setYtSeekSeconds(clamped);
+          setReloadNonce((n) => n + 1);
         }
-        setYtSeekSeconds(clamped);
-        setReloadNonce((n) => n + 1);
         showHud(
           "info",
           1,
@@ -476,8 +501,18 @@ export function InAppVideoPlayer({
   const togglePlay = useCallback(async () => {
     triggerLightHaptic();
     if (isYt) {
-      setPlaying((p) => !p);
-      setReloadNonce((n) => n + 1);
+      setPlaying((p) => {
+        const next = !p;
+        if (webViewRef.current && Platform.OS !== "web") {
+          const fn = next ? "playVideo" : "pauseVideo";
+          webViewRef.current.injectJavaScript(
+            `try { var f = document.querySelector('iframe') || window; f.contentWindow && f.contentWindow.postMessage(JSON.stringify({event:'command',func:'${fn}',args:[]}),'*'); f.postMessage && f.postMessage(JSON.stringify({event:'command',func:'${fn}',args:[]}),'*'); } catch(e) {} true;`,
+          );
+        } else {
+          setReloadNonce((n) => n + 1);
+        }
+        return next;
+      });
       return;
     }
     try {
@@ -853,32 +888,25 @@ export function InAppVideoPlayer({
         {/* Media Engine */}
         {isYt && embedUrl ? (
           isWeb ? (
-            <View style={styles.fallbackOverlay}>
-              <View style={styles.fallbackIconWrap}>
-                <ExternalLink size={24} color={colors.white} />
-              </View>
-              <Text style={styles.fallbackTitle}>
-                {tr(
-                  "Open match stream in browser",
-                  "ब्राउज़र में मैच स्ट्रीम खोलें",
-                )}
-              </Text>
-              <Pressable
-                onPress={() =>
-                  void Linking.openURL(effectiveUrl).catch(() => {})
-                }
-                style={styles.externalBtn}
-              >
-                <ExternalLink size={15} color={colors.white} />
-                <Text style={styles.externalBtnText}>
-                  {tr("Watch Live", "लाइव देखें")}
-                </Text>
-              </Pressable>
+            <View style={StyleSheet.absoluteFill}>
+              {(() => {
+                const IFrame = "iframe" as unknown as React.ComponentType<Record<string, unknown>>;
+                return (
+                  <IFrame
+                    key={`yt-web-${reloadNonce}-${ytSeekSeconds ?? "live"}`}
+                    src={embedUrl}
+                    style={{ width: "100%", height: "100%", border: 0 }}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; fullscreen"
+                    allowFullScreen
+                    onLoad={() => setLoading(false)}
+                  />
+                );
+              })()}
             </View>
           ) : (
             <WebView
               ref={webViewRef}
-              key={`yt-${reloadNonce}-${ytSeekSeconds ?? "live"}`}
+              key={`yt-${effectiveUrl}`}
               source={{ uri: embedUrl }}
               style={StyleSheet.absoluteFill}
               javaScriptEnabled
@@ -905,7 +933,7 @@ export function InAppVideoPlayer({
             volume={volume}
             rate={speed}
             shouldCorrectPitch
-            progressUpdateIntervalMillis={500}
+            progressUpdateIntervalMillis={1000}
             onLoadStart={() => setLoading(true)}
             onLoad={() => {
               setLoading(false);

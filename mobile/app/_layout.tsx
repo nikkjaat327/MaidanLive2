@@ -23,6 +23,7 @@ import { PrimaryTabPager } from '../src/components/layout/PrimaryTabPager';
 import { OfflineBanner } from '../src/components/common/OfflineBanner';
 import { FloatingMiniPlayer } from '../src/components/common/FloatingMiniPlayer';
 import { ApprovalCelebrationOverlay } from '../src/components/common/ApprovalCelebrationOverlay';
+import { BiometricLockGate } from '../src/components/common/BiometricLockGate';
 import {
   attachNotificationNavigationListeners,
   registerExpoPushToken,
@@ -333,6 +334,10 @@ function ThemedAppShell() {
             name="story-settings"
             options={{ ...headerOpts, title: tr('Story Settings', 'स्टोरी सेटिंग्स') }}
           />
+          <Stack.Screen
+            name="grounds"
+            options={{ ...headerOpts, title: tr('Open Grounds', 'ओपन ग्राउंड') }}
+          />
         </Stack>
       </View>
 
@@ -340,6 +345,7 @@ function ThemedAppShell() {
       <GlobalBottomBar />
       <NearMeModal />
       <ApprovalCelebrationOverlay />
+      <BiometricLockGate />
     </View>
   );
 }

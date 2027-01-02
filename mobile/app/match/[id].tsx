@@ -12,7 +12,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams, usePathname } from 'expo-router';
 import { useQuery } from '@tanstack/react-query';
 import {
   AlertCircle,
@@ -410,12 +410,22 @@ export default function LiveMatchDetailScreen() {
       kind: h.eventType,
     }));
 
+  const pathname = usePathname() || '';
+  const isOnThisMatch = !matchId || pathname.includes(matchId);
+
+  useEffect(() => {
+    if (!isOnThisMatch && playerActive) {
+      setPlayerActive(false);
+    }
+  }, [isOnThisMatch, playerActive]);
+
   const handleMinimizeToFloating = () => {
     if (!watchUrl) return;
     triggerLightHaptic();
     minimizeStream({
       matchId: activeStream.id || matchId,
       url: watchUrl,
+      dataSaverUrl: activeStream.dataSaverUrl || undefined,
       title: headerTitle,
       subtitle: headerSubtitle,
       posterUrl: thumb || undefined,
@@ -505,6 +515,45 @@ export default function LiveMatchDetailScreen() {
         </View>
       </View>
 
+      {/* Pinned Edge-to-Edge 16:9 Live / Replay Player (Hotstar-style sticky above tabs) */}
+      {watchUrl && playerActive && isOnThisMatch ? (
+        <InAppVideoPlayer
+          key={seekSeconds != null ? `seek-${seekSeconds}` : 'live'}
+          url={watchUrl}
+          dataSaverUrl={activeStream.dataSaverUrl || undefined}
+          posterUrl={thumb || undefined}
+          title={headerTitle}
+          autoPlay
+          isLive={isLive}
+          isReplay={isEnded}
+          scoreText={liveScorePillText || undefined}
+          moments={momentMarkers}
+          startSeconds={seekSeconds}
+          height={224}
+          showMinimizeButton
+          onMinimize={(currentSeconds, paused, muted) => {
+            minimizeStream({
+              matchId: activeStream.id || matchId,
+              url: watchUrl,
+              dataSaverUrl: activeStream.dataSaverUrl || undefined,
+              title: headerTitle,
+              subtitle: headerSubtitle,
+              posterUrl: thumb || undefined,
+              isLive,
+              startSeconds: currentSeconds > 0 ? currentSeconds : seekSeconds,
+              paused,
+              muted,
+              scoreText: liveScorePillText || undefined,
+            });
+            setPlayerActive(false);
+          }}
+          onClose={() => {
+            setPlayerActive(false);
+            setSeekSeconds(undefined);
+          }}
+        />
+      ) : null}
+
       <ScrollView
         ref={scrollRef}
         style={styles.scroll}
@@ -520,42 +569,8 @@ export default function LiveMatchDetailScreen() {
           />
         }
       >
-        {/* Edge-to-Edge 16:9 Live / Replay Player */}
-        {watchUrl && playerActive ? (
-          <InAppVideoPlayer
-            key={seekSeconds != null ? `seek-${seekSeconds}` : 'live'}
-            url={watchUrl}
-            posterUrl={thumb || undefined}
-            title={headerTitle}
-            autoPlay
-            isLive={isLive}
-            isReplay={isEnded}
-            scoreText={liveScorePillText || undefined}
-            moments={momentMarkers}
-            startSeconds={seekSeconds}
-            height={224}
-            showMinimizeButton
-            onMinimize={(currentSeconds, paused, muted) => {
-              minimizeStream({
-                matchId: activeStream.id || matchId,
-                url: watchUrl,
-                title: headerTitle,
-                subtitle: headerSubtitle,
-                posterUrl: thumb || undefined,
-                isLive,
-                startSeconds: currentSeconds > 0 ? currentSeconds : seekSeconds,
-                paused,
-                muted,
-                scoreText: liveScorePillText || undefined,
-              });
-              setPlayerActive(false);
-            }}
-            onClose={() => {
-              setPlayerActive(false);
-              setSeekSeconds(undefined);
-            }}
-          />
-        ) : (
+        {/* Thumbnail / Play poster shown inside scroll when player isn't active */}
+        {watchUrl && playerActive && isOnThisMatch ? null : (
           <Pressable
             onPress={() => {
               if (watchUrl) {

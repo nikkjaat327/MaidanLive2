@@ -178,8 +178,8 @@ export default function StorySettingsScreen() {
       <Switch
         value={value}
         onValueChange={onChange}
-        trackColor={{ false: isDark ? '#334155' : '#CBD5E1', true: colors.brand }}
-        thumbColor="#FFFFFF"
+        trackColor={{ false: colors.borderStrong, true: colors.brand }}
+        thumbColor={colors.white}
       />
     </View>
   );
@@ -260,7 +260,7 @@ export default function StorySettingsScreen() {
             <View style={styles.chipWrap}>
               {audienceOptions.map(({ key, label, Icon }) => {
                 const active = settings.defaultAudience === key;
-                const activeColor = key === 'close_friends' ? '#22C55E' : colors.brand;
+                const activeColor = key === 'close_friends' ? colors.emerald : colors.brand;
                 return (
                   <Pressable
                     key={key}
@@ -302,7 +302,7 @@ export default function StorySettingsScreen() {
             style={[styles.linkRow, { borderBottomColor: colors.border }]}
           >
             <View style={[styles.iconBadge, { backgroundColor: 'rgba(34,197,94,0.14)' }]}>
-              <Star size={16} color="#22C55E" />
+              <Star size={16} color={colors.emerald} />
             </View>
             <View style={styles.rowCopy}>
               <Text style={[styles.rowLabel, { color: colors.text }]}>
@@ -324,7 +324,7 @@ export default function StorySettingsScreen() {
             style={[styles.linkRow, { borderBottomColor: colors.border }]}
           >
             <View style={[styles.iconBadge, { backgroundColor: 'rgba(239,68,68,0.12)' }]}>
-              <EyeOff size={16} color="#EF4444" />
+              <EyeOff size={16} color={colors.dangerText} />
             </View>
             <View style={styles.rowCopy}>
               <Text style={[styles.rowLabel, { color: colors.text }]}>
@@ -346,7 +346,7 @@ export default function StorySettingsScreen() {
             style={[styles.linkRow, { borderBottomColor: colors.border }]}
           >
             <View style={[styles.iconBadge, { backgroundColor: 'rgba(59,130,246,0.12)' }]}>
-              <Lock size={16} color="#3B82F6" />
+              <Lock size={16} color={colors.brand} />
             </View>
             <View style={styles.rowCopy}>
               <Text style={[styles.rowLabel, { color: colors.text }]}>
@@ -364,7 +364,7 @@ export default function StorySettingsScreen() {
             onPress={() => setListModal('mutedAuthors')}
             style={[styles.linkRow, { borderBottomWidth: 0 }]}
           >
-            <View style={[styles.iconBadge, { backgroundColor: isDark ? 'rgba(255,255,255,0.08)' : '#F1F5F9' }]}>
+            <View style={[styles.iconBadge, { backgroundColor: colors.surfaceMuted }]}>
               <VolumeX size={16} color={colors.muted} />
             </View>
             <View style={styles.rowCopy}>

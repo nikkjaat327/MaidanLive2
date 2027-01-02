@@ -43,6 +43,7 @@ import {
 } from "lucide-react-native";
 import { MediaLightboxModal } from "./MediaLightboxModal";
 import { VideoPlayerModal } from "../common/InAppVideoPlayer";
+import { IndependentHorizontalScroll } from "../common/IndependentHorizontalScroll";
 import { resolveApiMediaUrl } from "../../api/client";
 import { openLocationInMaps } from "../../utils/mapLink";
 import {
@@ -833,7 +834,7 @@ export function CommunityPostCard({
         />
       ) : media.length > 1 ? (
         <View style={styles.carouselWrap}>
-          <ScrollView
+          <IndependentHorizontalScroll
             horizontal
             pagingEnabled
             showsHorizontalScrollIndicator={false}
@@ -856,7 +857,7 @@ export function CommunityPostCard({
                 onZoomChange={onZoomChange}
               />
             ))}
-          </ScrollView>
+          </IndependentHorizontalScroll>
 
           {/* Counter badge */}
           <View style={styles.counterBadge}>

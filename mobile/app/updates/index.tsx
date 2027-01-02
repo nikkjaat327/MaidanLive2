@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Image,
   KeyboardAvoidingView,
   LayoutAnimation,
@@ -824,6 +825,9 @@ export function UpdatesScreenContent() {
         kind: 'story',
         label: huddleCaption.trim() || huddleText.trim() || 'Huddle',
         errorMessage: msg,
+        caption: huddleCaption.trim() || undefined,
+        text: huddleText.trim() || undefined,
+        mediaUri: huddleImageUrl.trim() || undefined,
       });
       setFailedUploads(next);
     } finally {
@@ -1172,8 +1176,25 @@ export function UpdatesScreenContent() {
           </Pressable>
         ) : null}
 
-        <ScrollView
+        <FlatList
+          data={
+            postsQuery.isLoading || (postsQuery.isError && posts.length === 0)
+              ? []
+              : filteredPosts
+          }
+          keyExtractor={(item) => item.id}
           scrollEnabled={!isZoomingPost}
+          showsVerticalScrollIndicator={false}
+          initialNumToRender={4}
+          maxToRenderPerBatch={4}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === 'android'}
+          onEndReachedThreshold={0.5}
+          onEndReached={() => {
+            if (postsQuery.hasNextPage && !postsQuery.isFetchingNextPage) {
+              void postsQuery.fetchNextPage();
+            }
+          }}
           contentContainerStyle={[
             styles.scrollContent,
             { paddingHorizontal: 0, gap: 0, backgroundColor: colors.bg },
@@ -1187,7 +1208,8 @@ export function UpdatesScreenContent() {
               progressBackgroundColor={colors.surface}
             />
           }
-        >
+          ListHeaderComponent={
+            <>
           {/* 24h Story Strip (exact match to webapp HuddleStrip — single My Story circle) */}
           <IndependentHorizontalScroll
             showsHorizontalScrollIndicator={false}
@@ -1445,6 +1467,9 @@ export function UpdatesScreenContent() {
                   </View>
                   <Pressable
                     onPress={async () => {
+                      if (item.caption) setHuddleCaption(item.caption);
+                      if (item.text) setHuddleText(item.text);
+                      if (item.mediaUri) setHuddleImageUrl(item.mediaUri);
                       setFailedUploads(await removeFailedUpload(item.id));
                       setCreateHuddleOpen(true);
                     }}
@@ -1470,88 +1495,90 @@ export function UpdatesScreenContent() {
             </View>
           ) : null}
 
-        {postsQuery.isLoading ? (
-          <FeedSkeletonList count={3} />
-        ) : postsQuery.isError && posts.length === 0 ? (
-          <View style={[styles.emptyCard, { margin: 14, backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <AlertTriangle size={28} color={colors.live} />
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>Could not load updates</Text>
-            <Text style={[styles.mutedText, { color: colors.muted, textAlign: 'center' }]}>
-              {extractApiError(postsQuery.error, 'Please try again.')}
-            </Text>
-            <Pressable
-              onPress={() => void postsQuery.refetch()}
-              style={[styles.primaryBtn, { backgroundColor: colors.brand }]}
-            >
-              <Text style={styles.primaryBtnText}>Retry</Text>
-            </Pressable>
-          </View>
-        ) : filteredPosts.length === 0 ? (
-          <View style={[styles.emptyCard, { margin: 14, backgroundColor: colors.surface, borderColor: colors.border }]}>
-            <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              {tab === 'following'
-                ? 'No updates from people you follow'
-                : tab === 'saved'
-                  ? 'No saved updates yet'
-                  : 'No community updates yet'}
-            </Text>
-            <Text style={[styles.mutedText, { color: colors.muted, textAlign: 'center' }]}>
-              {activeFilterCount > 0
-                ? 'Try resetting your filters to browse more updates.'
-                : 'Share match news, squad moments, or announcements with the community.'}
-            </Text>
-            {activeFilterCount > 0 ? (
-              <Pressable
-                onPress={() => {
-                  handleSelectTopTab('all');
-                  setSportFilter('');
-                  setMediaFilter('all');
-                  setSort('recent');
-                }}
-                style={[styles.secondaryBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
-              >
-                <Text style={[styles.secondaryBtnText, { color: colors.text }]}>{tr('Reset Filters', 'फ़िल्टर रीसेट करें')}</Text>
-              </Pressable>
+            </>
+          }
+          ListEmptyComponent={
+            postsQuery.isLoading ? (
+              <FeedSkeletonList count={3} />
+            ) : postsQuery.isError && posts.length === 0 ? (
+              <View style={[styles.emptyCard, { margin: 14, backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <AlertTriangle size={28} color={colors.live} />
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>Could not load updates</Text>
+                <Text style={[styles.mutedText, { color: colors.muted, textAlign: 'center' }]}>
+                  {extractApiError(postsQuery.error, 'Please try again.')}
+                </Text>
+                <Pressable
+                  onPress={() => void postsQuery.refetch()}
+                  style={[styles.primaryBtn, { backgroundColor: colors.brand }]}
+                >
+                  <Text style={styles.primaryBtnText}>Retry</Text>
+                </Pressable>
+              </View>
             ) : (
-              <Pressable onPress={openCreatePost} style={[styles.primaryBtn, { backgroundColor: colors.brand }]}>
-                <Plus size={15} color="#FFFFFF" />
-                <Text style={styles.primaryBtnText}>Share an Update</Text>
-              </Pressable>
-            )}
-          </View>
-        ) : (
-          <>
-            {filteredPosts.map((post) => (
-              <CommunityPostCard
-                key={post.id}
-                post={post}
-                currentUserId={user?.id}
-                onOpenDetail={(p) => router.push(`/updates/${p.id}` as never)}
-                onOpenAuthor={(uid) => router.push(`/users/${uid}` as never)}
-                onFollowAuthor={(uid) => void handleFollowAuthor(uid)}
-                onToggleLike={(id) => void handleToggleLike(id)}
-                onToggleBookmark={(id) => void handleToggleBookmark(id)}
-                onOpenComments={(p) => void openComments(p)}
-                onShare={(p) => void handleShare(p)}
-                onEdit={openEditPost}
-                onDelete={(p) => setDeleteTarget(p)}
-                onHide={(p) => {
-                  setHiddenPostIds((prev) =>
-                    prev.includes(p.id) ? prev : [...prev, p.id]
-                  );
-                  showNotice('ok', 'Post hidden from feed.');
-                }}
-                onReport={(p) => {
-                  setReportTarget(p);
-                  setReportReason(REPORT_REASONS[0]);
-                  setReportDetails('');
-                }}
-                onOpenEntity={handleOpenEntity}
-                onZoomChange={setIsZoomingPost}
-              />
-            ))}
-
-            {postsQuery.hasNextPage ? (
+              <View style={[styles.emptyCard, { margin: 14, backgroundColor: colors.surface, borderColor: colors.border }]}>
+                <Text style={[styles.emptyTitle, { color: colors.text }]}>
+                  {tab === 'following'
+                    ? 'No updates from people you follow'
+                    : tab === 'saved'
+                      ? 'No saved updates yet'
+                      : 'No community updates yet'}
+                </Text>
+                <Text style={[styles.mutedText, { color: colors.muted, textAlign: 'center' }]}>
+                  {activeFilterCount > 0
+                    ? 'Try resetting your filters to browse more updates.'
+                    : 'Share match news, squad moments, or announcements with the community.'}
+                </Text>
+                {activeFilterCount > 0 ? (
+                  <Pressable
+                    onPress={() => {
+                      handleSelectTopTab('all');
+                      setSportFilter('');
+                      setMediaFilter('all');
+                      setSort('recent');
+                    }}
+                    style={[styles.secondaryBtn, { backgroundColor: colors.surfaceMuted, borderColor: colors.border }]}
+                  >
+                    <Text style={[styles.secondaryBtnText, { color: colors.text }]}>{tr('Reset Filters', 'फ़िल्टर रीसेट करें')}</Text>
+                  </Pressable>
+                ) : (
+                  <Pressable onPress={openCreatePost} style={[styles.primaryBtn, { backgroundColor: colors.brand }]}>
+                    <Plus size={15} color="#FFFFFF" />
+                    <Text style={styles.primaryBtnText}>Share an Update</Text>
+                  </Pressable>
+                )}
+              </View>
+            )
+          }
+          renderItem={({ item: post }) => (
+            <CommunityPostCard
+              post={post}
+              currentUserId={user?.id}
+              onOpenDetail={(p) => router.push(`/updates/${p.id}` as never)}
+              onOpenAuthor={(uid) => router.push(`/users/${uid}` as never)}
+              onFollowAuthor={(uid) => void handleFollowAuthor(uid)}
+              onToggleLike={(id) => void handleToggleLike(id)}
+              onToggleBookmark={(id) => void handleToggleBookmark(id)}
+              onOpenComments={(p) => void openComments(p)}
+              onShare={(p) => void handleShare(p)}
+              onEdit={openEditPost}
+              onDelete={(p) => setDeleteTarget(p)}
+              onHide={(p) => {
+                setHiddenPostIds((prev) =>
+                  prev.includes(p.id) ? prev : [...prev, p.id]
+                );
+                showNotice('ok', 'Post hidden from feed.');
+              }}
+              onReport={(p) => {
+                setReportTarget(p);
+                setReportReason(REPORT_REASONS[0]);
+                setReportDetails('');
+              }}
+              onOpenEntity={handleOpenEntity}
+              onZoomChange={setIsZoomingPost}
+            />
+          )}
+          ListFooterComponent={
+            postsQuery.hasNextPage ? (
               <Pressable
                 disabled={postsQuery.isFetchingNextPage}
                 onPress={() => void postsQuery.fetchNextPage()}
@@ -1574,10 +1601,9 @@ export function UpdatesScreenContent() {
                   </Text>
                 )}
               </Pressable>
-            ) : null}
-          </>
-        )}
-      </ScrollView>
+            ) : null
+          }
+        />
       </SwipeTabWrapper>
 
       <SportsEcosystemModal

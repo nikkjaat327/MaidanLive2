@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Modal,
   Pressable,
   RefreshControl,
@@ -30,6 +29,7 @@ import { tournamentsApi } from "../../src/services/tournamentsApi";
 import { extractApiError, resolveApiMediaUrl } from "../../src/api/client";
 import { TournamentData } from "../../src/types/models";
 import { COLORS } from "../../src/theme/colors";
+import { CachedImage } from "../../src/components/common/CachedImage";
 import {
   useThemedColors,
   type LegacyThemedColors,
@@ -139,10 +139,10 @@ export default function TournamentsScreen() {
       >
         <View style={styles.cardTop}>
           {logo ? (
-            <Image
-              source={{ uri: logo }}
+            <CachedImage
+              uri={logo}
               style={styles.logo}
-              resizeMode="cover"
+              contentFit="cover"
             />
           ) : (
             <View style={[styles.logo, styles.logoFallback]}>

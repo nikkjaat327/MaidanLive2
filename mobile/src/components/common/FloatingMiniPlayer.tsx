@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { ResizeMode, Video } from "expo-av";
+import { ResizeMode, Video, type AVPlaybackStatus } from "expo-av";
 import { WebView } from "react-native-webview";
 import {
   Maximize2,
@@ -73,6 +73,7 @@ export function FloatingMiniPlayer() {
 
   const [dismissing, setDismissing] = useState(false);
   const [compactPill, setCompactPill] = useState(false);
+  const [progressRatio, setProgressRatio] = useState(0);
 
   const isSameMatchRoute =
     Boolean(session?.matchId) && pathname === `/match/${session?.matchId}`;
@@ -99,6 +100,7 @@ export function FloatingMiniPlayer() {
     if (session) {
       setDismissing(false);
       setCompactPill(false);
+      setProgressRatio(0);
       opacity.setValue(1);
     }
   }, [session?.matchId, opacity]);
@@ -312,7 +314,16 @@ export function FloatingMiniPlayer() {
             resizeMode={ResizeMode.COVER}
             shouldPlay={!session.paused}
             isMuted={Boolean(session.muted)}
-            isLooping
+            isLooping={!session.isLive}
+            progressUpdateIntervalMillis={1000}
+            onPlaybackStatusUpdate={(status: AVPlaybackStatus) => {
+              if (!status.isLoaded) return;
+              if (status.durationMillis && status.durationMillis > 0) {
+                setProgressRatio(
+                  Math.max(0, Math.min(1, status.positionMillis / status.durationMillis))
+                );
+              }
+            }}
           />
         ) : session.posterUrl ? (
           <Image
@@ -421,13 +432,16 @@ export function FloatingMiniPlayer() {
           </View>
         ) : null}
 
-        {/* Live progress bar (only for non-YT) */}
-        {!yt && !session.paused ? (
+        {/* Real progress bar for VOD / DVR non-YT streams */}
+        {!yt && (session.isLive || progressRatio > 0) ? (
           <View style={styles.progressTrack}>
             <View
               style={[
                 styles.progressFill,
-                { backgroundColor: colors.brand || "#EA580C" },
+                {
+                  width: session.isLive ? "100%" : `${Math.round(progressRatio * 100)}%`,
+                  backgroundColor: session.isLive ? colors.live : colors.brand,
+                },
               ]}
             />
           </View>
@@ -586,7 +600,6 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255,255,255,0.14)",
   },
   progressFill: {
-    width: "28%", // static preview — replace with real progress if you wire a callback
     height: "100%",
   },
 

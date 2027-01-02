@@ -2,7 +2,6 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
-  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -30,6 +29,7 @@ import { useAuth } from '../src/context/AuthContext';
 import { usePreferences } from '../src/context/PreferencesContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { extractApiError } from '../src/api/client';
+import { CachedImage } from '../src/components/common/CachedImage';
 import { LiveStreamData } from '../src/types/models';
 import { COLORS } from '../src/theme/colors';
 import { useThemedColors, type LegacyThemedColors } from '../src/theme/themedPalette';
@@ -165,7 +165,7 @@ export default function ReplaysScreen() {
       >
         <View style={styles.thumbWrap}>
           {thumb ? (
-            <Image source={{ uri: thumb }} style={StyleSheet.absoluteFill} resizeMode="cover" />
+            <CachedImage uri={thumb} style={StyleSheet.absoluteFill} contentFit="cover" />
           ) : (
             <View style={[StyleSheet.absoluteFill, styles.thumbFallback]}>
               <Film size={26} color={COLORS.textMuted} />

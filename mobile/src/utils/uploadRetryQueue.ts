@@ -2,10 +2,13 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 export interface QueuedFailedUpload {
   id: string;
-  kind: "story" | "post";
+  kind: "story" | "post" | "reel";
   label: string;
   errorMessage: string;
   createdAt: number;
+  caption?: string;
+  text?: string;
+  mediaUri?: string;
 }
 
 const STORAGE_KEY = "maidanlive_mobile_failed_uploads_v1";

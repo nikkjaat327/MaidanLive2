@@ -49,12 +49,18 @@ import {
 import { formatCompactCount } from "../../src/utils/formatters";
 import { TeamAvatar } from "../../src/components/home/TeamAvatar";
 import { ReelCommentsSheet } from "../../src/components/reels/ReelCommentsSheet";
+import { usePathname } from "expo-router";
 import { SwipeTabWrapper } from "../../src/components/layout/SwipeTabWrapper";
-import { useIsInsidePagerSlot } from "../../src/context/PrimaryPagerContext";
+import {
+  isPrimaryPathname,
+  useIsInsidePagerSlot,
+  usePrimaryPager,
+} from "../../src/context/PrimaryPagerContext";
 import { useLanguage } from "../../src/context/LanguageContext";
 import { usePreferences } from "../../src/context/PreferencesContext";
 import { triggerLightHaptic } from "../../src/utils/haptics";
 import { VideoPlayerModal } from "../../src/components/common/InAppVideoPlayer";
+import { CachedImage } from "../../src/components/common/CachedImage";
 
 type FeedMode = "for-you" | "verified" | "following";
 const SPORTS = [
@@ -71,6 +77,12 @@ export function ReelsScreenContent() {
   const styles = useScreenStyles();
   const { tr } = useLanguage();
   const { dataSaver } = usePreferences();
+  const inPagerSlot = useIsInsidePagerSlot();
+  const pager = usePrimaryPager();
+  const pathname = usePathname() || "/";
+  const isReelsFocused = inPagerSlot
+    ? Boolean(pager?.isPagerVisible && pager?.activeIndex === 3)
+    : isPrimaryPathname(pathname) === "skills";
   const [feedMode, setFeedMode] = useState<FeedMode>("for-you");
   const [sportFilter, setSportFilter] = useState<string>("ALL");
   const [filterOpen, setFilterOpen] = useState(false);
@@ -344,7 +356,8 @@ export function ReelsScreenContent() {
       Boolean(videoUrl) &&
       /^https?:\/\//i.test(videoUrl) &&
       !/youtube\.com|youtu\.be/i.test(videoUrl);
-    const isActiveSlide = index === activeIndex && !activeVideo;
+    const isActiveSlide =
+      index === activeIndex && !activeVideo && isReelsFocused;
     const isPaused = Boolean(pausedMap[item.id]);
     const isBuffering = Boolean(bufferingMap[item.id]);
     const hasVideoError = Boolean(videoErrMap[item.id]);
@@ -390,7 +403,7 @@ export function ReelsScreenContent() {
             resizeMode={ResizeMode.COVER}
             isLooping
             isMuted={muted}
-            shouldPlay={!isPaused && appActive}
+            shouldPlay={!isPaused && appActive && isReelsFocused}
             onLoadStart={() =>
               setBufferingMap((prev) => ({ ...prev, [item.id]: true }))
             }
@@ -403,10 +416,10 @@ export function ReelsScreenContent() {
             }}
           />
         ) : thumb ? (
-          <Image
-            source={{ uri: thumb }}
+          <CachedImage
+            uri={thumb}
             style={StyleSheet.absoluteFill}
-            resizeMode="cover"
+            contentFit="cover"
           />
         ) : (
           <View style={[StyleSheet.absoluteFill, styles.fallbackBg]}>

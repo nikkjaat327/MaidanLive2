@@ -308,7 +308,7 @@ export default function OpenGroundsScreen() {
                   <Text style={[styles.kicker, { color: colors.muted }]}>
                     {item.postType === 'OPPONENT_WANTED' ? 'Opponent Wanted' : 'Need Players'} · {item.sport}
                   </Text>
-                  <Text style={[styles.spotText, { color: isFull ? colors.muted : '#059669' }]}>
+                  <Text style={[styles.spotText, { color: isFull ? colors.muted : colors.emerald }]}>
                     {item.status === 'CLOSED'
                       ? tr('Closed', 'बंद')
                       : isFull
@@ -365,9 +365,9 @@ export default function OpenGroundsScreen() {
                               <Pressable
                                 disabled={busyId === `${item.id}:${req.userId}`}
                                 onPress={() => void handleRespond(item.id, req.userId, 'ACCEPT')}
-                                style={[styles.miniBtn, { backgroundColor: '#059669' }]}
+                                style={[styles.miniBtn, { backgroundColor: colors.emerald }]}
                               >
-                                <Check size={13} color="#FFFFFF" />
+                                <Check size={13} color={colors.white} />
                               </Pressable>
                               <Pressable
                                 disabled={busyId === `${item.id}:${req.userId}`}
@@ -387,7 +387,7 @@ export default function OpenGroundsScreen() {
                                   <MessageCircle size={13} color={colors.text} />
                                 </Pressable>
                               ) : null}
-                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: req.status === 'ACCEPTED' ? '#059669' : colors.muted }}>
+                              <Text style={{ fontSize: 11.5, fontWeight: '700', color: req.status === 'ACCEPTED' ? colors.emerald : colors.muted }}>
                                 {req.status}
                               </Text>
                             </View>
@@ -404,19 +404,19 @@ export default function OpenGroundsScreen() {
                       style={[
                         styles.secondaryBtn,
                         {
-                          borderColor: remindedIds[item.id] ? '#059669' : colors.border,
+                          borderColor: remindedIds[item.id] ? colors.emerald : colors.border,
                           backgroundColor: remindedIds[item.id]
-                            ? 'rgba(5,150,105,0.1)'
+                            ? colors.emeraldSoft
                             : colors.surfaceMuted,
                         },
                       ]}
                     >
-                      <Bell size={13} color={remindedIds[item.id] ? '#059669' : colors.text} />
+                      <Bell size={13} color={remindedIds[item.id] ? colors.emerald : colors.text} />
                       <Text
                         style={{
                           fontSize: 12,
                           fontWeight: '700',
-                          color: remindedIds[item.id] ? '#059669' : colors.text,
+                          color: remindedIds[item.id] ? colors.emerald : colors.text,
                         }}
                       >
                         {remindedIds[item.id]
@@ -445,20 +445,20 @@ export default function OpenGroundsScreen() {
                         style={[
                           styles.secondaryBtn,
                           {
-                            borderColor: remindedIds[item.id] ? '#059669' : colors.border,
+                            borderColor: remindedIds[item.id] ? colors.emerald : colors.border,
                             backgroundColor: remindedIds[item.id]
-                              ? 'rgba(5,150,105,0.1)'
+                              ? colors.emeraldSoft
                               : colors.surfaceMuted,
                             paddingHorizontal: 14,
                           },
                         ]}
                       >
-                        <Bell size={14} color={remindedIds[item.id] ? '#059669' : colors.text} />
+                        <Bell size={14} color={remindedIds[item.id] ? colors.emerald : colors.text} />
                         <Text
                           style={{
                             fontSize: 12.5,
                             fontWeight: '700',
-                            color: remindedIds[item.id] ? '#059669' : colors.text,
+                            color: remindedIds[item.id] ? colors.emerald : colors.text,
                           }}
                         >
                           {remindedIds[item.id]
@@ -475,7 +475,7 @@ export default function OpenGroundsScreen() {
                         {
                           backgroundColor:
                             item.myRequestStatus === 'ACCEPTED'
-                              ? 'rgba(5,150,105,0.14)'
+                              ? colors.emeraldSoft
                               : item.myRequestStatus || item.status !== 'OPEN'
                                 ? colors.surfaceMuted
                                 : colors.brand,
@@ -488,10 +488,10 @@ export default function OpenGroundsScreen() {
                           fontWeight: '800',
                           color:
                             item.myRequestStatus === 'ACCEPTED'
-                              ? '#059669'
+                              ? colors.emerald
                               : item.myRequestStatus || item.status !== 'OPEN'
                                 ? colors.muted
-                                : '#FFFFFF',
+                                : colors.white,
                         }}
                       >
                         {item.myRequestStatus === 'ACCEPTED'

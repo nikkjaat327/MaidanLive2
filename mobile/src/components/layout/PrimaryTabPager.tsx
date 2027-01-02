@@ -290,7 +290,7 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
         keyboardShouldPersistTaps="handled"
         onScroll={Animated.event(
           [{ nativeEvent: { contentOffset: { x: pager.scrollX } } }],
-          { useNativeDriver: false }
+          { useNativeDriver: true }
         )}
         onScrollEndDrag={handleScrollEndDrag}
         onMomentumScrollEnd={handleMomentumEnd}
