@@ -1252,15 +1252,14 @@ export function HuddleViewerModal({
             </Link>
 
             <div className="flex items-center gap-1.5 shrink-0">
-              {currentItem.mediaType === 'video' && (
+              {(currentItem.mediaType === 'video' || Boolean(currentItem.audioUrl)) && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation();
-                    setTimerStoppedByButton(true);
                     setVideoMuted((m) => !m);
                   }}
-                  aria-label={videoMuted ? 'Unmute story video' : 'Mute story video'}
+                  aria-label={videoMuted ? 'Unmute story audio' : 'Mute story audio'}
                   className="min-h-[36px] min-w-[36px] rounded-full bg-black/50 text-white hover:bg-white/20 flex items-center justify-center"
                 >
                   {videoMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}

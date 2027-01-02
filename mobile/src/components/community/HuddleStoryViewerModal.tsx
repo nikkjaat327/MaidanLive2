@@ -1148,7 +1148,7 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
               )}
 
               <View style={styles.headerActions}>
-                {activeHuddle.mediaType === 'video' ? (
+                {activeHuddle.mediaType === 'video' || Boolean(activeHuddle.audioUrl) ? (
                   <Pressable
                     onPress={() => {
                       triggerLightHaptic();
@@ -1157,8 +1157,8 @@ export const HuddleStoryViewerModal = React.memo(function HuddleStoryViewerModal
                     hitSlop={8}
                     accessibilityLabel={
                       muted
-                        ? tr('Unmute story video', 'वीडियो अनम्यूट करें')
-                        : tr('Mute story video', 'वीडियो म्यूट करें')
+                        ? tr('Unmute story audio', 'स्टोरी ऑडियो अनम्यूट करें')
+                        : tr('Mute story audio', 'स्टोरी ऑडियो म्यूट करें')
                     }
                     style={styles.headerIconBtn}
                   >
