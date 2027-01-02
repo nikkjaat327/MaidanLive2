@@ -49,6 +49,7 @@ import {
   QrCode,
   Radio,
   RotateCcw,
+  Share2,
   Shield,
   ShieldAlert,
   ShieldCheck,
