@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { BackHandler, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  AppState,
+  type AppStateStatus,
+  BackHandler,
+  Keyboard,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
@@ -14,12 +24,18 @@ import { PreferencesProvider } from '../src/context/PreferencesContext';
 import { MiniPlayerProvider } from '../src/context/MiniPlayerContext';
 import { StorySettingsProvider } from '../src/context/StorySettingsContext';
 import {
+  ChatShortcutsProvider,
+  useChatShortcuts,
+} from '../src/context/ChatShortcutsContext';
+import {
   isPrimaryPathname,
   PrimaryPagerProvider,
+  usePrimaryPager,
 } from '../src/context/PrimaryPagerContext';
 import { NearMeModal } from '../src/components/location/NearMeModal';
 import { GlobalBottomBar } from '../src/components/layout/GlobalBottomBar';
 import { PrimaryTabPager } from '../src/components/layout/PrimaryTabPager';
+import { ChatRadialShortcutsOverlay } from '../src/components/chat/ChatRadialShortcutsOverlay';
 import { OfflineBanner } from '../src/components/common/OfflineBanner';
 import { FloatingMiniPlayer } from '../src/components/common/FloatingMiniPlayer';
 import { ApprovalCelebrationOverlay } from '../src/components/common/ApprovalCelebrationOverlay';
@@ -119,17 +135,50 @@ function ThemedAppShell() {
   const { tr } = useLanguage();
   const { user } = useAuth();
   const { showToast } = useToast();
+  const { coachmarkActive } = useChatShortcuts();
+  const pager = usePrimaryPager();
   const queryClient = useQueryClient();
   const pathname = usePathname() || '/';
   const isPrimaryRoute = isPrimaryPathname(pathname) !== null;
   const lastBackPressRef = useRef(0);
   const prevUserIdRef = useRef<string | null>(null);
+  const activeTabRef = useRef(pager?.activeTab || 'home');
+  activeTabRef.current = pager?.activeTab || 'home';
+  const isPrimaryRef = useRef(isPrimaryRoute);
+  isPrimaryRef.current = isPrimaryRoute;
+  const coachmarkRef = useRef(coachmarkActive);
+  coachmarkRef.current = coachmarkActive;
 
   useEffect(() => {
     if (hydrated) {
       void SplashScreen.hideAsync().catch(() => {});
     }
   }, [hydrated]);
+
+  // Prevent keyboard from randomly auto-opening when minimizing & reopening the app on Home / non-chat tabs
+  useEffect(() => {
+    let timers: ReturnType<typeof setTimeout>[] = [];
+    const clearTimers = () => {
+      timers.forEach((t) => clearTimeout(t));
+      timers = [];
+    };
+    const sub = AppState.addEventListener('change', (nextState: AppStateStatus) => {
+      clearTimers();
+      if (nextState === 'background' || nextState === 'inactive') {
+        Keyboard.dismiss();
+        return;
+      }
+      if (nextState === 'active' && isPrimaryRef.current && activeTabRef.current !== 'chat') {
+        Keyboard.dismiss();
+        timers.push(setTimeout(() => Keyboard.dismiss(), 120));
+        timers.push(setTimeout(() => Keyboard.dismiss(), 340));
+      }
+    });
+    return () => {
+      clearTimers();
+      sub.remove();
+    };
+  }, []);
 
   useEffect(() => {
     const detach = attachNotificationNavigationListeners((targetUrl) => {
@@ -155,6 +204,9 @@ function ThemedAppShell() {
   useEffect(() => {
     if (Platform.OS !== 'android') return;
     const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (coachmarkRef.current) {
+        return true;
+      }
       if (!isPrimaryRoute && router.canGoBack()) {
         router.back();
         return true;
@@ -347,6 +399,7 @@ function ThemedAppShell() {
 
       <FloatingMiniPlayer />
       <GlobalBottomBar />
+      <ChatRadialShortcutsOverlay />
       <NearMeModal />
       <ApprovalCelebrationOverlay />
       <BiometricLockGate />
@@ -394,11 +447,13 @@ export default function RootLayout() {
                 <PreferencesProvider>
                   <MiniPlayerProvider>
                     <AuthProvider>
-                      <StorySettingsProvider>
-                        <PrimaryPagerProvider>
-                          <ThemedAppShell />
-                        </PrimaryPagerProvider>
-                      </StorySettingsProvider>
+                      <ChatShortcutsProvider>
+                        <StorySettingsProvider>
+                          <PrimaryPagerProvider>
+                            <ThemedAppShell />
+                          </PrimaryPagerProvider>
+                        </StorySettingsProvider>
+                      </ChatShortcutsProvider>
                     </AuthProvider>
                   </MiniPlayerProvider>
                 </PreferencesProvider>

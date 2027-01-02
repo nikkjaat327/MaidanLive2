@@ -199,7 +199,6 @@ export default function SearchScreen() {
               placeholder={tr('Search matches, tournaments, teams, players...', 'मैच, टूर्नामेंट, टीमें, खिलाड़ी खोजें...')}
               placeholderTextColor={COLORS.textMuted}
               style={styles.searchInput}
-              autoFocus
               returnKeyType="search"
               autoCorrect={false}
             />

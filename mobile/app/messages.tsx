@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Animated,
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Linking,
   Modal,
@@ -29,6 +30,7 @@ import {
   CheckCheck,
   ChevronRight,
   CornerUpLeft,
+  Eraser,
   FileText,
   Flag,
   Forward,
@@ -36,8 +38,10 @@ import {
   Image as ImageIcon,
   ImagePlus,
   Info,
+  Lock,
   LogIn,
   LogOut,
+  Mail,
   MessageCircle,
   Mic,
   MoreVertical,
@@ -48,17 +52,26 @@ import {
   Search,
   Send,
   Square,
+  Tag,
   Trash2,
   Users,
   Video,
   Volume2,
   VolumeX,
   X,
+  Zap,
 } from 'lucide-react-native';
 import { useAuth } from '../src/context/AuthContext';
 import { useTheme } from '../src/context/ThemeContext';
 import { useLanguage } from '../src/context/LanguageContext';
 import { useToast } from '../src/context/ToastContext';
+import { useChatShortcuts } from '../src/context/ChatShortcutsContext';
+import {
+  AddShortcutModal,
+  ChatConfirmModal,
+  ChatLongPressSheet,
+  ChatNicknameModal,
+} from '../src/components/chat/ChatActionModals';
 import { SwipeTabWrapper } from '../src/components/layout/SwipeTabWrapper';
 import { useIsInsidePagerSlot, usePrimaryPager } from '../src/context/PrimaryPagerContext';
 import { ChatInfoModal } from '../src/components/chat/ChatInfoModal';
@@ -296,6 +309,23 @@ export function MessagesScreenContent() {
   const { colors, isDark } = useTheme();
   const { tr } = useLanguage();
   const { showToast } = useToast();
+  const {
+    inAppShortcuts,
+    getNickname,
+    getDisplayName,
+    setNickname,
+    removeNickname,
+    isChatLocked,
+    toggleLockChat,
+    unlockChatWithAuth,
+    isPeerBlocked,
+    setPeerBlocked,
+    getShortcutForConversation,
+    addOrUpdateShortcut,
+    removeShortcut,
+    syncShortcutsFromConversations,
+    setupHomeScreenShortcut,
+  } = useChatShortcuts();
   const pager = usePrimaryPager();
   const params = useLocalSearchParams<{
     conversationId?: string;
@@ -348,6 +378,7 @@ export function MessagesScreenContent() {
   const [wallpaperOpen, setWallpaperOpen] = useState(false);
   const [wallpaperKey, setWallpaperKey] = useState('default');
   const [muteModalOpen, setMuteModalOpen] = useState(false);
+  const [muteTargetConv, setMuteTargetConv] = useState<DirectConversationItem | null>(null);
   const [forwardMsg, setForwardMsg] = useState<DirectMessageItem | null>(null);
   const [isRecording, setIsRecording] = useState(false);
   const [recordSecs, setRecordSecs] = useState(0);
@@ -356,6 +387,20 @@ export function MessagesScreenContent() {
   const [reshareSource, setReshareSource] = useState<HuddleReshareSource | null>(null);
   const recordingRef = useRef<Audio.Recording | null>(null);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Instagram-style long-press menu, multi-select, shortcut, nickname & confirm modals
+  const [longPressConv, setLongPressConv] = useState<DirectConversationItem | null>(null);
+  const [shortcutTargetConv, setShortcutTargetConv] = useState<DirectConversationItem | null>(null);
+  const [nicknameTargetConv, setNicknameTargetConv] = useState<DirectConversationItem | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedConvIds, setSelectedConvIds] = useState<Set<string>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    onConfirm: () => void;
+  } | null>(null);
 
   useEffect(() => {
     return () => {
@@ -393,6 +438,7 @@ export function MessagesScreenContent() {
 
   const chatScrollRef = useRef<ComponentRef<typeof ScrollView> | null>(null);
   const composerInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
+  const inChatSearchInputRef = useRef<ComponentRef<typeof TextInput> | null>(null);
   const typingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const activeConvIdRef = useRef<string>('');
   const openReqSeqRef = useRef(0);
@@ -411,9 +457,22 @@ export function MessagesScreenContent() {
 
   const focusComposer = useCallback(() => {
     setTimeout(() => {
-      composerInputRef.current?.focus();
+      if (activeConvIdRef.current) {
+        composerInputRef.current?.focus();
+      }
     }, 60);
   }, []);
+
+  // Controlled focus for in-chat search bar (prevents autoFocus leaking to Home after app resume)
+  useEffect(() => {
+    if (!chatOpen || !inChatSearchOpen) return;
+    const t = setTimeout(() => {
+      if (activeConvIdRef.current) {
+        inChatSearchInputRef.current?.focus();
+      }
+    }, 80);
+    return () => clearTimeout(t);
+  }, [chatOpen, inChatSearchOpen]);
 
   const triggerReply = useCallback(
     (msg: DirectMessageItem) => {
@@ -495,6 +554,9 @@ export function MessagesScreenContent() {
   }, []);
 
   const closeChatModal = useCallback(() => {
+    composerInputRef.current?.blur();
+    inChatSearchInputRef.current?.blur();
+    Keyboard.dismiss();
     openReqSeqRef.current += 1;
     activeConvIdRef.current = '';
     msgOffsetsRef.current = {};
@@ -566,6 +628,7 @@ export function MessagesScreenContent() {
       try {
         const res = await messagesApi.listConversations(tab, searchQuery.trim());
         setConversations(res.conversations);
+        syncShortcutsFromConversations(res.conversations);
         setAllUnreadCount(res.allUnreadCount);
         setInboxUnreadCount(res.inboxUnreadCount);
         setGroupUnreadCount(res.groupUnreadCount);
@@ -598,7 +661,7 @@ export function MessagesScreenContent() {
         setRefreshing(false);
       }
     },
-    [user, tab, searchQuery, showToast]
+    [user, tab, searchQuery, showToast, syncShortcutsFromConversations]
   );
 
   useEffect(() => {
@@ -611,6 +674,13 @@ export function MessagesScreenContent() {
 
   const openConversation = useCallback(
     async (convId: string, seedConv?: DirectConversationItem | null) => {
+      if (isChatLocked(convId)) {
+        const verified = await unlockChatWithAuth(tr('Unlock Chat', 'चैट अनलॉक करें'));
+        if (!verified) {
+          showToast(tr('Authentication required to open locked chat.', 'लॉक की गई चैट खोलने के लिए सत्यापन ज़रूरी है।'), 'info', 2500);
+          return;
+        }
+      }
       const reqSeq = ++openReqSeqRef.current;
       activeConvIdRef.current = convId;
       const cached = conversationCacheRef.current.get(convId);
@@ -641,9 +711,11 @@ export function MessagesScreenContent() {
       setInChatQuery('');
       setChatOpen(true);
 
-      // Optimistically clear unread badge in inbox list
+      // Optimistically clear unread badge & marked-unread flag in inbox list
       setConversations((prev) =>
-        prev.map((c) => (c.id === convId ? { ...c, unreadCount: 0 } : c))
+        prev.map((c) =>
+          c.id === convId ? { ...c, unreadCount: 0, isMarkedUnread: false } : c
+        )
       );
 
       try {
@@ -681,7 +753,7 @@ export function MessagesScreenContent() {
         }
       }
     },
-    [conversations, scrollToLatest, showToast, closeChatModal]
+    [conversations, scrollToLatest, showToast, closeChatModal, isChatLocked, unlockChatWithAuth, tr, revealChatAtBottom, loadConversations]
   );
 
   // Handle explicit chat launch requests from Player ID / User Profile / Notifications / Invites
@@ -1341,33 +1413,57 @@ export function MessagesScreenContent() {
     }
   };
 
-  const handleTogglePref = async (
-    field: 'isPinned' | 'isArchived' | 'isMuted',
+  const handleToggleConvPref = async (
+    targetConv: DirectConversationItem,
+    field: 'isPinned' | 'isArchived' | 'isMuted' | 'isMarkedUnread',
     duration?: MuteDurationOption
   ) => {
-    if (!activeConv) return;
-    if (field === 'isMuted' && !activeConv.isMuted && !duration) {
+    if (field === 'isMuted' && !targetConv.isMuted && !duration) {
       setChatMenuOpen(false);
+      setMuteTargetConv(targetConv);
       setMuteModalOpen(true);
       return;
     }
-    const prevConv = activeConv;
+    const prevActive = activeConv;
     const prevList = conversations;
-    const nextVal = field === 'isMuted' && duration ? true : !activeConv[field];
+    const isCurrentlyUnread =
+      field === 'isMarkedUnread'
+        ? targetConv.unreadCount > 0 || Boolean(targetConv.isMarkedUnread)
+        : false;
+    const nextVal =
+      field === 'isMuted' && duration
+        ? true
+        : field === 'isMarkedUnread'
+          ? !isCurrentlyUnread
+          : !targetConv[field];
     setChatMenuOpen(false);
 
     // Instant optimistic update
-    setActiveConv({ ...activeConv, [field]: nextVal });
+    if (activeConv?.id === targetConv.id) {
+      setActiveConv({
+        ...activeConv,
+        [field]: nextVal,
+        ...(field === 'isMarkedUnread' && !nextVal ? { unreadCount: 0 } : {}),
+      });
+    }
     setConversations((prev) =>
-      prev.map((c) => (c.id === activeConv.id ? { ...c, [field]: nextVal } : c))
+      prev.map((c) =>
+        c.id === targetConv.id
+          ? {
+              ...c,
+              [field]: nextVal,
+              ...(field === 'isMarkedUnread' && !nextVal ? { unreadCount: 0 } : {}),
+            }
+          : c
+      )
     );
-    if (field === 'isArchived' && nextVal) {
-      setChatOpen(false);
+    if (field === 'isArchived' && nextVal && activeConv?.id === targetConv.id) {
+      closeChatModal();
       setInfoOpen(false);
     }
 
     try {
-      await messagesApi.updateConversationPreferences(activeConv.id, {
+      await messagesApi.updateConversationPreferences(targetConv.id, {
         [field]: nextVal,
         ...(field === 'isMuted' && nextVal
           ? { muteDuration: duration || ('always' as const) }
@@ -1376,21 +1472,42 @@ export function MessagesScreenContent() {
       if (field === 'isMuted' && nextVal && duration) {
         const label = duration === '8h' ? '8h' : duration === '1w' ? '1 week' : 'always';
         showToast(tr(`Muted (${label})`, `म्यूट (${label})`), 'ok', 2200);
+      } else if (field === 'isPinned') {
+        showToast(nextVal ? tr('Chat pinned', 'चैट पिन हुई') : tr('Chat unpinned', 'चैट अनपिन हुई'), 'ok', 2000);
+      } else if (field === 'isArchived') {
+        showToast(nextVal ? tr('Chat archived', 'चैट आर्काइव हुई') : tr('Chat unarchived', 'चैट अनआर्काइव हुई'), 'ok', 2000);
+      } else if (field === 'isMarkedUnread') {
+        showToast(
+          nextVal ? tr('Marked as unread', 'अपठित चिह्नित किया') : tr('Marked as read', 'पढ़ा हुआ चिह्नित किया'),
+          'ok',
+          2000
+        );
       }
       void loadConversations(true);
     } catch (err) {
-      setActiveConv(prevConv);
+      if (prevActive) setActiveConv(prevActive);
       setConversations(prevList);
       showToast(extractApiError(err, 'Could not update chat setting.'), 'err', 3600);
     }
   };
 
-  const handleBlockPeer = async () => {
-    const peerId = activeConv?.peer?.id;
+  const handleTogglePref = async (
+    field: 'isPinned' | 'isArchived' | 'isMuted' | 'isMarkedUnread',
+    duration?: MuteDurationOption
+  ) => {
+    const target = field === 'isMuted' && muteTargetConv ? muteTargetConv : activeConv;
+    if (!target) return;
+    if (field === 'isMuted') setMuteTargetConv(null);
+    await handleToggleConvPref(target, field, duration);
+  };
+
+  const handleBlockPeerByConv = async (targetConv: DirectConversationItem) => {
+    const peerId = targetConv.peer?.id;
     if (!peerId) return;
     setChatMenuOpen(false);
     try {
       const res = await communityApi.toggleBlockUser(peerId);
+      await setPeerBlocked(peerId, res.blocked);
       showToast(
         res.blocked
           ? tr('User blocked.', 'यूज़र ब्लॉक हो गया।')
@@ -1398,12 +1515,117 @@ export function MessagesScreenContent() {
         'ok',
         2800
       );
-      if (res.blocked) {
-        setChatOpen(false);
-        void loadConversations(true);
+      if (res.blocked && activeConv?.id === targetConv.id) {
+        closeChatModal();
       }
+      void loadConversations(true);
     } catch (err) {
       showToast(extractApiError(err, 'Could not update block status.'), 'err', 3500);
+    }
+  };
+
+  const handleBlockPeer = async () => {
+    if (!activeConv) return;
+    await handleBlockPeerByConv(activeConv);
+  };
+
+  const handleClearConvById = async (targetConv: DirectConversationItem) => {
+    try {
+      await messagesApi.clearConversation(targetConv.id);
+      conversationCacheRef.current.delete(targetConv.id);
+      if (activeConv?.id === targetConv.id) {
+        setMessages([]);
+      }
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === targetConv.id
+            ? { ...c, lastMessageText: '', unreadCount: 0, isMarkedUnread: false }
+            : c
+        )
+      );
+      showToast(tr('Chat cleared.', 'चैट साफ़ हो गई।'), 'ok', 2200);
+      void loadConversations(true);
+    } catch (err) {
+      showToast(extractApiError(err, 'Could not clear chat.'), 'err', 3400);
+    }
+  };
+
+  const handleToggleLockConv = async (targetConv: DirectConversationItem) => {
+    const res = await toggleLockChat(targetConv.id);
+    if (!res.ok) {
+      showToast(tr('Biometric verification cancelled.', 'बायोमेट्रिक सत्यापन रद्द हुआ।'), 'info', 2400);
+      return;
+    }
+    showToast(
+      res.locked
+        ? tr('Chat locked with biometric.', 'चैट लॉक हो गई।')
+        : tr('Chat unlocked.', 'चैट अनलॉक हो गई।'),
+      'ok',
+      2400
+    );
+  };
+
+  const toggleSelectConv = (convId: string) => {
+    triggerLightHaptic();
+    setSelectedConvIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(convId)) next.delete(convId);
+      else next.add(convId);
+      return next;
+    });
+  };
+
+  const enterSelectAll = () => {
+    triggerLightHaptic();
+    setSelectMode(true);
+    setSelectedConvIds(new Set(conversations.map((c) => c.id)));
+  };
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedConvIds(new Set());
+  };
+
+  const runBulkAction = async (
+    action: 'pin' | 'mute' | 'archive' | 'markRead' | 'markUnread' | 'clear' | 'delete'
+  ) => {
+    const ids = Array.from(selectedConvIds);
+    if (ids.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      const selectedConvs = conversations.filter((c) => selectedConvIds.has(c.id));
+      await Promise.all(
+        selectedConvs.map(async (c) => {
+          if (action === 'pin') {
+            await messagesApi.updateConversationPreferences(c.id, { isPinned: !c.isPinned });
+          } else if (action === 'mute') {
+            await messagesApi.updateConversationPreferences(c.id, { isMuted: !c.isMuted });
+          } else if (action === 'archive') {
+            await messagesApi.updateConversationPreferences(c.id, { isArchived: !c.isArchived });
+          } else if (action === 'markRead') {
+            await messagesApi.updateConversationPreferences(c.id, { isMarkedUnread: false });
+          } else if (action === 'markUnread') {
+            await messagesApi.updateConversationPreferences(c.id, { isMarkedUnread: true });
+          } else if (action === 'clear') {
+            await messagesApi.clearConversation(c.id);
+            conversationCacheRef.current.delete(c.id);
+          } else if (action === 'delete') {
+            await messagesApi.deleteConversation(c.id);
+            conversationCacheRef.current.delete(c.id);
+          }
+        })
+      );
+      showToast(
+        tr(`${ids.length} chats updated.`, `${ids.length} चैट अपडेट हुईं।`),
+        'ok',
+        2400
+      );
+      exitSelectMode();
+      void loadConversations(true);
+    } catch (err) {
+      showToast(extractApiError(err, 'Some actions failed.'), 'err', 3400);
+    } finally {
+      setBulkBusy(false);
     }
   };
 
@@ -1710,7 +1932,18 @@ export function MessagesScreenContent() {
   ];
 
   const renderPreviewContent = (conv: DirectConversationItem) => {
+    if (isChatLocked(conv.id)) {
+      return (
+        <View style={styles.previewInlineRow}>
+          <Lock size={12.5} color={colors.muted} />
+          <Text style={[styles.convPreview, { color: colors.muted, fontStyle: 'italic' }]} numberOfLines={1}>
+            {tr('Locked chat', 'लॉक की गई चैट')}
+          </Text>
+        </View>
+      );
+    }
     const isMine = Boolean(conv.lastMessageSenderId && conv.lastMessageSenderId === user.id);
+    const isUnread = conv.unreadCount > 0 || Boolean(conv.isMarkedUnread);
     const t = conv.lastMessageType;
     const raw = (conv.lastMessageText || '').trim();
 
@@ -1746,8 +1979,8 @@ export function MessagesScreenContent() {
         <Text
           style={[
             styles.convPreview,
-            { color: conv.unreadCount > 0 ? colors.text : colors.muted },
-            conv.unreadCount > 0 && { fontWeight: '600' },
+            { color: isUnread ? colors.text : colors.muted },
+            isUnread && { fontWeight: '700' },
           ]}
           numberOfLines={1}
         >
@@ -1764,41 +1997,78 @@ export function MessagesScreenContent() {
       edges={['top']}
     >
       <SwipeTabWrapper currentTab="chat" enabled={!chatOpen}>
-        {/* Top Header */}
-        <View
-          style={[
-            styles.headerBar,
-            { backgroundColor: colors.headerBg },
-          ]}
-        >
-          <Text style={[styles.headerHeading, { color: colors.text }]}>
-            {tr('Chat', 'चैट')}
-          </Text>
-          <View style={{ flexDirection: 'row', gap: 8 }}>
+        {/* Top Header / Multi-Select Header */}
+        {selectMode ? (
+          <View
+            style={[
+              styles.headerBar,
+              { backgroundColor: colors.headerBg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+            ]}
+          >
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <Pressable onPress={exitSelectMode} hitSlop={8}>
+                <X size={21} color={colors.text} />
+              </Pressable>
+              <Text style={[styles.headerHeading, { color: colors.text, fontSize: 18 }]}>
+                {selectedConvIds.size} {tr('selected', 'चुनी गईं')}
+              </Text>
+            </View>
             <Pressable
               onPress={() => {
-                setUserSearch('');
-                setUserResults([]);
-                setDmSearchedQuery('');
-                setNewDmOpen(true);
+                if (selectedConvIds.size === conversations.length) {
+                  setSelectedConvIds(new Set());
+                } else {
+                  setSelectedConvIds(new Set(conversations.map((c) => c.id)));
+                }
               }}
-              style={[styles.iconBtnPrimary, { backgroundColor: colors.brand }]}
-              accessibilityLabel={tr('New Direct Message', 'नई चैट')}
-            >
-              <Plus size={18} color="#FFFFFF" />
-            </Pressable>
-            <Pressable
-              onPress={() => setNewTeamOpen(true)}
               style={[
-                styles.iconBtnNeutral,
-                { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                styles.selectAllPill,
+                { backgroundColor: colors.brandSoft, borderColor: colors.brand },
               ]}
-              accessibilityLabel={tr('Create Team Chat', 'नई टीम चैट बनाएं')}
             >
-              <Users size={17} color={colors.text} />
+              <Text style={[styles.selectAllPillText, { color: colors.brand }]}>
+                {selectedConvIds.size === conversations.length
+                  ? tr('Clear all', 'सभी हटाएं')
+                  : tr('Select all', 'सभी चुनें')}
+              </Text>
             </Pressable>
           </View>
-        </View>
+        ) : (
+          <View
+            style={[
+              styles.headerBar,
+              { backgroundColor: colors.headerBg },
+            ]}
+          >
+            <Text style={[styles.headerHeading, { color: colors.text }]}>
+              {tr('Chat', 'चैट')}
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 8 }}>
+              <Pressable
+                onPress={() => {
+                  setUserSearch('');
+                  setUserResults([]);
+                  setDmSearchedQuery('');
+                  setNewDmOpen(true);
+                }}
+                style={[styles.iconBtnPrimary, { backgroundColor: colors.brand }]}
+                accessibilityLabel={tr('New Direct Message', 'नई चैट')}
+              >
+                <Plus size={18} color="#FFFFFF" />
+              </Pressable>
+              <Pressable
+                onPress={() => setNewTeamOpen(true)}
+                style={[
+                  styles.iconBtnNeutral,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}
+                accessibilityLabel={tr('Create Team Chat', 'नई टीम चैट बनाएं')}
+              >
+                <Users size={17} color={colors.text} />
+              </Pressable>
+            </View>
+          </View>
+        )}
 
         {/* Search Bar */}
         <View
@@ -1921,26 +2191,60 @@ export function MessagesScreenContent() {
             </View>
           ) : (
             conversations.map((conv) => {
-              const title = getConversationTitle(conv);
+              const title = getDisplayName(conv);
               const avatar = getConversationAvatar(conv);
+              const isSelected = selectedConvIds.has(conv.id);
+              const isUnread = conv.unreadCount > 0 || Boolean(conv.isMarkedUnread);
+              const locked = isChatLocked(conv.id);
               const showReqActions =
-                conv.isIncomingRequest || conv.isGroupInvitePending;
+                !selectMode && (conv.isIncomingRequest || conv.isGroupInvitePending);
               return (
                 <View
                   key={conv.id}
                   style={[
                     styles.convCard,
                     {
-                      backgroundColor:
-                        conv.unreadCount > 0 ? colors.brandSoft : colors.surface,
+                      backgroundColor: isSelected
+                        ? colors.brandSoft
+                        : isUnread
+                          ? colors.brandSoft
+                          : colors.surface,
                       borderBottomColor: colors.border,
                     },
                   ]}
                 >
                   <Pressable
-                    onPress={() => void openConversation(conv.id)}
+                    onPress={() => {
+                      if (selectMode) {
+                        toggleSelectConv(conv.id);
+                      } else {
+                        void openConversation(conv.id);
+                      }
+                    }}
+                    onLongPress={() => {
+                      triggerMediumHaptic();
+                      if (selectMode) {
+                        toggleSelectConv(conv.id);
+                      } else {
+                        setLongPressConv(conv);
+                      }
+                    }}
+                    delayLongPress={260}
                     style={styles.convRow}
                   >
+                    {selectMode ? (
+                      <View
+                        style={[
+                          styles.selectCheckCircle,
+                          {
+                            borderColor: isSelected ? colors.brand : colors.muted,
+                            backgroundColor: isSelected ? colors.brand : 'transparent',
+                          },
+                        ]}
+                      >
+                        {isSelected ? <Check size={13} color="#FFFFFF" strokeWidth={3} /> : null}
+                      </View>
+                    ) : null}
                     <View style={styles.avatarWrap}>
                       <TeamAvatar name={title} logoUrl={avatar} size={50} />
                       {conv.conversationType !== 'group' && conv.peer?.isOnline ? (
@@ -1964,8 +2268,7 @@ export function MessagesScreenContent() {
                           style={[
                             styles.convTime,
                             {
-                              color:
-                                conv.unreadCount > 0 ? colors.brand : colors.muted,
+                              color: isUnread ? colors.brand : colors.muted,
                             },
                           ]}
                         >
@@ -1975,6 +2278,7 @@ export function MessagesScreenContent() {
                       <View style={styles.convBottomLine}>
                         {renderPreviewContent(conv)}
                         <View style={styles.convBadges}>
+                          {locked ? <Lock size={12} color={colors.muted} /> : null}
                           {conv.isPinned ? <Pin size={12} color={colors.muted} /> : null}
                           {conv.isMuted ? <VolumeX size={12} color={colors.muted} /> : null}
                           {conv.unreadCount > 0 ? (
@@ -1988,6 +2292,13 @@ export function MessagesScreenContent() {
                                 {conv.unreadCount > 99 ? '99+' : conv.unreadCount}
                               </Text>
                             </View>
+                          ) : conv.isMarkedUnread ? (
+                            <View
+                              style={[
+                                styles.markedUnreadDot,
+                                { backgroundColor: colors.brand },
+                              ]}
+                            />
                           ) : null}
                         </View>
                       </View>
@@ -2026,6 +2337,83 @@ export function MessagesScreenContent() {
             })
           )}
         </ScrollView>
+
+        {/* Multi-Select Bulk Action Bar */}
+        {selectMode && selectedConvIds.size > 0 ? (
+          <View
+            style={[
+              styles.bulkBar,
+              {
+                backgroundColor: colors.headerBg,
+                borderTopColor: colors.border,
+              },
+            ]}
+          >
+            <Pressable
+              disabled={bulkBusy}
+              onPress={() => void runBulkAction('pin')}
+              style={styles.bulkActionBtn}
+            >
+              <Pin size={18} color={colors.text} />
+              <Text style={[styles.bulkActionText, { color: colors.text }]}>
+                {tr('Pin', 'पिन')}
+              </Text>
+            </Pressable>
+            <Pressable
+              disabled={bulkBusy}
+              onPress={() => void runBulkAction('mute')}
+              style={styles.bulkActionBtn}
+            >
+              <VolumeX size={18} color={colors.text} />
+              <Text style={[styles.bulkActionText, { color: colors.text }]}>
+                {tr('Mute', 'म्यूट')}
+              </Text>
+            </Pressable>
+            <Pressable
+              disabled={bulkBusy}
+              onPress={() => void runBulkAction('archive')}
+              style={styles.bulkActionBtn}
+            >
+              <Archive size={18} color={colors.text} />
+              <Text style={[styles.bulkActionText, { color: colors.text }]}>
+                {tr('Archive', 'आर्काइव')}
+              </Text>
+            </Pressable>
+            <Pressable
+              disabled={bulkBusy}
+              onPress={() => void runBulkAction('markRead')}
+              style={styles.bulkActionBtn}
+            >
+              <Mail size={18} color={colors.text} />
+              <Text style={[styles.bulkActionText, { color: colors.text }]}>
+                {tr('Read', 'पढ़ा')}
+              </Text>
+            </Pressable>
+            <Pressable
+              disabled={bulkBusy}
+              onPress={() =>
+                setConfirmState({
+                  title: tr('Delete selected chats?', 'चुनी गई चैट हटाएं?'),
+                  message: tr(
+                    `Delete ${selectedConvIds.size} selected chats from your list?`,
+                    `अपनी सूची से ${selectedConvIds.size} चुनी गई चैट हटाएं?`
+                  ),
+                  confirmLabel: tr('Delete', 'हटाएं'),
+                  onConfirm: () => {
+                    setConfirmState(null);
+                    void runBulkAction('delete');
+                  },
+                })
+              }
+              style={styles.bulkActionBtn}
+            >
+              <Trash2 size={18} color="#DC2626" />
+              <Text style={[styles.bulkActionText, { color: '#DC2626' }]}>
+                {tr('Delete', 'हटाएं')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
       </SwipeTabWrapper>
 
       {/* ───────── Active Chat Modal (MaidanLive Sporty Style) ───────── */}
@@ -2071,7 +2459,7 @@ export function MessagesScreenContent() {
                   style={styles.chatHeaderIdentity}
                 >
                   <TeamAvatar
-                    name={getConversationTitle(activeConv)}
+                    name={getDisplayName(activeConv)}
                     logoUrl={getConversationAvatar(activeConv)}
                     size={38}
                   />
@@ -2080,7 +2468,7 @@ export function MessagesScreenContent() {
                       style={[styles.chatHeaderTitle, { color: colors.text }]}
                       numberOfLines={1}
                     >
-                      {getConversationTitle(activeConv)}
+                      {getDisplayName(activeConv)}
                     </Text>
                     <Text
                       style={[
@@ -2131,12 +2519,12 @@ export function MessagesScreenContent() {
               >
                 <Search size={15} color={colors.muted} />
                 <TextInput
+                  ref={inChatSearchInputRef}
                   value={inChatQuery}
                   onChangeText={setInChatQuery}
                   placeholder={tr('Search in chat...', 'चैट में खोजें...')}
                   placeholderTextColor={colors.muted}
                   style={[styles.searchInput, { color: colors.text }]}
-                  autoFocus
                 />
                 <Pressable onPress={() => { setInChatSearchOpen(false); setInChatQuery(''); }}>
                   <X size={17} color={colors.muted} />
@@ -2944,6 +3332,44 @@ export function MessagesScreenContent() {
               </Text>
             </Pressable>
             <Pressable
+              onPress={() => {
+                setChatMenuOpen(false);
+                if (activeConv) setShortcutTargetConv(activeConv);
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Zap size={16} color={colors.brand} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {tr('Add chat Shortcut', 'चैट शॉर्टकट जोड़ें')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setChatMenuOpen(false);
+                if (activeConv) setNicknameTargetConv(activeConv);
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Tag size={16} color={colors.brand} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {tr('Nickname', 'निकनेम')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setChatMenuOpen(false);
+                if (activeConv) void handleToggleLockConv(activeConv);
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Lock size={16} color={colors.brand} />
+              <Text style={[styles.menuRowBtnText, { color: colors.text }]}>
+                {activeConv && isChatLocked(activeConv.id)
+                  ? tr('Unlock Chat', 'चैट अनलॉक करें')
+                  : tr('Lock Chat', 'चैट लॉक करें')}
+              </Text>
+            </Pressable>
+            <Pressable
               onPress={() => void handleTogglePref('isArchived')}
               style={styles.menuRowBtn}
             >
@@ -2952,6 +3378,31 @@ export function MessagesScreenContent() {
                 {activeConv?.isArchived
                   ? tr('Unarchive Chat', 'अनआर्काइव करें')
                   : tr('Archive Chat', 'आर्काइव करें')}
+              </Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                setChatMenuOpen(false);
+                if (activeConv) {
+                  setConfirmState({
+                    title: tr('Clear chat?', 'चैट साफ़ करें?'),
+                    message: tr(
+                      'All messages in this chat will be cleared from your view.',
+                      'इस चैट के सभी मैसेज आपकी स्क्रीन से हट जाएंगे।'
+                    ),
+                    confirmLabel: tr('Clear', 'साफ़ करें'),
+                    onConfirm: () => {
+                      setConfirmState(null);
+                      void handleClearConvById(activeConv);
+                    },
+                  });
+                }
+              }}
+              style={styles.menuRowBtn}
+            >
+              <Eraser size={16} color="#DC2626" />
+              <Text style={[styles.menuRowBtnText, { color: '#DC2626' }]}>
+                {tr('Clear Chat', 'चैट साफ़ करें')}
               </Text>
             </Pressable>
             {activeConv?.conversationType === 'group' ? (
@@ -2979,9 +3430,11 @@ export function MessagesScreenContent() {
                   onPress={() => void handleBlockPeer()}
                   style={styles.menuRowBtn}
                 >
-                  <Ban size={16} color="#DC2626" />
-                  <Text style={[styles.menuRowBtnText, { color: '#DC2626' }]}>
-                    {tr('Block User', 'यूज़र ब्लॉक करें')}
+                  <Ban size={16} color={isPeerBlocked(activeConv.peer?.id) ? colors.emerald : '#DC2626'} />
+                  <Text style={[styles.menuRowBtnText, { color: isPeerBlocked(activeConv.peer?.id) ? colors.emerald : '#DC2626' }]}>
+                    {isPeerBlocked(activeConv.peer?.id)
+                      ? tr('Unblock User', 'यूज़र अनब्लॉक करें')
+                      : tr('Block User', 'यूज़र ब्लॉक करें')}
                   </Text>
                 </Pressable>
               </>
@@ -3290,7 +3743,10 @@ export function MessagesScreenContent() {
 
       <MuteDurationModal
         visible={muteModalOpen}
-        onClose={() => setMuteModalOpen(false)}
+        onClose={() => {
+          setMuteModalOpen(false);
+          setMuteTargetConv(null);
+        }}
         onSelect={(dur) => {
           void handleTogglePref('isMuted', dur);
         }}
@@ -3305,6 +3761,175 @@ export function MessagesScreenContent() {
         onForwarded={() => {
           void loadConversations(true);
         }}
+      />
+
+      {/* Instagram-style Chat List Long-Press Sheet */}
+      <ChatLongPressSheet
+        visible={Boolean(longPressConv)}
+        conversation={longPressConv}
+        displayName={longPressConv ? getDisplayName(longPressConv) : ''}
+        nickname={longPressConv ? getNickname(longPressConv.id) : ''}
+        isLocked={longPressConv ? isChatLocked(longPressConv.id) : false}
+        isBlocked={longPressConv ? isPeerBlocked(longPressConv.peer?.id) : false}
+        shortcut={longPressConv ? getShortcutForConversation(longPressConv.id) : undefined}
+        onClose={() => setLongPressConv(null)}
+        onAddShortcut={() => {
+          if (longPressConv) setShortcutTargetConv(longPressConv);
+        }}
+        onToggleMarkUnread={() => {
+          if (longPressConv) void handleToggleConvPref(longPressConv, 'isMarkedUnread');
+        }}
+        onSelectAll={enterSelectAll}
+        onToggleLock={() => {
+          if (longPressConv) void handleToggleLockConv(longPressConv);
+        }}
+        onClearChat={() => {
+          if (!longPressConv) return;
+          const target = longPressConv;
+          setConfirmState({
+            title: tr('Clear chat?', 'चैट साफ़ करें?'),
+            message: tr(
+              `Clear all messages with ${getDisplayName(target)}?`,
+              `${getDisplayName(target)} के साथ सभी मैसेज साफ़ करें?`
+            ),
+            confirmLabel: tr('Clear', 'साफ़ करें'),
+            onConfirm: () => {
+              setConfirmState(null);
+              void handleClearConvById(target);
+            },
+          });
+        }}
+        onToggleBlock={() => {
+          if (!longPressConv?.peer?.id) return;
+          const target = longPressConv;
+          const currentlyBlocked = isPeerBlocked(target.peer?.id);
+          setConfirmState({
+            title: currentlyBlocked
+              ? tr('Unblock user?', 'यूज़र अनब्लॉक करें?')
+              : tr('Block user?', 'यूज़र ब्लॉक करें?'),
+            message: currentlyBlocked
+              ? tr(
+                  `Allow ${getDisplayName(target)} to message you again?`,
+                  `क्या ${getDisplayName(target)} आपको दोबारा मैसेज भेज सकते हैं?`
+                )
+              : tr(
+                  `${getDisplayName(target)} will not be able to send you messages.`,
+                  `${getDisplayName(target)} आपको मैसेज नहीं भेज पाएंगे।`
+                ),
+            confirmLabel: currentlyBlocked ? tr('Unblock', 'अनब्लॉक') : tr('Block', 'ब्लॉक'),
+            onConfirm: () => {
+              setConfirmState(null);
+              void handleBlockPeerByConv(target);
+            },
+          });
+        }}
+        onTogglePin={() => {
+          if (longPressConv) void handleToggleConvPref(longPressConv, 'isPinned');
+        }}
+        onToggleMute={() => {
+          if (longPressConv) void handleToggleConvPref(longPressConv, 'isMuted');
+        }}
+        onToggleArchive={() => {
+          if (longPressConv) void handleToggleConvPref(longPressConv, 'isArchived');
+        }}
+        onEditNickname={() => {
+          if (longPressConv) setNicknameTargetConv(longPressConv);
+        }}
+      />
+
+      {/* Add Shortcut Modal (In App / Home Screen / Both) */}
+      <AddShortcutModal
+        visible={Boolean(shortcutTargetConv)}
+        conversation={shortcutTargetConv}
+        displayName={shortcutTargetConv ? getDisplayName(shortcutTargetConv) : ''}
+        existingShortcut={
+          shortcutTargetConv ? getShortcutForConversation(shortcutTargetConv.id) : undefined
+        }
+        inAppShortcuts={inAppShortcuts}
+        onClose={() => setShortcutTargetConv(null)}
+        onSelectScope={(scope, replaceConversationId) => {
+          if (!shortcutTargetConv) return;
+          const target = shortcutTargetConv;
+          void addOrUpdateShortcut(target, scope, replaceConversationId).then(async (res) => {
+            if (!res.ok) {
+              showToast(
+                tr('Max 5 in-app shortcuts allowed.', 'अधिकतम 5 इन-ऐप शॉर्टकट रख सकते हैं।'),
+                'info',
+                2600
+              );
+              return;
+            }
+            setShortcutTargetConv(null);
+            if (scope === 'home_screen' || scope === 'both') {
+              const hs = await setupHomeScreenShortcut(target);
+              if (!hs.shared && Platform.OS === 'web') {
+                showToast(
+                  tr('Home screen shortcut link ready.', 'होम स्क्रीन शॉर्टकट लिंक तैयार है।'),
+                  'ok',
+                  2600
+                );
+              }
+            }
+            if (scope === 'in_app' || scope === 'both') {
+              showToast(
+                tr(
+                  'Shortcut added! Tap & hold the Chat button below.',
+                  'शॉर्टकट जुड़ गया! नीचे चैट बटन को टैप & होल्ड करें।'
+                ),
+                'ok',
+                3000
+              );
+            } else {
+              showToast(tr('Shortcut link created.', 'शॉर्टकट लिंक बन गया।'), 'ok', 2500);
+            }
+          });
+        }}
+        onRemoveShortcut={() => {
+          if (!shortcutTargetConv) return;
+          const targetId = shortcutTargetConv.id;
+          setShortcutTargetConv(null);
+          void removeShortcut(targetId).then(() => {
+            showToast(tr('Shortcut removed.', 'शॉर्टकट हटा दिया गया।'), 'ok', 2200);
+          });
+        }}
+      />
+
+      {/* Viewer-only Nickname Modal (Set / Edit / Remove) */}
+      <ChatNicknameModal
+        visible={Boolean(nicknameTargetConv)}
+        originalName={nicknameTargetConv ? getConversationTitle(nicknameTargetConv) : ''}
+        currentNickname={nicknameTargetConv ? getNickname(nicknameTargetConv.id) : ''}
+        onClose={() => setNicknameTargetConv(null)}
+        onSave={(nick) => {
+          if (!nicknameTargetConv) return;
+          const targetId = nicknameTargetConv.id;
+          setNicknameTargetConv(null);
+          void setNickname(targetId, nick).then(() => {
+            showToast(
+              tr('Nickname saved (visible only to you).', 'निकनेम सेव हुआ (सिर्फ आपको दिखेगा)।'),
+              'ok',
+              2600
+            );
+          });
+        }}
+        onRemove={() => {
+          if (!nicknameTargetConv) return;
+          const targetId = nicknameTargetConv.id;
+          setNicknameTargetConv(null);
+          void removeNickname(targetId).then(() => {
+            showToast(tr('Nickname removed.', 'निकनेम हटा दिया गया।'), 'ok', 2400);
+          });
+        }}
+      />
+
+      {/* Reusable Confirm Modal */}
+      <ChatConfirmModal
+        visible={Boolean(confirmState)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        confirmLabel={confirmState?.confirmLabel || tr('Confirm', 'पुष्टि करें')}
+        onCancel={() => setConfirmState(null)}
+        onConfirm={() => confirmState?.onConfirm()}
       />
     </SafeAreaView>
   );
@@ -4050,6 +4675,48 @@ const styles = StyleSheet.create({
   },
   quickReplyText: {
     fontSize: 12.5,
+    fontWeight: '700',
+  },
+  selectAllPill: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  selectAllPillText: {
+    fontSize: 12.5,
+    fontWeight: '800',
+  },
+  selectCheckCircle: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  markedUnreadDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+  },
+  bulkBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-around',
+    paddingVertical: 10,
+    paddingHorizontal: 8,
+    borderTopWidth: 1,
+  },
+  bulkActionBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  bulkActionText: {
+    fontSize: 11,
     fontWeight: '700',
   },
 });

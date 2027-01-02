@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  Keyboard,
   NativeScrollEvent,
   NativeSyntheticEvent,
   StyleSheet,
@@ -99,6 +100,15 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
     });
   }, [activeIdx, hasChatLaunch]);
 
+  // Dismiss any lingering keyboard when switching primary tabs so off-screen inputs never pop on Home
+  const prevActiveIdxRef = useRef(activeIdx);
+  useEffect(() => {
+    if (prevActiveIdxRef.current !== activeIdx) {
+      prevActiveIdxRef.current = activeIdx;
+      Keyboard.dismiss();
+    }
+  }, [activeIdx]);
+
   /* ══════════════════════════════════════════════════════════════
    * Pathname → active tab sync (with back-button preservation)
    *
@@ -184,6 +194,7 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
       const clamped = Math.max(0, Math.min(PRIMARY_TABS.length - 1, nextIdx));
       p.scrollX.setValue(clamped * pageWidth);
       if (clamped !== p.activeIndex) {
+        Keyboard.dismiss();
         p.setActiveIndexSilent(clamped);
       }
     },
@@ -203,6 +214,7 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
       const nextIdx = Math.round(offsetX / pageWidth);
       const clamped = Math.max(0, Math.min(PRIMARY_TABS.length - 1, nextIdx));
       if (clamped !== p.activeIndex) {
+        Keyboard.dismiss();
         p.setActiveIndexSilent(clamped);
       }
     },

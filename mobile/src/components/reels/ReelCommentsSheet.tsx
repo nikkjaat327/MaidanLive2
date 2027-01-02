@@ -221,7 +221,9 @@ export function ReelCommentsSheet({
       curr.replace(/(^|\s)@([a-zA-Z0-9._]{1,24})$/, `$1@${handle} `),
     );
     setMentionSuggestions([]);
-    inputRef.current?.focus();
+    if (reel) {
+      inputRef.current?.focus();
+    }
   };
 
   const handleStartReply = (target: ReelCommentItem) => {
@@ -234,7 +236,9 @@ export function ReelCommentsSheet({
     if (mentionHandle && !draft.startsWith(mentionHandle)) {
       setDraft(mentionHandle);
     }
-    setTimeout(() => inputRef.current?.focus(), 60);
+    if (reel) {
+      setTimeout(() => inputRef.current?.focus(), 60);
+    }
   };
 
   const handleToggleCommentLike = useCallback(

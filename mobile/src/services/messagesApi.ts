@@ -93,6 +93,7 @@ export interface DirectConversationItem {
   isMuted?: boolean;
   isPinned?: boolean;
   isArchived?: boolean;
+  isMarkedUnread?: boolean;
 }
 
 export interface DirectMessageItem {
@@ -299,6 +300,7 @@ export const messagesApi = {
       muteDuration?: '8h' | '1w' | 'always';
       isPinned?: boolean;
       isArchived?: boolean;
+      isMarkedUnread?: boolean;
     }
   ): Promise<void> {
     await customerApi.patch(

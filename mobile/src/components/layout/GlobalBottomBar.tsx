@@ -1,5 +1,13 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Animated,
+  PanResponder,
+  Pressable,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
 import { router, usePathname } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -33,7 +41,12 @@ import {
   isFormRoute,
   navigateToForm,
 } from "../../utils/formManager";
-import { triggerLightHaptic } from "../../utils/haptics";
+import { triggerLightHaptic, triggerMediumHaptic } from "../../utils/haptics";
+import { useChatShortcuts } from "../../context/ChatShortcutsContext";
+import {
+  computeRadialArcPoints,
+  findHoveredShortcutIndex,
+} from "../chat/ChatRadialShortcutsOverlay";
 
 const HIDDEN_PREFIXES = ["/login", "/register"];
 
@@ -57,6 +70,16 @@ export function GlobalBottomBar() {
   const pager = usePrimaryPager();
   const queryClient = useQueryClient();
 
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
+  const {
+    inAppShortcuts,
+    coachmarkActive,
+    setRadialState,
+    setChatButtonRect,
+    dismissCoachmark,
+    registerShortcutOpener,
+  } = useChatShortcuts();
+
   const [createOpen, setCreateOpen] = useState(false);
   const [reelModalOpen, setReelModalOpen] = useState(false);
   const [reelMode, setReelMode] = useState<"video" | "drill">("video");
@@ -70,6 +93,69 @@ export function GlobalBottomBar() {
   >("default");
   const [unreadDmCount, setUnreadDmCount] = useState(0);
   const [barRowWidth, setBarRowWidth] = useState(0);
+
+  // Chat button measurement & continuous tap-and-hold PanResponder refs
+  const chatTabRef = useRef<View | null>(null);
+  const chatRectRef = useRef<{ x: number; y: number; width: number; height: number } | null>(null);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const radialActiveRef = useRef(false);
+  const hoveredIdxRef = useRef<number | null>(null);
+  const shortcutsRef = useRef(inAppShortcuts);
+  shortcutsRef.current = inAppShortcuts;
+  const screenSizeRef = useRef({ width: screenWidth, height: screenHeight });
+  screenSizeRef.current = { width: screenWidth, height: screenHeight };
+  const coachmarkActiveRef = useRef(coachmarkActive);
+  coachmarkActiveRef.current = coachmarkActive;
+  const barHidden = isBarHidden(pathname) || Boolean(pager?.isReelsFullscreen);
+
+  const measureChatButton = useCallback(() => {
+    const node = chatTabRef.current;
+    if (!node || typeof node.measureInWindow !== "function") return;
+    node.measureInWindow((x, y, width, height) => {
+      if (width > 0 && height > 0) {
+        const rect = { x, y, width, height };
+        chatRectRef.current = rect;
+        setChatButtonRect(rect);
+      }
+    });
+  }, [setChatButtonRect]);
+
+  const openShortcutChat = useCallback(
+    (conversationId: string) => {
+      setCreateOpen(false);
+      closeActiveModalForm();
+      if (pager) {
+        pager.openChatThread({ conversationId });
+        if (!pager.isPagerVisible) {
+          router.replace(PRIMARY_TAB_ROUTES.chat as never);
+        }
+      } else {
+        router.push({
+          pathname: "/messages",
+          params: { conversationId },
+        } as never);
+      }
+    },
+    [pager],
+  );
+  const openShortcutChatRef = useRef(openShortcutChat);
+  openShortcutChatRef.current = openShortcutChat;
+
+  useEffect(() => {
+    registerShortcutOpener(openShortcutChat);
+  }, [registerShortcutOpener, openShortcutChat]);
+
+  useEffect(() => {
+    if (barHidden) return;
+    const t = setTimeout(measureChatButton, 80);
+    return () => clearTimeout(t);
+  }, [barHidden, barRowWidth, screenWidth, screenHeight, coachmarkActive, measureChatButton]);
+
+  useEffect(() => {
+    return () => {
+      if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+    };
+  }, []);
 
   // FAB pulse animation for the + button
   const fabPulse = useRef(new Animated.Value(1)).current;
@@ -103,7 +189,88 @@ export function GlobalBottomBar() {
     };
   }, [user, loadUnread]);
 
-  if (isBarHidden(pathname) || pager?.isReelsFullscreen) {
+  const navigateChatTabRef = useRef<() => void>(() => {});
+
+  const chatPanResponder = useMemo(
+    () =>
+      PanResponder.create({
+        onStartShouldSetPanResponder: () => true,
+        onMoveShouldSetPanResponder: () => radialActiveRef.current,
+        onPanResponderTerminationRequest: () => !radialActiveRef.current,
+        onPanResponderGrant: () => {
+          radialActiveRef.current = false;
+          hoveredIdxRef.current = null;
+          measureChatButton();
+          if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+          holdTimerRef.current = setTimeout(() => {
+            radialActiveRef.current = true;
+            triggerMediumHaptic();
+            if (coachmarkActiveRef.current) {
+              void dismissCoachmark();
+            }
+            const rect = chatRectRef.current;
+            if (rect) {
+              setRadialState({
+                visible: true,
+                buttonRect: rect,
+                hoveredIndex: null,
+              });
+            }
+          }, 230);
+        },
+        onPanResponderMove: (_evt, gs) => {
+          if (!radialActiveRef.current || !chatRectRef.current) return;
+          const pts = computeRadialArcPoints(
+            shortcutsRef.current.length,
+            chatRectRef.current,
+            screenSizeRef.current.width,
+            screenSizeRef.current.height,
+          );
+          const idx = findHoveredShortcutIndex(gs.moveX, gs.moveY, pts);
+          if (idx !== hoveredIdxRef.current) {
+            hoveredIdxRef.current = idx;
+            if (idx !== null) triggerLightHaptic();
+            setRadialState((curr) =>
+              curr.visible ? { ...curr, hoveredIndex: idx } : curr,
+            );
+          }
+        },
+        onPanResponderRelease: () => {
+          if (holdTimerRef.current) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+          }
+          if (!radialActiveRef.current) {
+            navigateChatTabRef.current();
+            return;
+          }
+          const pickedIdx = hoveredIdxRef.current;
+          const picked =
+            pickedIdx !== null ? shortcutsRef.current[pickedIdx] : undefined;
+          radialActiveRef.current = false;
+          hoveredIdxRef.current = null;
+          setRadialState({ visible: false, buttonRect: null, hoveredIndex: null });
+          if (picked) {
+            triggerLightHaptic();
+            openShortcutChatRef.current(picked.conversationId);
+          }
+        },
+        onPanResponderTerminate: () => {
+          if (holdTimerRef.current) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+          }
+          if (radialActiveRef.current) {
+            radialActiveRef.current = false;
+            hoveredIdxRef.current = null;
+            setRadialState({ visible: false, buttonRect: null, hoveredIndex: null });
+          }
+        },
+      }),
+    [dismissCoachmark, measureChatButton, setRadialState],
+  );
+
+  if (barHidden) {
     return null;
   }
 
@@ -217,6 +384,7 @@ export function GlobalBottomBar() {
     }
     router.replace(PRIMARY_TAB_ROUTES[target] as never);
   };
+  navigateChatTabRef.current = () => navigateTab("chat");
 
   const openCreate = () => {
     triggerLightHaptic();
@@ -391,13 +559,61 @@ export function GlobalBottomBar() {
             </Animated.View>
           </View>
 
-          {renderTab({
-            key: "chat",
-            label: tr("Chat", "चैट"),
-            active: chatActive,
-            Icon: MessageCircle,
-            badge: unreadDmCount,
-          })}
+          <View
+            ref={chatTabRef}
+            collapsable={false}
+            onLayout={measureChatButton}
+            {...chatPanResponder.panHandlers}
+            style={styles.tabItem}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: chatActive }}
+            accessibilityLabel={tr("Chat", "चैट")}
+            accessibilityHint={tr(
+              "Tap and hold for quick chat shortcuts",
+              "त्वरित चैट शॉर्टकट के लिए टैप और होल्ड करें",
+            )}
+          >
+            {!pagerActive && chatActive ? (
+              <View
+                style={[styles.activeTopPill, { backgroundColor: colors.brand }]}
+              />
+            ) : null}
+            <View style={[styles.iconWrap, chatActive && styles.iconWrapActive]}>
+              <MessageCircle
+                size={22}
+                color={chatActive ? colors.brand : inactiveColor}
+                fill="transparent"
+                strokeWidth={chatActive ? 2.4 : 1.9}
+              />
+              {unreadDmCount > 0 ? (
+                <View
+                  style={[
+                    styles.badge,
+                    {
+                      backgroundColor: colors.brand,
+                      borderColor: colors.navBg,
+                    },
+                  ]}
+                >
+                  <Text style={styles.badgeText}>
+                    {unreadDmCount > 99 ? "99+" : unreadDmCount}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+            <Text
+              style={[
+                styles.tabLabel,
+                {
+                  color: chatActive ? colors.brand : inactiveColor,
+                  fontWeight: chatActive ? "700" : "600",
+                },
+              ]}
+              numberOfLines={1}
+            >
+              {tr("Chat", "चैट")}
+            </Text>
+          </View>
 
           {renderTab({
             key: "skills",
