@@ -95,10 +95,21 @@ export function HeroMatchCard({
 }) {
   const { COLORS } = useThemedColors();
   const styles = useScreenStyles();
-  const thumb = resolveStreamThumbnailUrl(stream, stream.status === "ENDED");
+  const isHighlight = stream.status !== "LIVE";
+  const thumb = resolveStreamThumbnailUrl(stream, isHighlight);
   const score = getHeroScoreParts(stream);
   const isLive = stream.status === "LIVE";
-  const sportName = stream.gameName || stream.score?.sportType || "Match";
+  const sportName = stream.gameName || stream.score?.sportType || "";
+  const displayTitle =
+    stream.matchTitle ||
+    `${stream.teamAName || "Team A"} vs ${stream.teamBName || "Team B"}`;
+  const showViewers =
+    isLive &&
+    typeof stream.activeViewers === "number" &&
+    stream.activeViewers > 0 &&
+    stream.viewerCountVisibility === "public";
+  const highlightViews =
+    (stream as any).replayViewsCount ?? (stream as any).totalViewsCount ?? 0;
 
   return (
     <Pressable
@@ -125,94 +136,102 @@ export function HeroMatchCard({
       ) : null}
       <View style={styles.heroScrim} />
 
+      {/* Top Row: badge + viewer count + sport */}
       <View style={styles.heroTopRow}>
-        <View
-          style={[
-            styles.statusBadge,
-            isLive ? styles.liveBadge : styles.endedBadge,
-          ]}
-        >
-          {isLive ? (
-            <View style={styles.liveDot} />
-          ) : (
-            <Play size={10} color={COLORS.white} fill={COLORS.white} />
-          )}
-          <Text style={styles.statusBadgeText}>
-            {isLive
-              ? "LIVE"
-              : stream.status === "UPCOMING"
-              ? "UPCOMING"
-              : "REPLAY"}
-          </Text>
-        </View>
-        {typeof stream.activeViewers === "number" &&
-        stream.activeViewers > 0 &&
-        isLive ? (
-          <View style={styles.viewerBadge}>
-            <Eye size={12} color={COLORS.textPrimary} />
-            <Text style={styles.viewerBadgeText}>
-              {formatCompactCount(stream.activeViewers)}
+        <View style={styles.heroTopLeft}>
+          <View
+            style={[
+              styles.statusBadge,
+              isLive ? styles.liveBadge : styles.highlightBadge,
+            ]}
+          >
+            {isLive ? (
+              <View style={styles.liveDot} />
+            ) : (
+              <Play size={10} color={COLORS.white} fill={COLORS.white} />
+            )}
+            <Text style={styles.statusBadgeText}>
+              {isLive
+                ? "LIVE"
+                : stream.status === "UPCOMING"
+                ? "UPCOMING"
+                : "HIGHLIGHT"}
             </Text>
           </View>
+          {showViewers || (isHighlight && highlightViews > 0) ? (
+            <View style={styles.viewerBadge}>
+              <Eye size={11} color={COLORS.textPrimary} />
+              <Text style={styles.viewerBadgeText}>
+                {formatCompactCount(
+                  showViewers ? stream.activeViewers : highlightViews,
+                )}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+        {sportName ? (
+          <Text style={styles.heroSportTag} numberOfLines={1}>
+            {sportName.toUpperCase()}
+          </Text>
         ) : null}
       </View>
 
-      <View style={styles.heroBody}>
-        <Text style={styles.heroMeta} numberOfLines={1}>
-          {stream.tournamentName
-            ? `${stream.tournamentName} · ${sportName}`
-            : sportName}
-        </Text>
+      {/* Middle Row: tournament/title + circular play button */}
+      <View style={styles.heroMiddleRow}>
+        <View style={styles.heroTitleCol}>
+          <Text style={styles.heroTournament} numberOfLines={1}>
+            {stream.tournamentName || sportName || "MaidanLive"}
+          </Text>
+          <Text style={styles.heroMatchTitle} numberOfLines={1}>
+            {displayTitle}
+          </Text>
+        </View>
+        <View style={styles.heroPlayCircle}>
+          <Play size={18} color="#FFFFFF" fill="#FFFFFF" />
+        </View>
+      </View>
 
-        <View style={styles.heroScoreBlock}>
-          <View style={styles.heroTeamRow}>
-            <View style={styles.heroTeamIdentity}>
-              <TeamAvatar
-                name={stream.teamAName}
-                logoUrl={stream.teamALogo}
-                size={30}
-              />
-              <Text style={styles.heroTeamName} numberOfLines={1}>
-                {stream.teamAName}
-              </Text>
-            </View>
-            <View style={styles.heroScoreRight}>
-              <Text style={styles.heroScore}>{score.teamAText}</Text>
+      {/* Bottom Scoreboard Strip */}
+      <View style={styles.heroScoreStrip}>
+        <View style={styles.heroStripTeamLeft}>
+          <TeamAvatar
+            name={stream.teamAName || "Team A"}
+            logoUrl={stream.teamALogo}
+            size={28}
+          />
+          <View style={styles.heroStripTextLeft}>
+            <Text style={styles.heroStripName} numberOfLines={1}>
+              {stream.teamAName || "Team A"}
+            </Text>
+            <Text style={styles.heroStripScore} numberOfLines={1}>
+              {score.teamAText}
               {score.teamASub ? (
-                <Text style={styles.heroScoreSub}>{score.teamASub}</Text>
+                <Text style={styles.heroStripSub}> {score.teamASub}</Text>
               ) : null}
-            </View>
-          </View>
-
-          <View style={styles.heroTeamRow}>
-            <View style={styles.heroTeamIdentity}>
-              <TeamAvatar
-                name={stream.teamBName}
-                logoUrl={stream.teamBLogo}
-                size={30}
-              />
-              <Text style={styles.heroTeamName} numberOfLines={1}>
-                {stream.teamBName}
-              </Text>
-            </View>
-            <View style={styles.heroScoreRight}>
-              <Text style={styles.heroScore}>{score.teamBText}</Text>
-              {score.teamBSub ? (
-                <Text style={styles.heroScoreSub}>{score.teamBSub}</Text>
-              ) : null}
-            </View>
+            </Text>
           </View>
         </View>
 
-        {stream.score?.finalSummary ||
-        stream.score?.matchStatus ||
-        stream.location ? (
-          <Text style={styles.heroFooter} numberOfLines={1}>
-            {stream.score?.finalSummary ||
-              stream.score?.matchStatus ||
-              stream.location}
-          </Text>
-        ) : null}
+        <View style={styles.heroStripDivider} />
+
+        <View style={styles.heroStripTeamRight}>
+          <View style={styles.heroStripTextRight}>
+            <Text style={styles.heroStripNameRight} numberOfLines={1}>
+              {stream.teamBName || "Team B"}
+            </Text>
+            <Text style={styles.heroStripScoreRight} numberOfLines={1}>
+              {score.teamBText}
+              {score.teamBSub ? (
+                <Text style={styles.heroStripSub}> {score.teamBSub}</Text>
+              ) : null}
+            </Text>
+          </View>
+          <TeamAvatar
+            name={stream.teamBName || "Team B"}
+            logoUrl={stream.teamBLogo}
+            size={28}
+          />
+        </View>
       </View>
     </Pressable>
   );
@@ -692,14 +711,14 @@ const createStyles = (COLORS: LegacyThemedColors) =>
 
     /* Hero card */
     heroCard: {
-      height: 218,
+      height: 236,
       borderRadius: 20,
       overflow: "hidden",
-      backgroundColor: COLORS.surfaceElevated,
+      backgroundColor: "#0B101B",
       borderWidth: 1,
-      borderColor: COLORS.borderStrong,
+      borderColor: "rgba(255,255,255,0.12)",
       justifyContent: "space-between",
-      padding: 16,
+      padding: 15,
     },
     heroScrim: {
       position: "absolute",
@@ -707,20 +726,32 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       right: 0,
       bottom: 0,
       left: 0,
-      backgroundColor: "rgba(7,13,26,0.72)",
+      backgroundColor: "rgba(8,12,22,0.58)",
     },
     heroTopRow: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
+      gap: 8,
+    },
+    heroTopLeft: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 7,
+    },
+    heroSportTag: {
+      color: "rgba(226,232,240,0.92)",
+      fontSize: 10.5,
+      fontWeight: "700",
+      letterSpacing: 0.7,
     },
     statusBadge: {
       flexDirection: "row",
       alignItems: "center",
       gap: 5,
-      paddingHorizontal: 9,
-      paddingVertical: 5,
-      borderRadius: 7,
+      paddingHorizontal: 8,
+      paddingVertical: 4,
+      borderRadius: 6,
     },
     liveBadge: {
       backgroundColor: COLORS.live,
@@ -729,6 +760,9 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       shadowRadius: 6,
       shadowOffset: { width: 0, height: 2 },
       elevation: 3,
+    },
+    highlightBadge: {
+      backgroundColor: "#FF6B00",
     },
     endedBadge: {
       backgroundColor: "rgba(15,23,42,0.82)",
@@ -753,10 +787,10 @@ const createStyles = (COLORS: LegacyThemedColors) =>
     viewerBadge: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 5,
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 7,
+      gap: 4,
+      paddingHorizontal: 7,
+      paddingVertical: 3.5,
+      borderRadius: 6,
       backgroundColor: "rgba(7,13,26,0.78)",
     },
     viewerBadgeText: {
@@ -765,56 +799,108 @@ const createStyles = (COLORS: LegacyThemedColors) =>
       fontWeight: "700",
       fontVariant: ["tabular-nums"],
     },
-    heroBody: {
-      gap: 10,
-    },
-    heroMeta: {
-      color: COLORS.brand,
-      fontSize: 12,
-      fontWeight: "700",
-      letterSpacing: 0.2,
-    },
-    heroScoreBlock: {
-      gap: 9,
-    },
-    heroTeamRow: {
+    heroMiddleRow: {
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
       gap: 12,
+      marginVertical: 4,
     },
-    heroTeamIdentity: {
+    heroTitleCol: {
+      flex: 1,
+      minWidth: 0,
+      gap: 3,
+    },
+    heroTournament: {
+      color: "#FFFFFF",
+      fontSize: 18,
+      fontWeight: "900",
+      letterSpacing: -0.3,
+    },
+    heroMatchTitle: {
+      color: "#E2E8F0",
+      fontSize: 12.5,
+      fontWeight: "600",
+    },
+    heroPlayCircle: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      backgroundColor: "rgba(0,0,0,0.52)",
+      borderWidth: 1.5,
+      borderColor: "rgba(255,255,255,0.82)",
+      alignItems: "center",
+      justifyContent: "center",
+      paddingLeft: 2,
+    },
+    heroScoreStrip: {
       flexDirection: "row",
       alignItems: "center",
-      gap: 9,
+      gap: 10,
+      backgroundColor: "rgba(11,17,29,0.92)",
+      borderWidth: 1,
+      borderColor: "rgba(255,255,255,0.12)",
+      borderRadius: 12,
+      paddingHorizontal: 11,
+      paddingVertical: 9,
+    },
+    heroStripTeamLeft: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      minWidth: 0,
+    },
+    heroStripTeamRight: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "flex-end",
+      gap: 8,
+      minWidth: 0,
+    },
+    heroStripTextLeft: {
       flex: 1,
       minWidth: 0,
     },
-    heroTeamName: {
-      color: COLORS.textPrimary,
-      fontSize: 16,
-      fontWeight: "700",
-      flexShrink: 1,
-    },
-    heroScoreRight: {
+    heroStripTextRight: {
+      flex: 1,
+      minWidth: 0,
       alignItems: "flex-end",
     },
-    heroScore: {
-      color: COLORS.white,
-      fontSize: 20,
+    heroStripName: {
+      color: "#E2E8F0",
+      fontSize: 11,
+      fontWeight: "700",
+    },
+    heroStripNameRight: {
+      color: "#E2E8F0",
+      fontSize: 11,
+      fontWeight: "700",
+      textAlign: "right",
+    },
+    heroStripScore: {
+      color: "#FFFFFF",
+      fontSize: 14.5,
       fontWeight: "900",
       fontVariant: ["tabular-nums"],
     },
-    heroScoreSub: {
-      color: COLORS.textSecondary,
-      fontSize: 11,
-      fontWeight: "600",
+    heroStripScoreRight: {
+      color: "#FFFFFF",
+      fontSize: 14.5,
+      fontWeight: "900",
       fontVariant: ["tabular-nums"],
+      textAlign: "right",
     },
-    heroFooter: {
-      color: COLORS.textSecondary,
-      fontSize: 12,
-      fontWeight: "500",
+    heroStripSub: {
+      color: "#94A3B8",
+      fontSize: 10.5,
+      fontWeight: "600",
+    },
+    heroStripDivider: {
+      width: 1,
+      height: 28,
+      backgroundColor: "rgba(255,255,255,0.16)",
     },
 
     /* Match rail card */

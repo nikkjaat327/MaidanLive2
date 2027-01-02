@@ -233,12 +233,12 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   heroCard: {
-    borderRadius: 16,
+    borderRadius: 20,
     borderWidth: 1,
     padding: 16,
-    height: 174,
+    height: 236,
     justifyContent: 'space-between',
-    marginHorizontal: 14,
+    marginHorizontal: 16,
   },
   heroCenter: {
     flexDirection: 'row',

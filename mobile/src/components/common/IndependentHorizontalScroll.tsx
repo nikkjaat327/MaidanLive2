@@ -139,22 +139,26 @@ export const IndependentHorizontalScroll = forwardRef<
  * Drop-in horizontal FlatList that locks the parent PrimaryTabPager immediately
  * on touch/drag so scrolling match/reel/hero carousels never slides the tab page.
  */
-export function IndependentHorizontalFlatList<ItemT>({
-  onTouchStart,
-  onTouchEnd,
-  onTouchCancel,
-  onScrollBeginDrag,
-  onScrollEndDrag,
-  onMomentumScrollEnd,
-  nestedScrollEnabled = true,
-  directionalLockEnabled = true,
-  horizontal = true,
-  ...rest
-}: FlatListProps<ItemT>) {
+function IndependentHorizontalFlatListInner<ItemT>(
+  {
+    onTouchStart,
+    onTouchEnd,
+    onTouchCancel,
+    onScrollBeginDrag,
+    onScrollEndDrag,
+    onMomentumScrollEnd,
+    nestedScrollEnabled = true,
+    directionalLockEnabled = true,
+    horizontal = true,
+    ...rest
+  }: FlatListProps<ItemT>,
+  ref: Ref<FlatList<ItemT>>,
+) {
   const { lock, unlock } = usePagerSwipeLock("hlist");
 
   return (
     <FlatList<ItemT>
+      ref={ref}
       horizontal={horizontal}
       nestedScrollEnabled={nestedScrollEnabled}
       directionalLockEnabled={directionalLockEnabled}
@@ -186,3 +190,9 @@ export function IndependentHorizontalFlatList<ItemT>({
     />
   );
 }
+
+export const IndependentHorizontalFlatList = forwardRef(
+  IndependentHorizontalFlatListInner,
+) as <ItemT>(
+  props: FlatListProps<ItemT> & { ref?: Ref<FlatList<ItemT>> },
+) => ReturnType<typeof IndependentHorizontalFlatListInner>;

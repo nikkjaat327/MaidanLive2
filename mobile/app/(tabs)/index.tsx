@@ -63,7 +63,7 @@ import {
   SponsorCard,
   TournamentRailCard,
 } from "../../src/components/home/HomeCards";
-import { TopNavHeroBanner } from "../../src/components/home/TopNavHeroBanner";
+import { ForYouWelcomeSlide } from "../../src/components/home/TopNavHeroBanner";
 import { HeroMatchSkeleton } from "../../src/components/common/SkeletonLoader";
 import {
   type HomeSectionKey,
@@ -108,6 +108,8 @@ export function HomeScreenContent() {
   const [refreshing, setRefreshing] = useState(false);
 
   const mainScrollRef = useRef<ScrollView | null>(null);
+  const heroListRef = useRef<FlatList<any> | null>(null);
+  const heroManualPausedRef = useRef(false);
   const quickNavScrollRef = useRef<ScrollView | null>(null);
   const quickNavViewportRef = useRef(0);
   const quickNavContentWidthRef = useRef(0);
@@ -337,14 +339,66 @@ export function HomeScreenContent() {
       .slice(0, 4);
   }, [streams]);
 
+  const heroLiveSlides = useMemo(
+    () => heroSlides.filter((s) => s.status === "LIVE"),
+    [heroSlides],
+  );
+  const featuredHeroSlide = heroLiveSlides[0] || heroSlides[0] || null;
+
+  const carouselSlides = useMemo(
+    () => [
+      { kind: "welcome" as const, id: "welcome" },
+      ...heroSlides.map((stream) => ({
+        kind: "match" as const,
+        id: stream.id,
+        stream,
+      })),
+    ],
+    [heroSlides],
+  );
+
   const handleHeroScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
       const x = e.nativeEvent.contentOffset.x;
       const idx = Math.round(x / (heroWidth + 12));
-      setHeroIndex(Math.max(0, Math.min(heroSlides.length - 1, idx)));
+      setHeroIndex(Math.max(0, Math.min(carouselSlides.length - 1, idx)));
     },
-    [heroWidth, heroSlides.length],
+    [heroWidth, carouselSlides.length],
   );
+
+  const jumpToHeroSlide = useCallback(
+    (idx: number) => {
+      heroManualPausedRef.current = true;
+      setHeroIndex(idx);
+      heroListRef.current?.scrollToOffset({
+        offset: idx * (heroWidth + 12),
+        animated: true,
+      });
+    },
+    [heroWidth],
+  );
+
+  useEffect(() => {
+    if (heroIndex >= carouselSlides.length) {
+      setHeroIndex(0);
+    }
+  }, [heroIndex, carouselSlides.length]);
+
+  useEffect(() => {
+    if (activeSection !== "for-you" || carouselSlides.length <= 1) return;
+    const timer = setInterval(() => {
+      if (heroManualPausedRef.current) return;
+      setHeroIndex((prev) => {
+        const next = (prev + 1) % carouselSlides.length;
+        heroListRef.current?.scrollToOffset({
+          offset: next * (heroWidth + 12),
+          animated: true,
+        });
+        return next;
+      });
+    }, 6500);
+    return () => clearInterval(timer);
+  }, [activeSection, carouselSlides.length, heroWidth]);
 
   const totalLiveCount = useMemo(
     () => streams.filter((s) => s.status === "LIVE").length,
@@ -589,62 +643,86 @@ export function HomeScreenContent() {
             />
           }
         >
-          <TopNavHeroBanner
-            section={activeSection}
-            accessibilityLabel={
-              QUICK_NAV_ITEMS.find((i) => i.key === activeSection)?.label ||
-              "MaidanLive Banner"
-            }
-          />
           {activeSection === "for-you" ? (
             <>
-              {/* Featured Hero Carousel */}
+              {/* Unified Featured Hero Carousel (Slide 0: Welcome Banner, Slides 1+: Live / Replay Cards) */}
               {isLoading ? (
-                <HeroMatchSkeleton width={heroWidth} />
-              ) : heroSlides.length > 0 ? (
-                <View>
+                <View style={styles.heroWrap}>
+                  <HeroMatchSkeleton width={heroWidth} />
+                </View>
+              ) : (
+                <View style={styles.heroWrap}>
                   <IndependentHorizontalFlatList
-                    data={heroSlides}
+                    ref={heroListRef as any}
+                    data={carouselSlides}
                     showsHorizontalScrollIndicator={false}
-                    keyExtractor={(item) => item.id}
+                    keyExtractor={(item: any) => item.id}
                     snapToInterval={heroWidth + 12}
                     decelerationRate="fast"
                     contentContainerStyle={styles.heroListContent}
                     ItemSeparatorComponent={() => (
                       <View style={{ width: 12 }} />
                     )}
+                    onScrollBeginDrag={() => {
+                      heroManualPausedRef.current = true;
+                    }}
                     onMomentumScrollEnd={handleHeroScroll}
-                    renderItem={({ item }) => (
-                      <HeroMatchCard
-                        stream={item}
-                        width={heroWidth}
-                        onPress={() => openMatch(item.id)}
-                      />
-                    )}
-                  />
-                  {heroSlides.length > 1 ? (
-                    <View style={styles.dotsRow}>
-                      {heroSlides.map((slide, idx) => (
-                        <View
-                          key={slide.id}
-                          style={[
-                            styles.dot,
-                            {
-                              backgroundColor:
-                                idx === heroIndex
-                                  ? colors.brand
-                                  : isDark
-                                  ? "rgba(255,255,255,0.22)"
-                                  : "#CBD5E1",
-                              width: idx === heroIndex ? 18 : 6,
-                            },
-                          ]}
+                    renderItem={({ item }: any) =>
+                      item.kind === "welcome" ? (
+                        <ForYouWelcomeSlide
+                          width={heroWidth}
+                          liveSlides={heroLiveSlides}
+                          featuredSlide={featuredHeroSlide}
+                          onWatchLive={() => handleSelectSection("live")}
+                          onExploreTournaments={() =>
+                            handleSelectSection("tournaments")
+                          }
                         />
+                      ) : (
+                        <HeroMatchCard
+                          stream={item.stream}
+                          width={heroWidth}
+                          onPress={() => openMatch(item.stream.id)}
+                        />
+                      )
+                    }
+                  />
+                  {carouselSlides.length > 1 ? (
+                    <View style={styles.dotsRow}>
+                      {carouselSlides.map((slide, idx) => (
+                        <Pressable
+                          key={slide.id}
+                          onPress={() => jumpToHeroSlide(idx)}
+                          hitSlop={8}
+                          style={styles.dotHit}
+                          accessibilityRole="tab"
+                          accessibilityState={{ selected: idx === heroIndex }}
+                          accessibilityLabel={
+                            idx === 0
+                              ? tr("Welcome banner", "वेलकम बैनर")
+                              : `${tr("Featured match", "प्रमुख मैच")} ${idx}`
+                          }
+                        >
+                          <View
+                            style={[
+                              styles.dot,
+                              {
+                                backgroundColor:
+                                  idx === heroIndex
+                                    ? colors.brand
+                                    : isDark
+                                    ? "rgba(255,255,255,0.22)"
+                                    : "#CBD5E1",
+                                width: idx === heroIndex ? 18 : 6,
+                              },
+                            ]}
+                          />
+                        </Pressable>
                       ))}
                     </View>
                   ) : null}
                 </View>
-              ) : null}
+              )}
 
               {/* Sport Filter Shortcuts */}
               <View style={styles.sportRow}>
@@ -1105,11 +1183,16 @@ export function HomeScreenContent() {
           ) : activeSection === "tournaments" ? (
             <InlineTournamentsSection />
           ) : activeSection === "teams" ? (
-            <InlineTeamsSection />
+            <InlineTeamsSection
+              tournamentsCount={tournaments.length}
+              liveMatchesCount={totalLiveCount}
+            />
           ) : activeSection === "players" ? (
             <InlinePlayersSection />
           ) : activeSection === "academies" ? (
-            <InlineAcademiesSection />
+            <View style={{ paddingTop: 12 }}>
+              <InlineAcademiesSection />
+            </View>
           ) : (
             <InlineLeaderboardSection />
           )}
@@ -1243,14 +1326,24 @@ const styles = StyleSheet.create({
   skeletonLabel: {
     fontSize: 13,
   },
+  heroWrap: {
+    paddingTop: 12,
+  },
   heroListContent: {
     paddingHorizontal: 16,
   },
   dotsRow: {
     flexDirection: "row",
     justifyContent: "center",
-    gap: 7,
-    marginTop: 12,
+    alignItems: "center",
+    gap: 2,
+    marginTop: 8,
+  },
+  dotHit: {
+    minWidth: 20,
+    minHeight: 20,
+    alignItems: "center",
+    justifyContent: "center",
   },
   dot: {
     height: 6,

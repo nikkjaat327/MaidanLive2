@@ -27,6 +27,7 @@ import {
   X,
 } from "lucide-react-native";
 import { useTheme } from "../../context/ThemeContext";
+import { useAuth } from "../../context/AuthContext";
 import { resolveApiMediaUrl } from "../../api/client";
 import { tournamentsApi } from "../../services/tournamentsApi";
 import { teamsApi } from "../../services/teamsApi";
@@ -44,6 +45,7 @@ import {
 } from "../../utils/formatters";
 import { TeamAvatar } from "./TeamAvatar";
 import { MatchListRow } from "./HomeCards";
+import { TopNavHeroBanner } from "./TopNavHeroBanner";
 import { triggerLightHaptic } from "../../utils/haptics";
 
 export type HomeSectionKey =
@@ -341,7 +343,15 @@ export function InlineLiveSection({ streams }: { streams: LiveStreamData[] }) {
   );
 
   return (
-    <View style={styles.sectionWrap}>
+    <View style={styles.sectionOuter}>
+      <TopNavHeroBanner
+        section="live"
+        accessibilityLabel="Live & Scheduled Broadcasts"
+        liveMode={mode}
+        onLiveModeChange={setMode}
+        onOpenReplays={() => router.push("/replays")}
+      />
+      <View style={styles.sectionWrap}>
       <SectionHeader
         title="Live & Upcoming"
         subtitle={
@@ -402,6 +412,7 @@ export function InlineLiveSection({ streams }: { streams: LiveStreamData[] }) {
           onAction={() => router.push("/replays")}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -437,7 +448,14 @@ export function InlineTournamentsSection() {
   }, [q.data, status, search]);
 
   return (
-    <View style={styles.sectionWrap}>
+    <View style={styles.sectionOuter}>
+      <TopNavHeroBanner
+        section="tournaments"
+        accessibilityLabel="Tournaments"
+        tournamentStatus={status}
+        onTournamentStatusChange={setStatus}
+      />
+      <View style={styles.sectionWrap}>
       <SectionHeader
         title="Tournaments"
         subtitle={`${filtered.length} competitions listed`}
@@ -562,6 +580,7 @@ export function InlineTournamentsSection() {
           onAction={() => router.push("/tournament/create")}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -569,7 +588,13 @@ export function InlineTournamentsSection() {
 /* ═══════════════════════════════════════════════════════════════
  * TEAMS INLINE
  * ═══════════════════════════════════════════════════════════════ */
-export function InlineTeamsSection() {
+export function InlineTeamsSection({
+  tournamentsCount = 0,
+  liveMatchesCount = 0,
+}: {
+  tournamentsCount?: number;
+  liveMatchesCount?: number;
+}) {
   const { colors } = useTheme();
   const [search, setSearch] = useState("");
   const [sport, setSport] = useState("ALL");
@@ -595,7 +620,15 @@ export function InlineTeamsSection() {
   }, [q.data, search, sport]);
 
   return (
-    <View style={styles.sectionWrap}>
+    <View style={styles.sectionOuter}>
+      <TopNavHeroBanner
+        section="teams"
+        accessibilityLabel="Teams"
+        teamsCount={q.data?.length ?? 0}
+        tournamentsCount={tournamentsCount}
+        liveMatchesCount={liveMatchesCount}
+      />
+      <View style={styles.sectionWrap}>
       <SectionHeader
         title="Teams"
         subtitle={`${filtered.length} registered squads`}
@@ -696,6 +729,7 @@ export function InlineTeamsSection() {
           onAction={() => router.push("/teams?create=1")}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -705,6 +739,7 @@ export function InlineTeamsSection() {
  * ═══════════════════════════════════════════════════════════════ */
 export function InlinePlayersSection() {
   const { colors } = useTheme();
+  const { user } = useAuth();
   const [search, setSearch] = useState("");
   const [sport, setSport] = useState("");
 
@@ -719,10 +754,39 @@ export function InlinePlayersSection() {
     staleTime: 30_000,
   });
 
+  const myPlayerSummaryQuery = useQuery({
+    queryKey: ["players", "my-summary", user?.id || "guest"],
+    queryFn: () => playersApi.getMyPlayerSummary(),
+    enabled: Boolean(user?.id),
+    staleTime: 60_000,
+  });
+
   const players = q.data?.players || [];
+  const totalPlayersCount = q.data?.allProfilesTotal ?? q.data?.total ?? players.length;
+  const verifiedPlayersCount =
+    q.data?.verifiedTotal ??
+    players.filter((p) => p.hasVerificationBadge || p.isVerifiedPlayer).length;
+  const mySummary = myPlayerSummaryQuery.data;
 
   return (
-    <View style={styles.sectionWrap}>
+    <View style={styles.sectionOuter}>
+      <TopNavHeroBanner
+        section="players"
+        accessibilityLabel="Players Directory"
+        playersCount={totalPlayersCount}
+        verifiedPlayersCount={verifiedPlayersCount}
+        sportsCount={Math.max(4, SPORT_KEYS.length)}
+        myPlayerUniqueId={mySummary?.isApproved ? mySummary.uniquePlayerId : null}
+        hasPlayerProfile={Boolean(mySummary?.hasProfile)}
+        onOpenPlayerCta={() => {
+          if (mySummary?.isApproved && mySummary.uniquePlayerId) {
+            router.push("/my-player-id");
+          } else {
+            router.push("/players/register");
+          }
+        }}
+      />
+      <View style={styles.sectionWrap}>
       <SectionHeader
         title="Players"
         subtitle="Verified athletes & local stars"
@@ -823,6 +887,7 @@ export function InlinePlayersSection() {
           onAction={() => router.push("/players")}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -832,6 +897,7 @@ export function InlinePlayersSection() {
  * ═══════════════════════════════════════════════════════════════ */
 export function InlineAcademiesSection() {
   const { colors } = useTheme();
+  const { user } = useAuth();
   const [search, setSearch] = useState("");
 
   const q = useQuery({
@@ -844,10 +910,29 @@ export function InlineAcademiesSection() {
     staleTime: 45_000,
   });
 
+  const myAcademyQuery = useQuery({
+    queryKey: ["academies", "my-summary", user?.id || "guest"],
+    queryFn: () => academiesApi.getMySummary(),
+    enabled: Boolean(user?.id),
+    staleTime: 60_000,
+  });
+
   const academies = q.data?.academies || [];
+  const ownedSummary = myAcademyQuery.data;
 
   return (
-    <View style={styles.sectionWrap}>
+    <View style={styles.sectionOuter}>
+      <TopNavHeroBanner
+        section="academies"
+        accessibilityLabel="Sports Academy Directory"
+        showMyAcademy={Boolean(
+          ownedSummary &&
+            (ownedSummary.ownedCount > 0 || ownedSummary.academies.length > 0),
+        )}
+        myAcademyUnread={ownedSummary?.unreadEnquiries ?? 0}
+        onOpenMyAcademy={() => router.push("/my-academy")}
+      />
+      <View style={styles.sectionWrap}>
       <SectionHeader
         title="Sports Academies"
         subtitle="Coaching centers & trial programs"
@@ -948,6 +1033,7 @@ export function InlineAcademiesSection() {
           onAction={() => router.push("/academies/register")}
         />
       )}
+      </View>
     </View>
   );
 }
@@ -998,7 +1084,12 @@ export function InlineLeaderboardSection() {
   }, [q.data, sport]);
 
   return (
-    <View style={styles.sectionWrap}>
+    <View style={styles.sectionOuter}>
+      <TopNavHeroBanner
+        section="leaderboards"
+        accessibilityLabel="Leaderboards"
+      />
+      <View style={styles.sectionWrap}>
       <SectionHeader
         title="Leaderboard"
         subtitle={`Top ${sport} performers (${metric.unit})`}
@@ -1117,6 +1208,7 @@ export function InlineLeaderboardSection() {
           subtitle="Rankings will appear as matches are played and scored."
         />
       )}
+      </View>
     </View>
   );
 }
@@ -1125,6 +1217,9 @@ export function InlineLeaderboardSection() {
  * STYLES
  * ═══════════════════════════════════════════════════════════════ */
 const styles = StyleSheet.create({
+  sectionOuter: {
+    gap: 14,
+  },
   sectionWrap: {
     paddingHorizontal: 16,
     gap: 12,
