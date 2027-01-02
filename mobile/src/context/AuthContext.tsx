@@ -10,6 +10,8 @@ import {
 import axios from 'axios';
 import { getStoredToken, clearSessionTokens } from '../api/client';
 import { authApi, CustomerUser, LoginResponse } from '../services/authApi';
+import { resetSocketForAuthChange } from '../socket/client';
+import { resetInteractionQueues } from '../utils/interactionQueue';
 
 interface AuthContextValue {
   user: CustomerUser | null;
@@ -60,7 +62,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const normalized = res.user.id
           ? res.user
           : { ...res.user, id: String(res.user._id || '') };
-        setUser(normalized);
+        setUser((prev) => {
+          if (prev?.id && prev.id !== normalized.id) {
+            resetInteractionQueues();
+            resetSocketForAuthChange(prev.id);
+          }
+          return normalized;
+        });
       }
       return res;
     },
@@ -68,9 +76,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const logout = useCallback(async () => {
-    await authApi.logout();
-    setUser(null);
-  }, []);
+    const leavingId = user?.id;
+    resetInteractionQueues();
+    resetSocketForAuthChange(leavingId);
+    try {
+      await authApi.logout();
+    } finally {
+      setUser(null);
+    }
+  }, [user?.id]);
 
   const value = useMemo(
     () => ({ user, loading, login, logout, refreshProfile, setUser }),

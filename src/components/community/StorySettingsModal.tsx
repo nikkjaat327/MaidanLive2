@@ -154,18 +154,27 @@ export function StorySettingsModal({ open, onClose, onChanged }: StorySettingsMo
     return () => clearTimeout(t);
   }, [picker, searchQ]);
 
-  const patchSettings = async (patch: Partial<StorySettings>) => {
-    const prev = settings;
-    setSettings((s) => ({ ...s, ...patch }));
+  const patchSettings = async (patch: Partial<StorySettings>): Promise<boolean> => {
+    let prevSlice: Partial<StorySettings> = {};
+    setSettings((s) => {
+      prevSlice = Object.keys(patch).reduce<Partial<StorySettings>>((acc, key) => {
+        const k = key as keyof StorySettings;
+        (acc as any)[k] = s[k];
+        return acc;
+      }, {});
+      return { ...s, ...patch };
+    });
     setSaving(true);
     setNotice(null);
     try {
       const updated = await communityService.updateStorySettings(patch);
       setSettings({ ...DEFAULT_SETTINGS, ...updated });
       onChanged?.();
+      return true;
     } catch {
-      setSettings(prev);
+      setSettings((s) => ({ ...s, ...prevSlice }));
       setNotice({ type: 'err', text: tr('Could not save setting.', 'सेटिंग सहेजी नहीं जा सकी।') });
+      return false;
     } finally {
       setSaving(false);
     }
@@ -175,11 +184,15 @@ export function StorySettingsModal({ open, onClose, onChanged }: StorySettingsMo
     const currentIds = settings[listKey] || [];
     const exists = currentIds.includes(person.id);
     const nextIds = exists ? currentIds.filter((id) => id !== person.id) : [...currentIds, person.id];
+    const prevBucket = users[bucket];
     const nextBucket = exists
-      ? users[bucket].filter((u) => u.id !== person.id)
-      : [...users[bucket].filter((u) => u.id !== person.id), person];
+      ? prevBucket.filter((u) => u.id !== person.id)
+      : [...prevBucket.filter((u) => u.id !== person.id), person];
     setUsers((prev) => ({ ...prev, [bucket]: nextBucket }));
-    await patchSettings({ [listKey]: nextIds } as Partial<StorySettings>);
+    const ok = await patchSettings({ [listKey]: nextIds } as Partial<StorySettings>);
+    if (!ok) {
+      setUsers((prev) => ({ ...prev, [bucket]: prevBucket }));
+    }
   };
 
   const handleCreateHighlight = async () => {

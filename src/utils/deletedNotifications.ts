@@ -90,3 +90,15 @@ export function filterOutDeletedNotifications<T extends { id?: string | null; _i
   if (memoryMap.size === 0) return list;
   return list.filter((n) => !isNotificationDeleted(getNotificationId(n)));
 }
+
+export function clearDeletedNotificationsCache(): void {
+  memoryMap.clear();
+  hydrated = true;
+  if (typeof window !== 'undefined') {
+    try {
+      window.sessionStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage access errors
+    }
+  }
+}

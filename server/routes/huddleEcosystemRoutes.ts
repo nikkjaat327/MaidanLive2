@@ -1453,7 +1453,7 @@ router.put('/community/huddles/settings', authenticate, async (req: Authenticate
   try {
     const selfId = String(req.user!._id);
     const body = req.body && typeof req.body === 'object' ? req.body : {};
-    const me: any = await User.findById(selfId).select('storySettings');
+    const me: any = await User.findById(selfId).select('storySettings').lean();
     if (!me) {
       res.status(404).json({ message: 'User not found.' });
       return;
@@ -1497,11 +1497,9 @@ router.put('/community/huddles/settings', authenticate, async (req: Authenticate
       next.mutedStoryAuthorIds = await sanitizeUserIdList(body.mutedStoryAuthorIds, selfId);
     }
 
-    me.storySettings = next;
-    me.markModified?.('storySettings');
-    await me.save();
+    await User.updateOne({ _id: selfId }, { $set: { storySettings: next } });
 
-    res.json({ ok: true, settings: serializeStorySettings(me.storySettings) });
+    res.json({ ok: true, settings: serializeStorySettings(next) });
   } catch (err) {
     console.error('[HuddleEcosystem] settings PUT error:', err);
     res.status(500).json({ message: 'Failed to save story settings.' });
@@ -1522,7 +1520,7 @@ router.post('/community/huddles/authors/:authorId/mute', authenticate, async (re
       res.status(404).json({ message: 'Creator not found.' });
       return;
     }
-    const me: any = await User.findById(selfId).select('storySettings');
+    const me: any = await User.findById(selfId).select('storySettings').lean();
     if (!me) {
       res.status(404).json({ message: 'User not found.' });
       return;
@@ -1543,14 +1541,13 @@ router.post('/community/huddles/authors/:authorId/mute', authenticate, async (re
         muted = true;
       }
     }
-    me.storySettings = {
+    const nextSettings = {
       ...current,
       mutedStoryAuthorIds: Array.from(existing)
         .filter((id) => mongoose.Types.ObjectId.isValid(id))
         .map((id) => new mongoose.Types.ObjectId(id)),
     };
-    me.markModified?.('storySettings');
-    await me.save();
+    await User.updateOne({ _id: selfId }, { $set: { storySettings: nextSettings } });
 
     res.json({ ok: true, muted, authorId });
   } catch (err) {

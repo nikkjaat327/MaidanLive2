@@ -1124,8 +1124,9 @@ router.get(
         }
       } else if (isTrustedCloudinaryVideoUrl(sourceUrl)) {
         const parsed = new URL(sourceUrl);
-        if (parsed.protocol === 'https:' && parsed.hostname.endsWith('cloudinary.com')) {
+        if (parsed.protocol === 'https:' && parsed.hostname.toLowerCase() === 'res.cloudinary.com') {
           const upstream = await fetch(parsed.toString(), {
+            redirect: 'manual',
             signal: AbortSignal.timeout(25_000),
           });
           if (upstream.ok) {

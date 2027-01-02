@@ -3,7 +3,13 @@ import type { Server as HttpServer } from 'http';
 import { Server as SocketIOServer } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import mongoose from 'mongoose';
-import { canManageStream, getJwtSecret, hasBroadcastAccess, hasGranularPermission } from '../../server/middleware/auth.ts';
+import {
+  canManageStream,
+  checkSessionValidCached,
+  getJwtSecret,
+  hasBroadcastAccess,
+  hasGranularPermission,
+} from '../../server/middleware/auth.ts';
 import type { JwtPayload } from '../../server/middleware/auth.ts';
 import { ADMIN_PORTAL_ROLES, User } from '../../server/models/User.ts';
 import { LiveStream } from '../../server/models/LiveStream.ts';
@@ -124,6 +130,77 @@ function touchUserLastSeen(userId: string, at = new Date(), force = false) {
     trimMapToMaxSize(lastSeenWriteByUser, MAX_LAST_SEEN_TRACKED_USERS);
   }
   User.updateOne({ _id: cleanId }, { $set: { lastSeenAt: at } }).catch(() => {});
+}
+
+async function verifyActiveSocketSession(
+  tokenStr: string
+): Promise<{ decoded: JwtPayload; user: any } | null> {
+  const clean = typeof tokenStr === 'string' ? tokenStr.trim() : '';
+  if (!clean) return null;
+  try {
+    const decoded = jwt.verify(clean, getJwtSecret()) as JwtPayload;
+    if (!decoded?.sub || !mongoose.Types.ObjectId.isValid(decoded.sub)) return null;
+    const [user, sessionValid] = await Promise.all([
+      User.findById(decoded.sub).select('name role isActive permissions granularPermissions assignedStreamIds assignedTournamentIds').lean(),
+      decoded.sid ? checkSessionValidCached(decoded.sid) : Promise.resolve(true),
+    ]);
+    if (!user || !user.isActive || !sessionValid) return null;
+    return { decoded, user };
+  } catch {
+    return null;
+  }
+}
+
+function attachVerifiedSocketUser(
+  socket: any,
+  verifiedUserId: string,
+  userName?: string
+): void {
+  const now = new Date();
+  const prevUserId = (socket.data as any)?.verifiedUserId;
+  if (prevUserId && prevUserId !== verifiedUserId) {
+    socket.leave(`user:${prevUserId}`);
+    const prevSet = onlineUserSockets.get(prevUserId);
+    if (prevSet) {
+      prevSet.delete(socket.id);
+      if (prevSet.size === 0) {
+        onlineUserSockets.delete(prevUserId);
+        touchUserLastSeen(prevUserId, now, true);
+        io?.to('dm:presence').emit(
+          'dm:presence',
+          attachMeta({
+            userId: prevUserId,
+            isOnline: false,
+            lastSeenAt: now.toISOString(),
+          })
+        );
+      }
+    }
+  }
+  socket.join(`user:${verifiedUserId}`);
+  socket.join('community:feed-notify');
+  (socket.data as any).verifiedUserId = verifiedUserId;
+  if (typeof userName === 'string' && userName) {
+    (socket.data as any).verifiedUserName = userName;
+  }
+  let set = onlineUserSockets.get(verifiedUserId);
+  const wasOffline = !set || set.size === 0;
+  if (!set) {
+    set = new Set<string>();
+    onlineUserSockets.set(verifiedUserId, set);
+  }
+  set.add(socket.id);
+  touchUserLastSeen(verifiedUserId, now, wasOffline);
+  if (wasOffline) {
+    io?.to('dm:presence').emit(
+      'dm:presence',
+      attachMeta({
+        userId: verifiedUserId,
+        isOnline: true,
+        lastSeenAt: now.toISOString(),
+      })
+    );
+  }
 }
 
 export type FanCheerReaction = 'FIRE' | 'SIX' | 'CLAP' | 'TROPHY';
@@ -691,24 +768,23 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       'viewer-admin:join',
       async (payload: { token?: string; targetType?: 'match' | 'stream'; targetId?: string }) => {
         if (!payload?.token) return;
-        try {
-          const decoded = jwt.verify(payload.token, getJwtSecret()) as JwtPayload;
-          if (decoded.portal !== 'admin') return;
-          const user = await User.findById(decoded.sub).lean();
-          if (!user || !user.isActive || !ADMIN_PORTAL_ROLES.includes(user.role)) return;
+        const verified = await verifyActiveSocketSession(payload.token);
+        if (!verified || verified.decoded.portal !== 'admin') return;
+        if (!ADMIN_PORTAL_ROLES.includes(verified.user.role)) return;
 
-          if (payload.targetId) {
-            const tType = payload.targetType === 'match' ? 'match' : 'stream';
-            socket.join(`viewer-admin:${tType}:${payload.targetId.trim()}`);
-            broadcastViewerCounts(tType, payload.targetId.trim()).catch(() => {});
-          } else {
-            socket.join('viewer-admin:all');
-          }
-        } catch {
-          // Ignore invalid admin socket tokens
+        if (payload.targetId) {
+          const tType = payload.targetType === 'match' ? 'match' : 'stream';
+          const cleanTarget = String(payload.targetId).trim();
+          if (!cleanTarget) return;
+          socket.join(`viewer-admin:${tType}:${cleanTarget}`);
+          broadcastViewerCounts(tType, cleanTarget).catch(() => {});
+        } else {
+          socket.join('viewer-admin:all');
         }
       }
     );
+
+    const joinedBroadcastStudios = new Set<string>();
 
     // Authenticated Broadcast Studio room (for OBS camera/scene/layout real-time sync)
     socket.on(
@@ -718,10 +794,10 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         const cleanMatchId = String(payload.matchId).trim();
         if (!cleanMatchId) return;
         try {
-          const decoded = jwt.verify(payload.token, getJwtSecret()) as JwtPayload;
-          if (decoded.portal !== 'admin') return;
-          const user: any = await User.findById(decoded.sub);
-          if (!user || !user.isActive || !ADMIN_PORTAL_ROLES.includes(user.role)) return;
+          const verified = await verifyActiveSocketSession(payload.token);
+          if (!verified || verified.decoded.portal !== 'admin') return;
+          const user = verified.user;
+          if (!ADMIN_PORTAL_ROLES.includes(user.role)) return;
 
           const allowed =
             (await hasBroadcastAccess(user, cleanMatchId, 'broadcast:control')) ||
@@ -732,6 +808,12 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             }));
           if (!allowed) return;
 
+          joinedBroadcastStudios.add(cleanMatchId);
+          (socket.data as any).broadcastUser = {
+            userId: String(user._id),
+            userName: user.name,
+            userRole: user.role,
+          };
           socket.join(`broadcast-studio:${cleanMatchId}`);
           socket.emit('broadcast-studio:joined', attachMeta({ matchId: cleanMatchId }));
           emitBroadcastStudioEvent(cleanMatchId, 'obs:controller_presence', {
@@ -749,28 +831,28 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
 
     socket.on('broadcast-studio:leave', (matchId: string) => {
       if (typeof matchId !== 'string' || !matchId.trim()) return;
-      socket.leave(`broadcast-studio:${matchId.trim()}`);
+      const cleanMatchId = matchId.trim();
+      socket.leave(`broadcast-studio:${cleanMatchId}`);
+      if (joinedBroadcastStudios.delete(cleanMatchId)) {
+        const bUser = (socket.data as any)?.broadcastUser;
+        if (bUser?.userId) {
+          emitBroadcastStudioEvent(cleanMatchId, 'obs:controller_presence', {
+            matchId: cleanMatchId,
+            userId: bUser.userId,
+            userName: bUser.userName,
+            userRole: bUser.userRole,
+            action: 'left',
+          });
+        }
+      }
     });
 
     // Dedicated read-only Program output room for OBS Browser Source (NEVER receives Preview events)
-    socket.on('graphics-program:join', (matchId: string) => {
-      if (typeof matchId !== 'string') return;
-      const cleanMatchId = matchId.trim();
-      if (!/^[a-fA-F0-9]{24}$/.test(cleanMatchId)) return;
-      socket.join(`graphics-program:${cleanMatchId}`);
-      socket.emit('graphics-program:joined', attachMeta({ matchId: cleanMatchId }));
-    });
-
-    socket.on('graphics-program:leave', (matchId: string) => {
-      if (typeof matchId !== 'string' || !matchId.trim()) return;
-      socket.leave(`graphics-program:${matchId.trim()}`);
-    });
-
-    // Dedicated public-safe OBS Program Graphics Renderer room (NEVER receives Preview events)
     socket.on('graphics-program:join', (payload: { matchId?: string } | string) => {
       const rawId = typeof payload === 'string' ? payload : payload?.matchId;
-      if (typeof rawId !== 'string' || !rawId.trim()) return;
+      if (typeof rawId !== 'string') return;
       const cleanMatchId = rawId.trim();
+      if (!/^[a-fA-F0-9]{24}$/.test(cleanMatchId)) return;
       socket.join(`graphics-program:${cleanMatchId}`);
       socket.emit('graphics-program:joined', attachMeta({ matchId: cleanMatchId }));
     });
@@ -823,8 +905,7 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       socket.leave(`camera-companion:${cleanDocId}`);
     });
 
-    socket.on('user:join', (payload: string | { token?: string; userId?: string }) => {
-      let verifiedUserId = '';
+    socket.on('user:join', async (payload: string | { token?: string; userId?: string }) => {
       const tokenStr =
         typeof payload === 'object' && payload?.token
           ? payload.token
@@ -832,57 +913,11 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
             ? payload.trim()
             : '';
       if (!tokenStr) return;
-      try {
-        const decoded = jwt.verify(tokenStr, getJwtSecret()) as JwtPayload;
-        if (decoded?.sub) verifiedUserId = String(decoded.sub);
-      } catch {
-        return;
-      }
-      if (verifiedUserId) {
-        const now = new Date();
-        const prevUserId = (socket.data as any)?.verifiedUserId;
-        if (prevUserId && prevUserId !== verifiedUserId) {
-          socket.leave(`user:${prevUserId}`);
-          const prevSet = onlineUserSockets.get(prevUserId);
-          if (prevSet) {
-            prevSet.delete(socket.id);
-            if (prevSet.size === 0) {
-              onlineUserSockets.delete(prevUserId);
-              touchUserLastSeen(prevUserId, now, true);
-              io?.to('dm:presence').emit(
-                'dm:presence',
-                attachMeta({
-                  userId: prevUserId,
-                  isOnline: false,
-                  lastSeenAt: now.toISOString(),
-                })
-              );
-            }
-          }
-        }
-        socket.join(`user:${verifiedUserId}`);
-        socket.join('community:feed-notify');
-        (socket.data as any).verifiedUserId = verifiedUserId;
-        let set = onlineUserSockets.get(verifiedUserId);
-        const wasOffline = !set || set.size === 0;
-        if (!set) {
-          set = new Set<string>();
-          onlineUserSockets.set(verifiedUserId, set);
-        }
-        set.add(socket.id);
-        touchUserLastSeen(verifiedUserId, now, wasOffline);
-        if (wasOffline) {
-          io?.to('dm:presence').emit(
-            'dm:presence',
-            attachMeta({
-              userId: verifiedUserId,
-              isOnline: true,
-              lastSeenAt: now.toISOString(),
-            })
-          );
-        }
-        socket.emit('user:joined', attachMeta({ userId: verifiedUserId }));
-      }
+      const verified = await verifyActiveSocketSession(tokenStr);
+      if (!verified) return;
+      const verifiedUserId = String(verified.decoded.sub);
+      attachVerifiedSocketUser(socket, verifiedUserId, verified.user?.name || '');
+      socket.emit('user:joined', attachMeta({ userId: verifiedUserId }));
     });
 
     socket.on('user:heartbeat', () => {
@@ -892,9 +927,14 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     });
 
     socket.on('user:leave', (payload: string | { token?: string; userId?: string }) => {
+      const currentVerifiedId = String((socket.data as any)?.verifiedUserId || '').trim();
       let targetUserId = '';
       if (typeof payload === 'object' && payload?.userId) {
-        targetUserId = String(payload.userId).trim();
+        const requestedId = String(payload.userId).trim();
+        if (!currentVerifiedId || requestedId !== currentVerifiedId) {
+          return;
+        }
+        targetUserId = currentVerifiedId;
       } else {
         const tokenStr =
           typeof payload === 'object' && payload?.token
@@ -905,18 +945,23 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
         if (tokenStr) {
           try {
             const decoded = jwt.verify(tokenStr, getJwtSecret()) as JwtPayload;
-            if (decoded?.sub) targetUserId = String(decoded.sub);
+            const decodedId = decoded?.sub ? String(decoded.sub) : '';
+            if (!decodedId || (currentVerifiedId && decodedId !== currentVerifiedId)) {
+              return;
+            }
+            targetUserId = decodedId;
           } catch {
             return;
           }
+        } else if (currentVerifiedId) {
+          targetUserId = currentVerifiedId;
         }
       }
-      if (targetUserId) {
+      if (targetUserId && targetUserId === currentVerifiedId) {
         socket.leave(`user:${targetUserId}`);
         socket.leave('community:feed-notify');
-        if ((socket.data as any)?.verifiedUserId === targetUserId) {
-          delete (socket.data as any).verifiedUserId;
-        }
+        delete (socket.data as any).verifiedUserId;
+        delete (socket.data as any).verifiedUserName;
         const set = onlineUserSockets.get(targetUserId);
         if (set) {
           set.delete(socket.id);
@@ -942,18 +987,16 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
       const tokenStr = typeof payload?.token === 'string' ? payload.token.trim() : '';
       if (!cleanConvId || !tokenStr || !mongoose.Types.ObjectId.isValid(cleanConvId)) return;
       try {
-        const decoded = jwt.verify(tokenStr, getJwtSecret()) as JwtPayload;
-        const verifiedUserId = decoded?.sub ? String(decoded.sub) : '';
-        if (!verifiedUserId) return;
+        const verified = await verifyActiveSocketSession(tokenStr);
+        if (!verified) return;
+        const verifiedUserId = String(verified.decoded.sub);
         const conv: any = await DirectConversation.findById(cleanConvId).select('participantIds').lean();
         if (!conv) return;
         const isParticipant = (conv.participantIds || []).some(
           (id: any) => String(id) === verifiedUserId
         );
         if (!isParticipant) return;
-        const userDoc: any = await User.findById(verifiedUserId).select('name').lean();
-        (socket.data as any).verifiedUserId = verifiedUserId;
-        (socket.data as any).verifiedUserName = userDoc?.name || '';
+        attachVerifiedSocketUser(socket, verifiedUserId, verified.user?.name || '');
         socket.join(`dm:${cleanConvId}`);
         socket.emit('dm:joined', attachMeta({ conversationId: cleanConvId }));
       } catch {
@@ -998,9 +1041,9 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
           return;
         }
         try {
-          const decoded = jwt.verify(tokenStr, getJwtSecret()) as JwtPayload;
-          const verifiedUserId = decoded?.sub ? String(decoded.sub) : '';
-          if (!verifiedUserId) return;
+          const verified = await verifyActiveSocketSession(tokenStr);
+          if (!verified) return;
+          const verifiedUserId = String(verified.decoded.sub);
 
           const thread: any = await AcademyEnquiryThread.findById(cleanThreadId)
             .select('academyOwnerUserId enquirerUserId')
@@ -1034,6 +1077,21 @@ export function initSocketServer(httpServer: HttpServer): SocketIOServer {
     });
 
     socket.on('disconnecting', () => {
+      if (joinedBroadcastStudios.size > 0) {
+        const bUser = (socket.data as any)?.broadcastUser;
+        for (const matchId of joinedBroadcastStudios) {
+          if (bUser?.userId) {
+            emitBroadcastStudioEvent(matchId, 'obs:controller_presence', {
+              matchId,
+              userId: bUser.userId,
+              userName: bUser.userName,
+              userRole: bUser.userRole,
+              action: 'left',
+            });
+          }
+        }
+        joinedBroadcastStudios.clear();
+      }
       const uid = (socket.data as any)?.verifiedUserId;
       if (uid) {
         const set = onlineUserSockets.get(uid);

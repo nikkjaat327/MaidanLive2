@@ -1835,7 +1835,9 @@ router.post('/admin/bootstrap', async (req: Request, res: Response) => {
     const configuredKey = process.env.ADMIN_SETUP_KEY?.trim();
     if (configuredKey) {
       const providedKey = typeof req.body.setupKey === 'string' ? req.body.setupKey.trim() : '';
-      if (providedKey !== configuredKey) {
+      const expectedDigest = crypto.createHash('sha256').update(configuredKey).digest();
+      const providedDigest = crypto.createHash('sha256').update(providedKey).digest();
+      if (!providedKey || !crypto.timingSafeEqual(expectedDigest, providedDigest)) {
         res.status(403).json({ message: 'Invalid admin setup key.' });
         return;
       }
@@ -2093,6 +2095,7 @@ router.post('/logout', optionalAuthenticate, async (req: AuthenticatedRequest, r
         isRevoked: true,
         revokedAt,
       });
+      invalidateAuthSessionCache(req.sessionId);
     }
     const rawRefresh = typeof req.body?.refreshToken === 'string' ? req.body.refreshToken.trim() : '';
     if (rawRefresh) {

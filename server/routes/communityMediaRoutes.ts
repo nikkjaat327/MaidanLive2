@@ -562,10 +562,27 @@ router.get('/community/media/files/:fileName', async (req: Request, res: Respons
       }
 
       if (range) {
-        const parts = range.replace(/bytes=/, '').split('-');
-        const start = parseInt(parts[0], 10);
-        const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
-        if (Number.isNaN(start) || start < 0 || start >= total || end < start) {
+        const rawRange = String(range).trim().replace(/^bytes=/i, '');
+        if (!/^\d*-\d*$/.test(rawRange) || rawRange === '-') {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        const [startStr, endStr] = rawRange.split('-');
+        let start = 0;
+        let end = total - 1;
+        if (!startStr && endStr) {
+          const suffixLen = parseInt(endStr, 10);
+          if (Number.isNaN(suffixLen) || suffixLen <= 0) {
+            res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+            return;
+          }
+          start = Math.max(0, total - suffixLen);
+          end = total - 1;
+        } else {
+          start = parseInt(startStr, 10);
+          end = endStr ? Math.min(total - 1, parseInt(endStr, 10)) : total - 1;
+        }
+        if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= total || end < start) {
           res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
           return;
         }
@@ -573,12 +590,34 @@ router.get('/community/media/files/:fileName', async (req: Request, res: Respons
         res.status(206);
         res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`);
         res.setHeader('Content-Length', chunkSize);
-        fs.createReadStream(fullPath, { start, end }).pipe(res);
+        const stream = fs.createReadStream(fullPath, { start, end });
+        stream.on('error', () => {
+          if (!res.headersSent) {
+            res.status(404).json({ message: 'Media file unavailable.' });
+          } else {
+            res.end();
+          }
+        });
+        res.on('close', () => {
+          if (!stream.destroyed) stream.destroy();
+        });
+        stream.pipe(res);
         return;
       }
 
       res.setHeader('Content-Length', total);
-      fs.createReadStream(fullPath).pipe(res);
+      const stream = fs.createReadStream(fullPath);
+      stream.on('error', () => {
+        if (!res.headersSent) {
+          res.status(404).json({ message: 'Media file unavailable.' });
+        } else {
+          res.end();
+        }
+      });
+      res.on('close', () => {
+        if (!stream.destroyed) stream.destroy();
+      });
+      stream.pipe(res);
       return;
     }
 
@@ -611,10 +650,27 @@ router.get('/community/media/files/:fileName', async (req: Request, res: Respons
     }
 
     if (range) {
-      const parts = range.replace(/bytes=/, '').split('-');
-      const start = parseInt(parts[0], 10);
-      const end = parts[1] ? Math.min(total - 1, parseInt(parts[1], 10)) : total - 1;
-      if (Number.isNaN(start) || start < 0 || start >= total || end < start) {
+      const rawRange = String(range).trim().replace(/^bytes=/i, '');
+      if (!/^\d*-\d*$/.test(rawRange) || rawRange === '-') {
+        res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+        return;
+      }
+      const [startStr, endStr] = rawRange.split('-');
+      let start = 0;
+      let end = total - 1;
+      if (!startStr && endStr) {
+        const suffixLen = parseInt(endStr, 10);
+        if (Number.isNaN(suffixLen) || suffixLen <= 0) {
+          res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
+          return;
+        }
+        start = Math.max(0, total - suffixLen);
+        end = total - 1;
+      } else {
+        start = parseInt(startStr, 10);
+        end = endStr ? Math.min(total - 1, parseInt(endStr, 10)) : total - 1;
+      }
+      if (Number.isNaN(start) || Number.isNaN(end) || start < 0 || start >= total || end < start) {
         res.status(416).setHeader('Content-Range', `bytes */${total}`).end();
         return;
       }

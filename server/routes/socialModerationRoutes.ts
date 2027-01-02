@@ -60,6 +60,16 @@ const reportRateMap = new Map<string, number[]>();
 function checkReportRateLimit(userId: string): boolean {
   const now = Date.now();
   const windowMs = 5 * 60 * 1000;
+  if (reportRateMap.size > 2000) {
+    for (const [key, timestamps] of reportRateMap.entries()) {
+      const alive = timestamps.filter((ts) => now - ts < windowMs);
+      if (alive.length === 0) {
+        reportRateMap.delete(key);
+      } else if (alive.length !== timestamps.length) {
+        reportRateMap.set(key, alive);
+      }
+    }
+  }
   const recent = (reportRateMap.get(userId) || []).filter((ts) => now - ts < windowMs);
   if (recent.length >= 10) return false;
   recent.push(now);

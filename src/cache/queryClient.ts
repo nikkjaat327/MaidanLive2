@@ -124,6 +124,32 @@ export function clearPortalQueryCaches(portal: 'customer' | 'admin', userId?: st
   const scopePrefix = portal === 'admin' ? 'admin:' : 'cust:';
   const exactScope = userId ? `${scopePrefix}${userId}` : null;
 
+  // Drop queued debounced IndexedDB writes for this portal/user so a pending timer
+  // cannot re-persist signed-out data 350ms after logout.
+  if (persistFlushTimer !== null) {
+    window.clearTimeout(persistFlushTimer);
+    persistFlushTimer = null;
+  }
+  for (const [k, entry] of pendingPersistMap.entries()) {
+    const key = entry.queryKey;
+    const matchesScope =
+      Array.isArray(key) &&
+      key.some((part) => {
+        if (typeof part !== 'string') return false;
+        return exactScope ? part === exactScope : part.startsWith(scopePrefix);
+      });
+    const isPortalRoot =
+      Array.isArray(key) &&
+      ((portal === 'admin' && String(key[0]) === 'admin') ||
+        (portal === 'customer' &&
+          ['community', 'reels', 'userProfile', 'chat', 'following', 'userPrivate', 'currentUser'].includes(
+            String(key[0])
+          )));
+    if (matchesScope || isPortalRoot) {
+      pendingPersistMap.delete(k);
+    }
+  }
+
   appQueryClient.removeQueries({
     predicate: (query) => {
       const key = query.queryKey;
@@ -132,7 +158,17 @@ export function clearPortalQueryCaches(portal: 'customer' | 'admin', userId?: st
 
       if (portal === 'admin' && root === 'admin') return true;
       if (root === 'notifications' && key[1] === portal) return true;
-      if (portal === 'customer' && (root === 'chat' || root === 'following' || root === 'userPrivate' || root === 'currentUser')) {
+      if (
+        portal === 'customer' &&
+        (root === 'chat' ||
+          root === 'following' ||
+          root === 'userPrivate' ||
+          root === 'currentUser' ||
+          root === 'community' ||
+          root === 'reels' ||
+          root === 'userProfile' ||
+          root === 'global-search')
+      ) {
         return true;
       }
 

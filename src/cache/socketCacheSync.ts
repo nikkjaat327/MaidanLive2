@@ -266,6 +266,7 @@ function patchStreamLists(
   const incomingStream: Partial<LiveStreamData> =
     payload?.stream && typeof payload.stream === 'object' ? payload.stream : payload;
 
+  let shouldInvalidateLists = false;
   appQueryClient.setQueriesData<LiveStreamData[]>(
     { queryKey: ['matches', 'list'] },
     (old) => {
@@ -277,7 +278,7 @@ function patchStreamLists(
       const exists = old.some((s) => String(s.id || s._id) === targetId);
       if (!exists) {
         if (eventType === 'started' && incomingStream.broadcastPublished !== false) {
-          return [{ ...(incomingStream as LiveStreamData), id: targetId }, ...old];
+          shouldInvalidateLists = true;
         }
         return old;
       }
@@ -286,6 +287,9 @@ function patchStreamLists(
       );
     }
   );
+  if (shouldInvalidateLists) {
+    void appQueryClient.invalidateQueries({ queryKey: ['matches', 'list'] });
+  }
 
   if (eventType === 'deleted') {
     appQueryClient.removeQueries({ queryKey: ['matches', 'detail', targetId] });

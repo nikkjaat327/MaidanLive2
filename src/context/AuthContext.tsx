@@ -18,7 +18,11 @@ import { appQueryClient, clearPortalQueryCaches } from '../cache/queryClient.ts'
 import { getAuthScopeKey, queryKeys } from '../cache/queryKeys.ts';
 import { clearScrollRestorationCache } from '../hooks/useScrollRestoration.ts';
 import { invalidateCachedImageUrl } from '../utils/imageCache.ts';
-import { filterOutDeletedNotifications } from '../utils/deletedNotifications.ts';
+import {
+  clearDeletedNotificationsCache,
+  filterOutDeletedNotifications,
+} from '../utils/deletedNotifications.ts';
+import { resetInteractionQueues } from '../utils/interactionQueue.ts';
 import { Capacitor } from '@capacitor/core';
 import {
   clearNativeBackgroundNotifications,
@@ -281,6 +285,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setAdminUser(null);
         setAdminUnreadNotifications(0);
       } else if (portal === 'customer') {
+        resetInteractionQueues();
+        clearDeletedNotificationsCache();
         clearPortalQueryCaches('customer', customerUserRef.current?.id);
         clearScrollRestorationCache('/');
         authService.clearCustomerToken();
@@ -311,6 +317,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const onStorageSync = (e: StorageEvent) => {
       if (e.key === CUSTOMER_REFRESH_KEY && !e.newValue) {
+        resetInteractionQueues();
+        clearDeletedNotificationsCache();
         clearPortalQueryCaches('customer', customerUserRef.current?.id);
         clearScrollRestorationCache();
         setCustomerUser(null);
@@ -397,9 +405,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isBackgrounded =
         typeof document !== 'undefined' && document.visibilityState !== 'visible';
 
+      const livePrefs = customerUserRef.current?.notificationPreferences;
       if (
         notif?.title &&
-        customerUser.notificationPreferences?.browserPushEnabled !== false &&
+        livePrefs?.browserPushEnabled !== false &&
         Capacitor.isNativePlatform() &&
         isBackgrounded
       ) {
@@ -419,7 +428,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
       } else if (
         notif?.title &&
-        customerUser.notificationPreferences?.browserPushEnabled !== false &&
+        livePrefs?.browserPushEnabled !== false &&
         !Capacitor.isNativePlatform() &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
@@ -585,7 +594,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (isArchivedForMe || isMutedForMe || payload.shouldNotifyPeer === false) {
         return;
       }
-      if (customerUser.notificationPreferences?.directMessages === false) return;
+      if (customerUserRef.current?.notificationPreferences?.directMessages === false) return;
 
       const isCurrentlyViewingThisChat =
         typeof window !== 'undefined' &&
@@ -652,8 +661,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isAppBackgrounded =
         typeof document !== 'undefined' && document.visibilityState !== 'visible';
 
+      const dmPushEnabled =
+        customerUserRef.current?.notificationPreferences?.browserPushEnabled !== false;
       if (
-        customerUser.notificationPreferences?.browserPushEnabled !== false &&
+        dmPushEnabled &&
         Capacitor.isNativePlatform() &&
         (isAppBackgrounded || window.location.pathname !== `/messages/${convId}`)
       ) {
@@ -667,7 +678,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           senderAvatar: payload.senderAvatar,
         });
       } else if (
-        customerUser.notificationPreferences?.browserPushEnabled !== false &&
+        dmPushEnabled &&
         !Capacitor.isNativePlatform() &&
         typeof window !== 'undefined' &&
         'Notification' in window &&
@@ -771,7 +782,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         socket.emit('user:leave', { userId: customerId });
       }
     };
-  }, [customerUser?.id, customerUser?.notificationPreferences?.browserPushEnabled, customerUser?.notificationPreferences?.directMessages, refreshNotifications]);
+  }, [customerUser?.id, refreshNotifications]);
 
   useEffect(() => {
     if (!customerUser?.id) return;
@@ -912,6 +923,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       const prevId = customerUserRef.current?.id;
       if (prevId && prevId !== res.user.id) {
+        resetInteractionQueues();
+        clearDeletedNotificationsCache();
         clearPortalQueryCaches('customer', prevId);
       }
       authService.saveCustomerToken(res.token);
@@ -926,6 +939,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const completeCustomerSession = useCallback(
     (payload: { token: string; refreshToken?: string; user: AuthUser }) => {
+      resetInteractionQueues();
+      clearDeletedNotificationsCache();
       clearPortalQueryCaches('customer', customerUserRef.current?.id);
       authService.saveCustomerToken(payload.token);
       if (payload.refreshToken) {
@@ -970,6 +985,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (leavingId && adminUserRef.current?.id !== leavingId) {
       getSocketClient().emit('user:leave', { userId: leavingId });
     }
+    resetInteractionQueues();
+    clearDeletedNotificationsCache();
     followingIdsRef.current.clear();
     setHasUnseenUpdates(false);
     clearPortalQueryCaches('customer', leavingId);

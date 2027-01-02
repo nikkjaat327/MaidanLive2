@@ -226,10 +226,18 @@ function getNestedValue(obj: any, dotPath: string): any {
   return cur;
 }
 
-function wrapSqliteDoc(collectionName: string, rawDoc: any, schema: mongoose.Schema, isLean: boolean): any {
+function wrapSqliteDoc(
+  collectionName: string,
+  rawDoc: any,
+  schema: mongoose.Schema,
+  isLean: boolean,
+  isProjected = false
+): any {
   if (!rawDoc) return null;
   const plain = rawDoc;
   if (isLean) return plain;
+
+  const initialKeys = new Set(Object.keys(plain));
 
   const instance: any = {
     ...plain,
@@ -251,9 +259,16 @@ function wrapSqliteDoc(collectionName: string, rawDoc: any, schema: mongoose.Sch
     },
     async save() {
       const toSave = this.toObject();
-      // Preserve hidden fields like passwordHash if not loaded in select
+      // Preserve hidden fields like passwordHash and any fields omitted by .select()
       const existing = sqliteFindById(collectionName, String(toSave._id));
       if (existing) {
+        if (isProjected) {
+          for (const key of Object.keys(existing)) {
+            if (!initialKeys.has(key) && toSave[key] === undefined) {
+              toSave[key] = existing[key];
+            }
+          }
+        }
         for (const hf of getHiddenSelectFields(schema)) {
           if (toSave[hf] === undefined && existing[hf] !== undefined) {
             toSave[hf] = existing[hf];
@@ -381,7 +396,7 @@ class SqliteQuery {
       if (!found) return null;
       const populated = populateDocFields(found, this.populates, this.schema);
       const projected = applySelectProjection(populated, this.selectSpec, hiddenFields);
-      return wrapSqliteDoc(this.collectionName, projected, this.schema, this.isLean);
+      return wrapSqliteDoc(this.collectionName, projected, this.schema, this.isLean, Boolean(this.selectSpec));
     }
     let list = sqliteFind(this.collectionName, this.queryFilter);
     list = applySort(list, this.sortSpec);
@@ -390,7 +405,7 @@ class SqliteQuery {
       if (!first) return null;
       const populated = populateDocFields(first, this.populates, this.schema);
       const projected = applySelectProjection(populated, this.selectSpec, hiddenFields);
-      return wrapSqliteDoc(this.collectionName, projected, this.schema, this.isLean);
+      return wrapSqliteDoc(this.collectionName, projected, this.schema, this.isLean, Boolean(this.selectSpec));
     }
     if (this.skipNum > 0) list = list.slice(this.skipNum);
     if (this.limitNum !== null && this.limitNum >= 0) list = list.slice(0, this.limitNum);
@@ -398,7 +413,7 @@ class SqliteQuery {
     return list.map((item) => {
       const populated = populateDocFields(item, this.populates, this.schema);
       const projected = applySelectProjection(populated, this.selectSpec, hiddenFields);
-      return wrapSqliteDoc(this.collectionName, projected, this.schema, this.isLean);
+      return wrapSqliteDoc(this.collectionName, projected, this.schema, this.isLean, Boolean(this.selectSpec));
     });
   }
 

@@ -21,6 +21,7 @@ interface QueueEntry<T = unknown> {
 
 const queues = new Map<string, QueueEntry<any>>();
 const abortControllers = new Map<string, AbortController>();
+let queueGeneration = 0;
 
 function getEntry<T>(key: string): QueueEntry<T> {
   let entry = queues.get(key);
@@ -56,15 +57,15 @@ export function enqueueLatestAction<T>(
   entry.pendingOnError = callbacks.onError ?? null;
 
   if (!entry.running) {
-    void drainQueue(key, entry);
+    void drainQueue(key, entry, queueGeneration);
   }
   return mySeq;
 }
 
-async function drainQueue<T>(key: string, entry: QueueEntry<T>): Promise<void> {
+async function drainQueue<T>(key: string, entry: QueueEntry<T>, gen: number): Promise<void> {
   entry.running = true;
   try {
-    while (entry.pendingDesired && entry.pendingTask) {
+    while (gen === queueGeneration && entry.pendingDesired && entry.pendingTask) {
       const task = entry.pendingTask;
       const onSuccess = entry.pendingOnSuccess;
       const onError = entry.pendingOnError;
@@ -75,18 +76,20 @@ async function drainQueue<T>(key: string, entry: QueueEntry<T>): Promise<void> {
       entry.pendingOnError = null;
       try {
         const result = await task();
-        if (!entry.pendingDesired && runSeq === entry.seq) {
+        if (gen === queueGeneration && !entry.pendingDesired && runSeq === entry.seq) {
           onSuccess?.(result, runSeq);
         }
       } catch (err) {
-        if (!entry.pendingDesired && runSeq === entry.seq) {
+        if (gen === queueGeneration && !entry.pendingDesired && runSeq === entry.seq) {
           onError?.(err, runSeq);
         }
       }
     }
   } finally {
-    entry.running = false;
-    entry.lastCompletedAt = Date.now();
+    if (gen === queueGeneration) {
+      entry.running = false;
+      entry.lastCompletedAt = Date.now();
+    }
   }
 }
 
@@ -111,4 +114,17 @@ export function abortKey(key: string): void {
     prev.abort();
     abortControllers.delete(key);
   }
+}
+
+export function resetInteractionQueues(): void {
+  queueGeneration += 1;
+  for (const controller of abortControllers.values()) {
+    try {
+      controller.abort();
+    } catch {
+      // ignore
+    }
+  }
+  abortControllers.clear();
+  queues.clear();
 }

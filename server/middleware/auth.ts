@@ -85,7 +85,7 @@ async function loadUserLeanCached(userId: string): Promise<IUser | null> {
   return user || null;
 }
 
-async function checkSessionValidCached(sessionId: string): Promise<boolean> {
+export async function checkSessionValidCached(sessionId: string): Promise<boolean> {
   const key = String(sessionId);
   const now = Date.now();
   const cached = authSessionCache.get(key);
@@ -302,8 +302,11 @@ export async function optionalAuthenticate(
       authHeader && authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
     if (token) {
       const decoded = jwt.verify(token, getJwtSecret()) as JwtPayload;
-      const user = await loadUserLeanCached(decoded.sub);
-      if (user && user.isActive) {
+      const [user, sessionValid] = await Promise.all([
+        loadUserLeanCached(decoded.sub),
+        decoded.sid ? checkSessionValidCached(decoded.sid) : Promise.resolve(true),
+      ]);
+      if (user && user.isActive && sessionValid) {
         req.user = user;
         req.authPortal = decoded.portal;
         req.sessionId = decoded.sid;

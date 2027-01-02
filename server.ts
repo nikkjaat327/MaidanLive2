@@ -160,12 +160,15 @@ function resolvePublicBaseUrl(req: express.Request): string {
       // Fall through to request origin
     }
   }
-  const forwardedProto = String(req.headers['x-forwarded-proto'] || '')
+  const rawForwardedProto = String(req.headers['x-forwarded-proto'] || '')
     .split(',')[0]
-    .trim();
-  const proto = forwardedProto || req.protocol || 'http';
+    .trim()
+    .toLowerCase();
+  const rawProto = (rawForwardedProto || req.protocol || 'http').toLowerCase();
+  const proto = rawProto === 'https' || rawProto === 'http' ? rawProto : 'http';
   const fallbackPort = Number(process.env.PORT) || 3000;
-  const host = req.get('host') || `localhost:${fallbackPort}`;
+  const rawHost = String(req.get('host') || '').split(',')[0].trim();
+  const host = /^[a-zA-Z0-9.-]+(?::\d{1,5})?$/.test(rawHost) ? rawHost : `localhost:${fallbackPort}`;
   return `${proto}://${host}`.replace(/\/+$/, '');
 }
 
@@ -557,9 +560,13 @@ async function startServer() {
   app.use('/api/auth/register/resend-email', authLimiter);
   app.use('/api/auth/register/resend-mobile', authLimiter);
   app.use('/api/auth/register/pending-status', authLimiter);
+  app.use('/api/auth/register/cancel', authLimiter);
   app.use('/api/auth/username-availability', usernameCheckLimiter);
+  app.use('/api/auth/admin/bootstrap', authLimiter);
   app.use('/api/auth/admin/login', authLimiter);
+  app.use('/api/auth/refresh', authLimiter);
   app.use('/api/auth/forgot-password', authLimiter);
+  app.use('/api/auth/reset-password', authLimiter);
   app.use('/api', apiLimiter);
   app.use('/api', (req, res, next) => {
     if (req.path === '/health' && req.query.lite === '1') {

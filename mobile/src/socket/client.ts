@@ -122,3 +122,12 @@ export function retainMatchRoom(matchId?: string | null): () => void {
     }
   };
 }
+
+export function resetSocketForAuthChange(leavingUserId?: string): void {
+  if (!socketInstance?.connected) return;
+  if (leavingUserId) {
+    socketInstance.emit('user:leave', { userId: leavingUserId });
+  } else {
+    socketInstance.emit('user:leave', {});
+  }
+}

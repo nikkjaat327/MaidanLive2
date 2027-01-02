@@ -145,12 +145,20 @@ function isViewerScopedQuery(queryKey: QueryKey): boolean {
     scope === 'community' ||
     scope === 'community-posts' ||
     scope === 'community-huddles' ||
+    scope === 'reels' ||
+    scope === 'global-search' ||
     scope === 'profile' ||
     scope === 'userProfile'
   );
 }
 
+let activePersistTimer: ReturnType<typeof setTimeout> | null = null;
+
 export async function clearUserScopedQueryCache(queryClient: QueryClient): Promise<void> {
+  if (activePersistTimer) {
+    clearTimeout(activePersistTimer);
+    activePersistTimer = null;
+  }
   try {
     queryClient.removeQueries({
       predicate: (query) => isViewerScopedQuery(query.queryKey),
@@ -170,11 +178,10 @@ export async function clearUserScopedQueryCache(queryClient: QueryClient): Promi
 }
 
 export function subscribeQueryClientPersistence(queryClient: QueryClient): () => void {
-  let timer: ReturnType<typeof setTimeout> | null = null;
   const schedulePersist = () => {
-    if (timer) clearTimeout(timer);
-    timer = setTimeout(() => {
-      timer = null;
+    if (activePersistTimer) clearTimeout(activePersistTimer);
+    activePersistTimer = setTimeout(() => {
+      activePersistTimer = null;
       void persistQueryClient(queryClient);
     }, PERSIST_DEBOUNCE_MS);
   };
@@ -187,7 +194,10 @@ export function subscribeQueryClientPersistence(queryClient: QueryClient): () =>
   });
 
   return () => {
-    if (timer) clearTimeout(timer);
+    if (activePersistTimer) {
+      clearTimeout(activePersistTimer);
+      activePersistTimer = null;
+    }
     unsubscribe();
   };
 }
