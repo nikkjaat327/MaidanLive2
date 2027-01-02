@@ -35,7 +35,6 @@ import {
   Play,
   Plus,
   Send,
-  Settings,
   SlidersHorizontal,
   Star,
   Trash2,
@@ -1405,36 +1404,6 @@ export function UpdatesScreenContent() {
                       );
                     })
                   )}
-
-                  {user?.id ? (
-                    <Pressable
-                      onPress={() => {
-                        triggerLightHaptic();
-                        router.push('/story-settings' as never);
-                      }}
-                      accessibilityLabel={tr('Story Settings', 'स्टोरी सेटिंग्स')}
-                      style={styles.huddleTile}
-                    >
-                      <View
-                        style={[
-                          styles.huddleRing,
-                          {
-                            borderColor: colors.border,
-                            borderWidth: 1.5,
-                            backgroundColor: isDark ? 'rgba(255,255,255,0.06)' : '#F1F5F9',
-                          },
-                        ]}
-                      >
-                        <Settings size={22} color={colors.muted} />
-                      </View>
-                      <Text
-                        style={[styles.huddleLabel, { color: colors.muted, fontWeight: '600' }]}
-                        numberOfLines={1}
-                      >
-                        {tr('Settings', 'सेटिंग्स')}
-                      </Text>
-                    </Pressable>
-                  ) : null}
                 </>
               );
             })()}

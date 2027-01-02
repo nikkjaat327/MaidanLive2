@@ -264,7 +264,8 @@ export function PrimaryTabPager({ visible }: { visible: boolean }) {
 
   if (!pager) return null;
 
-  const scrollEnabled = visible && pager.scrollEnabled && !isSnappingRef.current;
+  const scrollEnabled =
+    visible && pager.scrollEnabled && !isSnappingRef.current && activeIdx !== 3;
 
   return (
     <View

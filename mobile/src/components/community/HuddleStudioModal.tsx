@@ -39,6 +39,7 @@ import {
   RotateCcw,
   RotateCw,
   Scissors,
+  Settings,
   Shapes,
   SlidersHorizontal,
   Smile,
@@ -87,7 +88,9 @@ import {
 } from "../../utils/huddleDrafts";
 import { extractApiError } from "../../api/client";
 import { useLanguage } from "../../context/LanguageContext";
+import { useTheme } from "../../context/ThemeContext";
 import { useStorySettings } from "../../context/StorySettingsContext";
+import StorySettingsScreen from "../../../app/story-settings";
 import { scrollTabIntoSmartView } from "../../utils/smartTabScroll";
 import { triggerLightHaptic } from "../../utils/haptics";
 
@@ -700,8 +703,10 @@ export function HuddleStudioModal({
   const [historyPast, setHistoryPast] = useState<EditorSnapshot[]>([]);
   const [historyFuture, setHistoryFuture] = useState<EditorSnapshot[]>([]);
 
+  const { colors, isDark } = useTheme();
   const [drafts, setDrafts] = useState<SavedHuddleDraft[]>([]);
   const [draftsViewOpen, setDraftsViewOpen] = useState(false);
+  const [storySettingsOpen, setStorySettingsOpen] = useState(false);
 
   const [caption, setCaption] = useState("");
   const [sport, setSport] = useState("Cricket");
@@ -1704,6 +1709,7 @@ export function HuddleStudioModal({
       <View
         style={[
           styles.root,
+          phase === "pick" && { backgroundColor: colors.bg },
           {
             paddingTop: Math.max(insets.top, 8),
             paddingBottom: Math.max(insets.bottom, 10),
@@ -1716,48 +1722,103 @@ export function HuddleStudioModal({
             <View style={styles.pickerHeader}>
               <Pressable
                 onPress={handleBackPress}
-                style={styles.headerIconBtn}
+                style={[
+                  styles.headerIconBtn,
+                  {
+                    backgroundColor: isDark
+                      ? "rgba(255,255,255,0.12)"
+                      : colors.surfaceMuted,
+                    borderWidth: isDark ? 0 : 1,
+                    borderColor: colors.border,
+                  },
+                ]}
                 accessibilityLabel="Close huddle studio"
                 hitSlop={10}
               >
                 {draftsViewOpen ? (
-                  <ArrowLeft size={20} color="#FFFFFF" />
+                  <ArrowLeft size={20} color={colors.text} />
                 ) : (
-                  <X size={20} color="#FFFFFF" />
+                  <X size={20} color={colors.text} />
                 )}
               </Pressable>
 
-              <Text style={styles.pickerTitle} numberOfLines={1}>
+              <Text
+                style={[styles.pickerTitle, { color: colors.text }]}
+                numberOfLines={1}
+              >
                 {draftsViewOpen
                   ? `Drafts · ${drafts.length}`
                   : "Add to Your Huddle"}
               </Text>
 
-              <Pressable
-                onPress={() => {
-                  triggerLightHaptic();
-                  setDraftsViewOpen((v) => !v);
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                  flexShrink: 0,
                 }}
-                style={[
-                  styles.draftsPillBtn,
-                  draftsViewOpen && styles.draftsPillBtnActive,
-                ]}
-                hitSlop={6}
-                accessibilityLabel={`Drafts, ${drafts.length} saved`}
               >
-                <Bookmark
-                  size={14}
-                  color={draftsViewOpen ? STUDIO.brandLight : "#FFFFFF"}
-                />
-                <Text
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setDraftsViewOpen((v) => !v);
+                  }}
                   style={[
-                    styles.draftsPillText,
-                    draftsViewOpen && { color: STUDIO.brandLight },
+                    styles.draftsPillBtn,
+                    {
+                      backgroundColor: draftsViewOpen
+                        ? STUDIO.brandSoft
+                        : isDark
+                          ? "rgba(255,255,255,0.12)"
+                          : colors.surfaceMuted,
+                      borderColor: draftsViewOpen
+                        ? STUDIO.brand
+                        : isDark
+                          ? STUDIO.border
+                          : colors.border,
+                    },
                   ]}
+                  hitSlop={6}
+                  accessibilityLabel={`Drafts, ${drafts.length} saved`}
                 >
-                  {drafts.length}
-                </Text>
-              </Pressable>
+                  <Bookmark
+                    size={14}
+                    color={draftsViewOpen ? STUDIO.brandLight : colors.text}
+                  />
+                  <Text
+                    style={[
+                      styles.draftsPillText,
+                      {
+                        color: draftsViewOpen ? STUDIO.brandLight : colors.text,
+                      },
+                    ]}
+                  >
+                    {drafts.length}
+                  </Text>
+                </Pressable>
+
+                <Pressable
+                  onPress={() => {
+                    triggerLightHaptic();
+                    setStorySettingsOpen(true);
+                  }}
+                  style={[
+                    styles.headerIconBtn,
+                    {
+                      backgroundColor: isDark
+                        ? "rgba(255,255,255,0.12)"
+                        : colors.surfaceMuted,
+                      borderWidth: 1,
+                      borderColor: isDark ? STUDIO.border : colors.border,
+                    },
+                  ]}
+                  hitSlop={6}
+                  accessibilityLabel="Story Settings"
+                >
+                  <Settings size={18} color={colors.text} />
+                </Pressable>
+              </View>
             </View>
 
             {error ? (
@@ -1776,13 +1837,26 @@ export function HuddleStudioModal({
               >
                 {drafts.length === 0 ? (
                   <View style={styles.emptyDraftsBox}>
-                    <View style={styles.emptyDraftsIcon}>
-                      <Bookmark size={32} color="rgba(255,255,255,0.38)" />
+                    <View
+                      style={[
+                        styles.emptyDraftsIcon,
+                        {
+                          backgroundColor: isDark
+                            ? "rgba(255,255,255,0.06)"
+                            : colors.surfaceMuted,
+                        },
+                      ]}
+                    >
+                      <Bookmark size={32} color={colors.muted} />
                     </View>
-                    <Text style={styles.emptyDraftsTitle}>
+                    <Text
+                      style={[styles.emptyDraftsTitle, { color: colors.text }]}
+                    >
                       No saved drafts yet
                     </Text>
-                    <Text style={styles.emptyDraftsSub}>
+                    <Text
+                      style={[styles.emptyDraftsSub, { color: colors.muted }]}
+                    >
                       Tap Save while editing a Huddle to finish it later.
                     </Text>
                   </View>
@@ -1860,6 +1934,10 @@ export function HuddleStudioModal({
                   onPress={() => void handlePickGallery()}
                   style={({ pressed }) => [
                     styles.pickerHeroFrame,
+                    {
+                      backgroundColor: colors.surface,
+                      borderColor: colors.border,
+                    },
                     pressed && { opacity: 0.94, transform: [{ scale: 0.99 }] },
                   ]}
                   accessibilityLabel="Open gallery to create a huddle"
@@ -1871,8 +1949,17 @@ export function HuddleStudioModal({
                       strokeWidth={2.2}
                     />
                   </View>
-                  <Text style={styles.pickerHeroTitle}>Create a Huddle</Text>
-                  <Text style={styles.pickerHeroSub}>
+                  <Text
+                    style={[styles.pickerHeroTitle, { color: colors.text }]}
+                  >
+                    Create a Huddle
+                  </Text>
+                  <Text
+                    style={[
+                      styles.pickerHeroSub,
+                      { color: isDark ? STUDIO.textDim : colors.muted },
+                    ]}
+                  >
                     Share match moments, live scores, polls, @mentions & styled
                     text cards for 24 hours.
                   </Text>
@@ -1886,7 +1973,17 @@ export function HuddleStudioModal({
               </View>
             )}
 
-            <View style={styles.bottomDock}>
+            <View
+              style={[
+                styles.bottomDock,
+                {
+                  backgroundColor: isDark
+                    ? "rgba(15,19,28,0.94)"
+                    : colors.surface,
+                  borderColor: colors.border,
+                },
+              ]}
+            >
               <Pressable
                 onPress={() => void handlePickGallery()}
                 style={({ pressed }) => [
@@ -1896,9 +1993,15 @@ export function HuddleStudioModal({
                 accessibilityLabel="Pick from gallery"
               >
                 <View style={[styles.dockIconCircle, styles.dockIconGallery]}>
-                  <ImagePlus size={24} color="#FFFFFF" strokeWidth={2.2} />
+                  <ImagePlus
+                    size={24}
+                    color={isDark ? "#FFFFFF" : STUDIO.brand}
+                    strokeWidth={2.2}
+                  />
                 </View>
-                <Text style={styles.dockLabel}>Gallery</Text>
+                <Text style={[styles.dockLabel, { color: colors.text }]}>
+                  Gallery
+                </Text>
               </Pressable>
 
               <Pressable
@@ -1912,7 +2015,9 @@ export function HuddleStudioModal({
                 <View style={[styles.dockIconCircle, styles.dockIconCamera]}>
                   <Camera size={26} color="#FFFFFF" strokeWidth={2.2} />
                 </View>
-                <Text style={styles.dockLabel}>Camera</Text>
+                <Text style={[styles.dockLabel, { color: colors.text }]}>
+                  Camera
+                </Text>
               </Pressable>
 
               <Pressable
@@ -1924,11 +2029,75 @@ export function HuddleStudioModal({
                 accessibilityLabel="Create text huddle"
               >
                 <View style={[styles.dockIconCircle, styles.dockIconText]}>
-                  <Type size={24} color="#FFFFFF" strokeWidth={2.2} />
+                  <Type
+                    size={24}
+                    color={isDark ? "#FFFFFF" : STUDIO.sky}
+                    strokeWidth={2.2}
+                  />
                 </View>
-                <Text style={styles.dockLabel}>Text</Text>
+                <Text style={[styles.dockLabel, { color: colors.text }]}>
+                  Text
+                </Text>
               </Pressable>
             </View>
+
+            {/* Story Settings Modal opened directly from Add to Your Huddle */}
+            <Modal
+              visible={storySettingsOpen}
+              animationType="slide"
+              statusBarTranslucent
+              onRequestClose={() => setStorySettingsOpen(false)}
+            >
+              <View
+                style={{
+                  flex: 1,
+                  backgroundColor: colors.bg,
+                  paddingTop: Math.max(insets.top, 8),
+                }}
+              >
+                <View
+                  style={{
+                    flexDirection: "row",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    paddingHorizontal: 14,
+                    paddingVertical: 12,
+                    borderBottomWidth: StyleSheet.hairlineWidth,
+                    borderBottomColor: colors.border,
+                    backgroundColor: colors.headerBg || colors.surface,
+                  }}
+                >
+                  <Pressable
+                    onPress={() => setStorySettingsOpen(false)}
+                    hitSlop={10}
+                    style={[
+                      styles.headerIconBtn,
+                      {
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.12)"
+                          : colors.surfaceMuted,
+                      },
+                    ]}
+                    accessibilityLabel="Close story settings"
+                  >
+                    <X size={20} color={colors.text} />
+                  </Pressable>
+                  <Text
+                    style={[
+                      styles.pickerTitle,
+                      { color: colors.text },
+                    ]}
+                    numberOfLines={1}
+                  >
+                    Story Settings
+                  </Text>
+                  <View style={{ width: 40 }} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <StorySettingsScreen />
+                </View>
+              </View>
+            </Modal>
           </View>
         ) : (
           /* ═══════ PHASE 2: COMPOSE ═══════ */

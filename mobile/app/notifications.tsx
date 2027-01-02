@@ -15,7 +15,6 @@ import {
 } from 'react-native';
 import { router, Stack } from 'expo-router';
 import {
-  ArrowRight,
   AtSign,
   BadgeCheck,
   Bell,
@@ -549,7 +548,7 @@ export default function NotificationsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [category, setCategory] = useState<NotificationCategory>('all');
-  const [showAll, setShowAll] = useState(false);
+  const [visibleCount, setVisibleCount] = useState(12);
   const [menuTarget, setMenuTarget] = useState<NotificationData | null>(null);
   const [markingAll, setMarkingAll] = useState(false);
   const [followActionBusy, setFollowActionBusy] = useState<
@@ -984,10 +983,22 @@ export default function NotificationsScreen() {
     return notifications.filter((n) => classifyNotificationCategory(n) === category);
   }, [notifications, category]);
 
-  const visibleNotifications = useMemo(() => {
-    if (showAll) return filteredNotifications;
-    return filteredNotifications.slice(0, 10);
-  }, [filteredNotifications, showAll]);
+  useEffect(() => {
+    setVisibleCount(12);
+  }, [category]);
+
+  const visibleNotifications = useMemo(
+    () => filteredNotifications.slice(0, visibleCount),
+    [filteredNotifications, visibleCount]
+  );
+
+  const hasMoreNotifications = visibleCount < filteredNotifications.length;
+
+  const handleLoadMoreNotifications = useCallback(() => {
+    if (hasMoreNotifications) {
+      setVisibleCount((prev) => prev + 12);
+    }
+  }, [hasMoreNotifications]);
 
   const screenOptions = useMemo(
     () => ({
@@ -1084,6 +1095,15 @@ export default function NotificationsScreen() {
         data={visibleNotifications}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.listContent}
+        onEndReached={handleLoadMoreNotifications}
+        onEndReachedThreshold={0.4}
+        ListFooterComponent={
+          hasMoreNotifications ? (
+            <View style={{ paddingVertical: 14, alignItems: 'center' }}>
+              <ActivityIndicator size="small" color={colors.brand} />
+            </View>
+          ) : null
+        }
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -1173,29 +1193,6 @@ export default function NotificationsScreen() {
                     <Text style={[styles.markAllCount, { color: colors.text }]}>
                       {unreadCount}
                     </Text>
-                  </Pressable>
-                ) : null}
-
-                {filteredNotifications.length > 10 || category !== 'all' ? (
-                  <Pressable
-                    onPress={() => {
-                      if (category !== 'all') {
-                        setCategory('all');
-                        setShowAll(true);
-                        scrollTabIntoView('all');
-                      } else {
-                        setShowAll((v) => !v);
-                      }
-                    }}
-                    style={styles.viewAllBtn}
-                    hitSlop={8}
-                  >
-                    <Text style={[styles.viewAllText, { color: colors.brand }]}>
-                      {showAll && category === 'all'
-                        ? tr('Show Less', 'कम दिखाएं')
-                        : tr('View All', 'सभी देखें')}
-                    </Text>
-                    <ArrowRight size={13} color={colors.brand} />
                   </Pressable>
                 ) : null}
               </View>

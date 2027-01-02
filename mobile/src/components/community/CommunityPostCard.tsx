@@ -939,12 +939,24 @@ export function CommunityPostCard({
           </Pressable>
           {onShareToStory ? (
             <Pressable
-              onPress={() => onShareToStory(post)}
-              style={styles.actionItem}
+              onPress={() => {
+                triggerLightHaptic();
+                onShareToStory(post);
+              }}
+              style={[styles.actionItem, { gap: 4 }]}
               hitSlop={8}
-              accessibilityLabel="Share to story"
+              accessibilityLabel="Add to Huddle"
             >
               <CopyPlus size={20} color={colors.brand} strokeWidth={2} />
+              <Text
+                style={{
+                  fontSize: 12,
+                  fontWeight: "700",
+                  color: colors.brand,
+                }}
+              >
+                Add to Huddle
+              </Text>
             </Pressable>
           ) : null}
         </View>

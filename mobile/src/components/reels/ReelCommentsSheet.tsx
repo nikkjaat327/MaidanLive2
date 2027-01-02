@@ -160,7 +160,7 @@ export function ReelCommentsSheet({
     const timer = setTimeout(() => {
       setMentionBusy(true);
       communityApi
-        .searchHuddleMentionTargets(q, "user")
+        .searchHuddleMentions(q, "users")
         .then((results) => {
           if (cancelled) return;
           setMentionSuggestions(
